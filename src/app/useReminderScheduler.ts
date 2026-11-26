@@ -2,6 +2,8 @@ import { workspaceStorage } from '../db/workspaceScope';
 import { useEffect, useRef } from 'react';
 import { UserSettings } from '../types';
 import { sendLocalNotification, getNotificationPermission } from '../utils/reminderService';
+import { getLocalDateString } from '../utils/dateUtils';
+import { getDayHealthScheduleStatus } from '../db/healthPlanService';
 
 export function useReminderScheduler(
   settings: UserSettings,
@@ -11,7 +13,7 @@ export function useReminderScheduler(
   const lastBreakNotifRef = useRef<number>(Date.now());
 
   useEffect(() => {
-    const checkReminders = () => {
+    const checkReminders = async () => {
       const perm = getNotificationPermission();
       if (perm !== 'granted') return;
 
@@ -19,20 +21,30 @@ export function useReminderScheduler(
       const currentHours = String(now.getHours()).padStart(2, '0');
       const currentMinutes = String(now.getMinutes()).padStart(2, '0');
       const currentTimeStr = `${currentHours}:${currentMinutes}`;
-      const todayDateStr = now.toISOString().split('T')[0];
+      const todayDateStr = getLocalDateString(now);
 
-      // 1. Daily Workout Reminder Check (with Idempotency Guard)
-      if (settings.reminderEnabled && settings.reminderTime) {
-        const targetTime = settings.reminderTime;
+      // 1. Daily Workout Reminder Check (respects unified schedule & paused plans)
+      if (settings.reminderEnabled) {
         const lastNotifDate = workspaceStorage.getItem('routine_last_workout_notif_date');
-
-        // If time matches, user hasn't worked out today, and we haven't already notified today
-        if (currentTimeStr === targetTime && !hasWorkedOutToday && lastNotifDate !== todayDateStr) {
-          sendLocalNotification('🏋️ وقت تمرينك اليومي لصحة ظهرك', {
-            body: '15 دقيقة فقط لتخفيف الضغط عن عمودك الفقري وتثبيت استمراريتك. جاهز للبدء؟',
-            tag: 'daily-workout-reminder',
-          });
-          workspaceStorage.setItem('routine_last_workout_notif_date', todayDateStr);
+        if (!hasWorkedOutToday && lastNotifDate !== todayDateStr) {
+          try {
+            const dayStatus = await getDayHealthScheduleStatus(todayDateStr);
+            const dueList = dayStatus.dueOccurrences;
+            if (dueList.length > 0 && !dayStatus.isPlannedRestDay) {
+              const matchingTimedOcc = dueList.find(o => o.scheduledTime === currentTimeStr);
+              const matchesGlobalTime = settings.reminderTime && currentTimeStr === settings.reminderTime;
+              if (matchingTimedOcc || matchesGlobalTime) {
+                const targetOcc = matchingTimedOcc || dueList[0];
+                sendLocalNotification(`🏋️ وقت جلستك اليوم: ${targetOcc.routineName}`, {
+                  body: 'جلستك المجدولة جاهزة للبدء الآن.',
+                  tag: 'daily-workout-reminder',
+                });
+                workspaceStorage.setItem('routine_last_workout_notif_date', todayDateStr);
+              }
+            }
+          } catch {
+            // ignore DB read errors during background check
+          }
         }
       }
 
@@ -55,18 +67,18 @@ export function useReminderScheduler(
       }
     };
 
-    // Run check immediately on mount and on visibility change (device wake up / tab restore)
-    checkReminders();
+    void checkReminders();
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        checkReminders();
+        void checkReminders();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    // Run check every 45 seconds
-    const timer = setInterval(checkReminders, 45000);
+    const timer = setInterval(() => {
+      void checkReminders();
+    }, 45000);
 
     return () => {
       clearInterval(timer);

@@ -1,6 +1,23 @@
-import type { LifeTask, HomeProject, Routine, DayPlan, UserSettings } from '../types';
+import type { LifeTask, HomeProject, Routine, DayPlan, UserSettings, WorkoutScheduleEntry, WorkoutLog, NutritionPlan } from '../types';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask } from './cloudMappers';
+import {
+  taskToCloud,
+  taskFromCloud,
+  projectToCloud,
+  projectFromCloud,
+  routineToCloud,
+  routineFromCloud,
+  dayPlanToCloud,
+  dayPlanFromCloud,
+  settingsToCloud,
+  workoutScheduleToCloud,
+  workoutScheduleFromCloud,
+  workoutLogToCloud,
+  workoutLogFromCloud,
+  nutritionPlanToCloud,
+  nutritionPlanFromCloud,
+  type CloudTask,
+} from './cloudMappers';
 
 export type SyncRow = Record<string, unknown>;
 export interface SyncEntity {
@@ -46,7 +63,11 @@ export const SYNC_ENTITIES: SyncEntity[] = [
       return result;
     },
   },
-  simple('workout_logs', 'workoutLogs', 'routineId:routine_id routineName:routine_name completedAt:completed_at durationMinutes:duration_minutes exercisesCompleted:exercises_completed totalExercises:total_exercises weekNumber:week_number sessionCode:session_code prePainScore:pre_pain_score postPainScore:post_pain_score difficultyRating:difficulty_rating notes:notes'),
+  {
+    cloud: 'workout_logs', local: 'workoutLogs', localKey: value => String(value.id),
+    toCloud: (uid, value) => workoutLogToCloud(uid, value as unknown as WorkoutLog),
+    fromCloud: row => object(workoutLogFromCloud(row as unknown as ReturnType<typeof workoutLogToCloud>)),
+  },
   {
     cloud: 'custom_routines', local: 'routines', localKey: value => String(value.id), include: value => value.isCustom === true,
     toCloud: (uid, value) => routineToCloud(uid, value as unknown as Routine),
@@ -70,7 +91,17 @@ export const SYNC_ENTITIES: SyncEntity[] = [
   },
   simple('plans', 'plans', 'title:title category:category description:description targetDate:target_date status:status color:color icon:icon createdAt:created_at updatedAt:updated_at'),
   simple('plan_milestones', 'planMilestones', 'planId:plan_id title:title order:order isCompleted:is_completed targetDate:target_date completedAt:completed_at'),
-  simple('workout_schedules', 'workoutSchedules', 'dayOfWeek:day_of_week routineId:routine_id scheduledTime:scheduled_time sessionLabel:session_label durationMinutes:duration_minutes isEnabled:is_enabled'),
+  {
+    cloud: 'workout_schedules', local: 'workoutSchedules', localKey: value => String(value.id),
+    toCloud: (uid, value) => workoutScheduleToCloud(uid, value as unknown as WorkoutScheduleEntry),
+    fromCloud: row => object(workoutScheduleFromCloud(row as unknown as ReturnType<typeof workoutScheduleToCloud>)),
+  },
+  {
+    cloud: 'nutrition_plans', local: 'nutritionPlans', localKey: value => String(value.id),
+    optional: true,
+    toCloud: (uid, value) => nutritionPlanToCloud(uid, value as unknown as NutritionPlan),
+    fromCloud: row => object(nutritionPlanFromCloud(row as unknown as ReturnType<typeof nutritionPlanToCloud>)),
+  },
   {
     cloud: 'day_plans', local: 'dayPlans', localKey: value => String(value.date),
     toCloud: (uid, value) => dayPlanToCloud(uid, value as unknown as DayPlan),

@@ -38,8 +38,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
         </div>
 
         {/* Animation mini preview */}
-        <div className="w-full h-28 liquid-glass-pill rounded-2xl mb-3 flex items-center justify-center overflow-hidden">
-          <ExerciseAnimation slug={exercise.animationSlug} category={exercise.category} className="scale-75" />
+        <div className="w-full h-32 bg-slate-950/70 rounded-2xl mb-3 flex items-center justify-center overflow-hidden border border-slate-800/80">
+          <ExerciseAnimation exercise={exercise} slug={exercise.animationSlug || exercise.id} category={exercise.category} staticPreview={false} className="w-full h-full" />
         </div>
 
         <h3 className="text-base font-bold text-white font-['Tajawal'] group-hover:text-emerald-400 transition-colors">

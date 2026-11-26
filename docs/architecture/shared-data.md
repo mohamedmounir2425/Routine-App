@@ -2,9 +2,9 @@
 
 ## الموجود
 
-الواجهة React + TypeScript. التخزين المحلي Dexie فوق IndexedDB بمخطط version 9: قاعدة لكل حساب ووضع بدون حساب مستقل. RoutineAppDB أصبح مصدر النسخة القديمة المحفوظ، وليس قاعدة التشغيل المشتركة. التطبيق PWA، لكن تثبيته لا يجعل المزامنة تلقائية أو يضمن تشغيل مهام في الخلفية وهو مغلق.
+الواجهة React + TypeScript. التخزين المحلي Dexie فوق IndexedDB بمخطط version 11: قاعدة لكل حساب ووضع بدون حساب مستقل. RoutineAppDB أصبح مصدر النسخة القديمة المحفوظ، وليس قاعدة التشغيل المشتركة. التطبيق PWA، لكن تثبيته لا يجعل المزامنة تلقائية أو يضمن تشغيل مهام في الخلفية وهو مغلق.
 
-المراجع: [تعريف قاعدة البيانات](../../src/db/database.ts)، [الأنواع](../../src/types/index.ts)، [المهام](../../src/types/tasks.ts)، [الكيانات الممتدة](../../src/types/lifeOs.ts)، [المزامنة](../../src/db/syncEngine.ts)، [الحسابات](../../src/context/AuthContext.tsx).
+المراجع: [تعريف قاعدة البيانات](../../src/db/database.ts)، [الأنواع](../../src/types/index.ts)، [المهام](../../src/types/tasks.ts)، [الكيانات الممتدة](../../src/types/lifeOs.ts)، [محول الوصفات](../../src/db/recipeAdapter.ts)، [المزامنة](../../src/db/syncEngine.ts)، [الحسابات](../../src/context/AuthContext.tsx).
 
 ## خريطة التخزين
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | exercises | id | لا يوجد جدول، بيانات ابتدائية وتعديلات محلية |
 | routines | id | custom_routines للروتينات المخصصة، مع prescriptions وإعدادات الجلسة |
-| weeklySchedule | dayOfWeek | weekly_schedule، مفتاح سحابي id مختلف |
+| weeklySchedule | dayOfWeek | weekly_schedule (مرحل إلى workoutSchedules) |
 | workoutLogs | id | workout_logs |
 | settings | current_settings | profiles بمفتاح هو معرّف الحساب |
 | azkarLogs | id | azkar_logs |
@@ -21,9 +21,15 @@
 | plans | id | plans |
 | planMilestones | id | plan_milestones |
 | workoutSchedules | id | workout_schedules |
+| nutritionPlans | id | nutrition_plans (عبر ترحيل 20261114160000_add_nutrition_plans.sql) |
 | dayPlans | date | day_plans؛ مفتاح سحابي يضم الحساب والتاريخ |
 | recipes | id | recipes؛ اقتراحات الأكل وتفاصيلها مع الإصدارات والحذف |
 | pendingSync | رقم تلقائي | طابور محلي، ليس جدول بيانات ينقل بين الأجهزة |
+
+## الحدود المعمارية والتكامل بين المساحات (Space Boundaries & Adapters)
+
+- **فصل مساحة الصحة عن مساحة المنزل**: يحظر على كود `src/features/health` استيراد أي ملفات من `src/features/home`. لقراءة وصفات المنزل وربطها بوجبات التغذية، تُستخدم طبقة التكيف المشتركة `src/db/recipeAdapter.ts` التي تستعلم مباشرة من جدول Dexie `db.recipes`، ويتم التحقق من هذه الحدود آلياً عبر `npm run check:boundaries`.
+- **استقلالية الكميات والتعامل اللبق مع الحذف**: يحتفظ بند الوجبة بكمية المستخدم المخصصة `customQuantity` كحقل مستقل عن حصص الوصفة `servings`، ويحتفظ بلقطة من العنوان `recipeTitleSnapshot`. في حال حذف الوصفة الأصلية من المنزل، لا تتعطل صفحة التغذية وتظهر تنبيهاً لبقاً بفك الربط أو الاستبدال.
 
 ## المهام المشتركة بين المساحات
 

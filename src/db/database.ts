@@ -14,14 +14,14 @@ import {
   HomeProject,
   GoalPlan,
   PlanMilestone,
-  WorkoutScheduleEntry 
+  WorkoutScheduleEntry,
+  NutritionPlan
 } from '../types';
 import { AzkarLog } from '../features/worship/types';
 import { DayPlan } from '../types/tasks';
 import { 
   INITIAL_EXERCISES, 
   INITIAL_ROUTINES, 
-  INITIAL_WEEKLY_SCHEDULE, 
   DEFAULT_USER_SETTINGS, 
   ALL_PLAN_ROUTINES 
 } from './seedData';
@@ -41,7 +41,8 @@ export interface PendingSyncItem {
     | 'workout_schedules'
     | 'day_plans'
     | 'recipes'
-    | 'inventory_items';
+    | 'inventory_items'
+    | 'nutrition_plans';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
@@ -96,6 +97,7 @@ export class RoutineDatabase extends Dexie {
   syncConflicts!: Table<SyncConflict, string>;
   recipes!: Table<Recipe, string>;
   inventoryItems!: Table<InventoryItem, string>;
+  nutritionPlans!: Table<NutritionPlan, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -155,7 +157,7 @@ export class RoutineDatabase extends Dexie {
       if (!owner) return;
       const userId = owner[1];
       for (const entity of SYNC_ENTITIES) {
-        if (['recipes', 'inventoryItems'].includes(entity.local)) continue; // Added after v8.
+        if (['recipes', 'inventoryItems', 'nutritionPlans'].includes(entity.local)) continue; // Added after v8.
         for (const row of await transaction.table(entity.local).toArray()) {
           if (entity.include && !entity.include(row)) continue;
           const payload = entity.toCloud(userId, row);
@@ -167,6 +169,7 @@ export class RoutineDatabase extends Dexie {
     });
     this.version(9).stores({ recipes: 'id, title, updatedAt, *mealTypes' });
     this.version(10).stores({ inventoryItems: 'id, name, category, location, expiresOn, updatedAt' });
+    this.version(11).stores({ nutritionPlans: 'id, name, isActive, updatedAt' });
   }
 }
 
@@ -188,13 +191,10 @@ export async function initializeDatabase(forceRefresh: boolean = false): Promise
       for (const routine of [...INITIAL_ROUTINES, ...ALL_PLAN_ROUTINES]) {
         if (!existingRoutines.has(routine.id)) await db.routines.put(routine);
       }
-      const existingDays = new Set(await db.weeklySchedule.toCollection().primaryKeys());
-      for (const day of INITIAL_WEEKLY_SCHEDULE) {
-        const deleted = CURRENT_WORKSPACE !== 'guest' && (await db.syncBaselines.get(entityKey('weekly_schedule', CURRENT_WORKSPACE.slice(5) + '_day_' + day.dayOfWeek)))?.deleted;
-        if (!existingDays.has(day.dayOfWeek) && !deleted) await db.weeklySchedule.put(day);
-      }
       if (!await db.settings.get('current_settings')) await db.settings.put(DEFAULT_USER_SETTINGS);
     });
+    const { migrateLegacyHealthData } = await import('./healthPlanService');
+    await migrateLegacyHealthData(db);
   } catch (error) {
     console.error('Failed to initialize database:', error);
     throw error;

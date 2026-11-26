@@ -35,10 +35,12 @@ try {
   const versioned = await server.ssrLoadModule('/src/db/versionedSync.test.ts');
   const recipes = await server.ssrLoadModule('/src/features/home/recipes/recipeModel.test.ts');
   const inventory = await server.ssrLoadModule('/src/features/home/inventory/inventory.test.ts');
+  const healthRedesign = await server.ssrLoadModule('/src/features/health/healthRedesign.test.ts');
   const extraResults = [...workResults, ...await reliability.runReliabilityTests(), ...await decisions.runTodayDecisionTests(), ...await spaces.runSpaceTaskTests(), ...await syncSafety.runSyncSafetyTests(), ...await cloudMappers.runCloudMapperTests(), ...await workspaceIsolation.runWorkspaceIsolationTests(), ...await versioned.runVersionedSyncTests()];
   extraResults.push(...await recipes.runRecipeTests());
   extraResults.push(...await inventory.runInventoryTests());
-  for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
+  extraResults.push(...await healthRedesign.runHealthRedesignTests());
+  for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}${result.error ? ' -> ' + result.error : ''}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);
 } finally {

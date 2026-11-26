@@ -3,6 +3,8 @@ import { db } from './database';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
 import { validateRecipeRecord } from '../features/home/recipes/recipeModel';
 import { validateInventoryRecord } from '../features/home/inventory/inventoryModel';
+import { validateNutritionPlanRecord } from '../features/health/nutrition/nutritionModel';
+import { migrateLegacyHealthData } from './healthPlanService';
 
 // Authentication tokens and the device/account-specific sync queue are never portable data.
 export const BACKUP_TABLES = {
@@ -10,9 +12,10 @@ export const BACKUP_TABLES = {
   settings: 'settings', azkarLogs: 'azkarLogs', tasks: 'tasks', projects: 'projects',
   plans: 'plans', planMilestones: 'planMilestones', workoutSchedules: 'workoutSchedules',
   dayPlans: 'dayPlans', recipes: 'recipes', inventoryItems: 'inventoryItems',
+  nutritionPlans: 'nutritionPlans',
 } as const;
 
-export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme))$/.test(key);
+export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme)|health_migrated_weekly_schedule_v1)$/.test(key);
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export async function exportCompleteBackup(): Promise<string> {
@@ -30,6 +33,7 @@ export async function exportCompleteBackup(): Promise<string> {
 function validateRecord(key: string, record: unknown): asserts record is Record<string, unknown> {
   if (key === 'inventoryItems') validateInventoryRecord(record);
   if (key === 'recipes') validateRecipeRecord(record);
+  if (key === 'nutritionPlans') validateNutritionPlanRecord(record);
   if (!isObject(record)) throw new Error(`Invalid ${key} record`);
   if (key === 'dayPlans') {
     if (typeof record.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.date) || !Number.isFinite(record.availableMinutes) || Number(record.availableMinutes) < 0 || Number(record.availableMinutes) > 1440 || !Array.isArray(record.essentialTaskIds) || record.essentialTaskIds.some(id => typeof id !== 'string') || typeof record.endTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(record.endTime)) throw new Error('Invalid day plan');
@@ -135,6 +139,7 @@ export async function importCompleteBackup(jsonData: string, conflictMode: Backu
         if (conflictMode === 'use-file' || workspaceStorage.getItem(key) === null) workspaceStorage.setItem(key, value);
       }
     });
+    await migrateLegacyHealthData(db);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('storage'));
     return { success: true, message: 'تم استرجاع النسخة الاحتياطية بنجاح!' };
   } catch (error: unknown) {

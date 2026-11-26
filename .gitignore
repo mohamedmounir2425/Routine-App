@@ -27,3 +27,7 @@ supabase/.temp/
 *.njsproj
 *.sln
 *.sw?
+
+
+routine app v1
+tmp/

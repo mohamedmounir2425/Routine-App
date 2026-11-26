@@ -1,233 +1,176 @@
-import { useState, useEffect, useRef } from 'react';
-import { Routine, Exercise } from '../../types';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Routine, Exercise, SessionExerciseItem } from '../../types';
 import { sounds } from '../../utils/audio';
+import { useExerciseSetTracker } from './useExerciseSetTracker';
+import { saveActiveSessionState, ActiveWorkoutSessionState } from './workoutSessionStorage';
 
 export type PlayerPhase = 'exercise' | 'rest' | 'completed';
-
 interface UsePlayerLogicProps {
   routine: Routine;
   exercises: Exercise[];
+  sessionId?: string;
+  sessionName?: string;
+  sessionItems?: SessionExerciseItem[];
+  occurrenceId?: string;
+  scheduleId?: string;
+  enrollmentId?: string;
+  isAdHoc?: boolean;
+  initialSessionState?: ActiveWorkoutSessionState | null;
   defaultRestSeconds?: number;
   soundEnabled?: boolean;
   voiceCoachEnabled?: boolean;
   workoutVideoAutoplay?: boolean;
+  prepSeconds?: number;
 }
 
-import { useExerciseSetTracker } from './useExerciseSetTracker';
-
 export function usePlayerLogic({
-  routine,
-  exercises,
-  defaultRestSeconds = 15,
-  soundEnabled = true,
-  voiceCoachEnabled = true,
-  workoutVideoAutoplay = true,
+  routine, exercises, sessionId, sessionName, sessionItems, occurrenceId, scheduleId,
+  enrollmentId, isAdHoc, initialSessionState, defaultRestSeconds = 15,
+  soundEnabled = true, voiceCoachEnabled = true, workoutVideoAutoplay = true, prepSeconds = 3,
 }: UsePlayerLogicProps) {
-  const [sessionExercises, setSessionExercises] = useState<Exercise[]>(exercises);
-  const [currentIndex, setCurrentIndex] = useState<number>(0);
-  const [phase, setPhase] = useState<PlayerPhase>('exercise');
-  const [timeLeft, setTimeLeft] = useState<number>(exercises[0]?.durationSeconds || 60);
-  const [restTimeLeft, setRestTimeLeft] = useState<number>(defaultRestSeconds);
-  const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [isMuted, setIsMuted] = useState<boolean>(!soundEnabled);
-  const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
-  const [showSwapModal, setShowSwapModal] = useState<boolean>(false);
-  const [totalElapsedTime, setTotalElapsedTime] = useState<number>(0);
-
-  const currentExercise: Exercise | undefined = sessionExercises[currentIndex];
-  const nextExercise: Exercise | undefined = sessionExercises[currentIndex + 1];
-
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [runId] = useState(() => initialSessionState?.runId || crypto.randomUUID());
+  const initialIndex = Math.max(0, Math.min(initialSessionState?.currentIndex ?? 0, exercises.length - 1));
+  const [sessionExercises, setSessionExercises] = useState<Exercise[]>(() => initialSessionState?.exercises || exercises);
+  const [activeItems, setActiveItems] = useState<SessionExerciseItem[]>(() => initialSessionState?.sessionItems || sessionItems || routine.sessions?.[0]?.items || []);
+  const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const [phase, setPhase] = useState<PlayerPhase>(initialSessionState?.phase || 'exercise');
+  const [timeLeft, setTimeLeft] = useState(initialSessionState?.timeLeft ?? (sessionItems?.[initialIndex]?.durationSeconds || exercises[initialIndex]?.durationSeconds || 60));
+  const [restTimeLeft, setRestTimeLeft] = useState(initialSessionState?.restTimeLeft ?? defaultRestSeconds);
+  const [isPaused, setIsPaused] = useState(Boolean(initialSessionState));
+  const [isMuted, setIsMuted] = useState(!soundEnabled);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showSwapModal, setShowSwapModal] = useState(false);
+  const [totalElapsedTime, setTotalElapsedTime] = useState(initialSessionState?.totalElapsedTime ?? 0);
+  const [completedIndices, setCompletedIndices] = useState<number[]>(() => (initialSessionState?.completedIndices || []).filter(index => index < exercises.length));
+  const [sessionPersistError, setSessionPersistError] = useState(false);
+  const currentExercise = sessionExercises[currentIndex];
+  const nextExercise = sessionExercises[currentIndex + 1];
+  const currentSessionItem = activeItems[currentIndex];
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const transitionedItemRef = useRef<string | null>(initialSessionState?.phase === 'rest' ? `${initialIndex}:${currentExercise?.id}` : null);
+  const playbackPaused = isPaused || showExitConfirm || showSwapModal;
+  const itemKey = `${currentIndex}:${currentExercise?.id}`;
+  const initializedKey = useRef(itemKey);
 
-  const handleExerciseFinish = () => {
-    if (currentIndex < sessionExercises.length - 1) {
-      setPhase('rest');
-      const restSec = currentExercise?.restAfterSeconds || defaultRestSeconds;
-      setRestTimeLeft(restSec);
+  const startNextExercise = useCallback(() => {
+    if (currentIndex < sessionExercises.length - 1) setCurrentIndex(currentIndex + 1);
+    else setPhase('completed');
+  }, [currentIndex, sessionExercises.length]);
 
-      if (!isMuted) {
-        sounds.playRestChime();
-        if (voiceCoachEnabled && nextExercise) {
-          sounds.speak(`استراحة. التمرين التالي: ${nextExercise.arabicName || nextExercise.name}`);
-        }
-      }
-    } else {
-      setPhase('completed');
+  const handleExerciseFinish = useCallback(() => {
+    const key = `${currentIndex}:${currentExercise?.id}`;
+    if (transitionedItemRef.current === key) return;
+    transitionedItemRef.current = key;
+    setCompletedIndices(prev => prev.includes(currentIndex) ? prev : [...prev, currentIndex]);
+    if (currentIndex >= sessionExercises.length - 1) { setPhase('completed'); return; }
+    const restSec = currentSessionItem?.restSeconds ?? currentExercise?.restAfterSeconds ?? defaultRestSeconds;
+    if (restSec <= 0) { startNextExercise(); return; }
+    setPhase('rest');
+    setRestTimeLeft(restSec);
+    if (!isMuted) {
+      sounds.playRestChime();
+      if (voiceCoachEnabled && nextExercise) sounds.speak(`استراحة. التمرين التالي: ${nextExercise.arabicName || nextExercise.name}`);
     }
-  };
+  }, [currentIndex, currentExercise?.id, currentExercise?.restAfterSeconds, sessionExercises.length,
+    currentSessionItem?.restSeconds, defaultRestSeconds, isMuted, voiceCoachEnabled, nextExercise, startNextExercise]);
 
   const setTracker = useExerciseSetTracker({
-    currentExercise,
-    routine,
-    isMuted,
-    voiceCoachEnabled,
-    onExerciseComplete: handleExerciseFinish,
+    currentExercise, currentIndex, sessionItem: currentSessionItem, routine, isMuted,
+    isPaused: playbackPaused, isActive: phase === 'exercise', voiceCoachEnabled,
+    initialState: initialSessionState?.tracker, prepSeconds, onExerciseComplete: handleExerciseFinish,
   });
 
-  // Sync YouTube player play/pause state
+  useEffect(() => {
+    if (initializedKey.current === itemKey) return;
+    initializedKey.current = itemKey;
+    setTimeLeft(currentSessionItem?.durationSeconds || currentExercise?.durationSeconds || 60);
+    setPhase('exercise');
+    transitionedItemRef.current = null;
+  }, [itemKey, currentSessionItem?.durationSeconds, currentExercise?.durationSeconds]);
+
   useEffect(() => {
     if (!iframeRef.current?.contentWindow) return;
-    try {
-      if (isPaused) {
-        iframeRef.current.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: '' }), '*');
-      } else if (phase === 'exercise' && workoutVideoAutoplay) {
-        iframeRef.current.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: '' }), '*');
-      }
-    } catch {
-      // Ignore cross-origin issues
-    }
-  }, [isPaused, phase, workoutVideoAutoplay]);
+    const func = playbackPaused || phase !== 'exercise' ? 'pauseVideo' : workoutVideoAutoplay ? 'playVideo' : 'pauseVideo';
+    iframeRef.current.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: '' }), new URL(iframeRef.current.src).origin);
+  }, [playbackPaused, phase, workoutVideoAutoplay]);
 
-  // Exercise initialization & voice cues
   useEffect(() => {
-    if (currentExercise) {
-      setTimeLeft(currentExercise.durationSeconds || 60);
-      setPhase('exercise');
-      setIsPaused(false);
+    if (phase === 'completed' || playbackPaused) return;
+    const timer = setInterval(() => setTotalElapsedTime(value => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [phase, playbackPaused]);
 
-      if (!isMuted && setTracker.exerciseMode === 'continuous') {
-        if (voiceCoachEnabled) {
-          sounds.speak(`ابدأ: ${currentExercise.arabicName || currentExercise.name}`);
-        }
-      }
-    }
-  }, [currentIndex, sessionExercises]);
-
-  // Countdown timer interval
   useEffect(() => {
-    if (phase === 'completed' || isPaused) {
-      if (timerRef.current) clearInterval(timerRef.current);
+    if (phase === 'completed' || playbackPaused) return;
+    if (phase === 'exercise' && (setTracker.exerciseMode !== 'continuous' || setTracker.readyCountdown !== null)) return;
+    const remaining = phase === 'rest' ? restTimeLeft : timeLeft;
+    if (remaining <= 0) {
+      if (phase === 'rest') startNextExercise(); else handleExerciseFinish();
       return;
     }
-
-    timerRef.current = setInterval(() => {
-      setTotalElapsedTime(t => t + 1);
-
-      if (phase === 'exercise') {
-        // Only run continuous timer if exercise is continuous and ready countdown finished
-        if (setTracker.exerciseMode === 'continuous' && setTracker.readyCountdown === null) {
-          setTimeLeft(prev => {
-            if (!isMuted) {
-              if (prev === 11 && voiceCoachEnabled) {
-                sounds.speak('متبقي عشر ثوانٍ');
-              } else if (prev <= 4 && prev > 1) {
-                sounds.playCountdownTick();
-              }
-            }
-
-            if (prev <= 1) {
-              handleExerciseFinish();
-              return 0;
-            }
-            return prev - 1;
-          });
-        }
-      } else if (phase === 'rest') {
-        setRestTimeLeft(prev => {
-          if (!isMuted && prev <= 4 && prev > 1) {
-            sounds.playCountdownTick();
-          }
-
-          if (prev <= 1) {
-            startNextExercise();
-            return 0;
-          }
-          return prev - 1;
-        });
+    const timer = setTimeout(() => {
+      if (!isMuted) {
+        if (phase === 'exercise' && remaining === 11 && voiceCoachEnabled) sounds.speak('متبقي عشر ثوانٍ');
+        else if (remaining <= 3) sounds.playCountdownTick();
       }
+      if (phase === 'rest') setRestTimeLeft(remaining - 1); else setTimeLeft(remaining - 1);
     }, 1000);
+    return () => clearTimeout(timer);
+  }, [phase, playbackPaused, timeLeft, restTimeLeft, setTracker.exerciseMode, setTracker.readyCountdown,
+    isMuted, voiceCoachEnabled, startNextExercise, handleExerciseFinish]);
 
+  const { currentSet, currentSide, setTimeLeft: groupTimeLeft, setTimerRunning, readyCountdown, setRestTimeLeft: groupRestTimeLeft } = setTracker;
+  useEffect(() => {
+    const success = saveActiveSessionState({
+      runId, routineId: routine.id, routineName: routine.name, routineSnapshot: routine,
+      exercises: sessionExercises, sessionItems: activeItems, sessionId, sessionName,
+      occurrenceId, scheduleId, enrollmentId, isAdHoc, currentIndex, phase, timeLeft,
+      restTimeLeft, totalElapsedTime, completedIndices,
+      tracker: { currentSet, currentSide, setTimeLeft: groupTimeLeft, setTimerRunning, readyCountdown, setRestTimeLeft: groupRestTimeLeft },
+    });
+    setSessionPersistError(!success);
+  }, [runId, routine, sessionExercises, activeItems, sessionId, sessionName, occurrenceId, scheduleId,
+    enrollmentId, isAdHoc, currentIndex, phase, timeLeft, restTimeLeft, totalElapsedTime,
+    completedIndices, currentSet, currentSide, groupTimeLeft, setTimerRunning, readyCountdown, groupRestTimeLeft]);
+
+  useEffect(() => {
+    const pauseOnHidden = () => { if (document.visibilityState === 'hidden') setIsPaused(true); };
+    const pauseOnPageHide = () => setIsPaused(true);
+    document.addEventListener('visibilitychange', pauseOnHidden);
+    window.addEventListener('pagehide', pauseOnPageHide);
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      document.removeEventListener('visibilitychange', pauseOnHidden);
+      window.removeEventListener('pagehide', pauseOnPageHide);
     };
-  }, [phase, isPaused, isMuted, voiceCoachEnabled, currentIndex, setTracker.exerciseMode, setTracker.readyCountdown]);
-
-
-
-  const startNextExercise = () => {
-    if (currentIndex < sessionExercises.length - 1) {
-      setCurrentIndex(prev => prev + 1);
-    } else {
-      setPhase('completed');
-    }
-  };
+  }, []);
 
   const handleSwapExercise = (newEx: Exercise) => {
-    const updated = [...sessionExercises];
-    updated[currentIndex] = newEx;
-    setSessionExercises(updated);
-    setTimeLeft(newEx.durationSeconds || 60);
+    setSessionExercises(list => list.map((ex, index) => index === currentIndex ? newEx : ex));
+    setActiveItems(list => list.map((item, index) => index === currentIndex
+      ? { ...item, exerciseId: newEx.id, itemId: `${item.itemId}:swap:${newEx.id}` } : item));
+    setCompletedIndices(list => list.filter(index => index !== currentIndex));
     setShowSwapModal(false);
-    if (!isMuted) {
-      sounds.playGoChime();
-      if (voiceCoachEnabled) {
-        sounds.speak(`تم استبدال التمرين بـ: ${newEx.arabicName || newEx.name}`);
-      }
-    }
+    setIsPaused(true);
   };
-
-  const handlePrev = () => {
-    if (currentIndex > 0) {
-      setCurrentIndex(prev => prev - 1);
-    }
-  };
-
+  const handlePrev = () => { if (currentIndex > 0) setCurrentIndex(value => value - 1); };
   const handleSkip = () => {
-    handleExerciseFinish();
+    if (currentIndex < sessionExercises.length - 1) setCurrentIndex(value => value + 1);
+    else setPhase('completed');
   };
-
-  const handleSkipRest = () => {
-    startNextExercise();
-  };
-
-  const handleAddRestSeconds = (sec: number) => {
-    setRestTimeLeft(prev => prev + sec);
-  };
-
-  /** Add seconds to the current exercise timer (continuous mode only).
-   *  Safe to call at any time — ignored during rest, timed_sets, or pure_reps. */
+  const handleFinishEarlyPartial = () => { setShowExitConfirm(false); setPhase('completed'); };
   const handleAddExerciseSeconds = (sec: number) => {
-    if (phase !== 'exercise' || setTracker.exerciseMode !== 'continuous') return;
-    setTimeLeft(prev => prev + sec);
+    if (phase === 'exercise' && setTracker.exerciseMode === 'continuous') setTimeLeft(value => Math.max(0, value + sec));
   };
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const progressPercent = sessionExercises.length > 0
-    ? ((currentIndex + (phase === 'rest' ? 1 : 0)) / sessionExercises.length) * 100
-    : 0;
+  const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
+  const progressPercent = sessionExercises.length ? completedIndices.length / sessionExercises.length * 100 : 0;
 
   return {
-    sessionExercises,
-    currentIndex,
-    phase,
-    timeLeft,
-    restTimeLeft,
-    isPaused,
-    setIsPaused,
-    isMuted,
-    setIsMuted,
-    showExitConfirm,
-    setShowExitConfirm,
-    showSwapModal,
-    setShowSwapModal,
-    totalElapsedTime,
-    currentExercise,
-    nextExercise,
-    progressPercent,
-    iframeRef,
-    handlePrev,
-    handleSkip,
-    handleSkipRest,
-    handleAddRestSeconds,
-    handleAddExerciseSeconds,
-    handleSwapExercise,
-    formatTime,
-    setTracker,
+    runId, sessionExercises, activeItems, currentSessionItem, currentIndex, phase, timeLeft, restTimeLeft,
+    isPaused: playbackPaused, setIsPaused, isMuted, setIsMuted, showExitConfirm, setShowExitConfirm,
+    showSwapModal, setShowSwapModal, totalElapsedTime, currentExercise, nextExercise, progressPercent,
+    iframeRef, handlePrev, handleSkip, handleSkipRest: startNextExercise,
+    handleAddRestSeconds: (seconds: number) => setRestTimeLeft(value => Math.max(0, value + seconds)),
+    handleAddExerciseSeconds, handleSwapExercise, handleFinishEarlyPartial,
+    completedExercisesCount: completedIndices.length, completedIndices, formatTime, setTracker, sessionPersistError,
   };
 }

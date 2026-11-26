@@ -10,7 +10,8 @@ import {
   TodayItemStatus,
   TodayItemTimeTag,
   TodayItemType,
-  ActivePlanSummary
+  ActivePlanSummary,
+  ActiveNutritionSummary
 } from './todayTypes';
 import { 
   LifeSpaceId, 
@@ -18,11 +19,11 @@ import {
   DEFAULT_TODAY_PREFERENCES,
   TaskPriority
 } from '../../types';
-import { getLocalDateString, getTodayDayOfWeek, isPastDate, parseLocalDate } from '../../utils/dateUtils';
+import { getLocalDateString, isPastDate, parseLocalDate } from '../../utils/dateUtils';
 import { calculatePlanProgress, getPlanMilestones } from '../../db/goalPlanQueries';
 import { getActiveProjects } from '../../db/projectQueries';
-import { getSchedulesForDay } from '../../db/workoutScheduleQueries';
-import { getTodayPlanStatus } from '../../db/planQueries';
+import { getDayHealthScheduleStatus } from '../../db/healthPlanService';
+import { getActiveNutritionPlan } from '../health/nutrition/nutritionRepository';
 import { 
   calculatePrayerTimes, 
   getSavedLocation, 
@@ -378,38 +379,28 @@ export async function aggregateTodayFeed(
   // ==========================================
   // 2. HEALTH SPACE AGGREGATION
   // ==========================================
+  let activeNutritionSummary: ActiveNutritionSummary | null = null;
   if (prefs.showHealth) {
-    const targetDate = options?.customDateStr ? parseLocalDate(options.customDateStr) : new Date();
-    const targetDayOfWeek = getTodayDayOfWeek(targetDate);
-
-    // Check workout completion logs
-    const allWorkoutLogs = await db.workoutLogs.toArray();
-    const todayLogs = allWorkoutLogs.filter((l) => {
-      if (!l.completedAt) return false;
-      const logDate = getLocalDateString(new Date(l.completedAt));
-      return logDate === targetDateStr;
-    });
-
     const now = new Date();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
-    // 1. Check modern multi-workout scheduler entries first
-    const customSchedules = await getSchedulesForDay(targetDayOfWeek);
-    const totalCustomConfigured = await db.workoutSchedules.count();
+    const dayHealth = await getDayHealthScheduleStatus(targetDateStr);
+    for (const occ of dayHealth.occurrences) {
+      // Postponed-away or skipped occurrences are not due items for today
+      if (occ.status === 'postponed' || occ.status === 'skipped') continue;
 
-    if (customSchedules.length > 0) {
-      for (const entry of customSchedules) {
-        const routine = await db.routines.get(entry.routineId);
-        const isDone = todayLogs.some((l) => l.routineId === entry.routineId);
+      const routine = await db.routines.get(occ.routineId);
+      const isDone = occ.status === 'completed' || occ.status === 'partial';
+      const hasScheduledTime = Boolean(occ.scheduledTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(occ.scheduledTime));
+      const scheduledTime = hasScheduledTime ? occ.scheduledTime : undefined;
 
-        const scheduledTime = entry.scheduledTime || '18:00';
+      let timeTag: TodayItemTimeTag = hasScheduledTime ? 'scheduled' : 'flexible';
+      if (isDone) {
+        timeTag = 'completed';
+      } else if (hasScheduledTime && scheduledTime) {
         const [hours, mins] = scheduledTime.split(':').map(Number);
         const scheduledMinutes = (hours || 0) * 60 + (mins || 0);
-
-        let timeTag: TodayItemTimeTag = 'scheduled';
-        if (isDone) {
-          timeTag = 'completed';
-        } else if (isTargetToday) {
+        if (isTargetToday) {
           if (nowMinutes >= scheduledMinutes - 15 && nowMinutes <= scheduledMinutes + 60) {
             timeTag = 'now';
           } else if (nowMinutes > scheduledMinutes + 60) {
@@ -420,73 +411,62 @@ export async function aggregateTodayFeed(
         } else if (isPastDate(targetDateStr)) {
           timeTag = 'overdue';
         }
-
-        const status = deriveItemStatus(isDone, timeTag);
-        const sortKey = computeTodaySortKey(timeTag, isDone, 'high', 'workout', scheduledTime);
-
-        rawItems.push({
-          id: `workout_ws_${entry.id}_${targetDateStr}`,
-          sourceId: entry.routineId,
-          type: 'workout',
-          space: 'health',
-          title: entry.sessionLabel || routine?.name || 'تمرين اليوم لصحة الظهر',
-          subtitle: `${routine?.totalEstimatedMinutes || entry.durationMinutes || 15} دقيقة · ${routine?.exerciseIds?.length || 5} تمارين`,
-          scheduledTime,
-          estimatedMinutes: routine?.totalEstimatedMinutes || entry.durationMinutes || 15,
-          priority: 'high',
-          timeTag,
-          status,
-          isCompleted: isDone,
-          actionType: 'start_workout',
-          actionPayload: { routineId: entry.routineId, routine },
-          sortKey,
-        });
+      } else if (isPastDate(targetDateStr)) {
+        timeTag = 'overdue';
       }
-    } else if (totalCustomConfigured === 0) {
-      // 2. Fallback to existing 4-week weeklySchedule plan when no custom schedules exist
-      const planStatus = await getTodayPlanStatus();
 
-      if (planStatus.isWorkoutDay && planStatus.routine) {
-        const isDone = todayLogs.some((l) => l.routineId === planStatus.routine?.id);
-        const scheduledTime = '18:00'; // Default optimal spine decompression time
-        const scheduledMinutes = 18 * 60;
+      const status = deriveItemStatus(isDone, timeTag);
+      const sortKey = computeTodaySortKey(timeTag, isDone, 'high', 'workout', scheduledTime);
+      const session = routine?.sessions?.find((s) => s.id === occ.sessionId) || routine?.sessions?.[0];
+      const exercisesCount = session?.items?.length || routine?.exerciseIds?.length || 0;
 
-        let timeTag: TodayItemTimeTag = 'scheduled';
-        if (isDone) {
-          timeTag = 'completed';
-        } else if (isTargetToday) {
-          if (nowMinutes >= scheduledMinutes - 15 && nowMinutes <= scheduledMinutes + 60) {
-            timeTag = 'now';
-          } else if (nowMinutes > scheduledMinutes + 60) {
-            timeTag = 'overdue';
-          } else {
-            timeTag = 'scheduled';
-          }
-        } else if (isPastDate(targetDateStr)) {
-          timeTag = 'overdue';
-        }
+      rawItems.push({
+        id: `workout_occ_${occ.occurrenceId}_${targetDateStr}`,
+        sourceId: occ.routineId,
+        type: 'workout',
+        space: 'health',
+        title: occ.sessionLabel || occ.sessionName || occ.routineName || 'جلسة تمرين',
+        subtitle: `${occ.durationMinutes || 15} دقيقة${exercisesCount ? ` · ${exercisesCount} تمارين` : ''}${occ.isPostponedTarget ? ' · مؤجلة لهذا اليوم' : ''}`,
+        scheduledTime,
+        estimatedMinutes: occ.durationMinutes || 15,
+        priority: 'high',
+        timeTag,
+        status,
+        isCompleted: isDone,
+        actionType: 'start_workout',
+        actionPayload: {
+          routineId: occ.routineId,
+          routine,
+          occurrenceId: occ.occurrenceId,
+          scheduleId: occ.scheduleId,
+          sessionId: occ.sessionId,
+          enrollmentId: occ.enrollmentId,
+        },
+        sortKey,
+      });
+    }
 
-        const status = deriveItemStatus(isDone, timeTag);
-        const sortKey = computeTodaySortKey(timeTag, isDone, 'high', 'workout', scheduledTime);
+    // Active Nutrition Plan summary (at most ONE card, never one task per meal)
+    const activeNutrition = await getActiveNutritionPlan();
+    if (activeNutrition) {
+      const todayLog = (activeNutrition.dailyLogs || []).find((l) => l.date === targetDateStr);
+      const mealsCount = (activeNutrition.meals || []).filter((s) => s.items && s.items.length > 0).length;
+      const planTitle = activeNutrition.name || (activeNutrition as unknown as Record<string, string>).title || 'النظام الغذائي';
+      const summaryText =
+        activeNutrition.displayMode === 'meals'
+          ? `${mealsCount} ${mealsCount === 1 ? 'وجبة محددة' : 'وجبات محددة'}`
+          : (activeNutrition.writtenContent || 'نظام غذائي مكتوب').slice(0, 60);
 
-        rawItems.push({
-          id: `workout_plan_${planStatus.routine.id}_${targetDateStr}`,
-          sourceId: planStatus.routine.id,
-          type: 'workout',
-          space: 'health',
-          title: `تمرين اليوم: ${planStatus.sessionTitle || planStatus.routine.name}`,
-          subtitle: `الأسبوع ${planStatus.weekNumber} · جلسة ${planStatus.sessionCode || 'A'} · ${planStatus.estimatedMinutes} دقيقة`,
-          scheduledTime,
-          estimatedMinutes: planStatus.estimatedMinutes,
-          priority: 'high',
-          timeTag,
-          status,
-          isCompleted: isDone,
-          actionType: 'start_workout',
-          actionPayload: { routineId: planStatus.routine.id, routine: planStatus.routine },
-          sortKey,
-        });
-      }
+      activeNutritionSummary = {
+        planId: activeNutrition.id,
+        name: planTitle,
+        planTitle,
+        summaryText,
+        displayMode: activeNutrition.displayMode,
+        trackingEnabled: activeNutrition.trackingEnabled,
+        todayStatus: todayLog ? todayLog.status : 'unrecorded',
+        mealsCount,
+      };
     }
   }
 
@@ -880,5 +860,6 @@ export async function aggregateTodayFeed(
     completionRate,
     spaceBreakdown,
     activePlansSummary,
+    activeNutritionSummary,
   };
 }

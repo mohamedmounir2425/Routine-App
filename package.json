@@ -8,7 +8,9 @@
     "tunnel": ".\\cloudflared.exe tunnel --url http://localhost:5173",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
     "test": "node scripts/run-tests.mjs",
+    "test:health-ui": "node scripts/health-ui-check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

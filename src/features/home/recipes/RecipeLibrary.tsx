@@ -94,6 +94,7 @@ export function RecipeLibrary() {
   const [filters, setFilters] = useState<RecipeFilters>(() => ({ ...defaultRecipeFilters, meal: MEAL_TYPES.find(type => type.id === params.get('meal'))?.id ?? 'all' }));
   const [searchMode, setSearchMode] = useState<'title' | 'ingredients'>('title');
   const [selection, setSelection] = useState<Recipe | 'new' | null>(null);
+  const [returnToPath, setReturnToPath] = useState<string | null>(() => params.get('returnTo'));
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const search = useRef<import('antd').InputRef>(null);
@@ -152,9 +153,11 @@ export function RecipeLibrary() {
   useEffect(() => {
     if (loading) return;
     const requested = params.get('recipe');
+    const ret = params.get('returnTo');
+    if (ret) setReturnToPath(ret);
     if (params.get('new') === '1') setSelection('new');
     else if (requested) { const found = recipes.find(recipe => recipe.id === requested); if (found) setSelection(found); else setMessage('هذه الوصفة لم تعد موجودة.'); }
-    if (requested || params.has('new')) { const next = new URLSearchParams(params); next.delete('recipe'); next.delete('new'); setParams(next, { replace: true }); }
+    if (requested || params.has('new') || params.has('returnTo')) { const next = new URLSearchParams(params); next.delete('recipe'); next.delete('new'); next.delete('returnTo'); setParams(next, { replace: true }); }
   }, [loading, params, recipes, setParams]);
 
   return (
@@ -183,6 +186,15 @@ export function RecipeLibrary() {
         </div>
 
         <div className="kitchen-header-left">
+          {returnToPath && (
+            <button
+              type="button"
+              className="kitchen-action-btn secondary"
+              onClick={() => navigate(returnToPath)}
+            >
+              <span>العودة إلى التغذية</span>
+            </button>
+          )}
           {visible.length > 0 && (
             <button
               type="button"

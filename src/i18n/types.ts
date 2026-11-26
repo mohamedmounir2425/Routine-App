@@ -29,6 +29,8 @@ export interface TranslationDictionary {
 
   // Space Context Nav Keys
   spaceNavOverview: string;
+  spaceNavHealthToday: string;
+  spaceNavNutrition: string;
   spaceNavAzkar: string;
   spaceNavTasbeeh: string;
   spaceNavPrayers: string;

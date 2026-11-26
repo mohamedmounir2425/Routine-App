@@ -66,14 +66,70 @@ export interface PlanMilestone {
   completedAt?: string;
 }
 
+export interface OccurrenceOverride {
+  occurrenceId: string;
+  scheduleId: string;
+  originalDate: string; // YYYY-MM-DD
+  status: 'postponed' | 'skipped';
+  postponedToDate?: string; // YYYY-MM-DD
+  reason?: string;
+  enrollmentId?: string;
+  updatedAt: string;
+}
+
+export type WorkoutOccurrenceStatus =
+  | 'scheduled'
+  | 'due'
+  | 'completed'
+  | 'partial'
+  | 'postponed'
+  | 'skipped';
+
+export interface WorkoutOccurrence {
+  occurrenceId: string;
+  scheduleId: string;
+  date: string; // Effective date YYYY-MM-DD
+  originalDate: string; // Original scheduled date YYYY-MM-DD
+  isPostponedTarget?: boolean;
+  isDeferredIn?: boolean;
+  postponedToDate?: string;
+  skipReason?: string;
+  routineId: string;
+  routineName: string;
+  sessionId?: string;
+  sessionName?: string;
+  scheduledTime: string; // HH:mm or "" when unspecified
+  sessionLabel?: string;
+  durationMinutes: number;
+  enrollmentId?: string;
+  weekNumber?: number;
+  sessionCode?: string;
+  status: WorkoutOccurrenceStatus;
+  matchedLogId?: string;
+  conflictReview?: boolean;
+}
+
 export interface WorkoutScheduleEntry {
   id: string;
   dayOfWeek: number; // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
   routineId: string;
-  scheduledTime: string; // HH:mm
+  sessionId?: string;
+  sessionName?: string;
+  scheduledTime: string; // HH:mm or "" for optional time
   sessionLabel?: string; // e.g. "صباحي - فك التيبس", "مسائي - تقوية الجذع"
   durationMinutes: number;
   isEnabled: boolean;
+  isRestDay?: boolean;
+  restReason?: string;
+  startDate?: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  durationWeeks?: number;
+  enrollmentId?: string;
+  weekNumber?: number;
+  sessionCode?: string;
+  overrides?: OccurrenceOverride[];
+  conflictReview?: boolean;
+  migratedFromLegacy?: boolean;
 }
 
 export interface TodayPreferences {

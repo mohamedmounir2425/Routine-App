@@ -15,6 +15,7 @@ interface PlayerExerciseInfoProps {
   setTracker: ReturnType<typeof useExerciseSetTracker>;
   isPaused?: boolean;
   onAddExerciseSeconds?: (sec: number) => void;
+  onOpenGuidance?: () => void;
 }
 
 export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
@@ -28,6 +29,7 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
   setTracker,
   isPaused = false,
   onAddExerciseSeconds,
+  onOpenGuidance,
 }) => {
   const presc = setTracker.presc || routine.prescriptions?.find(p => p.exerciseId === currentExercise.id);
   const [instructionsExpanded, setInstructionsExpanded] = useState(false);
@@ -53,7 +55,7 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
 
           {presc ? (
             <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold font-mono">
-              {presc.sets} مجموعات {presc.reps ? `× ${presc.reps} عدات` : ""} {presc.holdSeconds ? `(ثبات ${presc.holdSeconds}ث)` : ""} {presc.sides === "each" ? "• لكل جانب" : ""}
+              {presc.sets} مجموعات {presc.reps ? `× ${presc.reps} عدات` : ""} {presc.holdSeconds ? `(ثبات ${presc.holdSeconds}ث)` : ""} {presc.sides === "each" ? `• ${setTracker.currentSide === "right" ? "الجانب الأيمن" : "الجانب الأيسر"}` : ""}
             </span>
           ) : (
             <span className="px-2.5 py-1 rounded-xl liquid-glass-pill text-slate-300 text-xs font-semibold hidden xs:inline-block">
@@ -96,6 +98,7 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
               {!setTracker.setTimerRunning && setTracker.readyCountdown === null && (
                 <button
                   type="button"
+                  disabled={isPaused}
                   onClick={setTracker.handleStartSetHold}
                   className="px-3.5 py-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-black text-xs hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5 shadow-md shadow-emerald-500/20 liquid-button"
                 >
@@ -130,6 +133,7 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
               </span>
               <button
                 type="button"
+                disabled={isPaused}
                 onClick={setTracker.handleCompletePureRepSet}
                 className="mt-1 px-3 py-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 text-xs font-black hover:brightness-110 active:scale-95 transition-all shadow-md shadow-emerald-500/20 flex items-center justify-center gap-1 liquid-button"
               >
@@ -145,7 +149,7 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
               timeLeft={setTracker.setTimeLeft}
               totalTime={setTracker.targetHoldSeconds}
               readyCountdown={setTracker.readyCountdown}
-              isPaused={!setTracker.setTimerRunning && setTracker.readyCountdown === null}
+              isPaused={isPaused || (!setTracker.setTimerRunning && setTracker.readyCountdown === null)}
               label={setTracker.hasSides ? (setTracker.currentSide === "right" ? "أيمن" : "أيسر") : "ثبات"}
             />
           ) : (
@@ -174,32 +178,51 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
         </div>
       </div>
 
-      {/* Bottom Guidance Box — Expandable */}
+      {/* Bottom Guidance Box — Expandable or opens AntD Drawer */}
       <div className="flex flex-col rounded-2xl liquid-glass-pill overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setInstructionsExpanded(v => !v)}
-          className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-slate-300 hover:text-white transition-colors w-full text-right"
-          aria-expanded={instructionsExpanded}
-          aria-label={instructionsExpanded ? "إخفاء التعليمات" : "عرض التعليمات كاملة"}
-        >
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenGuidance) onOpenGuidance();
+              else setInstructionsExpanded(v => !v);
+            }}
+            className="flex items-center gap-2 text-xs text-slate-300 hover:text-white transition-colors flex-1 min-w-0 text-right"
+            aria-expanded={instructionsExpanded}
+            aria-label="عرض التعليمات وشرح الحركة"
+          >
             <span className="text-base text-emerald-400 shrink-0">💡</span>
             {!instructionsExpanded && (
               <p className="line-clamp-1 leading-relaxed text-[11px] sm:text-xs text-slate-300 truncate">
-                {tipText}
+                {tipText || 'شرح الحركة وخطوات الأداء الصحيح'}
               </p>
             )}
             {instructionsExpanded && (
               <span className="text-[11px] text-emerald-300 font-bold">إرشادات الأداء</span>
             )}
-          </div>
-          <span className="shrink-0 text-slate-400">
-            {instructionsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </span>
-        </button>
+          </button>
 
-        {instructionsExpanded && (
+          {onOpenGuidance ? (
+            <button
+              type="button"
+              onClick={onOpenGuidance}
+              className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-bold border border-emerald-500/30 transition-all shrink-0 active:scale-95 flex items-center gap-1"
+            >
+              <span>شرح الحركة</span>
+              <span className="text-xs">↗</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setInstructionsExpanded(v => !v)}
+              className="shrink-0 text-slate-400"
+            >
+              {instructionsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          )}
+        </div>
+
+        {instructionsExpanded && !onOpenGuidance && (
           <div className="px-2.5 pb-2.5 pt-0 space-y-1.5 animate-in slide-in-from-top-1 duration-150">
             {presc?.notes && (
               <p className="text-[11px] sm:text-xs leading-relaxed text-slate-300">

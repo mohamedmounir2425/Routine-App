@@ -1,0 +1,50 @@
+/* Scoped health tokens also cover Ant Design portals; other spaces keep their theme. */
+.health-app, .health-portal {
+  --health-bg: #101819;
+  --health-surface: #182224;
+  --health-soft: #202d2e;
+  --health-line: #2a393b;
+  --health-text: #edf5f3;
+  --health-muted: #9fb3b0;
+  --health-accent: #65d7b3;
+  color: var(--health-text);
+}
+html.light .health-app, html.light .health-portal {
+  --health-bg: #f4f7f5;
+  --health-surface: #ffffff;
+  --health-soft: #edf3ef;
+  --health-line: #dce6e0;
+  --health-text: #172c26;
+  --health-muted: #60746a;
+  --health-accent: #087e5b;
+}
+.health-app { background: var(--health-bg) !important; }
+.health-app > [aria-hidden="true"] { display: none; }
+.health-app :is(.liquid-glass-card,.liquid-glass,.glass-card) {
+  background: var(--health-surface); border: 1px solid var(--health-line); box-shadow: none; backdrop-filter: none;
+}
+.health-app :is(.liquid-glass-card,.liquid-glass,.glass-card)::before,
+.health-app :is(.liquid-glass-card,.liquid-glass,.glass-card)::after { display: none; }
+.health-app .liquid-glass-pill { background: var(--health-soft); box-shadow: none; border-color: var(--health-line); }
+.health-app main .font-black { font-weight: 700; }
+.health-app main :is(.shadow-lg,.shadow-xl,.shadow-2xl) { box-shadow: none; }
+.health-app main :is(button,input,select) { min-height: 40px; }
+.health-card { background: var(--health-surface); border: 1px solid var(--health-line); border-radius: 20px; }
+.health-muted { color: var(--health-muted); }
+.health-portal :is(.text-white,.text-slate-100,.text-slate-200) { color: var(--health-text); }
+.health-portal :is(.text-slate-300,.text-slate-400) { color: var(--health-muted); }
+.health-portal :is(.bg-slate-900,.bg-slate-900\/80,.bg-slate-950,.bg-slate-950\/80) { background: var(--health-surface); }
+.health-player { background: var(--health-bg); color: var(--health-text); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+.health-player .ant-btn { box-shadow: none; }
+.health-player .exercise-art { min-height: 100px; }
+.exercise-art { color: #334e45; }
+.health-art-panel { background: #f4f8f6; border-radius: 0 0 32px 32px; }
+.health-counter { font-variant-numeric: tabular-nums; font-family: 'Inter', 'Tajawal', sans-serif; letter-spacing: -.04em; }
+.health-drawer .ant-drawer-content { border-radius: 24px 24px 0 0; }
+@media (max-height: 650px) {
+  .health-player .health-art-panel { max-height: 32dvh; }
+  .health-player .health-counter { font-size: 3.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .exercise-art svg { animation: none; }
+}

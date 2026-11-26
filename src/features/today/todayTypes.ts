@@ -34,7 +34,8 @@ export type TodayActionType =
   | 'open_quran'
   | 'toggle_task'
   | 'complete_project_step'
-  | 'start_focus';
+  | 'start_focus'
+  | 'open_nutrition';
 
 /**
  * Normalized read-model item for Today Execution Center.
@@ -86,6 +87,17 @@ export interface ActivePlanSummary {
   todayActionCount: number;
 }
 
+export interface ActiveNutritionSummary {
+  planId: string;
+  name: string;
+  planTitle?: string;
+  summaryText?: string;
+  displayMode: 'written' | 'meals';
+  trackingEnabled: boolean;
+  todayStatus?: 'adhered' | 'partial' | 'not_adhered' | 'unrecorded';
+  mealsCount: number;
+}
+
 /**
  * The consolidated result returned by todayAggregator
  */
@@ -99,4 +111,5 @@ export interface TodayAggregationResult {
   completionRate: number; // 0 to 100
   spaceBreakdown: Record<LifeSpaceId, { total: number; completed: number }>;
   activePlansSummary: ActivePlanSummary[];
+  activeNutritionSummary?: ActiveNutritionSummary | null;
 }

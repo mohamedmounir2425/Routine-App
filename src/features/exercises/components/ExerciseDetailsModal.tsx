@@ -57,10 +57,10 @@ export const ExerciseDetailsModal: React.FC<ExerciseDetailsModalProps> = ({
             <button
               onClick={() => setModalViewMode('animation')}
               className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
-                modalViewMode === 'animation' ? 'bg-sky-500 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+                modalViewMode === 'animation' ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm' : 'text-slate-400 hover:text-white'
               }`}
             >
-              رسم توضيحي
+              حركة التمرين (GIF)
             </button>
           </div>
 
@@ -78,7 +78,7 @@ export const ExerciseDetailsModal: React.FC<ExerciseDetailsModalProps> = ({
         </div>
 
         {/* Visual presentation */}
-        <div className="w-full h-48 sm:h-56 bg-slate-950 border border-slate-800 rounded-2xl mb-4 overflow-hidden flex items-center justify-center">
+        <div className="w-full h-52 sm:h-64 bg-slate-950 border border-slate-800 rounded-2xl mb-4 overflow-hidden flex items-center justify-center">
           {modalViewMode === 'video' && exercise.videoUrl ? (
             <iframe
               src={buildWorkoutVideoUrl(exercise.videoUrl, { autoplay: false, mute: true, loop: true })}
@@ -88,7 +88,7 @@ export const ExerciseDetailsModal: React.FC<ExerciseDetailsModalProps> = ({
               allowFullScreen
             />
           ) : (
-            <ExerciseAnimation slug={exercise.animationSlug} category={exercise.category} />
+            <ExerciseAnimation exercise={exercise} slug={exercise.animationSlug || exercise.id} category={exercise.category} className="w-full h-full" />
           )}
         </div>
 

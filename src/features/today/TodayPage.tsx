@@ -19,13 +19,15 @@ import { TodayQuickAddModal } from './components/TodayQuickAddModal';
 import { TodayPreferencesModal } from './components/TodayPreferencesModal';
 import { TodayWorkoutModal } from './components/TodayWorkoutModal';
 import { SpaceManagementDialog } from '../spaces/components/SpaceManagementDialog';
-import { Routine, TodayPreferences, LifeSpaceId, LifeTask } from '../../types';
+import { Routine, TodayPreferences, LifeSpaceId, LifeTask, NutritionAdherenceStatus } from '../../types';
+import { upsertNutritionDailyLog } from '../health/nutrition/nutritionRepository';
+import { StartRoutineOptions } from '../planner/PlannerPage';
 import { LIFE_SPACES_CONFIG } from '../../config/spacesConfig';
 import { db } from '../../db/database';
 import { useTranslation } from '../../i18n';
 import './today.css';
 
-export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routine) => void }) {
+export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routine, options?: StartRoutineOptions) => void }) {
   const navigate = useNavigate();
   const { language, t } = useTranslation();
   const ar = language === 'ar';
@@ -107,8 +109,16 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   const handleExecuteAction = (item: TodayItem) => perform(async () => {
     switch (item.actionType) {
       case 'start_workout':
-        if (item.actionPayload?.routine && onStartRoutine) onStartRoutine(item.actionPayload.routine);
-        else navigate('/health');
+        if (item.actionPayload?.routine && onStartRoutine) {
+          onStartRoutine(item.actionPayload.routine, {
+            occurrenceId: item.actionPayload.occurrenceId,
+            scheduleId: item.actionPayload.scheduleId,
+            sessionId: item.actionPayload.sessionId,
+            sessionName: item.actionPayload.sessionName,
+            enrollmentId: item.actionPayload.enrollmentId,
+            isAdHoc: false,
+          });
+        } else navigate('/health');
         break;
       case 'log_prayer': executeTogglePrayer(item.sourceId); break;
       case 'open_azkar': navigate('/worship/azkar'); break;
@@ -197,6 +207,47 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
           {selectedSpace === 'health' && <button className="today-secondary w-full mt-2" onClick={() => setIsWorkoutScheduleOpen(true)}>{ar ? 'جدولة تمرين' : 'Schedule a workout'}</button>}
         </div>
         <div className="today-panel"><h3>{ar ? 'نظرة على اليوم' : 'Day at a glance'}</h3><p className="today-muted">{ar ? `${(data?.totalCount || 0) - (data?.completedCount || 0)} بنود متبقية` : `${(data?.totalCount || 0) - (data?.completedCount || 0)} items remaining`}</p><p className="today-muted">{ar ? `${remainingMinutes} دقيقة مقدّرة للبنود ذات المدة` : `${remainingMinutes} estimated minutes for timed items`}</p><Link className="today-secondary mt-3" to="/progress">{ar ? 'عرض التقدم' : 'View progress'}<ArrowUpRight size={14} /></Link></div>
+        {data?.activeNutritionSummary && (
+          <div className="today-panel space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-emerald-300">{ar ? '🥗 التغذية اليوم' : '🥗 Nutrition Today'}</h3>
+                <p className="text-xs font-bold text-white mt-0.5">{data.activeNutritionSummary.planTitle}</p>
+                <p className="today-muted text-xs">{data.activeNutritionSummary.summaryText}</p>
+              </div>
+              <Link className="today-secondary text-xs" to="/health/nutrition">
+                {ar ? 'عرض نظامي' : 'View Plan'}
+              </Link>
+            </div>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {(
+                [
+                  { id: 'adhered', label: ar ? 'التزمت ✅' : 'Adhered ✅' },
+                  { id: 'partial', label: ar ? 'جزئياً ⚖️' : 'Partial ⚖️' },
+                  { id: 'not_adhered', label: ar ? 'لم ألتزم ❌' : 'Missed ❌' },
+                ] as { id: NutritionAdherenceStatus; label: string }[]
+              ).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    void perform(async () => {
+                      if (!data.activeNutritionSummary) return;
+                      await upsertNutritionDailyLog(db, data.activeNutritionSummary.planId, opt.id, getLocalDateString());
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                    data.activeNutritionSummary?.todayStatus === opt.id
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                      : 'bg-slate-900 border-slate-800 text-slate-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </aside>
     </div>
     <TodayQuickAddModal isOpen={isQuickAddOpen} onClose={() => setIsQuickAddOpen(false)} onTaskCreated={async task => {

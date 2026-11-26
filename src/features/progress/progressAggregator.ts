@@ -11,11 +11,11 @@ import {
 } from '../../types';
 import { 
   getLocalDateString, 
-  getTodayDayOfWeek, 
   parseLocalDate 
 } from '../../utils/dateUtils';
 import { aggregateTodayFeed } from '../today/todayAggregator';
 import { getPlans, calculatePlanProgress } from '../../db/goalPlanQueries';
+import { getDayHealthScheduleStatus } from '../../db/healthPlanService';
 import { 
   getDailyPrayersState, 
   getQuranDailyStatus 
@@ -35,8 +35,6 @@ export async function getGlobalProgressSnapshot(
   preferences: TodayPreferences = DEFAULT_TODAY_PREFERENCES
 ): Promise<GlobalProgressSnapshot> {
   const dateStr = targetDateStr || getLocalDateString();
-  const parsedDate = parseLocalDate(dateStr);
-  const dayOfWeek = getTodayDayOfWeek(parsedDate);
 
   // 1. Run Today Aggregator for deterministic daily due items
   // Ensure nextActionsOnly is false so all due items for Home are counted
@@ -92,39 +90,37 @@ export async function getGlobalProgressSnapshot(
   };
 
   // 3. Derive Health Progress (scheduled & due workouts for today)
-  const scheduledWorkouts = await db.workoutSchedules
-    .where('dayOfWeek')
-    .equals(dayOfWeek)
-    .toArray();
-  const activeSchedules = scheduledWorkouts.filter((s) => s.isEnabled !== false);
-
-  const workoutLogs = await db.workoutLogs.toArray();
-  const logsForDate = workoutLogs.filter(
-    (l) => l.completedAt && l.completedAt.startsWith(dateStr)
+  const dayHealth = await getDayHealthScheduleStatus(dateStr);
+  const activeOccurrences = dayHealth.occurrences.filter(
+    (o) => o.status !== 'postponed' && o.status !== 'skipped'
   );
+  const totalLogsForDateCount = dayHealth.completedOccurrences.length + dayHealth.adHocLogs.length;
 
   let healthScore = 100;
   let healthCompleted = 0;
-  let healthTotal = activeSchedules.length;
+  let healthTotal = activeOccurrences.length;
 
-  if (activeSchedules.length > 0) {
-    for (const sched of activeSchedules) {
-      if (logsForDate.some((l) => l.routineId === sched.routineId)) {
-        healthCompleted++;
-      }
-    }
-    healthScore = Math.min(100, Math.round((healthCompleted / activeSchedules.length) * 100));
-  } else if (logsForDate.length > 0) {
-    // Rest day with bonus workout
-    healthCompleted = logsForDate.length;
-    healthTotal = logsForDate.length;
+  if (activeOccurrences.length > 0) {
+    healthCompleted = dayHealth.completedOccurrences.length;
+    healthScore = Math.min(100, Math.round((healthCompleted / activeOccurrences.length) * 100));
+  } else if (dayHealth.adHocLogs.length > 0) {
+    // Unscheduled/rest day with ad-hoc workout
+    healthCompleted = dayHealth.adHocLogs.length;
+    healthTotal = dayHealth.adHocLogs.length;
     healthScore = 100;
   } else {
-    // Scheduled rest day completed
     healthCompleted = 0;
     healthTotal = 0;
     healthScore = 100;
   }
+
+  const allWorkoutLogs = await db.workoutLogs.toArray();
+  const logsForDate = allWorkoutLogs.filter((l) => {
+    if (!l.completedAt) return false;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(l.completedAt)) return l.completedAt === dateStr;
+    const d = new Date(l.completedAt);
+    return Number.isNaN(d.getTime()) ? l.completedAt.startsWith(dateStr) : getLocalDateString(d) === dateStr;
+  });
 
   const healthProgress: SpaceProgress = {
     score: healthScore,
@@ -132,9 +128,9 @@ export async function getGlobalProgressSnapshot(
     totalCount: healthTotal,
     label: 'الصحة والتمارين',
     details: {
-      scheduledCount: activeSchedules.length,
-      logsCount: logsForDate.length,
-      isRestDay: activeSchedules.length === 0,
+      scheduledCount: activeOccurrences.length,
+      logsCount: totalLogsForDateCount,
+      isRestDay: dayHealth.isPlannedRestDay || dayHealth.isUnscheduledDay,
       totalMinutes: logsForDate.reduce((sum, l) => sum + (l.durationMinutes || 0), 0),
     },
   };
@@ -265,7 +261,7 @@ export async function getWeeklyProgress(
   for (let i = 6; i >= 0; i--) {
     const d = parseLocalDate(endDateStr);
     d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split('T')[0];
+    const dateStr = getLocalDateString(d);
     const dayNameAr = ARABIC_DAYS[d.getDay()] || '';
 
     // Snapshot for this day

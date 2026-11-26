@@ -19,8 +19,7 @@ export function useCustomRoutines(onRefresh: () => Promise<void>) {
   const handleSaveCustomRoutine = async (routine: Routine) => {
     await saveCustomRoutine(routine);
     await onRefresh();
-    setIsRoutineBuilderOpen(false);
-    setEditingRoutine(null);
+    // The editor owns closing and clearing its draft after this promise succeeds.
   };
 
   const handleDeleteCustomRoutine = async (routineId: string) => {

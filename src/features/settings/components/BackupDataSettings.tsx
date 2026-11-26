@@ -1,7 +1,7 @@
 import { workspaceStorage } from '../../../db/workspaceScope';
 import React, { useState, useRef, useEffect } from 'react';
-import { ShieldCheck, Check, Download, Upload, RotateCcw, AlertTriangle } from 'lucide-react';
-import { exportCompleteBackup, importCompleteBackup, previewBackup, SAFETY_BACKUP_KEY, type BackupConflictMode } from '../../../db';
+import { ShieldCheck, Check, Download, Upload, RotateCcw, AlertTriangle, Sparkles } from 'lucide-react';
+import { exportCompleteBackup, importCompleteBackup, previewBackup, SAFETY_BACKUP_KEY, seedHealthAndHomeDemoData, type BackupConflictMode } from '../../../db';
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
 import { readLegacyBackup } from '../../../db/workspaceMigration';
 
@@ -36,6 +36,27 @@ export const BackupDataSettings: React.FC<BackupDataSettingsProps> = ({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  const handleLoadDemoData = async () => {
+    setDemoLoading(true);
+    setBackupMsg(null);
+    try {
+      const summary = await seedHealthAndHomeDemoData();
+      setBackupMsg({
+        text: `تم تحميل البيانات التجريبية بنجاح! (${summary.plansCount} خطط تمرين، ${summary.nutritionPlansCount} أنظمة غذائية، ${summary.recipesCount} وصفات منزلية، ${summary.inventoryCount} عناصر مخزون).`,
+      });
+      if (onRefreshData) onRefreshData();
+    } catch (e) {
+      setBackupMsg({
+        text: `تعذر تحميل البيانات التجريبية: ${(e as Error).message}`,
+        isError: true,
+      });
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const handleExportBackup = async () => {
     try {
@@ -128,6 +149,26 @@ export const BackupDataSettings: React.FC<BackupDataSettingsProps> = ({
         </div>
       )}
 
+      {/* Demo Data for Health & Home */}
+      <section className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/40 via-slate-900/60 to-teal-950/30 border border-emerald-500/20 space-y-3">
+        <div className="flex items-center gap-2 text-emerald-300">
+          <Sparkles className="w-4 h-4 text-emerald-400" />
+          <h4 className="text-xs font-bold">بيانات تجريبية لمساحتي الصحة والمنزل (Demo Data)</h4>
+        </div>
+        <p className="text-[11px] text-slate-300 leading-relaxed">
+          تحميل بيانات واقعية وجاهزة لاختبار الميزات تشمل: خطة قوة أسبوعية مع جلسات مستحقة اليوم، ويوم راحة مخطط، وسجل تمارين سابق لرسوم التقدم، ونظام تغذية متكامل مرتبط بوصفات المنزل ومسجل به التزام ووزن، ومخزون المطبخ.
+        </p>
+        <button
+          type="button"
+          disabled={busy || demoLoading}
+          onClick={handleLoadDemoData}
+          className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg shadow-emerald-950/50"
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>{demoLoading ? 'جارٍ تحميل البيانات التجريبية…' : 'تحميل بيانات تجريبية للصحة والمنزل'}</span>
+        </button>
+      </section>
+
       <div className="flex flex-col sm:flex-row gap-3">
         <button
           type="button"
@@ -170,7 +211,7 @@ export const BackupDataSettings: React.FC<BackupDataSettingsProps> = ({
         <p className="text-xs text-slate-400">إصدار الملف: {pending.summary.version} · تاريخ التصدير: {pending.summary.exportedAt && !Number.isNaN(Date.parse(pending.summary.exportedAt)) ? new Date(pending.summary.exportedAt).toLocaleString('ar-EG') : 'غير متاح'}</p>
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs"><thead><tr><th scope="col" className="text-start p-2">البيانات</th><th scope="col">بالملف</th><th scope="col">جديد</th><th scope="col">مختلف</th></tr></thead>
-            <tbody>{pending.summary.tables.map(row => <tr key={row.name} className="border-t border-slate-800"><th scope="row" className="text-start p-2">{({ exercises: 'التمارين', routines: 'الروتينات', workoutLogs: 'سجل التمارين', weeklySchedule: 'الجدول الأسبوعي', settings: 'الإعدادات', azkarLogs: 'سجل الأذكار', tasks: 'المهام', projects: 'المشاريع', plans: 'الأهداف', planMilestones: 'مراحل الأهداف', workoutSchedules: 'مواعيد التمارين', dayPlans: 'خطة اليوم', recipes: 'الوصفات', inventoryItems: 'المخزون وسجل الجرد' } as Record<string, string>)[row.name] || row.name}</th><td className="text-center">{row.total}</td><td className="text-center">{row.added}</td><td className="text-center">{row.conflicts}</td></tr>)}</tbody>
+            <tbody>{pending.summary.tables.map(row => <tr key={row.name} className="border-t border-slate-800"><th scope="row" className="text-start p-2">{({ exercises: 'التمارين', routines: 'الروتينات والخطط', workoutLogs: 'سجل التمارين', weeklySchedule: 'الجدول الأسبوعي', settings: 'الإعدادات', azkarLogs: 'سجل الأذكار', tasks: 'المهام', projects: 'المشاريع', plans: 'الأهداف', planMilestones: 'مراحل الأهداف', workoutSchedules: 'مواعيد التمارين', dayPlans: 'خطة اليوم', recipes: 'الوصفات', inventoryItems: 'المخزون وسجل الجرد', nutritionPlans: 'الأنظمة الغذائية والتغذية' } as Record<string, string>)[row.name] || row.name}</th><td className="text-center">{row.total}</td><td className="text-center">{row.added}</td><td className="text-center">{row.conflicts}</td></tr>)}</tbody>
           </table>
         </div>
         <p>تفضيلات مختلفة: {pending.summary.preferenceConflicts}</p>

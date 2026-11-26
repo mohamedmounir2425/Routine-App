@@ -21,6 +21,7 @@ import {
   ArrowRight,
   FolderKanban,
   Wrench,
+  Apple,
 } from "lucide-react";
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -40,6 +41,7 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   Milestone,
   FolderKanban,
   Wrench,
+  Apple,
 };
 
 export const SpaceContextBar: React.FC = () => {

@@ -36,15 +36,15 @@ export const ExerciseLibrary: React.FC<Props> = ({
   return (
     <SpaceShell
       icon="🏋️"
-      title="مكتبة التمارين العلاجية"
-      subtitle="تمارين آمنة ومعتمدة في التأهيل والعلاج الطبيعي لتقوية الظهر وتليين العمود الفقري"
+      title="مكتبة التمارين"
+      subtitle="تصفح التمارين المتاحة أو أضف تمارينك الخاصة مع إعداداتك وملاحظاتك الشخصية"
       actions={
         <button
           onClick={() => setShowAddModal(true)}
           className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>إضافة تمرين خاص</span>
+          <span>إضافة تمرين</span>
         </button>
       }
     >
@@ -72,10 +72,11 @@ export const ExerciseLibrary: React.FC<Props> = ({
               tabs={[
                 { id: 'all', label: 'الكل' },
                 { id: 'favorites', label: '⭐ المفضلة' },
-                { id: 'back', label: 'علاج الظهر' },
-                { id: 'core', label: 'تثبيت الجذع' },
-                { id: 'mobility', label: 'المرونة والاستطالة' },
-                { id: 'neck', label: 'أعلى الظهر والرقبة' },
+                { id: 'back', label: 'الظهر' },
+                { id: 'core', label: 'الجذع' },
+                { id: 'mobility', label: 'المرونة والإطالة' },
+                { id: 'neck', label: 'الرقبة وأعلى الظهر' },
+                { id: 'legs', label: 'الأرجل' },
               ]}
               activeTab={selectedCategory}
               onChange={setSelectedCategory}

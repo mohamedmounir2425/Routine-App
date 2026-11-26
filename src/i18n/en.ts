@@ -17,8 +17,8 @@ export const en: TranslationDictionary = {
   // Spaces
   spaceWorshipTitle: 'Worship & Spirituality',
   spaceWorshipDesc: 'Morning & Evening Azkar, Daily Prayers, Quran & Tasbeeh',
-  spaceHealthTitle: 'Health & Physical Therapy',
-  spaceHealthDesc: 'Back health, mobility routines, and daily recovery',
+  spaceHealthTitle: 'Health & Fitness',
+  spaceHealthDesc: 'Workout plans, personal nutrition, and daily tracking',
   spaceWorkTitle: 'Work & Productivity',
   spaceWorkDesc: 'Focus pomodoro, key tasks, and desk breaks',
   spaceHomeTitle: 'Home & Family',
@@ -28,6 +28,8 @@ export const en: TranslationDictionary = {
 
   // Context Nav
   spaceNavOverview: 'Overview',
+  spaceNavHealthToday: 'Today',
+  spaceNavNutrition: 'Nutrition',
   spaceNavAzkar: 'Azkar',
   spaceNavTasbeeh: 'Tasbeeh',
   spaceNavPrayers: 'Prayers',

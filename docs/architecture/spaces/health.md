@@ -1,30 +1,63 @@
-# مساحة الصحة
+# مساحة الصحة (Health Space)
 
-الحالة: أدوات محلية موجودة، ومزامنة سحابية جزئية. المسارات: /health و/tasks و/exercises و/plans و/progress تحتها.
+الحالة: معاد هيكلتها بالكامل مع خطط تدريب مبسطة، جدول موحد مرن، دورة حياة الالتحاق بالخطط، صفحة تغذية شخصية متكاملة، وعزل تام لحدود المساحة. المسارات:
+- الرئيسية: `/health` (اليوم)، `/health/plans` (خططي)، `/health/exercises` (التمارين)، `/health/nutrition` (التغذية).
+- الثانوية: `/health/tasks` (مهام الصحة)، `/health/progress` (السجل والمتابعة).
+- التوافق والتحويل التلقائي: `/exercises` → `/health/exercises`، `/planner` → `/health/plans`، `/stats` → `/health/progress`.
 
-## المميزات الحالية
+## 1. المميزات والهندسة المحدثة
 
-مكتبة تمارين ومفضلة، روتينات مخصصة، خطط تدريب وجدول أسبوعي، تشغيل جلسة وراحة، سجل الإنجاز وتقييم الألم والصعوبة، مهام صحة عادية، ومواعيد تمرين متعددة تظهر في Today. خطط التدريب غير أهداف الحياة الموجودة في مساحة الخطط.
+### أ. إنشاء وإدارة خطط التدريب (Workout Plans)
+- **إنشاء مبسط وسريع**: اسم الخطة + تمرين واحد على الأقل ← حفظ فوري دون إجبار المستخدم على تحديد أهداف أو تواريخ أو جدول أسبوعي أو تفريغ جلسات متعددة.
+- **جلسات متعددة اختيارية**: دعم تسمية مخصصة لكل جلسة (مثل "دفع"، "سحب"، "أرجل") وأسابيع متعددة اختيارية (مثل خطة الظهر 4 أسابيع ومستويات الأساس 1-3).
+- **استقلالية إعدادات التمرين وتكرار نفس التمرين**: فصل معرف البند `itemId` عن معرف التمرين `exerciseId` (`SessionExerciseItem`). يمكن تكرار نفس التمرين في نفس الجلسة بإعدادات مستقلة تماماً (مجموعات، وضع أحادي إما تكرار `reps` أو مدة `durationSeconds`، ثواني ثبات، راحة، جانبين، ملاحظات) دون أي تعديل على مكتبة التمارين أو الخطط الأخرى.
+- **كشف التمارين المفقودة قبل التشغيل**: فحص تلقائي لأي تمرين محذوف أو مفقود في الخطة مع تنبيه المستخدم وخيار تعديل الخطة أو المتابعة بالتمارين المتاحة.
 
-## البيانات والعلاقات
+### ب. الجدول الموحد والمواعيد المستقلة (Unified Scheduling & Occurrences)
+- **مخزن موحد موثوق**: الاعتماد الحصري على جدول `workoutSchedules` مع ترحيل آمن وتلقائي للجدول القديم (`weeklySchedule`) دون اختراع تواريخ وهمية ومع تمييز التعارضات بـ `conflictReview: true` لمراجعة المستخدم.
+- **التمييز بين يوم الراحة المخطط واليوم غير المجدول**: `isRestDay: true` لا يُحسب كغياب أو تمرين فائت في مقاييس الالتزام.
+- **استقلالية المواعيد (`occurrenceId`)**:
+  - تركيبة المعرف: `occ:${scheduleId}:${originalDate}[:${enrollmentId}]`.
+  - كل موعد يكتمل أو يؤجل (`postponed` مع تاريخ محدد دون زحزحة باقي الجدول) أو يُتخطى (`skipped` مع سبب دون احتسابه كمكتمل) بشكل مستقل تماماً حتى عند وجود عدة جلسات في نفس اليوم.
+- **التمارين الحرة (Ad-Hoc)**: تسجل كتمارين إضافية (`isAdHoc: true`) ولا تغلق الجلسات المجدولة تلقائياً إلا إذا ربطها المستخدم صراحة.
+
+### ج. دورة حياة الالتحاق بالخطة (Plan Enrollment)
+- دعم الالتحاق (`enrollmentId`): بدء، إيقاف مؤقت (يوقف الاستحقاقات والتذكيرات دون مراكمة ديون ماضية)، استئناف، إعادة تشغيل (دورة جديدة بمعرف جديد مع الاحتفاظ بالسجلات السابقة)، أرشفة، وحذف مع الاحتفاظ بالسجل التاريخي.
+- استخدام التوقيت المحلي بدقة (`getLocalDateString` / `parseLocalDate`) دون انحيازات UTC.
+
+### د. التغذية الشخصية وربط وصفات المنزل (Personal Nutrition & Recipe Linking)
+- شاشة التغذية المستقلة `/health/nutrition`: خطط تغذية متعددة مع تمييز الخطة النشطة (`isActive: true`).
+- وضعان للعرض والإدخال: **وجباتي** (`meals`) و**نظام مكتوب** (`written`) مع الاحتفاظ بالبيانات كاملة عند التبديل.
+- ربط وجبات الخطة بوصفات مساحة المنزل عبر محول القراءة `src/db/recipeAdapter.ts` بدون أي استيراد من `src/features/home`. يتم الاحتفاظ بكمية المستخدم الشخصية منفصلة عن حصص الوصفة الأصلية، وتُعالج الوصفات المحذوفة بلباقة (`الوصفة المرتبطة لم تعد متاحة` مع خيارات استبدال أو فك الربط).
+- متابعة الالتزام اليومي الموضعي (`adhered` / `partial` / `not_adhered`) مع ملخص 7 أيام وسجل للوزن (`kg` / `lb`).
+- ظهور بطاقة تغذية واحدة مدمجة في صفحة الصحة والصفحة الرئيسية اليومية عند وجود خطة نشطة.
+
+## 2. البيانات والعلاقات
 
 | الكيان المحلي | أهم الحقول والعلاقة | Supabase |
 |---|---|---|
-| Exercise | id, name, arabicName, category, durationSeconds, reps, restAfterSeconds, instructions, precautions, targetMuscles, videoUrl, youtubeUrl, animationSlug, isFavorite, createdAt | لا يوجد |
-| Routine | id, name, description, exerciseIds, totalEstimatedMinutes, level, tag, flags, prescriptions, customExerciseConfigs | custom_routines مع وصفات التمرين وإعدادات الجلسة |
-| WeeklyScheduleItem | dayOfWeek 0–6، routineId أو يوم راحة، weekNumber/sessionCode | weekly_schedule |
-| WorkoutLog | routineId/name، completedAt، durationMinutes، exercisesCompleted/totalExercises، week/session، تقييمات وملاحظات | workout_logs |
-| WorkoutScheduleEntry | id, dayOfWeek, routineId, scheduledTime, sessionLabel, durationMinutes, isEnabled | workout_schedules موجود |
-| LifeTask | spaceId=health؛ عقد المهام المشترك | life_tasks مع حقول المهمة الكاملة |
+| Exercise | id, name, arabicName, category, durationSeconds, reps, restAfterSeconds, instructions, precautions, targetMuscles, videoUrl, youtubeUrl, animationSlug, isFavorite, createdAt | لا يوجد (محلي) |
+| Routine | id, name, description, exerciseIds, sessions, weeks, activeEnrollmentId, enrollments, isArchived, healthGoal, painTrackingEnabled | custom_routines مع ترميز JSON متوافق للجلسات والالتحاقات |
+| WorkoutScheduleEntry | id, dayOfWeek, scheduledTime, sessionLabel, routineId, sessionId, durationMinutes, isEnabled, isRestDay, enrollmentId, conflictReview, overrides | workout_schedules مع دعم JSON overrides وconflictReview |
+| WorkoutLog | id, routineId, routineName, completedAt, durationMinutes, snapshot (immutable), occurrenceId, isAdHoc, enrollmentId, painLevels, notes | workout_logs |
+| NutritionPlan | id, name, description, mode ('meals' \| 'written'), mealSlots, writtenContent, dailyLogs, weightLogs, isActive, isArchived, updatedAt | nutrition_plans (Supabase migration: 20261114160000_add_nutrition_plans.sql) |
+| LifeTask | spaceId='health'؛ عقد المهام المشترك | life_tasks |
 
-العلاقات exerciseIds → exercises وroutineId → routines منطقية محليًا؛ لا توجد FK سحابية وظيفية تضمنها في الجداول الحالية. profiles يحدد الخطة التدريبية والأسبوع والمستوى وبعض إعدادات اللاعب. تعريفات الحقول الكاملة في [types](../../../src/types/index.ts) و[lifeOs](../../../src/types/lifeOs.ts). الأعمدة السحابية وأنواعها في [اللقطة](../supabase-current.md).
+## 3. القواعد والحدود المعمارية
 
-## القواعد والتكامل
+1. **الحدود المكانية الصارمة (Space Boundaries)**:
+   - مساحة الصحة (`src/features/health`) محظور عليها استيراد أي ملف من `src/features/home`.
+   - قراءة وصفات المنزل للاختيار والربط تتم عبر طبقة التكيف `src/db/recipeAdapter.ts` بالاستعلام المباشر لقاعدة البيانات المحلية `db.recipes`.
+2. **سلامة المزامنة السحابية والنسخ الاحتياطي**:
+   - `nutrition_plans` متكاملة في Dexie الإصدار 11، وفي النسخ الاحتياطي JSON، وفي محركات المزامنة السحابية كجدول اختياري يتزامن بسلاسة في حال توفر الجدول السحابي ويبقى محلياً دائماً دون أي تعطل إذا لم يكن مطبقاً.
+   - التحقق الآلي من الحدود عبر `npm run check:boundaries` واختبارات القبول الشاملة عبر `node scripts/run-tests.mjs` (208 سيناريو ناجح).
 
-الأحد=0 والسبت=6. الجدول الأسبوعي ومواعيد التمرين ليسا موعدًا منفردًا بتاريخ محدد. احتفظ بتاريخ السجل الفعلي عند عرض التقدم. لا تعِد زرع البيانات بطريقة تمسح تمارين مخصصة أو المفضلة أو جدول المستخدم. Today يعرض الجلسات ويطلق اللاعب ويعرض مهام الصحة من مصدرها نفسه.
+## استكمال المشغّل — 2026-11-15
 
-## النواقص ونقل .NET
-
-مطلوب تمثيل التعديلات والمفضلة ومواعيد التمرين في عقد backend واضح، وتحديد نسخة بيانات التمارين الابتدائية. custom_routines أصبح يغطي حقول Routine المستخدمة في الروتين المخصص؛ التمارين المخصصة والمفضلة ما زالت بحاجة لتصميم سحابي مستقل. احتفظ بمعرفات الروتينات والتمارين عند النقل، ولا تنشئ مكتبة مكررة لكل استيراد. افصل خدمة ExerciseCatalog عن WorkoutScheduling وعن WorkoutHistory؛ طبّق التحقق من الملكية والمراجع والمدة في الخادم. لا توسع بيانات الصحة إلى مشاركة تلقائية مع الأسرة.
-
-المصادر: [App routes](../../../src/App.tsx)، [planQueries](../../../src/db/planQueries.ts)، [player](../../../src/features/player/WorkoutPlayer.tsx)، [المزامنة](../../../src/db/syncEngine.ts).
+- توصيل استكمال الجلسة بالتمرين والمجموعة والجانب والراحة والوقت المتبقي، مع العودة متوقفًا حتى يختار المستخدم الاستئناف.
+- حفظ لقطة محتوى الجلسة الفعلي، بما فيها التمرين البديل، ومعرف تنفيذ ثابت لمنع تكرار السجل عند إعادة المحاولة.
+- الاحتفاظ بحالة النهاية حتى نجاح حفظ التنفيذ، وإظهار خطأ قابل لإعادة المحاولة عند فشل الحفظ.
+- واجهة مشغّل أبسط باستخدام Ant Design وTailwind: رسم أكبر، عداد واضح، إعدادات وشرح في لوحات منفصلة، وأزرار للراحة والمجموعات.
+- رسومات SVG أصلية مع صور مصغرة ثابتة، وربط صريح للحركات حتى لا يُعرض رسم تمرين مختلف لنسخة مشابهة بالاسم.
+- بناء على طلب تقليل استهلاك credits، اقتصرت هذه الدفعة على المشغّل والاستكمال والحفظ؛ تعميم الفورمز والتصميم على بقية الصفحات وتوفير وسائط احترافية لكل المكتبة ما زال دفعة لاحقة.
+- التحقق لهذه الدفعة: البناء وPWA ناجحان، و215 اختبار بيانات/لوجيك ناجح، وفحص الحدود ناجح. فحص lint للملفات المعنية بدون أخطاء مع 3 تحذيرات. تعطل تحقق المتصفح المعزول بسبب الاتصال/تهيئة اعتمادات Vite، ولم تكتمل المعاينة البصرية للموبايل؛ لا يُعد هذا تسليم قبول بصري مكتملًا.

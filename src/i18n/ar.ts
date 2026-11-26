@@ -17,8 +17,8 @@ export const ar: TranslationDictionary = {
   // Spaces
   spaceWorshipTitle: 'العبادات والروحانيات',
   spaceWorshipDesc: 'أذكار الصباح والمساء، الصلوات، الورد القرآني والسبحة',
-  spaceHealthTitle: 'الصحة والعلاج الطبيعي',
-  spaceHealthDesc: 'تمارين الظهر، المرونة، والاستشفاء الحركي اليومي',
+  spaceHealthTitle: 'الصحة والرياضة',
+  spaceHealthDesc: 'خطط التمارين، التغذية الشخصية، والمتابعة اليومية',
   spaceWorkTitle: 'العمل والإنتاجية',
   spaceWorkDesc: 'جلسات التركيز والمهام اليومية واستراحات المكتب',
   spaceHomeTitle: 'المنزل والأسرة',
@@ -28,6 +28,8 @@ export const ar: TranslationDictionary = {
 
   // Context Nav
   spaceNavOverview: 'نظرة عامة',
+  spaceNavHealthToday: 'اليوم',
+  spaceNavNutrition: 'التغذية',
   spaceNavAzkar: 'الأذكار',
   spaceNavTasbeeh: 'السبحة',
   spaceNavPrayers: 'الصلوات',

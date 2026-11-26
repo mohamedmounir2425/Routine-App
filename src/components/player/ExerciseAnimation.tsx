@@ -1,197 +1,141 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import { ImageOff, Loader2, ExternalLink } from 'lucide-react';
+import { Exercise } from '../../types';
+import { resolveExerciseMedia, ResolvedExerciseMedia, GYM_VISUAL_ATTRIBUTION } from '../../utils/exerciseMedia';
+
+export function resolveExerciseAnimationSlug(slugOrId?: string): string {
+  if (!slugOrId) return '';
+  const s = slugOrId.toLowerCase().trim();
+  if (s === 'ex-pushup' || s === 'push-up' || s === 'pushup') return 'pushup';
+  if (s === 'ex-cat-cow') return 'cat-cow';
+  if (s.startsWith('ex-')) return s.slice(3);
+  return s;
+}
 
 interface Props {
   slug?: string;
-  category: string;
+  category?: string;
   className?: string;
+  staticPreview?: boolean;
+  paused?: boolean;
+  exercise?: Exercise;
+  showAttribution?: boolean;
+  alt?: string;
 }
 
-export const ExerciseAnimation: React.FC<Props> = ({ slug, category, className = '' }) => {
-  // Render specific animated SVG depending on slug
-  switch (slug) {
-    case 'cat-cow':
-      return (
-        <div className={`flex flex-col items-center justify-center p-6 ${className}`}>
-          <svg viewBox="0 0 200 120" className="w-full max-w-[280px] h-40 overflow-visible">
-            {/* Floor */}
-            <line x1="20" y1="105" x2="180" y2="105" stroke="#334155" strokeWidth="3" strokeLinecap="round" />
-            
-            {/* Dynamic Cat-Cow Spine & Body */}
-            <g className="animate-pulse">
-              {/* Hands & Knees support points */}
-              <circle cx="50" cy="102" r="5" fill="#10b981" />
-              <circle cx="150" cy="102" r="5" fill="#10b981" />
+export const ExerciseAnimation: React.FC<Props> = ({
+  slug,
+  category = 'general',
+  className = '',
+  staticPreview = false,
+  paused = false,
+  exercise,
+  showAttribution = true,
+  alt,
+}) => {
+  const media: ResolvedExerciseMedia | null = resolveExerciseMedia(exercise || slug, category);
 
-              {/* Arms */}
-              <line x1="50" y1="102" x2="55" y2="65" stroke="#94a3b8" strokeWidth="5" strokeLinecap="round" />
-              {/* Thighs */}
-              <line x1="150" y1="102" x2="145" y2="65" stroke="#94a3b8" strokeWidth="5" strokeLinecap="round" />
+  const [srcToLoad, setSrcToLoad] = useState<string>('');
+  const [triedFallback, setTriedFallback] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasError, setHasError] = useState<boolean>(false);
 
-              {/* Spine Path with breathing animation */}
-              <path
-                d="M 55 65 Q 100 45 145 65"
-                fill="none"
-                stroke="#38bdf8"
-                strokeWidth="6"
-                strokeLinecap="round"
-              >
-                <animate
-                  attributeName="d"
-                  dur="4s"
-                  repeatCount="indefinite"
-                  values="M 55 65 Q 100 40 145 65; M 55 65 Q 100 85 145 65; M 55 65 Q 100 40 145 65"
-                />
-              </path>
+  useEffect(() => {
+    if (!media) {
+      setHasError(true);
+      setIsLoading(false);
+      return;
+    }
+    const initialSrc = staticPreview ? media.thumbnailUrl : media.gifUrl;
+    setSrcToLoad(initialSrc);
+    setTriedFallback(false);
+    setIsLoading(true);
+    setHasError(false);
+  }, [media?.gifUrl, media?.thumbnailUrl, staticPreview]);
 
-              {/* Head */}
-              <circle cx="35" cy="55" r="10" fill="#38bdf8">
-                <animate
-                  attributeName="cy"
-                  dur="4s"
-                  repeatCount="indefinite"
-                  values="48; 68; 48"
-                />
-              </circle>
-            </g>
-          </svg>
-          <div className="flex items-center gap-2 text-xs text-slate-400 font-medium mt-1">
-            <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping" />
-            شهيق: تقويس الظهر لأسفل | زفير: تقويس للأعلى برفق
-          </div>
-        </div>
-      );
+  const handleImageError = () => {
+    if (!triedFallback && media && srcToLoad !== media.rawGifUrl) {
+      // Try raw GitHub URL if JSDelivr CDN had any issue
+      setTriedFallback(true);
+      setSrcToLoad(media.rawGifUrl);
+      setIsLoading(true);
+    } else {
+      setHasError(true);
+      setIsLoading(false);
+    }
+  };
 
-    case 'bird-dog':
-      return (
-        <div className={`flex flex-col items-center justify-center p-6 ${className}`}>
-          <svg viewBox="0 0 220 120" className="w-full max-w-[300px] h-40 overflow-visible">
-            <line x1="20" y1="105" x2="200" y2="105" stroke="#334155" strokeWidth="3" strokeLinecap="round" />
-            
-            {/* Left Arm & Right Leg extending */}
-            <g>
-              <circle cx="80" cy="102" r="5" fill="#10b981" />
-              <circle cx="130" cy="102" r="5" fill="#10b981" />
-              <line x1="80" y1="102" x2="85" y2="65" stroke="#64748b" strokeWidth="5" strokeLinecap="round" />
-              <line x1="130" y1="102" x2="125" y2="65" stroke="#64748b" strokeWidth="5" strokeLinecap="round" />
+  const handleImageLoad = () => {
+    setIsLoading(false);
+    setHasError(false);
+  };
 
-              {/* Torso */}
-              <line x1="85" y1="65" x2="125" y2="65" stroke="#38bdf8" strokeWidth="6" strokeLinecap="round" />
-              <circle cx="70" cy="65" r="9" fill="#38bdf8" />
+  const exerciseLabel = alt || exercise?.arabicName || exercise?.name || media?.name || slug || 'تمرين رياضي';
 
-              {/* Extended Arm */}
-              <line x1="85" y1="65" x2="35" y2="65" stroke="#10b981" strokeWidth="5" strokeLinecap="round">
-                <animate
-                  attributeName="x2"
-                  dur="3s"
-                  repeatCount="indefinite"
-                  values="35; 75; 35"
-                />
-                <animate
-                  attributeName="y2"
-                  dur="3s"
-                  repeatCount="indefinite"
-                  values="65; 95; 65"
-                />
-              </line>
-
-              {/* Extended Leg */}
-              <line x1="125" y1="65" x2="185" y2="65" stroke="#10b981" strokeWidth="5" strokeLinecap="round">
-                <animate
-                  attributeName="x2"
-                  dur="3s"
-                  repeatCount="indefinite"
-                  values="185; 135; 185"
-                />
-                <animate
-                  attributeName="y2"
-                  dur="3s"
-                  repeatCount="indefinite"
-                  values="65; 95; 65"
-                />
-              </line>
-            </g>
-          </svg>
-          <div className="flex items-center gap-2 text-xs text-emerald-400 font-medium mt-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            استقامة الظهر التامة بدون أي ميلان في الحوض
-          </div>
-        </div>
-      );
-
-    case 'glute-bridge':
-      return (
-        <div className={`flex flex-col items-center justify-center p-6 ${className}`}>
-          <svg viewBox="0 0 200 120" className="w-full max-w-[280px] h-40 overflow-visible">
-            <line x1="20" y1="105" x2="180" y2="105" stroke="#334155" strokeWidth="3" strokeLinecap="round" />
-
-            {/* Head and Shoulders pinned to floor */}
-            <circle cx="45" cy="98" r="9" fill="#94a3b8" />
-            <circle cx="65" cy="100" r="5" fill="#64748b" />
-
-            {/* Feet pinned */}
-            <circle cx="155" cy="102" r="5" fill="#10b981" />
-
-            {/* Dynamic Bridge */}
-            <path
-              d="M 65 100 L 115 60 L 155 102"
-              fill="none"
-              stroke="#10b981"
-              strokeWidth="6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <animate
-                attributeName="d"
-                dur="3s"
-                repeatCount="indefinite"
-                values="M 65 100 L 115 60 L 155 102; M 65 100 L 115 95 L 155 102; M 65 100 L 115 60 L 155 102"
-              />
-            </path>
-          </svg>
-          <div className="flex items-center gap-2 text-xs text-emerald-400 font-medium mt-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            الدفع من الكعبين وعصر عضلات الألوية في الأعلى
-          </div>
-        </div>
-      );
-
-    case 'childs-pose':
-      return (
-        <div className={`flex flex-col items-center justify-center p-6 ${className}`}>
-          <svg viewBox="0 0 200 120" className="w-full max-w-[280px] h-40 overflow-visible">
-            <line x1="20" y1="105" x2="180" y2="105" stroke="#334155" strokeWidth="3" strokeLinecap="round" />
-
-            {/* Folded legs */}
-            <path d="M 150 102 L 135 90 L 160 102" fill="none" stroke="#64748b" strokeWidth="5" strokeLinecap="round" />
-
-            {/* Torso & Resting Head */}
-            <path
-              d="M 135 90 Q 95 80 50 100"
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="6"
-              strokeLinecap="round"
-            />
-            {/* Stretched arms */}
-            <line x1="75" y1="88" x2="30" y2="102" stroke="#38bdf8" strokeWidth="5" strokeLinecap="round" />
-            <circle cx="50" cy="98" r="8" fill="#38bdf8" />
-          </svg>
-          <div className="flex items-center gap-2 text-xs text-sky-400 font-medium mt-1">
-            <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping" />
-            تنفس بعمق وفك أي ضغط على فقرات أسفل الظهر
-          </div>
-        </div>
-      );
-
-    default:
-      return (
-        <div className={`flex flex-col items-center justify-center p-8 text-center ${className}`}>
-          <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-3">
-            <span className="text-3xl">🧘‍♂️</span>
-          </div>
-          <p className="text-sm text-slate-300 font-medium">حركة {category === 'back' ? 'علاجية للظهر' : category === 'core' ? 'تثبيت الجذع' : 'مرونة وإطالة'}</p>
-          <p className="text-xs text-slate-400 mt-1">اتبع إرشادات الحركة وتنفس بهدوء</p>
-        </div>
-      );
+  if (!media || hasError) {
+    return (
+      <div
+        className={`exercise-art flex flex-col items-center justify-center gap-2.5 p-4 rounded-2xl bg-slate-950/70 border border-slate-800 text-center ${className}`}
+        data-illustration={slug}
+      >
+        <ImageOff className="h-8 w-8 text-slate-500" aria-hidden="true" />
+        <p className="text-xs text-slate-400 font-medium">
+          {exerciseLabel}
+        </p>
+        <span className="text-[10px] text-slate-500">
+          يمكنك متابعة التعليمات أو فتح الفيديو التوضيحي
+        </span>
+      </div>
+    );
   }
+
+  return (
+    <div
+      className={`exercise-art relative flex items-center justify-center overflow-hidden rounded-2xl bg-slate-950/90 border border-slate-800/80 group ${className}`}
+      data-illustration={slug}
+    >
+      {/* Loading Skeleton */}
+      {isLoading && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/80 backdrop-blur-xs">
+          <Loader2 className="w-6 h-6 text-emerald-400 animate-spin" />
+          <span className="text-[11px] text-slate-400 font-medium font-['Tajawal']">جارٍ تحميل حركة التمرين…</span>
+        </div>
+      )}
+
+      {/* Exercise Animation GIF / Thumbnail */}
+      <img
+        src={srcToLoad}
+        alt={exerciseLabel}
+        onLoad={handleImageLoad}
+        onError={handleImageError}
+        loading="lazy"
+        className={`w-full h-full object-contain filter drop-shadow-md transition-opacity duration-300 ${
+          isLoading ? 'opacity-0' : 'opacity-100'
+        } ${paused ? 'filter grayscale-30 brightness-90' : ''}`}
+      />
+
+      {/* Paused Overlay Indicator */}
+      {paused && !staticPreview && !isLoading && (
+        <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-slate-900/80 border border-slate-700/80 text-[10px] font-bold text-amber-300 backdrop-blur-xs">
+          مؤقت
+        </div>
+      )}
+
+      {/* Subtle Media Attribution (Gym visual) */}
+      {showAttribution && !isLoading && (
+        <div className="absolute bottom-1.5 left-2 opacity-40 hover:opacity-100 transition-opacity z-10">
+          <a
+            href="https://gymvisual.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[9px] text-slate-400 hover:text-emerald-400 flex items-center gap-0.5 bg-slate-950/80 px-1.5 py-0.5 rounded-md border border-slate-800/60"
+            title={GYM_VISUAL_ATTRIBUTION}
+          >
+            <span>Gym visual</span>
+            <ExternalLink className="w-2.5 h-2.5" />
+          </a>
+        </div>
+      )}
+    </div>
+  );
 };

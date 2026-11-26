@@ -1,24 +1,66 @@
-import { useState, useEffect, useTransition } from 'react';
+import { useState, useEffect } from 'react';
 import { liveQuery } from 'dexie';
-import { useNavigate } from 'react-router-dom';
-import { 
-  initializeDatabase, 
-  db, 
-  getTodayRoutine, 
-  calculateStreakStats, 
+import {
+  initializeDatabase,
+  db,
+  getTodayRoutine,
+  calculateStreakStats,
   getWeeklyCompletionStatus,
-  StreakStats 
+  StreakStats,
 } from '../db';
-import { Exercise, Routine, WeeklyScheduleItem, WorkoutLog, UserSettings } from '../types';
+import {
+  Exercise,
+  Routine,
+  WeeklyScheduleItem,
+  WorkoutLog,
+  UserSettings,
+  SessionExerciseItem,
+  WorkoutOccurrence,
+} from '../types';
 import { DEFAULT_USER_SETTINGS, INITIAL_WEEKLY_SCHEDULE } from '../db/seedData';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { syncSingleWorkoutLog } from '../db/syncEngine';
+import { ensurePlanStructure, getDayHealthScheduleStatus } from '../db/healthPlanService';
+import { getLocalDateString } from '../utils/dateUtils';
 import { useAppTheme } from './useAppTheme';
 import { useCustomRoutines } from './useCustomRoutines';
+import { StartRoutineOptions } from '../features/planner/PlannerPage';
+import {
+  loadActiveSessionState,
+  clearActiveSessionState,
+  ActiveWorkoutSessionState,
+  WORKOUT_SESSION_CHANGED,
+} from '../features/player/workoutSessionStorage';
+
+export interface SessionDetailsTarget {
+  routine: Routine;
+  sessionId?: string;
+  sessionName?: string;
+  sessionItems?: SessionExerciseItem[];
+  options?: StartRoutineOptions;
+}
+
+export interface ActivePlaybackContext {
+  initialSessionState?: ActiveWorkoutSessionState;
+  sessionId?: string;
+  sessionName?: string;
+  sessionItems: SessionExerciseItem[];
+  scheduleId?: string;
+  occurrenceId?: string;
+  enrollmentId?: string;
+  isAdHoc?: boolean;
+  dueOccurrencesToday: WorkoutOccurrence[];
+}
+
+export interface MissingExerciseWarningState {
+  routine: Routine;
+  options?: StartRoutineOptions;
+  availableExercises: Exercise[];
+  availableItems: SessionExerciseItem[];
+  missingExerciseIds: string[];
+}
 
 export function useAppController() {
-  const navigate = useNavigate();
-  const [, startTransition] = useTransition();
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isTvMode, setIsTvMode] = useState<boolean>(false);
@@ -47,16 +89,48 @@ export function useAppController() {
   // Active workout player state
   const [activeRoutine, setActiveRoutine] = useState<Routine | null>(null);
   const [activeRoutineExercises, setActiveRoutineExercises] = useState<Exercise[]>([]);
+  const [activePlaybackContext, setActivePlaybackContext] = useState<ActivePlaybackContext>({
+    sessionItems: [],
+    dueOccurrencesToday: [],
+  });
+  const [missingExerciseWarning, setMissingExerciseWarning] = useState<MissingExerciseWarningState | null>(null);
+
+  // Session Details & Resumption state
+  const [sessionDetailsTarget, setSessionDetailsTarget] = useState<SessionDetailsTarget | null>(null);
+  const [activeResumableSession, setActiveResumableSession] = useState<ActiveWorkoutSessionState | null>(() => loadActiveSessionState());
+
+  // Periodically refresh active resumable session on focus / visibility
+  useEffect(() => {
+    const checkActiveSession = () => {
+      setActiveResumableSession(loadActiveSessionState());
+    };
+    window.addEventListener('focus', checkActiveSession);
+    window.addEventListener(WORKOUT_SESSION_CHANGED, checkActiveSession);
+    document.addEventListener('visibilitychange', checkActiveSession);
+    return () => {
+      window.removeEventListener('focus', checkActiveSession);
+      window.removeEventListener(WORKOUT_SESSION_CHANGED, checkActiveSession);
+      document.removeEventListener('visibilitychange', checkActiveSession);
+    };
+  }, []);
 
   // PWA install prompt
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
 
   // Theme hook
   const { theme, setTheme, handleToggleTheme, handleSetTheme } = useAppTheme(settings, setSettings);
 
   useEffect(() => {
     const subscription = liveQuery(() => db.settings.get('current_settings')).subscribe({
-      next: current => { if (current) { setSettings(current); if (current.theme) setTheme(current.theme); } },
+      next: current => {
+        if (current) {
+          setSettings(current);
+          if (current.theme) setTheme(current.theme);
+        }
+      },
       error: error => console.error('Settings subscription failed:', error),
     });
     return () => subscription.unsubscribe();
@@ -95,7 +169,16 @@ export function useAppController() {
     try {
       await initializeDatabase();
 
-      const [allEx, allRoutines, allSchedule, allLogs, userSettings, todayInfo, streaks, weeklyStatus] = await Promise.all([
+      const [
+        allEx,
+        allRoutines,
+        allSchedule,
+        allLogs,
+        userSettings,
+        todayInfo,
+        streaks,
+        weeklyStatus,
+      ] = await Promise.all([
         db.exercises.toArray(),
         db.routines.toArray(),
         db.weeklySchedule.toArray(),
@@ -126,7 +209,7 @@ export function useAppController() {
       if (params.get('action') === 'start-today') {
         const target = todayInfo.routine || allRoutines[0];
         if (target) {
-          startRoutinePlayback(target, allEx);
+          void startRoutinePlayback(target, undefined, allEx);
         }
       }
     } catch (err) {
@@ -138,11 +221,14 @@ export function useAppController() {
   };
 
   useEffect(() => {
-    loadAppData();
+    void loadAppData();
 
-    const handleBeforeInstall = (e: any) => {
+    const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
-      setDeferredPrompt(e);
+      setDeferredPrompt(e as unknown as {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+      });
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
@@ -158,15 +244,122 @@ export function useAppController() {
     }
   };
 
-  const startRoutinePlayback = (routine: Routine, exList: Exercise[] = exercises) => {
-    const routineExercises = routine.exerciseIds
-      .map(id => exList.find(e => e.id === id))
-      .filter((e): e is Exercise => e !== undefined);
+  const launchPlayerWithResolvedItems = async (
+    normalizedRoutine: Routine,
+    sessionId: string | undefined,
+    sessionName: string | undefined,
+    resolvedExercises: Exercise[],
+    resolvedItems: SessionExerciseItem[],
+    options?: StartRoutineOptions
+  ) => {
+    if (resolvedExercises.length === 0) return;
 
-    if (routineExercises.length === 0) return;
+    let dueOccurrencesToday: WorkoutOccurrence[] = [];
+    try {
+      const todayStatus = await getDayHealthScheduleStatus(getLocalDateString());
+      dueOccurrencesToday = todayStatus.dueOccurrences;
+    } catch {
+      dueOccurrencesToday = [];
+    }
 
-    setActiveRoutine(routine);
-    setActiveRoutineExercises(routineExercises);
+    const isAdHoc =
+      options?.isAdHoc !== undefined ? options.isAdHoc : !options?.occurrenceId && !options?.scheduleId;
+
+    setActivePlaybackContext({
+      sessionId,
+      sessionName,
+      sessionItems: resolvedItems,
+      scheduleId: options?.scheduleId,
+      occurrenceId: options?.occurrenceId,
+      enrollmentId: options?.enrollmentId || normalizedRoutine.enrollment?.enrollmentId,
+      isAdHoc,
+      dueOccurrencesToday,
+    });
+    setActiveRoutine(normalizedRoutine);
+    setActiveRoutineExercises(resolvedExercises);
+  };
+
+  const startRoutinePlayback = async (
+    routine: Routine,
+    options?: StartRoutineOptions,
+    exList: Exercise[] = exercises
+  ) => {
+    const normalized = ensurePlanStructure(routine, exList);
+    const targetSession =
+      (options?.sessionId && normalized.sessions?.find(s => s.id === options.sessionId)) ||
+      normalized.sessions?.[0];
+
+    const sessionItems: SessionExerciseItem[] =
+      targetSession && targetSession.items.length > 0
+        ? targetSession.items
+        : normalized.exerciseIds.map((exId, idx) => ({
+            itemId: `${normalized.id}:item-${idx + 1}`,
+            exerciseId: exId,
+            sets: 1,
+            mode: 'duration',
+            durationSeconds:
+              normalized.customExerciseConfigs?.[exId]?.durationSeconds || 45,
+            restSeconds:
+              normalized.customExerciseConfigs?.[exId]?.restAfterSeconds ?? 15,
+          }));
+
+    const availableExercises: Exercise[] = [];
+    const availableItems: SessionExerciseItem[] = [];
+    const missingExerciseIds: string[] = [];
+
+    for (const item of sessionItems) {
+      const ex = exList.find(e => e.id === item.exerciseId);
+      if (ex) {
+        availableExercises.push(ex);
+        availableItems.push(item);
+      } else {
+        missingExerciseIds.push(item.exerciseId);
+      }
+    }
+
+    if (missingExerciseIds.length > 0) {
+      setMissingExerciseWarning({
+        routine: normalized,
+        options,
+        availableExercises,
+        availableItems,
+        missingExerciseIds,
+      });
+      return;
+    }
+
+    await launchPlayerWithResolvedItems(
+      normalized,
+      targetSession?.id,
+      options?.sessionName || targetSession?.name,
+      availableExercises,
+      availableItems,
+      options
+    );
+  };
+
+  const handleContinueWithAvailableExercises = async () => {
+    if (!missingExerciseWarning) return;
+    const { routine, options, availableExercises, availableItems } = missingExerciseWarning;
+    const targetSession =
+      (options?.sessionId && routine.sessions?.find(s => s.id === options.sessionId)) ||
+      routine.sessions?.[0];
+    setMissingExerciseWarning(null);
+    await launchPlayerWithResolvedItems(
+      routine,
+      targetSession?.id,
+      options?.sessionName || targetSession?.name,
+      availableExercises,
+      availableItems,
+      options
+    );
+  };
+
+  const handleFixRoutineMissingExercises = () => {
+    if (!missingExerciseWarning) return;
+    const targetRoutine = missingExerciseWarning.routine;
+    setMissingExerciseWarning(null);
+    handleOpenEditRoutine(targetRoutine);
   };
 
   const handlePreviewSingleExercise = (exercise: Exercise) => {
@@ -175,26 +368,115 @@ export function useAppController() {
       name: exercise.arabicName,
       description: exercise.description,
       exerciseIds: [exercise.id],
-      totalEstimatedMinutes: Math.ceil(exercise.durationSeconds / 60),
+      totalEstimatedMinutes: Math.max(1, Math.ceil((exercise.durationSeconds || 45) / 60)),
       level: 'gentle',
       tag: 'تمرين فردي',
     };
+    setActivePlaybackContext({
+      sessionId: 'single-session',
+      sessionName: exercise.arabicName,
+      sessionItems: [
+        {
+          itemId: `single-item-${exercise.id}`,
+          exerciseId: exercise.id,
+          sets: exercise.sets || 1,
+          mode: exercise.reps && !exercise.durationSeconds ? 'reps' : 'duration',
+          reps: exercise.reps,
+          durationSeconds: exercise.durationSeconds || 45,
+          restSeconds: exercise.restAfterSeconds ?? 15,
+        },
+      ],
+      isAdHoc: true,
+      dueOccurrencesToday: [],
+    });
     setActiveRoutine(singleRoutine);
     setActiveRoutineExercises([exercise]);
   };
 
+  const handleOpenSessionDetails = (routine: Routine, options?: StartRoutineOptions) => {
+    const normalized = ensurePlanStructure(routine, exercises);
+    const targetSession =
+      (options?.sessionId && normalized.sessions?.find(s => s.id === options.sessionId)) ||
+      normalized.sessions?.[0];
+    const items =
+      targetSession?.items && targetSession.items.length > 0
+        ? targetSession.items
+        : normalized.exerciseIds.map((exId, idx) => ({
+            itemId: `${normalized.id}:item-${idx + 1}`,
+            exerciseId: exId,
+            sets: 1,
+            mode: 'duration' as const,
+            durationSeconds: normalized.customExerciseConfigs?.[exId]?.durationSeconds || 30,
+            restSeconds: normalized.customExerciseConfigs?.[exId]?.restAfterSeconds ?? 15,
+          }));
+
+    setSessionDetailsTarget({
+      routine: normalized,
+      sessionId: targetSession?.id,
+      sessionName: options?.sessionName || targetSession?.name,
+      sessionItems: items,
+      options,
+    });
+  };
+
+  const handleCloseSessionDetails = () => {
+    setSessionDetailsTarget(null);
+  };
+
+  const handleDiscardActiveSession = () => {
+    clearActiveSessionState();
+    setActiveResumableSession(null);
+  };
+
+  const handleResumeActiveSession = async () => {
+    const state = loadActiveSessionState();
+    if (!state) return;
+    const targetRoutine = state.routineSnapshot || routines.find(r => r.id === state.routineId) || (await db.routines.get(state.routineId));
+    if (!targetRoutine) {
+      clearActiveSessionState();
+      setActiveResumableSession(null);
+      return;
+    }
+    if (state.runId && await db.workoutLogs.get(`log-${state.runId}`)) {
+      handleDiscardActiveSession();
+      return;
+    }
+    if (state.exercises?.length && state.sessionItems?.length) {
+      setActivePlaybackContext({ sessionId: state.sessionId, sessionName: state.sessionName,
+        sessionItems: state.sessionItems, scheduleId: state.scheduleId, occurrenceId: state.occurrenceId,
+        enrollmentId: state.enrollmentId, isAdHoc: state.isAdHoc, dueOccurrencesToday: [], initialSessionState: state });
+      setActiveRoutine(targetRoutine);
+      setActiveRoutineExercises(state.exercises);
+      return;
+    }
+    await startRoutinePlayback(targetRoutine, {
+      sessionId: state.sessionId,
+      sessionName: state.sessionName,
+      scheduleId: state.scheduleId,
+      occurrenceId: state.occurrenceId,
+      enrollmentId: state.enrollmentId,
+      isAdHoc: state.isAdHoc,
+    });
+    setActivePlaybackContext(context => ({ ...context, initialSessionState: state }));
+  };
+
   const handleFinishWorkout = async (logData: Omit<WorkoutLog, 'id'>) => {
+    const sessionRun = loadActiveSessionState();
     const newLog: WorkoutLog = {
       ...logData,
-      id: `log-${Date.now()}`,
+      id: `log-${sessionRun?.runId || crypto.randomUUID()}`,
+      localDate: logData.localDate || getLocalDateString(),
     };
 
-    await db.workoutLogs.add(newLog);
+    const existingLog = await db.workoutLogs.get(newLog.id);
+    if (!existingLog) await db.workoutLogs.add(newLog);
+    clearActiveSessionState();
+    setActiveResumableSession(null);
 
     if (isSupabaseConfigured()) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
-          syncSingleWorkoutLog(session.user.id, newLog);
+          void syncSingleWorkoutLog(session.user.id, existingLog || newLog);
         }
       });
     }
@@ -202,24 +484,22 @@ export function useAppController() {
     setActiveRoutine(null);
     setActiveRoutineExercises([]);
     await loadAppData();
-    startTransition(() => {
-      navigate('/progress');
-    });
+    // Note: No forced navigate('/progress') so user stays in context
   };
 
   const handleToggleFavorite = async (id: string, isFav: boolean) => {
     await db.exercises.update(id, { isFavorite: isFav });
-    setExercises(prev => prev.map(e => e.id === id ? { ...e, isFavorite: isFav } : e));
+    setExercises(prev => prev.map(e => (e.id === id ? { ...e, isFavorite: isFav } : e)));
   };
 
-  const handleAddExercise = async (newEx: Omit<Exercise, 'id' | 'createdAt'>) => {
+  const handleAddExercise = async (newEx: Exercise | Omit<Exercise, 'id' | 'createdAt'>) => {
     const ex: Exercise = {
       ...newEx,
-      id: `custom-ex-${Date.now()}`,
-      createdAt: new Date().toISOString(),
+      id: 'id' in newEx && newEx.id ? newEx.id : `custom-ex-${Date.now()}`,
+      createdAt: 'createdAt' in newEx && newEx.createdAt ? newEx.createdAt : new Date().toISOString(),
     };
-    await db.exercises.add(ex);
-    setExercises(prev => [ex, ...prev]);
+    await db.exercises.put(ex);
+    setExercises(prev => [ex, ...prev.filter(item => item.id !== ex.id)]);
   };
 
   const handleUpdateScheduleDay = async (dayOfWeek: number, routineId: string | null) => {
@@ -228,7 +508,7 @@ export function useAppController() {
       dayNameAr: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'][dayOfWeek],
       routineId,
     });
-    setWeeklySchedule(prev => prev.map(s => s.dayOfWeek === dayOfWeek ? { ...s, routineId } : s));
+    setWeeklySchedule(prev => prev.map(s => (s.dayOfWeek === dayOfWeek ? { ...s, routineId } : s)));
     const todayInfo = await getTodayRoutine();
     setTodayRoutine(todayInfo.routine);
     setIsRestDay(todayInfo.isRestDay);
@@ -244,7 +524,11 @@ export function useAppController() {
       { dayOfWeek: 1, dayNameAr: 'الاثنين', routineId: rotB },
       { dayOfWeek: 2, dayNameAr: 'الثلاثاء', routineId: presetType === 'daily' ? rotA : null },
       { dayOfWeek: 3, dayNameAr: 'الأربعاء', routineId: rotA },
-      { dayOfWeek: 4, dayNameAr: 'الخميس', routineId: presetType === '4days' || presetType === 'daily' ? rotB : null },
+      {
+        dayOfWeek: 4,
+        dayNameAr: 'الخميس',
+        routineId: presetType === '4days' || presetType === 'daily' ? rotB : null,
+      },
       { dayOfWeek: 5, dayNameAr: 'الجمعة', routineId: presetType === 'daily' ? rotB : null },
     ];
 
@@ -262,7 +546,8 @@ export function useAppController() {
     setSettings(newSettings);
   };
 
-  const miniRescueRoutine = routines.find(r => r.isMiniRescue) || routines[routines.length - 1] || null;
+  const miniRescueRoutine =
+    routines.find(r => r.isMiniRescue) || routines[routines.length - 1] || null;
 
   return {
     isLoading,
@@ -288,6 +573,18 @@ export function useAppController() {
     setActiveRoutine,
     activeRoutineExercises,
     setActiveRoutineExercises,
+    activePlaybackContext,
+    missingExerciseWarning,
+    setMissingExerciseWarning,
+    handleContinueWithAvailableExercises,
+    handleFixRoutineMissingExercises,
+    sessionDetailsTarget,
+    setSessionDetailsTarget,
+    activeResumableSession,
+    handleOpenSessionDetails,
+    handleCloseSessionDetails,
+    handleResumeActiveSession,
+    handleDiscardActiveSession,
     deferredPrompt,
     theme,
     handleToggleTheme,
