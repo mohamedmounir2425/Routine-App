@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "tunnel": ".\\cloudflared.exe tunnel --url http://localhost:5173",
+    "tunnel": ".\\cloudflared.exe tunnel --url http://localhost:5185",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "check:boundaries": "node scripts/check-boundaries.mjs",

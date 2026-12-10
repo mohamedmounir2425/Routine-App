@@ -26,6 +26,8 @@ import { ActiveWorkoutSessionState } from '../player/workoutSessionStorage';
 import { SlidingTabs } from '../../components/common/SlidingTabs';
 import { SpaceShell } from '../../components/layout/SpaceShell';
 import { TrainingPlanView } from './TrainingPlanView';
+import { PlanDetailsModal } from './components/PlanDetailsModal';
+import { ScheduleEditorModal } from './components/ScheduleEditorModal';
 import { db } from '../../db/database';
 import {
   ensurePlanStructure,
@@ -99,6 +101,8 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({
   const [activeTab, setActiveTab] = useState<'my-plans' | 'schedule' | 'templates'>('my-plans');
   const [showArchived, setShowArchived] = useState(false);
   const [planToDelete, setPlanToDelete] = useState<Routine | null>(null);
+  const [selectedPlanForDetails, setSelectedPlanForDetails] = useState<Routine | null>(null);
+  const [planToSchedule, setPlanToSchedule] = useState<Routine | null>(null);
 
   // Schedule Builder Form State
   const [isAddingSchedule, setIsAddingSchedule] = useState(false);
@@ -510,7 +514,16 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({
 
                           <button
                             type="button"
-                            onClick={() => handleOpenAddSchedule(undefined, plan.id)}
+                            onClick={() => setSelectedPlanForDetails(plan)}
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1 transition-colors"
+                          >
+                            <Layers className="w-3.5 h-3.5 text-teal-400" />
+                            <span>فتح الخطة</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setPlanToSchedule(plan)}
                             className="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 font-bold text-xs flex items-center gap-1 transition-colors"
                           >
                             <Calendar className="w-3.5 h-3.5" />
@@ -555,10 +568,22 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({
                             menu={{
                               items: [
                                 {
+                                  key: 'details',
+                                  icon: <Layers className="w-4 h-4 text-emerald-400" />,
+                                  label: 'تفاصيل الخطة والسجل',
+                                  onClick: () => setSelectedPlanForDetails(plan),
+                                },
+                                {
                                   key: 'edit',
                                   icon: <Edit3 className="w-4 h-4 text-cyan-400" />,
                                   label: 'تعديل الخطة',
                                   onClick: () => onEditRoutine(plan),
+                                },
+                                {
+                                  key: 'schedule',
+                                  icon: <Calendar className="w-4 h-4 text-indigo-400" />,
+                                  label: 'جدولة الخطة والمدة',
+                                  onClick: () => setPlanToSchedule(plan),
                                 },
                                 {
                                   key: 'duplicate',
@@ -969,6 +994,30 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({
           </div>
         )}
       </div>
+
+      {/* Plan Details & History Modal */}
+      <PlanDetailsModal
+        plan={selectedPlanForDetails}
+        isOpen={Boolean(selectedPlanForDetails)}
+        onClose={() => setSelectedPlanForDetails(null)}
+        exercises={exercises}
+        onStartSession={(routine, options) => handleLaunchRoutine(routine, options)}
+        onEditPlan={(routine) => onEditRoutine(routine)}
+        onSchedulePlan={(routine) => setPlanToSchedule(routine)}
+        onDuplicatePlan={async (routine) => {
+          await duplicateWorkoutPlan(db, routine.id);
+        }}
+        onToggleArchivePlan={async (routine) => {
+          await archiveWorkoutPlan(db, routine.id, !routine.isArchived);
+        }}
+      />
+
+      {/* Schedule Editor Modal */}
+      <ScheduleEditorModal
+        plan={planToSchedule}
+        isOpen={Boolean(planToSchedule)}
+        onClose={() => setPlanToSchedule(null)}
+      />
 
       {/* Delete / Archive Confirmation Modal */}
       {planToDelete && (

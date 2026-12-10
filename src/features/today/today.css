@@ -127,5 +127,21 @@ html.light .decision-reason,html.light .decision-details,html.light .decision-es
 html.light .decision-eyebrow,html.light .decision-goal .decision-goal-contribution { color:#047857; }
 html.light .decision-warning { color:#92400e; }
 html.light .planning-field input,html.light .planning-field select,html.light .planning-search { background:#f8fafc; color:#0f172a; color-scheme:light; }
-@media(max-width:600px) { .decision-topbar,.decision-tab-content { padding:1rem; } .decision-tabs { width:100%; justify-content:space-between; gap:0; } .decision-tabs button { padding:.6rem .35rem; font-size:.73rem!important; } .decision-tabs button svg { display:none; } .decision-recommendation { padding:1rem; } .decision-day-summary { grid-template-columns:1fr; gap:.8rem; } .decision-day-summary>div { display:flex; align-items:center; gap:.8rem; } .decision-day-summary strong { font-size:1.1rem; } .decision-goals { grid-template-columns:1fr; } .decision-focus { gap:.6rem; } .planning-dialog-content { padding:1.2rem; } }
+.today-pagination { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.85rem; margin-top:1.25rem; padding:.85rem 1rem; border:1px solid var(--today-line); border-radius:16px; background:rgba(15,23,42,.4); }
+.today-pagination-meta { display:flex; align-items:center; flex-wrap:wrap; gap:.85rem; font-size:.8rem; color:#94a3b8; }
+.today-pagination-size { display:inline-flex; align-items:center; gap:.4rem; }
+.today-pagination-size select { background:#12202e; border:1px solid var(--today-line); border-radius:10px; padding:.3rem .55rem; color:#cbd5e1; font-size:.78rem; }
+.today-pagination-controls { display:flex; align-items:center; gap:.45rem; flex-wrap:wrap; }
+.today-page-btn { padding:.45rem .75rem!important; border-radius:10px!important; }
+.today-page-btn:disabled { cursor:not-allowed; opacity:.45; }
+.today-page-numbers { display:flex; align-items:center; gap:.3rem; }
+.today-page-num { min-width:34px; height:34px; padding:0 .5rem; border-radius:10px; border:1px solid var(--today-line); background:rgba(148,163,184,.06); color:#cbd5e1; font-size:.8rem; font-weight:700; display:inline-flex; align-items:center; justify-content:center; transition:background .15s,border-color .15s,color .15s; }
+.today-page-num:hover { background:rgba(148,163,184,.14); }
+.today-page-num.is-active { background:#6ee7b7; border-color:#6ee7b7; color:#052e2b; }
+.today-page-ellipsis { padding:0 .25rem; color:#64748b; font-size:.85rem; }
+html.light .today-pagination { background:rgba(255,255,255,.75); }
+html.light .today-pagination-meta { color:#475569; }
+html.light .today-pagination-size select,html.light .today-page-num { background:#f8fafc; color:#0f172a; }
+html.light .today-page-num.is-active { background:#10b981; border-color:#10b981; color:#fff; }
+@media(max-width:600px) { .today-pagination { justify-content:center; } .today-pagination-meta { width:100%; justify-content:space-between; } .decision-topbar,.decision-tab-content { padding:1rem; } .decision-tabs { width:100%; justify-content:space-between; gap:0; } .decision-tabs button { padding:.6rem .35rem; font-size:.73rem!important; } .decision-tabs button svg { display:none; } .decision-recommendation { padding:1rem; } .decision-day-summary { grid-template-columns:1fr; gap:.8rem; } .decision-day-summary>div { display:flex; align-items:center; gap:.8rem; } .decision-day-summary strong { font-size:1.1rem; } .decision-goals { grid-template-columns:1fr; } .decision-focus { gap:.6rem; } .planning-dialog-content { padding:1.2rem; } }
 @media(prefers-reduced-motion:reduce) { .decision-progress-fill { transition:none; } }

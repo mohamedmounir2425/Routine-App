@@ -23,6 +23,7 @@ import {
 import {
   Routine,
   Exercise,
+  MuscleCategory,
   WorkoutPlanSession,
   SessionExerciseItem,
 } from '../../../types';
@@ -110,6 +111,13 @@ export const RoutineBuilderModal: React.FC<RoutineBuilderModalProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isDirty, setIsDirty] = useState(false);
   const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);
+  const [showInlineQuickAdd, setShowInlineQuickAdd] = useState(false);
+  const [quickExName, setQuickExName] = useState('');
+  const [quickExCategory, setQuickExCategory] = useState<MuscleCategory>('back');
+  const [quickExMode, setQuickExMode] = useState<'duration' | 'reps'>('duration');
+  const [quickExValue, setQuickExValue] = useState<number>(45);
+  const [quickExError, setQuickExError] = useState<string | null>(null);
+  const [isCreatingQuick, setIsCreatingQuick] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
   const initializedFor = useRef<string | null>(null);
@@ -263,6 +271,45 @@ export const RoutineBuilderModal: React.FC<RoutineBuilderModalProps> = ({
     const newItem = createSessionItemFromExercise(ex, exerciseId);
     updateActiveSessionItems((items) => [...items, newItem]);
     setStepError(null);
+  };
+
+  const handleCreateQuickExercise = async () => {
+    const trimmed = quickExName.trim();
+    if (!trimmed) {
+      setQuickExError('يرجى إدخال اسم التمرين أولاً.');
+      return;
+    }
+    setQuickExError(null);
+    setIsCreatingQuick(true);
+    try {
+      const newExId = `ex-custom-${Date.now()}`;
+      const newEx: Exercise = {
+        id: newExId,
+        name: trimmed,
+        arabicName: trimmed,
+        category: quickExCategory,
+        durationSeconds: quickExMode === 'duration' ? Math.max(5, quickExValue) : 45,
+        reps: quickExMode === 'reps' ? Math.max(1, quickExValue) : undefined,
+        sets: 1,
+        restAfterSeconds: 15,
+        description: '',
+        instructions: [],
+        targetMuscles: [],
+        createdAt: new Date().toISOString(),
+      };
+
+      if (onCreateExercise) {
+        await onCreateExercise(newEx);
+      }
+      addExerciseToSession(newExId, newEx);
+      setQuickExName('');
+      setQuickExValue(45);
+      setShowInlineQuickAdd(false);
+    } catch (err) {
+      setQuickExError(err instanceof Error ? err.message : 'تعذر إضافة التمرين.');
+    } finally {
+      setIsCreatingQuick(false);
+    }
   };
 
   const duplicateSessionItem = (item: SessionExerciseItem, index: number) => {
@@ -810,15 +857,96 @@ export const RoutineBuilderModal: React.FC<RoutineBuilderModalProps> = ({
                   <div className="text-xs font-bold text-slate-300">
                     مكتبة التمارين المتاحة
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddExerciseOpen(true)}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold flex items-center gap-1 transition-colors"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>إنشاء تمرين جديد</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowInlineQuickAdd((prev) => !prev)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-all ${
+                        showInlineQuickAdd
+                          ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                          : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      }`}
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{showInlineQuickAdd ? 'إلغاء السريع' : 'إنشاء تمرين سريع'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsAddExerciseOpen(true)}
+                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 text-[11px] transition-colors"
+                      title="فتح نافذة إضافة تمرين مفصل بالتعليمات"
+                    >
+                      <span>مفصل…</span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Inline Quick Exercise Creator */}
+                {showInlineQuickAdd && (
+                  <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-emerald-500/30 space-y-3">
+                    <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>إضافة تمرين سريع إلى {activeSession.name}:</span>
+                    </div>
+
+                    {quickExError && (
+                      <p className="text-[11px] text-rose-400">{quickExError}</p>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="اسم التمرين (مثلاً: إطالة عضلة الكمثرية)"
+                        value={quickExName}
+                        onChange={(e) => setQuickExName(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      />
+
+                      <select
+                        value={quickExCategory}
+                        onChange={(e) => setQuickExCategory(e.target.value as MuscleCategory)}
+                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      >
+                        <option value="back">الظهر (Back)</option>
+                        <option value="core">الجذع (Core)</option>
+                        <option value="mobility">المرونة (Mobility)</option>
+                        <option value="neck">الرقبة (Neck)</option>
+                        <option value="legs">الأرجل (Legs)</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={quickExMode}
+                          onChange={(e) => setQuickExMode(e.target.value as 'duration' | 'reps')}
+                          className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1 text-xs text-white"
+                        >
+                          <option value="duration">ثوانٍ (عداد وقت)</option>
+                          <option value="reps">تكرارات (عدات)</option>
+                        </select>
+                        <input
+                          type="number"
+                          min={1}
+                          max={300}
+                          value={quickExValue}
+                          onChange={(e) => setQuickExValue(Math.max(1, parseInt(e.target.value) || 1))}
+                          className="w-16 bg-slate-900 border border-slate-800 rounded-xl px-2 py-1 text-xs text-white text-center"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isCreatingQuick}
+                        onClick={handleCreateQuickExercise}
+                        className="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1 shadow-sm transition-all"
+                      >
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        <span>{isCreatingQuick ? 'جارٍ الإضافة…' : 'إضافة للجلسة فوراً'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Search & Category Filter Chips */}
                 <div className="space-y-2">
