@@ -1,52 +1,96 @@
-import { HomeStack } from './components/HomeLayouts';
-import { HomeButton } from './components/HomeButton';
-import { HomeCompletion } from './components/HomeCompletion';
-import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { Link } from 'react-router-dom';
-import { App } from 'antd';
+import { App, Drawer, Dropdown, Input, Tooltip, type MenuProps } from 'antd';
 import {
   Archive,
   ArrowLeft,
-  BookOpen,
   Check,
+  ChefHat,
   Clock3,
-  CookingPot,
-  ShoppingBasket,
-  ListChecks,
-  Sparkles,
+  Copy,
   Dices,
-  Pin,
   Heart,
+  Hourglass,
+  ListChecks,
+  PackageCheck,
   Plus,
-  UtensilsCrossed
+  Search,
+  ShoppingBasket,
+  Sparkles,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { db } from '../../db/database';
 import type { LifeTask } from '../../types';
-import { toggleTaskCompletion } from '../../db/taskQueries';
+import { saveTask, toggleTaskCompletion } from '../../db/taskQueries';
 import { getLocalDateString } from '../../utils/dateUtils';
 import { isHomeTaskDone, isShoppingTask } from './homeTasks';
-import { MEAL_TYPES, safeMediaUrl, type Recipe } from './recipes/recipeModel';
 import { isSpaceTaskDue } from '../../shared/tasks/taskCalendar';
-import { inventoryFlags, type InventoryItem } from './inventory/inventoryModel';
+import { MEAL_TYPES, safeMediaUrl, type Recipe } from './recipes/recipeModel';
 import { toggleRecipeFavorite } from './recipes/recipeRepository';
-import { HomeCompactSearch } from './components/HomeInputs';
+import { inventoryFlags, type InventoryItem } from './inventory/inventoryModel';
 import {
+  SHOPPING_STORE_CONTEXTS,
+  canReceiveShoppingItem,
   deriveShoppingState,
   emptyShoppingDraft,
   formatShoppingQuantityBadge,
-  parseShoppingTitle as parseStandaloneShoppingTitle,
+  normalizeShoppingKey,
+  parseShoppingTitle,
   type ShoppingItem,
+  type ShoppingStoreContext,
 } from './shopping/shoppingModel';
 import {
   addRecipeIngredientsToShopping,
+  addShortagesFromInventoryToShopping,
   migrateLegacyShoppingTasks,
   saveShoppingItem,
   toggleShoppingItemBought,
 } from './shopping/shoppingRepository';
+import {
+  MEAL_SLOT_META,
+  addExtraMealSlot,
+  getCurrentMealSlot,
+  loadTodayMealPlan,
+  removeExtraMealSlot,
+  setMealForSlot,
+  subscribeTodayMealPlan,
+  type MealSlotId,
+  type TodayMealPlan,
+} from './homeMealPlan';
+
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const pct = total ? done / total : 1;
+  const radius = 17;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <span className="relative grid size-11 shrink-0 place-items-center" aria-hidden="true">
+      <svg width="44" height="44" viewBox="0 0 44 44" className="-rotate-90">
+        <circle cx="22" cy="22" r={radius} fill="none" strokeWidth="4.5" className="stroke-sky-500/15" />
+        <circle
+          cx="22"
+          cy="22"
+          r={radius}
+          fill="none"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - pct)}
+          className="stroke-sky-500 transition-[stroke-dashoffset] duration-500"
+        />
+      </svg>
+      <span className="absolute text-[11px] font-extrabold text-sky-600 dark:text-sky-400">
+        {Math.round(pct * 100)}%
+      </span>
+    </span>
+  );
+}
 
 export function HomeOverview() {
-  const { message: antMessage } = App.useApp();
+  const { message } = App.useApp();
+  const today = getLocalDateString();
+
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -54,100 +98,35 @@ export function HomeOverview() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
 
-  // Interactive Meal State
-  const [selectedMealFilter, setSelectedMealFilter] = useState<string>('all');
-  const [featuredIndex, setFeaturedIndex] = useState<number>(0);
-  const [pinnedMealId, setPinnedMealId] = useState<string>('');
+  // Smart Time-Aware Meal Plan State
+  const [mealPlan, setMealPlan] = useState<TodayMealPlan>(() => loadTodayMealPlan(today));
+  const [activeSlot, setActiveSlot] = useState<MealSlotId>(() => getCurrentMealSlot());
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState('');
 
-  // Horizontal scroll shadow for filter pills
-  const pillsRef = useRef<HTMLDivElement>(null);
-  const [scrollShadows, setScrollShadows] = useState({ start: false, end: false });
-
-  // Shopping List Filter & Scroll State (max 5.5 items with scroll shadows)
-  const [shoppingFilter, setShoppingFilter] = useState<'pending' | 'completed' | 'all'>('pending');
-  const [shoppingDraft, setShoppingDraft] = useState('');
-  const shoppingListRef = useRef<HTMLUListElement>(null);
-  const [shoppingScroll, setShoppingScroll] = useState({ top: false, bottom: false });
-
-  // Tasks List Scroll State (max 5.5 items with scroll shadows)
-  const tasksListRef = useRef<HTMLUListElement>(null);
-  const [tasksScroll, setTasksScroll] = useState({ top: false, bottom: false });
-
-  const updateScrollShadows = useCallback(() => {
-    const el = pillsRef.current;
-    if (!el) return;
-    const isOverflowing = el.scrollWidth > el.clientWidth + 2;
-    if (!isOverflowing) {
-      setScrollShadows({ start: false, end: false });
-      return;
-    }
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    const current = Math.abs(el.scrollLeft);
-    setScrollShadows({
-      start: current > 6,
-      end: current < maxScroll - 6
-    });
-  }, []);
-
-  const updateShoppingScroll = useCallback(() => {
-    const el = shoppingListRef.current;
-    if (!el) return;
-    const isOverflowing = el.scrollHeight > el.clientHeight + 2;
-    if (!isOverflowing) {
-      setShoppingScroll({ top: false, bottom: false });
-      return;
-    }
-    const maxScroll = el.scrollHeight - el.clientHeight;
-    const current = el.scrollTop;
-    setShoppingScroll({
-      top: current > 4,
-      bottom: current < maxScroll - 4
-    });
-  }, []);
-
-  const updateTasksScroll = useCallback(() => {
-    const el = tasksListRef.current;
-    if (!el) return;
-    const isOverflowing = el.scrollHeight > el.clientHeight + 2;
-    if (!isOverflowing) {
-      setTasksScroll({ top: false, bottom: false });
-      return;
-    }
-    const maxScroll = el.scrollHeight - el.clientHeight;
-    const current = el.scrollTop;
-    setTasksScroll({
-      top: current > 4,
-      bottom: current < maxScroll - 4
-    });
-  }, []);
+  // Quick Shopping & Chores Inline Inputs
+  const [shopDraft, setShopDraft] = useState('');
+  const [shopStoreFilter, setShopStoreFilter] = useState<ShoppingStoreContext | 'all'>('all');
+  const [choreDraft, setChoreDraft] = useState('');
 
   useEffect(() => {
-    updateScrollShadows();
-    window.addEventListener('resize', updateScrollShadows);
-    return () => window.removeEventListener('resize', updateScrollShadows);
-  }, [updateScrollShadows]);
-
-  const today = getLocalDateString();
-  const PIN_KEY = `home_pinned_meal_${today}`;
-
-  useEffect(() => {
-    const savedPin = localStorage.getItem(PIN_KEY);
-    if (savedPin) setPinnedMealId(savedPin);
-  }, [PIN_KEY]);
+    setMealPlan(loadTodayMealPlan(today));
+    return subscribeTodayMealPlan(() => setMealPlan(loadTodayMealPlan(today)));
+  }, [today]);
 
   useEffect(() => {
     void migrateLegacyShoppingTasks();
-    const subscription = liveQuery(async () => ({
+    const sub = liveQuery(async () => ({
       tasks: await db.tasks.where('spaceId').equals('home').toArray(),
       shoppingItems: await db.shoppingItems.toArray(),
       recipes: await db.recipes.toArray(),
-      inventory: await db.inventoryItems.toArray()
+      inventory: await db.inventoryItems.toArray(),
     })).subscribe({
       next: data => {
         setTasks(data.tasks);
         setShoppingItems(
           data.shoppingItems
-            .filter(item => !item.archivedAt)
+            .filter(i => !i.archivedAt)
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         );
         setRecipes(data.recipes);
@@ -155,683 +134,1018 @@ export function HomeOverview() {
         setLoading(false);
       },
       error: () => {
-        antMessage.error('تعذر تحميل بيانات المنزل. أعد فتح الصفحة.');
+        message.error('تعذر تحميل بيانات المنزل.');
         setLoading(false);
-      }
+      },
     });
-    return () => subscription.unsubscribe();
-  }, []);
+    return () => sub.unsubscribe();
+  }, [message]);
 
-  // Filter shopping items
-  const allShoppingTasks = shoppingItems;
-
+  // Derived Shopping Metrics
   const pendingShopping = useMemo(
     () =>
-      allShoppingTasks.filter(item => {
-        const state = deriveShoppingState(item);
-        return state === 'needed' || state === 'partially_bought';
+      shoppingItems.filter(item => {
+        const st = deriveShoppingState(item);
+        return st === 'needed' || st === 'partially_bought';
       }),
-    [allShoppingTasks]
+    [shoppingItems]
   );
 
-  const completedShopping = useMemo(
+  const pendingStockCount = useMemo(
+    () => shoppingItems.filter(canReceiveShoppingItem).length,
+    [shoppingItems]
+  );
+
+  const visibleShopping = useMemo(
     () =>
-      allShoppingTasks.filter(item => {
-        const state = deriveShoppingState(item);
-        return state === 'bought_pending_stock' || state === 'stocked';
-      }),
-    [allShoppingTasks]
+      shopStoreFilter === 'all'
+        ? pendingShopping
+        : pendingShopping.filter(i => i.storeContext === shopStoreFilter),
+    [pendingShopping, shopStoreFilter]
   );
 
-  // Backward compatibility: shopping = pendingShopping
-  const shopping = pendingShopping;
+  // Derived Inventory Metrics
+  const urgentInventory = useMemo(
+    () =>
+      inventory.filter(item => {
+        const f = inventoryFlags(item, today);
+        return f.expired || f.expiring || f.useFirst;
+      }),
+    [inventory, today]
+  );
 
-  const displayedShopping = useMemo(() => {
-    if (shoppingFilter === 'pending') return pendingShopping;
-    if (shoppingFilter === 'completed') return completedShopping;
-    // 'all': pending first, completed last
-    return [...pendingShopping, ...completedShopping];
-  }, [shoppingFilter, pendingShopping, completedShopping]);
+  const shortageCount = useMemo(() => {
+    const openKeys = new Set(pendingShopping.map(i => normalizeShoppingKey(i.title)));
+    return inventory.filter(item => {
+      const f = inventoryFlags(item, today);
+      return (f.out || f.low) && !openKeys.has(normalizeShoppingKey(item.name));
+    }).length;
+  }, [inventory, pendingShopping, today]);
 
-  useEffect(() => {
-    updateShoppingScroll();
-  }, [displayedShopping, updateShoppingScroll]);
+  // Helper: check recipe ingredient availability against current pantry
+  const availablePantryNames = useMemo(
+    () =>
+      inventory
+        .filter(i => !inventoryFlags(i, today).out)
+        .map(i => normalizeShoppingKey(i.name)),
+    [inventory, today]
+  );
 
-  const due = useMemo(
+  const getRecipeReadiness = (recipe: Recipe) => {
+    const total = recipe.ingredients.length;
+    if (!total) return { have: 0, total: 0 };
+    const have = recipe.ingredients.filter(ing => {
+      const key = normalizeShoppingKey(ing.name);
+      return key && availablePantryNames.some(p => p.includes(key) || key.includes(p));
+    }).length;
+    return { have, total };
+  };
+
+  // Derived Tasks for Today
+  const todayChores = useMemo(
     () =>
       tasks
         .filter(
-          task =>
-            !isShoppingTask(task) &&
-            !isHomeTaskDone(task, today) &&
-            isSpaceTaskDue(task, today) &&
-            (task.isRecurring || (!!task.dueDate && task.dueDate <= today))
+          t =>
+            !isShoppingTask(t) &&
+            isSpaceTaskDue(t, today) &&
+            (t.isRecurring || (!!t.dueDate && t.dueDate <= today))
         )
         .sort(
           (a, b) =>
-            (a.dueDate ?? today).localeCompare(b.dueDate ?? today) ||
-            Number(b.priority === 'high') - Number(a.priority === 'high')
+            Number(isHomeTaskDone(a, today)) - Number(isHomeTaskDone(b, today)) ||
+            (a.dueDate ?? today).localeCompare(b.dueDate ?? today)
         ),
     [tasks, today]
   );
 
-  useEffect(() => {
-    updateTasksScroll();
-  }, [due, updateTasksScroll]);
+  const doneChoresCount = useMemo(
+    () => todayChores.filter(t => isHomeTaskDone(t, today)).length,
+    [todayChores, today]
+  );
 
-  // Expiring/Urgent inventory items
-  const urgentInventory = useMemo(() => {
-    return inventory.filter(item => {
-      const flags = inventoryFlags(item, today);
-      return flags.useFirst || flags.expiring || flags.expired;
+  // Visible meal slots (always breakfast, lunch, dinner + any enabled extra slots)
+  const visibleSlots: MealSlotId[] = useMemo(
+    () => ['breakfast', 'lunch', 'dinner', ...mealPlan.extraSlots],
+    [mealPlan.extraSlots]
+  );
+
+  const activeRecipe = useMemo(() => {
+    const id = mealPlan.slots[activeSlot];
+    return id ? recipes.find(r => r.id === id) ?? null : null;
+  }, [mealPlan.slots, activeSlot, recipes]);
+
+  // Actions
+  const handlePickRecipe = (recipe: Recipe) => {
+    setMealForSlot(activeSlot, recipe.id, today);
+    setPickerOpen(false);
+    setPickerQuery('');
+    message.success(`تم اعتماد «${recipe.title}» لوجبة ${MEAL_SLOT_META[activeSlot].label}`);
+  };
+
+  const handleSuggestForSlot = () => {
+    const slotMeta = MEAL_SLOT_META[activeSlot];
+    const matching = recipes.filter(r => r.mealTypes.includes(slotMeta.mealType));
+    const pool = matching.length ? matching : recipes;
+    if (!pool.length) {
+      message.info('أضف وصفات في «أكلات البيت» أولاً لنقترح لك وجبة.');
+      return;
+    }
+    const currentId = mealPlan.slots[activeSlot];
+    const candidates = pool.length > 1 ? pool.filter(r => r.id !== currentId) : pool;
+    // Prefer recipes with higher pantry availability
+    const scored = [...candidates].sort((a, b) => {
+      const ra = getRecipeReadiness(a);
+      const rb = getRecipeReadiness(b);
+      const pa = ra.total ? ra.have / ra.total : 0;
+      const pb = rb.total ? rb.have / rb.total : 0;
+      return pb - pa;
     });
-  }, [inventory, today]);
-
-  // Current time of day label
-  const mealPeriodInfo = useMemo(() => {
-    const hour = new Date().getHours();
-    if (hour >= 5 && hour < 12) {
-      return { id: 'breakfast', label: 'الإفطار', icon: '🍳' };
-    }
-    if (hour >= 12 && hour < 18) {
-      return { id: 'lunch', label: 'الغداء', icon: '🍲' };
-    }
-    return { id: 'dinner', label: 'العشاء', icon: '🥗' };
-  }, []);
-
-  // Filtered recipe list based on selected filter
-  const filteredRecipes = useMemo(() => {
-    if (!recipes.length) return [];
-    if (selectedMealFilter === 'all') return recipes;
-    if (selectedMealFilter === 'quick') {
-      return recipes.filter(r => r.durationMinutes !== null && r.durationMinutes <= 30);
-    }
-    if (selectedMealFilter === 'light') {
-      return recipes.filter(r => r.isLight);
-    }
-    return recipes.filter(r => r.mealTypes.some(type => type === selectedMealFilter));
-  }, [recipes, selectedMealFilter]);
-
-  // Determine current featured recipe
-  const featuredRecipe = useMemo(() => {
-    if (!recipes.length) return null;
-    if (pinnedMealId) {
-      const pinned = recipes.find(r => r.id === pinnedMealId);
-      if (pinned) return pinned;
-    }
-    const pool = filteredRecipes.length ? filteredRecipes : recipes;
-    const safeIndex = featuredIndex % pool.length;
-    return pool[safeIndex] ?? pool[0] ?? null;
-  }, [recipes, filteredRecipes, pinnedMealId, featuredIndex]);
-
-  const toggleTask = async (task: LifeTask) => {
-    if (busy) return;
-    setBusy(task.id);
-    try {
-      await toggleTaskCompletion(task.id, today);
-    } catch {
-      antMessage.error('تعذر حفظ التغيير. حاول مرة أخرى.');
-    } finally {
-      setBusy('');
+    const topPool = scored.slice(0, Math.min(3, scored.length));
+    const chosen = topPool[Math.floor(Math.random() * topPool.length)];
+    if (chosen) {
+      setMealForSlot(activeSlot, chosen.id, today);
+      message.success(`اقتراح ${slotMeta.label}: ${chosen.title}`);
     }
   };
 
-  const toggleShopItem = async (item: ShoppingItem) => {
-    if (busy) return;
-    setBusy(item.id);
-    try {
-      const updated = await toggleShoppingItemBought(item.id);
-      antMessage.success(
-        updated.isBought ? 'تم شطب الغرض من المشتريات ✅' : 'أُعيد الغرض إلى قائمة النواقص 🛒'
-      );
-    } catch {
-      antMessage.error('تعذر حفظ التغيير. حاول مرة أخرى.');
-    } finally {
-      setBusy('');
-    }
+  const handleClearSlot = () => {
+    setMealForSlot(activeSlot, null, today);
+    message.info(`تمت إزالة وجبة ${MEAL_SLOT_META[activeSlot].label}`);
   };
 
-  const addQuickShopItem = async (text: string) => {
-    if (busy) return;
-    setBusy('quick_shop');
-    try {
-      const parsed = parseStandaloneShoppingTitle(text);
-      await saveShoppingItem({
-        ...emptyShoppingDraft(),
-        title: parsed.title,
-        quantityText: parsed.quantityText,
-        sourceType: 'manual',
-      });
-      setShoppingDraft('');
-      antMessage.success(`أُضيف «${parsed.title}» إلى المشتريات 🛒`);
-    } catch {
-      antMessage.error('تعذر إضافة الغرض للمشتريات.');
-    } finally {
-      setBusy('');
-    }
+  const handleAddExtraSlot = (slot: 'snack' | 'sandwich') => {
+    addExtraMealSlot(slot, today);
+    setActiveSlot(slot);
   };
 
-  const togglePinMeal = (recipeId: string) => {
-    if (pinnedMealId === recipeId) {
-      localStorage.removeItem(PIN_KEY);
-      setPinnedMealId('');
-      antMessage.info('تم إلغاء تثبيت وجبة اليوم.');
-    } else {
-      localStorage.setItem(PIN_KEY, recipeId);
-      setPinnedMealId(recipeId);
-      antMessage.success('تم اعتماد هذه الوجبة كوجبة اليوم للأسرة ⭐');
-    }
+  const handleRemoveExtraSlot = (slot: 'snack' | 'sandwich') => {
+    removeExtraMealSlot(slot, today);
+    if (activeSlot === slot) setActiveSlot(getCurrentMealSlot());
   };
 
-  const toggleFavorite = async (recipe: Recipe) => {
-    try {
-      await toggleRecipeFavorite(recipe.id);
-      antMessage.success(recipe.isFavorite ? 'أُزيلت من المفضلة' : 'أُضيفت إلى المفضلة ♥');
-    } catch {
-      antMessage.error('تعذر تحديث المفضلة.');
-    }
-  };
-
-  const randomizeMeal = () => {
-    const pool = filteredRecipes.length ? filteredRecipes : recipes;
-    if (pool.length <= 1) return;
-    if (pinnedMealId) {
-      localStorage.removeItem(PIN_KEY);
-      setPinnedMealId('');
-    }
-    let nextIdx = Math.floor(Math.random() * pool.length);
-    if (nextIdx === featuredIndex) {
-      nextIdx = (nextIdx + 1) % pool.length;
-    }
-    setFeaturedIndex(nextIdx);
-  };
-
-  const sendIngredientsToShopping = async (recipe: Recipe) => {
+  const handleSendIngredients = async (recipe: Recipe) => {
     if (!recipe.ingredients.length) {
-      antMessage.info('هذه الوصفة لا تحتوي مقادير مسجلة لنقلها.');
+      message.info('لا توجد مقادير مسجلة لهذه الوصفة.');
       return;
     }
     setBusy('ingredients');
     try {
       const { added } = await addRecipeIngredientsToShopping(recipe);
-      if (added > 0) {
-        antMessage.success(`تم نقل ${added} مقادير من «${recipe.title}» إلى المشتريات بنجاح 🛒`);
-      } else {
-        antMessage.info('جميع مقادير هذه الطبخة موجودة بالفعل في المشتريات.');
-      }
+      if (added > 0) message.success(`تم نقل ${added} مقادير إلى المشتريات`);
+      else message.info('جميع المقادير موجودة بالفعل في المشتريات.');
     } catch {
-      antMessage.error('تعذر نقل المقادير للمشتريات.');
+      message.error('تعذر نقل المقادير للمشتريات.');
     } finally {
       setBusy('');
     }
   };
 
-  const featuredIcon = featuredRecipe
-    ? MEAL_TYPES.find(t => featuredRecipe.mealTypes.includes(t.id))?.icon ?? '🍲'
-    : '🍲';
+  const handleImportShortages = async () => {
+    setBusy('shortages');
+    try {
+      const shortages = inventory.filter(item => {
+        const f = inventoryFlags(item, today);
+        return f.out || f.low;
+      });
+      const { added } = await addShortagesFromInventoryToShopping(shortages, today);
+      if (added > 0) message.success(`تمت إضافة ${added} أصناف ناقصة للمشتريات`);
+      else message.info('كل النواقص موجودة بالفعل في المشتريات.');
+    } catch {
+      message.error('تعذر استيراد النواقص.');
+    } finally {
+      setBusy('');
+    }
+  };
 
-  const hasCoverImage = featuredRecipe && safeMediaUrl(featuredRecipe.imageUrl);
+  const handleQuickAddShop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = shopDraft.trim();
+    if (!raw || busy) return;
+    setBusy('shop-add');
+    try {
+      const parsed = parseShoppingTitle(raw);
+      await saveShoppingItem({
+        ...emptyShoppingDraft(),
+        title: parsed.title,
+        quantityText: parsed.quantityText,
+        storeContext: shopStoreFilter === 'all' ? 'supermarket' : shopStoreFilter,
+        sourceType: 'manual',
+      });
+      setShopDraft('');
+      message.success(`أُضيف «${parsed.title}» للمشتريات`);
+    } catch {
+      message.error('تعذر إضافة الصنف.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleToggleShop = async (item: ShoppingItem) => {
+    if (busy) return;
+    setBusy(item.id);
+    try {
+      const updated = await toggleShoppingItemBought(item.id);
+      message.success(updated.isBought ? `تم شراء «${item.title}»` : `أُعيد «${item.title}» للمطلوب`);
+    } catch {
+      message.error('تعذر تحديث الصنف.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleCopyShoppingList = async () => {
+    if (!visibleShopping.length) {
+      message.info('لا توجد أصناف مطلوبة للنسخ.');
+      return;
+    }
+    const text =
+      'قائمة المشتريات:\n' +
+      visibleShopping
+        .map(i => {
+          const q = formatShoppingQuantityBadge(i);
+          return `- ${i.title}${q ? ` (${q})` : ''}`;
+        })
+        .join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      message.success('تم نسخ قائمة المشتريات');
+    } catch {
+      message.error('تعذر النسخ.');
+    }
+  };
+
+  const handleQuickAddChore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = choreDraft.trim();
+    if (!title || busy) return;
+    setBusy('chore-add');
+    try {
+      const id =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `home_task_${Date.now()}`;
+      await saveTask({
+        id,
+        spaceId: 'home',
+        title,
+        priority: 'medium',
+        status: 'TODO',
+        isCompleted: false,
+        dueDate: today,
+        isRecurring: false,
+        createdAt: new Date().toISOString(),
+      });
+      setChoreDraft('');
+      message.success(`أُضيفت «${title}» لأعمال اليوم`);
+    } catch {
+      message.error('تعذر إضافة المهمة.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleToggleChore = async (task: LifeTask) => {
+    if (busy) return;
+    setBusy(task.id);
+    try {
+      await toggleTaskCompletion(task.id, today);
+    } catch {
+      message.error('تعذر تحديث المهمة.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const extraSlotMenu: MenuProps = {
+    items: (['snack', 'sandwich'] as const).map(slot => {
+      const enabled = mealPlan.extraSlots.includes(slot);
+      return {
+        key: slot,
+        label: `${MEAL_SLOT_META[slot].emoji} ${MEAL_SLOT_META[slot].label}`,
+        disabled: enabled,
+        onClick: () => handleAddExtraSlot(slot),
+      };
+    }),
+  };
+
+  const pickerRecipes = useMemo(() => {
+    const q = normalizeShoppingKey(pickerQuery);
+    const slotMeta = MEAL_SLOT_META[activeSlot];
+    return [...recipes]
+      .filter(r => !q || normalizeShoppingKey(`${r.title} ${r.ingredients.map(i => i.name).join(' ')}`).includes(q))
+      .sort((a, b) => {
+        const am = Number(a.mealTypes.includes(slotMeta.mealType));
+        const bm = Number(b.mealTypes.includes(slotMeta.mealType));
+        return bm - am || Number(b.isFavorite) - Number(a.isFavorite) || a.title.localeCompare(b.title, 'ar');
+      });
+  }, [recipes, pickerQuery, activeSlot]);
+
+  const activeReadiness = activeRecipe ? getRecipeReadiness(activeRecipe) : { have: 0, total: 0 };
+  const activeCover = activeRecipe ? safeMediaUrl(activeRecipe.imageUrl) : '';
+  const choresPct = todayChores.length ? Math.round((doneChoresCount / todayChores.length) * 100) : 100;
 
   return (
-    <HomeStack className="home-overview flex flex-col gap-5 [.home-space_&]:gap-4" dir="rtl">
-      {/* 🌟 Household Vital Stats Bar (نبض البيت) */}
-      <section className="home-pulse-bar grid grid-cols-[repeat(3,__1fr)] gap-3 min-[769px]:max-[1024.01px]:!gap-2.5 max-[768.01px]:grid-cols-[repeat(3,_!_1fr)] max-[768.01px]:!gap-[7px] max-[480.01px]:!gap-[5px]" aria-label="ملخص حالة المنزل اليوم">
-        <Link to="/home/shopping" className="home-pulse-card is-shopping flex items-center justify-between gap-3 bg-home-panel border border-solid border-home-border rounded-home-panel p-[12px_16px] no-underline text-home-text [transition:all_.15s_ease] min-w-0 [box-shadow:0_1px_3px_rgba(0,_0,_0,_0.03)] hover:border-home-accent hover:[transform:translateY(-1px)] [&.is-shopping]:bg-[rgba(227,__162,__123,__0.1)] [&.is-shopping]:border-[rgba(227,__162,__123,__0.4)] [&.is-inventory]:bg-[rgba(180,__199,__151,__0.14)] [&.is-inventory]:border-[rgba(180,__199,__151,__0.42)] [&.is-tasks]:bg-[rgba(147,__197,__253,__0.12)] [&.is-tasks]:border-[rgba(147,__197,__253,__0.42)] min-[769px]:max-[1024.01px]:!p-[10px_14px] min-[769px]:max-[1024.01px]:!gap-2 min-[769px]:max-[1024.01px]:!rounded-home-control max-[768.01px]:!flex-col max-[768.01px]:!items-start max-[768.01px]:!justify-center max-[768.01px]:!gap-1 max-[768.01px]:!p-[8px_10px] max-[768.01px]:!rounded-home-control max-[768.01px]:!min-h-14.5 max-[480.01px]:!p-[7px_8px] max-[480.01px]:!gap-[3px]">
-          <div className="home-pulse-header flex items-center gap-2.5 min-w-0 max-[768.01px]:!flex max-[768.01px]:!items-center max-[768.01px]:!gap-[5px] max-[768.01px]:!w-full">
-            <div className="home-pulse-icon is-shopping w-8.5 h-8.5 rounded-[10px] grid place-items-center shrink-0 [&_svg]:w-[17px] [&_svg]:h-[17px] [&.is-shopping]:bg-[rgba(227,__162,__123,__0.28)] [&.is-shopping]:text-home-accent [&.is-inventory]:bg-[rgba(180,__199,__151,__0.35)] [&.is-inventory]:text-home-green [&.is-tasks]:bg-[rgba(147,__197,__253,__0.35)] [&.is-tasks]:text-[#2563eb] [html.dark_&.is-tasks]:text-[#60a5fa] min-[769px]:max-[1024.01px]:!w-7.5 min-[769px]:max-[1024.01px]:!h-7.5 min-[769px]:max-[1024.01px]:!rounded-[8px] min-[769px]:max-[1024.01px]:[&_svg]:!w-[15px] min-[769px]:max-[1024.01px]:[&_svg]:!h-[15px] max-[768.01px]:!w-5 max-[768.01px]:!h-5 max-[768.01px]:!rounded-[6px] max-[768.01px]:[&_svg]:!w-3 max-[768.01px]:[&_svg]:!h-3 max-[480.01px]:!w-4.5 max-[480.01px]:!h-4.5 max-[480.01px]:[&_svg]:!w-[11px] max-[480.01px]:[&_svg]:!h-[11px]">
-              <ShoppingBasket size={14} />
+    <div className="flex flex-col gap-5" dir="rtl">
+      {/* ================= 1. COMPACT SUMMARY STRIP ================= */}
+      <section className="grid grid-cols-3 gap-3 max-[640px]:gap-2" aria-label="ملخص اليوم">
+        <Link
+          to="/home/shopping"
+          className="group flex items-center gap-3 rounded-2xl border border-home-border bg-home-panel p-3.5 no-underline transition-all hover:-translate-y-0.5 hover:border-home-accent hover:shadow-sm max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-1.5 max-[640px]:p-3"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-500/12 text-rose-500 max-[640px]:size-8">
+            <ShoppingBasket size={19} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-home-muted">المشتريات</div>
+            <div className="flex items-baseline gap-1 text-xl font-extrabold text-home-text max-[640px]:text-lg">
+              <span>{pendingShopping.length}</span>
+              <span className="text-xs font-semibold text-home-muted">
+                {pendingShopping.length ? 'نواقص' : 'مكتملة'}
+              </span>
             </div>
-            <span className="home-pulse-title text-[13px] text-home-text font-bold whitespace-nowrap min-[769px]:max-[1024.01px]:!text-[12px] max-[768.01px]:!text-[10.5px] max-[768.01px]:!font-bold max-[768.01px]:!text-home-muted max-[768.01px]:!whitespace-nowrap max-[768.01px]:!overflow-hidden max-[768.01px]:!text-ellipsis max-[480.01px]:!text-[9.5px]">المشتريات</span>
-          </div>
-          <div className="home-pulse-value flex items-baseline shrink-0 max-[768.01px]:!w-full">
-            {shopping.length ? (
-              <span className="home-pulse-metric is-shopping inline-flex items-baseline gap-[3px] whitespace-nowrap [&_strong]:text-[18px] [&_strong]:font-extrabold [&_strong]:leading-[1] [&_small]:text-[12px] [&_small]:font-bold [&_small]:text-home-muted [&.is-shopping_strong]:text-home-accent [&.is-inventory_strong]:text-home-green [&.is-tasks_strong]:text-[#2563eb] [html.dark_&.is-tasks_strong]:text-[#60a5fa] [&.is-urgent_strong]:text-[#d97706] [html.dark_&.is-urgent_strong]:text-[#fbbf24] [&.is-done]:text-home-green [&.is-done]:text-[12px] [&.is-done]:font-bold [&.is-done]:inline-flex [&.is-done]:items-center [&.is-done]:gap-1 min-[769px]:max-[1024.01px]:[&_strong]:!text-[16px] min-[769px]:max-[1024.01px]:[&_small]:!text-[11px] max-[768.01px]:!inline-flex max-[768.01px]:!items-baseline max-[768.01px]:!gap-[3px] max-[768.01px]:!whitespace-nowrap max-[768.01px]:[&_strong]:!text-[15px] max-[768.01px]:[&_strong]:!font-extrabold max-[768.01px]:[&_strong]:!leading-[1] max-[768.01px]:[&_small]:!text-[10.5px] max-[768.01px]:[&_small]:!font-bold max-[768.01px]:[&.is-done]:!text-[11px] max-[480.01px]:[&_strong]:!text-[14px] max-[480.01px]:[&_small]:!text-[10px]">
-                <strong>{shopping.length}</strong> <small>نواقص</small>
-              </span>
-            ) : (
-              <span className="home-pulse-metric is-done inline-flex items-baseline gap-[3px] whitespace-nowrap [&_strong]:text-[18px] [&_strong]:font-extrabold [&_strong]:leading-[1] [&_small]:text-[12px] [&_small]:font-bold [&_small]:text-home-muted [&.is-shopping_strong]:text-home-accent [&.is-inventory_strong]:text-home-green [&.is-tasks_strong]:text-[#2563eb] [html.dark_&.is-tasks_strong]:text-[#60a5fa] [&.is-urgent_strong]:text-[#d97706] [html.dark_&.is-urgent_strong]:text-[#fbbf24] [&.is-done]:text-home-green [&.is-done]:text-[12px] [&.is-done]:font-bold [&.is-done]:inline-flex [&.is-done]:items-center [&.is-done]:gap-1 min-[769px]:max-[1024.01px]:[&_strong]:!text-[16px] min-[769px]:max-[1024.01px]:[&_small]:!text-[11px] max-[768.01px]:!inline-flex max-[768.01px]:!items-baseline max-[768.01px]:!gap-[3px] max-[768.01px]:!whitespace-nowrap max-[768.01px]:[&_strong]:!text-[15px] max-[768.01px]:[&_strong]:!font-extrabold max-[768.01px]:[&_strong]:!leading-[1] max-[768.01px]:[&_small]:!text-[10.5px] max-[768.01px]:[&_small]:!font-bold max-[768.01px]:[&.is-done]:!text-[11px] max-[480.01px]:[&_strong]:!text-[14px] max-[480.01px]:[&_small]:!text-[10px]">
-                <Check size={13} /> <small>مكتملة</small>
-              </span>
-            )}
+            <div className="hidden truncate text-[11px] text-home-muted sm:block">
+              {pendingShopping.length
+                ? pendingShopping.slice(0, 2).map(i => i.title).join('، ')
+                : 'كل الاحتياجات متوفرة'}
+            </div>
           </div>
         </Link>
 
-        <Link to="/home/inventory" className="home-pulse-card is-inventory flex items-center justify-between gap-3 bg-home-panel border border-solid border-home-border rounded-home-panel p-[12px_16px] no-underline text-home-text [transition:all_.15s_ease] min-w-0 [box-shadow:0_1px_3px_rgba(0,_0,_0,_0.03)] hover:border-home-accent hover:[transform:translateY(-1px)] [&.is-shopping]:bg-[rgba(227,__162,__123,__0.1)] [&.is-shopping]:border-[rgba(227,__162,__123,__0.4)] [&.is-inventory]:bg-[rgba(180,__199,__151,__0.14)] [&.is-inventory]:border-[rgba(180,__199,__151,__0.42)] [&.is-tasks]:bg-[rgba(147,__197,__253,__0.12)] [&.is-tasks]:border-[rgba(147,__197,__253,__0.42)] min-[769px]:max-[1024.01px]:!p-[10px_14px] min-[769px]:max-[1024.01px]:!gap-2 min-[769px]:max-[1024.01px]:!rounded-home-control max-[768.01px]:!flex-col max-[768.01px]:!items-start max-[768.01px]:!justify-center max-[768.01px]:!gap-1 max-[768.01px]:!p-[8px_10px] max-[768.01px]:!rounded-home-control max-[768.01px]:!min-h-14.5 max-[480.01px]:!p-[7px_8px] max-[480.01px]:!gap-[3px]">
-          <div className="home-pulse-header flex items-center gap-2.5 min-w-0 max-[768.01px]:!flex max-[768.01px]:!items-center max-[768.01px]:!gap-[5px] max-[768.01px]:!w-full">
-            <div className="home-pulse-icon is-inventory w-8.5 h-8.5 rounded-[10px] grid place-items-center shrink-0 [&_svg]:w-[17px] [&_svg]:h-[17px] [&.is-shopping]:bg-[rgba(227,__162,__123,__0.28)] [&.is-shopping]:text-home-accent [&.is-inventory]:bg-[rgba(180,__199,__151,__0.35)] [&.is-inventory]:text-home-green [&.is-tasks]:bg-[rgba(147,__197,__253,__0.35)] [&.is-tasks]:text-[#2563eb] [html.dark_&.is-tasks]:text-[#60a5fa] min-[769px]:max-[1024.01px]:!w-7.5 min-[769px]:max-[1024.01px]:!h-7.5 min-[769px]:max-[1024.01px]:!rounded-[8px] min-[769px]:max-[1024.01px]:[&_svg]:!w-[15px] min-[769px]:max-[1024.01px]:[&_svg]:!h-[15px] max-[768.01px]:!w-5 max-[768.01px]:!h-5 max-[768.01px]:!rounded-[6px] max-[768.01px]:[&_svg]:!w-3 max-[768.01px]:[&_svg]:!h-3 max-[480.01px]:!w-4.5 max-[480.01px]:!h-4.5 max-[480.01px]:[&_svg]:!w-[11px] max-[480.01px]:[&_svg]:!h-[11px]">
-              <Archive size={14} />
+        <Link
+          to={urgentInventory.length ? '/home/inventory?filter=first' : '/home/inventory'}
+          className="group flex items-center gap-3 rounded-2xl border border-home-border bg-home-panel p-3.5 no-underline transition-all hover:-translate-y-0.5 hover:border-home-accent hover:shadow-sm max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-1.5 max-[640px]:p-3"
+        >
+          <span
+            className={`grid size-10 shrink-0 place-items-center rounded-xl max-[640px]:size-8 ${
+              urgentInventory.length
+                ? 'bg-amber-500/14 text-amber-600 dark:text-amber-400'
+                : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {urgentInventory.length ? <Hourglass size={19} /> : <Archive size={19} />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-home-muted">الخزين</div>
+            <div className="flex items-baseline gap-1 text-xl font-extrabold text-home-text max-[640px]:text-lg">
+              <span>{urgentInventory.length || inventory.length}</span>
+              <span className="text-xs font-semibold text-home-muted">
+                {urgentInventory.length ? 'عاجل' : 'صنف'}
+              </span>
             </div>
-            <span className="home-pulse-title text-[13px] text-home-text font-bold whitespace-nowrap min-[769px]:max-[1024.01px]:!text-[12px] max-[768.01px]:!text-[10.5px] max-[768.01px]:!font-bold max-[768.01px]:!text-home-muted max-[768.01px]:!whitespace-nowrap max-[768.01px]:!overflow-hidden max-[768.01px]:!text-ellipsis max-[480.01px]:!text-[9.5px]">المخزون</span>
-          </div>
-          <div className="home-pulse-value flex items-baseline shrink-0 max-[768.01px]:!w-full">
-            {urgentInventory.length ? (
-              <span className="home-pulse-metric is-urgent inline-flex items-baseline gap-[3px] whitespace-nowrap [&_strong]:text-[18px] [&_strong]:font-extrabold [&_strong]:leading-[1] [&_small]:text-[12px] [&_small]:font-bold [&_small]:text-home-muted [&.is-shopping_strong]:text-home-accent [&.is-inventory_strong]:text-home-green [&.is-tasks_strong]:text-[#2563eb] [html.dark_&.is-tasks_strong]:text-[#60a5fa] [&.is-urgent_strong]:text-[#d97706] [html.dark_&.is-urgent_strong]:text-[#fbbf24] [&.is-done]:text-home-green [&.is-done]:text-[12px] [&.is-done]:font-bold [&.is-done]:inline-flex [&.is-done]:items-center [&.is-done]:gap-1 min-[769px]:max-[1024.01px]:[&_strong]:!text-[16px] min-[769px]:max-[1024.01px]:[&_small]:!text-[11px] max-[768.01px]:!inline-flex max-[768.01px]:!items-baseline max-[768.01px]:!gap-[3px] max-[768.01px]:!whitespace-nowrap max-[768.01px]:[&_strong]:!text-[15px] max-[768.01px]:[&_strong]:!font-extrabold max-[768.01px]:[&_strong]:!leading-[1] max-[768.01px]:[&_small]:!text-[10.5px] max-[768.01px]:[&_small]:!font-bold max-[768.01px]:[&.is-done]:!text-[11px] max-[480.01px]:[&_strong]:!text-[14px] max-[480.01px]:[&_small]:!text-[10px]">
-                <strong>{urgentInventory.length}</strong> <small>للاستهلاك</small>
-              </span>
-            ) : (
-              <span className="home-pulse-metric is-inventory inline-flex items-baseline gap-[3px] whitespace-nowrap [&_strong]:text-[18px] [&_strong]:font-extrabold [&_strong]:leading-[1] [&_small]:text-[12px] [&_small]:font-bold [&_small]:text-home-muted [&.is-shopping_strong]:text-home-accent [&.is-inventory_strong]:text-home-green [&.is-tasks_strong]:text-[#2563eb] [html.dark_&.is-tasks_strong]:text-[#60a5fa] [&.is-urgent_strong]:text-[#d97706] [html.dark_&.is-urgent_strong]:text-[#fbbf24] [&.is-done]:text-home-green [&.is-done]:text-[12px] [&.is-done]:font-bold [&.is-done]:inline-flex [&.is-done]:items-center [&.is-done]:gap-1 min-[769px]:max-[1024.01px]:[&_strong]:!text-[16px] min-[769px]:max-[1024.01px]:[&_small]:!text-[11px] max-[768.01px]:!inline-flex max-[768.01px]:!items-baseline max-[768.01px]:!gap-[3px] max-[768.01px]:!whitespace-nowrap max-[768.01px]:[&_strong]:!text-[15px] max-[768.01px]:[&_strong]:!font-extrabold max-[768.01px]:[&_strong]:!leading-[1] max-[768.01px]:[&_small]:!text-[10.5px] max-[768.01px]:[&_small]:!font-bold max-[768.01px]:[&.is-done]:!text-[11px] max-[480.01px]:[&_strong]:!text-[14px] max-[480.01px]:[&_small]:!text-[10px]">
-                <strong>{inventory.length}</strong> <small>صنف</small>
-              </span>
-            )}
+            <div className="hidden truncate text-[11px] text-home-muted sm:block">
+              {urgentInventory.length
+                ? urgentInventory.slice(0, 2).map(i => i.name).join('، ')
+                : 'لا توجد صلاحيات قريبة'}
+            </div>
           </div>
         </Link>
 
-        <Link to="/home/tasks" className="home-pulse-card is-tasks flex items-center justify-between gap-3 bg-home-panel border border-solid border-home-border rounded-home-panel p-[12px_16px] no-underline text-home-text [transition:all_.15s_ease] min-w-0 [box-shadow:0_1px_3px_rgba(0,_0,_0,_0.03)] hover:border-home-accent hover:[transform:translateY(-1px)] [&.is-shopping]:bg-[rgba(227,__162,__123,__0.1)] [&.is-shopping]:border-[rgba(227,__162,__123,__0.4)] [&.is-inventory]:bg-[rgba(180,__199,__151,__0.14)] [&.is-inventory]:border-[rgba(180,__199,__151,__0.42)] [&.is-tasks]:bg-[rgba(147,__197,__253,__0.12)] [&.is-tasks]:border-[rgba(147,__197,__253,__0.42)] min-[769px]:max-[1024.01px]:!p-[10px_14px] min-[769px]:max-[1024.01px]:!gap-2 min-[769px]:max-[1024.01px]:!rounded-home-control max-[768.01px]:!flex-col max-[768.01px]:!items-start max-[768.01px]:!justify-center max-[768.01px]:!gap-1 max-[768.01px]:!p-[8px_10px] max-[768.01px]:!rounded-home-control max-[768.01px]:!min-h-14.5 max-[480.01px]:!p-[7px_8px] max-[480.01px]:!gap-[3px]">
-          <div className="home-pulse-header flex items-center gap-2.5 min-w-0 max-[768.01px]:!flex max-[768.01px]:!items-center max-[768.01px]:!gap-[5px] max-[768.01px]:!w-full">
-            <div className="home-pulse-icon is-tasks w-8.5 h-8.5 rounded-[10px] grid place-items-center shrink-0 [&_svg]:w-[17px] [&_svg]:h-[17px] [&.is-shopping]:bg-[rgba(227,__162,__123,__0.28)] [&.is-shopping]:text-home-accent [&.is-inventory]:bg-[rgba(180,__199,__151,__0.35)] [&.is-inventory]:text-home-green [&.is-tasks]:bg-[rgba(147,__197,__253,__0.35)] [&.is-tasks]:text-[#2563eb] [html.dark_&.is-tasks]:text-[#60a5fa] min-[769px]:max-[1024.01px]:!w-7.5 min-[769px]:max-[1024.01px]:!h-7.5 min-[769px]:max-[1024.01px]:!rounded-[8px] min-[769px]:max-[1024.01px]:[&_svg]:!w-[15px] min-[769px]:max-[1024.01px]:[&_svg]:!h-[15px] max-[768.01px]:!w-5 max-[768.01px]:!h-5 max-[768.01px]:!rounded-[6px] max-[768.01px]:[&_svg]:!w-3 max-[768.01px]:[&_svg]:!h-3 max-[480.01px]:!w-4.5 max-[480.01px]:!h-4.5 max-[480.01px]:[&_svg]:!w-[11px] max-[480.01px]:[&_svg]:!h-[11px]">
-              <ListChecks size={14} />
+        <a
+          href="#home-chores-card"
+          className="group flex items-center gap-3 rounded-2xl border border-home-border bg-home-panel p-3.5 no-underline transition-all hover:-translate-y-0.5 hover:border-home-accent hover:shadow-sm max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-1.5 max-[640px]:p-3"
+        >
+          <ProgressRing done={doneChoresCount} total={todayChores.length} />
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-home-muted">أعمال اليوم</div>
+            <div className="flex items-baseline gap-1 text-xl font-extrabold text-home-text max-[640px]:text-lg">
+              <span>{doneChoresCount}</span>
+              <span className="text-xs font-semibold text-home-muted">من {todayChores.length}</span>
             </div>
-            <span className="home-pulse-title text-[13px] text-home-text font-bold whitespace-nowrap min-[769px]:max-[1024.01px]:!text-[12px] max-[768.01px]:!text-[10.5px] max-[768.01px]:!font-bold max-[768.01px]:!text-home-muted max-[768.01px]:!whitespace-nowrap max-[768.01px]:!overflow-hidden max-[768.01px]:!text-ellipsis max-[480.01px]:!text-[9.5px]">أعمال اليوم</span>
+            <div className="hidden truncate text-[11px] text-home-muted sm:block">
+              {todayChores.length - doneChoresCount > 0
+                ? `متبقي ${todayChores.length - doneChoresCount} مهام`
+                : 'كل المهام منجزة'}
+            </div>
           </div>
-          <div className="home-pulse-value flex items-baseline shrink-0 max-[768.01px]:!w-full">
-            {due.length ? (
-              <span className="home-pulse-metric is-tasks inline-flex items-baseline gap-[3px] whitespace-nowrap [&_strong]:text-[18px] [&_strong]:font-extrabold [&_strong]:leading-[1] [&_small]:text-[12px] [&_small]:font-bold [&_small]:text-home-muted [&.is-shopping_strong]:text-home-accent [&.is-inventory_strong]:text-home-green [&.is-tasks_strong]:text-[#2563eb] [html.dark_&.is-tasks_strong]:text-[#60a5fa] [&.is-urgent_strong]:text-[#d97706] [html.dark_&.is-urgent_strong]:text-[#fbbf24] [&.is-done]:text-home-green [&.is-done]:text-[12px] [&.is-done]:font-bold [&.is-done]:inline-flex [&.is-done]:items-center [&.is-done]:gap-1 min-[769px]:max-[1024.01px]:[&_strong]:!text-[16px] min-[769px]:max-[1024.01px]:[&_small]:!text-[11px] max-[768.01px]:!inline-flex max-[768.01px]:!items-baseline max-[768.01px]:!gap-[3px] max-[768.01px]:!whitespace-nowrap max-[768.01px]:[&_strong]:!text-[15px] max-[768.01px]:[&_strong]:!font-extrabold max-[768.01px]:[&_strong]:!leading-[1] max-[768.01px]:[&_small]:!text-[10.5px] max-[768.01px]:[&_small]:!font-bold max-[768.01px]:[&.is-done]:!text-[11px] max-[480.01px]:[&_strong]:!text-[14px] max-[480.01px]:[&_small]:!text-[10px]">
-                <strong>{due.length}</strong> <small>متبقية</small>
-              </span>
-            ) : (
-              <span className="home-pulse-metric is-done inline-flex items-baseline gap-[3px] whitespace-nowrap [&_strong]:text-[18px] [&_strong]:font-extrabold [&_strong]:leading-[1] [&_small]:text-[12px] [&_small]:font-bold [&_small]:text-home-muted [&.is-shopping_strong]:text-home-accent [&.is-inventory_strong]:text-home-green [&.is-tasks_strong]:text-[#2563eb] [html.dark_&.is-tasks_strong]:text-[#60a5fa] [&.is-urgent_strong]:text-[#d97706] [html.dark_&.is-urgent_strong]:text-[#fbbf24] [&.is-done]:text-home-green [&.is-done]:text-[12px] [&.is-done]:font-bold [&.is-done]:inline-flex [&.is-done]:items-center [&.is-done]:gap-1 min-[769px]:max-[1024.01px]:[&_strong]:!text-[16px] min-[769px]:max-[1024.01px]:[&_small]:!text-[11px] max-[768.01px]:!inline-flex max-[768.01px]:!items-baseline max-[768.01px]:!gap-[3px] max-[768.01px]:!whitespace-nowrap max-[768.01px]:[&_strong]:!text-[15px] max-[768.01px]:[&_strong]:!font-extrabold max-[768.01px]:[&_strong]:!leading-[1] max-[768.01px]:[&_small]:!text-[10.5px] max-[768.01px]:[&_small]:!font-bold max-[768.01px]:[&.is-done]:!text-[11px] max-[480.01px]:[&_strong]:!text-[14px] max-[480.01px]:[&_small]:!text-[10px]">
-                <Check size={13} /> <small>منجزة</small>
-              </span>
-            )}
-          </div>
-        </Link>
+        </a>
       </section>
 
-      {/* 💡 Smart Pantry Alert (لو فيه أصناف أوشكت على الانتهاء) */}
-      {urgentInventory.length > 0 && (
-        <div className="home-pantry-alert flex items-center justify-between gap-2 bg-[rgba(227,__162,__123,__0.08)] border border-solid border-home-border rounded-[10px] p-[6px_12px] text-[11.5px] text-home-text min-h-8">
-          <div className="home-pantry-alert-content flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap [&_p]:m-0 [&_p]:text-[11px] [&_p]:overflow-hidden [&_p]:text-ellipsis [&_p]:whitespace-nowrap">
-            <Sparkles size={14} className="text-amber-500 shrink-0" />
-            <p>
-              يُفضل استهلاكها أولًا:{' '}
-              <strong>{urgentInventory.slice(0, 3).map(i => i.name).join('، ')}</strong>
-              {urgentInventory.length > 3 ? ` (+${urgentInventory.length - 3})` : ''}
-            </p>
-          </div>
-          <Link to="/home/inventory?filter=first" className="home-pantry-alert-btn inline-flex items-center gap-1 p-[3px_8px] rounded-[6px] bg-home-panel border border-solid border-home-border text-home-accent text-[10.5px] font-bold no-underline whitespace-nowrap shrink-0 [transition:all_.15s_ease] hover:border-home-accent hover:bg-home-selection">
-            <span>معاينة النواقص</span>
-            <ArrowLeft size={12} />
-          </Link>
-        </div>
+      {/* ================= 2. SMART ACTIONABLE NUDGES (ONLY IF NEEDED) ================= */}
+      {(shortageCount > 0 || pendingStockCount > 0 || urgentInventory.length > 0) && (
+        <section className="flex flex-wrap items-center gap-2" aria-label="إجراءات سريعة مقترحة">
+          {shortageCount > 0 && (
+            <button
+              type="button"
+              disabled={busy === 'shortages'}
+              onClick={handleImportShortages}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-500/15 dark:text-amber-300"
+            >
+              <Sparkles size={14} />
+              <span>{shortageCount} أصناف خلصت في الخزين — أضفهم للمشتريات</span>
+            </button>
+          )}
+          {pendingStockCount > 0 && (
+            <Link
+              to="/home/shopping"
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 no-underline transition-colors hover:bg-emerald-500/15 dark:text-emerald-300"
+            >
+              <PackageCheck size={14} />
+              <span>{pendingStockCount} مشتريات بانتظار الإدخال للخزين</span>
+              <ArrowLeft size={13} />
+            </Link>
+          )}
+          {urgentInventory.length > 0 && (
+            <Link
+              to="/home/inventory?filter=first"
+              className="inline-flex items-center gap-2 rounded-xl border border-home-border bg-home-panel px-3 py-1.5 text-xs font-bold text-home-text no-underline transition-colors hover:border-home-accent"
+            >
+              <Hourglass size={13} className="text-amber-500" />
+              <span>استهلك أولاً: {urgentInventory.slice(0, 2).map(i => i.name).join('، ')}</span>
+            </Link>
+          )}
+        </section>
       )}
 
-      {/* 🍲 قسم "ماذا نأكل اليوم؟" البطل التفاعلي */}
-      <section className="home-kitchen-preview !bg-transparent ![border:0] !p-0 !shadow-none">
-        <div className="home-panel-heading !flex !items-start !justify-between !gap-3.5 !mb-3 !w-full [&>div]:flex-1 [&>div]:min-w-0 [&_h2]:!text-[19px] [&_h2]:!font-extrabold [&_h2]:!m-[2px_0_0] [&_h2]:!leading-[1.4] [&_p]:!text-[12px] [&_p]:!text-home-muted [&_p]:!m-[3px_0_0] [&_p]:!leading-[1.5] max-[600.01px]:[&_h2]:text-[21px] [.home-space_&]:!bg-transparent [.home-space_&]:!shadow-none [.home-space_&_h2]:text-[20px]">
-          <div>
-            <span className="home-eyebrow text-[12px] text-home-green font-bold flex items-center gap-[7px] max-[600.01px]:[.home-header_&]:text-[10px] max-[600.01px]:[.home-welcome_p:not(&)]:text-[12px] max-[767.01px]:[.home-header_&]:hidden">
-              <CookingPot size={15} /> المطبخ والوجبات
-            </span>
-            <h2>ماذا نأكل اليوم؟</h2>
-          </div>
-          <Link className="home-text-link home-all-recipes-link [.home-panel-heading_&]:!whitespace-nowrap [.home-panel-heading_&]:!inline-flex [.home-panel-heading_&]:!items-center [.home-panel-heading_&]:!gap-[5px] [.home-panel-heading_&]:!shrink-0 [.home-panel-heading_&]:!text-[11.5px] [.home-panel-heading_&]:!font-bold [.home-panel-heading_&]:!p-[5px_11px] [.home-panel-heading_&]:!rounded-[9px] [.home-panel-heading_&]:!bg-home-raised [.home-panel-heading_&]:!border [.home-panel-heading_&]:!border-solid [.home-panel-heading_&]:!border-home-border [.home-panel-heading_&]:!text-home-accent [.home-panel-heading_&]:!no-underline [.home-panel-heading_&]:!min-h-8 [.home-panel-heading_&]:mt-0.5 [.home-panel-heading_&]:![transition:all_.15s_ease] [.home-panel-heading_&:hover]:!bg-home-selection [.home-panel-heading_&:hover]:!border-home-accent max-[600.01px]:[.home-panel-heading_&]:text-[11px] max-[600.01px]:[.home-panel-heading_&]:gap-1 !whitespace-nowrap !inline-flex !items-center !gap-[5px] !shrink-0 !text-[11.5px] !font-bold !p-[5px_11px] !rounded-[9px] !bg-home-raised !border !border-solid !border-home-border !text-home-accent !no-underline !min-h-8 mt-0.5 ![transition:all_.15s_ease] hover:!bg-home-selection hover:!border-home-accent" to="/home/recipes">
-            <span>كل الوصفات ({recipes.length})</span>
-            <ArrowLeft size={15} />
-          </Link>
-        </div>
-
-        {/* فلاتر المزاج ونوع الوجبة السريعة بشادو جانبي وبدون شريط تمرير */}
-        <div
-          className={`home-meal-filter-pills-wrap relative w-full mb-1 [&::before]:[content:''] [&::before]:absolute [&::before]:top-0 [&::before]:bottom-0 [&::before]:w-6 [&::before]:[pointer-events:none] [&::before]:z-[3] [&::before]:opacity-[0] [&::before]:[transition:opacity_.18s_ease] [&::before]:right-0 [&::before]:[background:linear-gradient(to_left,_rgba(0,_0,_0,_0.45)_0%,_rgba(0,_0,_0,_0.15)_60%,_transparent_100%)] [&::after]:[content:''] [&::after]:absolute [&::after]:top-0 [&::after]:bottom-0 [&::after]:w-6 [&::after]:[pointer-events:none] [&::after]:z-[3] [&::after]:opacity-[0] [&::after]:[transition:opacity_.18s_ease] [&::after]:left-0 [&::after]:[background:linear-gradient(to_right,_rgba(0,_0,_0,_0.45)_0%,_rgba(0,_0,_0,_0.15)_60%,_transparent_100%)] [html.light_&::before]:[background:linear-gradient(to_left,_rgba(70,_48,_25,_0.24)_0%,_rgba(70,_48,_25,_0.06)_60%,_transparent_100%)] [html.light_&::after]:[background:linear-gradient(to_right,_rgba(70,_48,_25,_0.24)_0%,_rgba(70,_48,_25,_0.06)_60%,_transparent_100%)] [&.has-shadow-start::before]:opacity-[1] [&.has-shadow-end::after]:opacity-[1] ${scrollShadows.start ? 'has-shadow-start' : ''} ${
-            scrollShadows.end ? 'has-shadow-end' : ''
-          }`}
+      {/* ================= 3. BENTO GRID: SHOPPING & CHORES + SMART TODAY'S MENU ================= */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        {/* RIGHT/END COLUMN ON MOBILE FIRST -> SMART TIME-AWARE TODAY'S MENU */}
+        <section
+          aria-label="منيو النهارده"
+          className="order-1 overflow-hidden rounded-2xl border border-home-border bg-home-panel shadow-2xs lg:order-2"
         >
-          <div
-            ref={pillsRef}
-            onScroll={updateScrollShadows}
-            className="home-meal-filter-pills flex gap-1.5 overflow-x-auto p-[2px_0_6px] ![scrollbar-width:none] ![-ms-overflow-style:none] [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:!hidden"
-            aria-label="فلاتر اقتراح الوجبة"
-          >
-            <HomeButton
-              type="button"
-              className="home-meal-pill min-h-8 p-[4px_11px] border border-solid border-home-border rounded-[16px] bg-home-raised text-home-text text-[12px] font-semibold inline-flex items-center gap-[5px] cursor-pointer whitespace-nowrap [transition:all_.15s_ease] shrink-0 hover:border-home-accent aria-pressed:!bg-home-selection aria-pressed:!border-home-accent aria-pressed:!text-home-selection-text aria-pressed:font-bold [html.light_&[aria-pressed='true']]:!bg-[#f1e4d6] [html.light_&[aria-pressed='true']]:!border-[#9a4e2d] [html.light_&[aria-pressed='true']]:!text-[#9a4e2d]"
-              aria-pressed={selectedMealFilter === 'all'}
-              onClick={() => setSelectedMealFilter('all')}
-            >
-              🍽️ الكل
-            </HomeButton>
-            {MEAL_TYPES.map(type => (
-              <HomeButton
-                key={type.id}
-                type="button"
-                className="home-meal-pill min-h-8 p-[4px_11px] border border-solid border-home-border rounded-[16px] bg-home-raised text-home-text text-[12px] font-semibold inline-flex items-center gap-[5px] cursor-pointer whitespace-nowrap [transition:all_.15s_ease] shrink-0 hover:border-home-accent aria-pressed:!bg-home-selection aria-pressed:!border-home-accent aria-pressed:!text-home-selection-text aria-pressed:font-bold [html.light_&[aria-pressed='true']]:!bg-[#f1e4d6] [html.light_&[aria-pressed='true']]:!border-[#9a4e2d] [html.light_&[aria-pressed='true']]:!text-[#9a4e2d]"
-                aria-pressed={selectedMealFilter === type.id}
-                onClick={() => setSelectedMealFilter(type.id)}
+          {/* Header + Time-Aware Segmented Switcher */}
+          <div className="border-b border-home-border px-4 pt-3.5 pb-3">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-8 place-items-center rounded-xl bg-orange-500/12 text-orange-600 dark:text-orange-400">
+                  <ChefHat size={17} />
+                </span>
+                <div>
+                  <h2 className="text-[15px] font-extrabold text-home-text leading-tight">منيو النهارده</h2>
+                  <p className="text-[11px] text-home-muted">يتغير تلقائياً حسب وقت اليوم</p>
+                </div>
+              </div>
+              <Link
+                to="/home/recipes"
+                className="inline-flex items-center gap-1 text-xs font-bold text-home-accent no-underline hover:underline"
               >
-                <span aria-hidden="true">{type.icon}</span> {type.label}
-              </HomeButton>
-            ))}
-            <HomeButton
-              type="button"
-              className="home-meal-pill min-h-8 p-[4px_11px] border border-solid border-home-border rounded-[16px] bg-home-raised text-home-text text-[12px] font-semibold inline-flex items-center gap-[5px] cursor-pointer whitespace-nowrap [transition:all_.15s_ease] shrink-0 hover:border-home-accent aria-pressed:!bg-home-selection aria-pressed:!border-home-accent aria-pressed:!text-home-selection-text aria-pressed:font-bold [html.light_&[aria-pressed='true']]:!bg-[#f1e4d6] [html.light_&[aria-pressed='true']]:!border-[#9a4e2d] [html.light_&[aria-pressed='true']]:!text-[#9a4e2d]"
-              aria-pressed={selectedMealFilter === 'quick'}
-              onClick={() => setSelectedMealFilter('quick')}
-            >
-              ⚡ سريعة (&lt;30د)
-            </HomeButton>
-            <HomeButton
-              type="button"
-              className="home-meal-pill min-h-8 p-[4px_11px] border border-solid border-home-border rounded-[16px] bg-home-raised text-home-text text-[12px] font-semibold inline-flex items-center gap-[5px] cursor-pointer whitespace-nowrap [transition:all_.15s_ease] shrink-0 hover:border-home-accent aria-pressed:!bg-home-selection aria-pressed:!border-home-accent aria-pressed:!text-home-selection-text aria-pressed:font-bold [html.light_&[aria-pressed='true']]:!bg-[#f1e4d6] [html.light_&[aria-pressed='true']]:!border-[#9a4e2d] [html.light_&[aria-pressed='true']]:!text-[#9a4e2d]"
-              aria-pressed={selectedMealFilter === 'light'}
-              onClick={() => setSelectedMealFilter('light')}
-            >
-              🌿 خفيفة
-            </HomeButton>
-          </div>
-        </div>
+                <span>الأكلات ({recipes.length})</span>
+                <ArrowLeft size={13} />
+              </Link>
+            </div>
 
-        {loading ? (
-          <p role="status" className="home-empty flex flex-col items-center gap-2.5 p-[28px_14px] text-home-muted text-[14px] text-center [&>svg]:text-home-green [&_h3]:text-[16px] [&_h3]:font-bold [&_h3]:text-home-text">
-            جارٍ تحميل المقترحات…
-          </p>
-        ) : featuredRecipe ? (
-          <div className={`home-meal-hero bg-home-raised border border-solid border-home-border rounded-[16px] p-3.5 mt-2.5 [&.has-cover]:grid [&.has-cover]:grid-cols-[150px_1fr] [&.has-cover]:gap-3.5 [&.has-cover]:items-center [&.no-cover]:flex [&.no-cover]:flex-col [&.no-cover]:gap-2 max-[768.01px]:[&.has-cover]:!flex max-[768.01px]:[&.has-cover]:!flex-col max-[768.01px]:[&.has-cover]:!gap-3 ${hasCoverImage ? 'has-cover' : 'no-cover'}`}>
-            {hasCoverImage && (
-              <div className="home-meal-hero-cover w-full h-30 rounded-home-control overflow-hidden bg-home-panel border border-solid border-home-border max-[768.01px]:!w-full max-[768.01px]:!h-35 max-[768.01px]:!rounded-home-control">
-                <img
-                  src={safeMediaUrl(featuredRecipe.imageUrl)}
-                  alt={featuredRecipe.title}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  className="home-meal-hero-img w-full h-full object-cover"
-                />
+            {/* Segmented Pill Switcher + Add Extra Slot (+) */}
+            <div className="flex items-center gap-1.5">
+              <div
+                role="tablist"
+                aria-label="وجبات اليوم"
+                className="flex flex-1 items-center gap-1 overflow-x-auto rounded-xl bg-home-raised p-1 [scrollbar-width:none]"
+              >
+                {visibleSlots.map(slot => {
+                  const meta = MEAL_SLOT_META[slot];
+                  const selected = activeSlot === slot;
+                  const hasMeal = Boolean(mealPlan.slots[slot]);
+                  const isExtra = slot === 'snack' || slot === 'sandwich';
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setActiveSlot(slot)}
+                      className={`relative flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all ${
+                        selected
+                          ? 'bg-home-panel text-home-text shadow-xs'
+                          : 'text-home-muted hover:text-home-text'
+                      }`}
+                    >
+                      <span aria-hidden="true">{meta.emoji}</span>
+                      <span>{meta.short}</span>
+                      {hasMeal && (
+                        <span
+                          className="size-1.5 rounded-full bg-emerald-500"
+                          title="تم اختيار وجبة"
+                        />
+                      )}
+                      {isExtra && selected && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={e => {
+                            e.stopPropagation();
+                            handleRemoveExtraSlot(slot);
+                          }}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.stopPropagation();
+                              handleRemoveExtraSlot(slot);
+                            }
+                          }}
+                          title="إزالة الوجبة الإضافية"
+                          className="ms-0.5 grid size-4 place-items-center rounded-full text-home-muted hover:bg-home-raised hover:text-rose-500"
+                        >
+                          <X size={11} />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {mealPlan.extraSlots.length < 2 && (
+                <Dropdown menu={extraSlotMenu} trigger={['click']} placement="bottomLeft">
+                  <Tooltip title="إضافة سناكس أو وجبة إضافية">
+                    <button
+                      type="button"
+                      aria-label="إضافة وجبة إضافية لليوم"
+                      className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-raised text-home-muted transition-colors hover:border-home-accent hover:text-home-accent"
+                    >
+                      <Plus size={16} />
+                    </button>
+                  </Tooltip>
+                </Dropdown>
+              )}
+            </div>
+          </div>
+
+          {/* Active Meal Slot Body */}
+          <div className="p-4">
+            {loading ? (
+              <div className="py-8 text-center text-sm text-home-muted">جارٍ تحميل منيو اليوم…</div>
+            ) : activeRecipe ? (
+              <div className="flex flex-col gap-3">
+                {/* Visual Cover / Gradient Banner */}
+                <Link
+                  to={`/home/recipes?recipe=${encodeURIComponent(activeRecipe.id)}`}
+                  className="relative block h-36 overflow-hidden rounded-xl border border-home-border bg-gradient-to-br from-orange-500/15 via-amber-500/10 to-teal-500/10 no-underline"
+                >
+                  {activeCover ? (
+                    <img
+                      src={activeCover}
+                      alt={activeRecipe.title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="size-full object-cover transition-transform duration-300 hover:scale-105"
+                    />
+                  ) : (
+                    <div className="grid size-full place-items-center text-5xl">
+                      {MEAL_SLOT_META[activeSlot].emoji}
+                    </div>
+                  )}
+                  <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-home-panel/85 px-2.5 py-1 text-[11px] font-bold text-home-text backdrop-blur-md">
+                    {MEAL_SLOT_META[activeSlot].emoji} {MEAL_SLOT_META[activeSlot].label}
+                  </span>
+                  {activeRecipe.durationMinutes && (
+                    <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-home-panel/85 px-2.5 py-1 text-[11px] font-bold text-home-text backdrop-blur-md">
+                      <Clock3 size={12} /> {activeRecipe.durationMinutes} د
+                    </span>
+                  )}
+                </Link>
+
+                {/* Title + Favorite + Readiness */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link
+                      to={`/home/recipes?recipe=${encodeURIComponent(activeRecipe.id)}`}
+                      className="block truncate text-base font-extrabold text-home-text no-underline hover:text-home-accent"
+                    >
+                      {activeRecipe.title}
+                    </Link>
+                    {activeReadiness.total > 0 && (
+                      <div
+                        className={`mt-1 text-xs font-bold ${
+                          activeReadiness.have === activeReadiness.total
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-home-muted'
+                        }`}
+                      >
+                        {activeReadiness.have === activeReadiness.total
+                          ? '✓ كل المكونات متوفرة في الخزين'
+                          : `متوفر ${activeReadiness.have} من ${activeReadiness.total} مكونات في البيت`}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void toggleRecipeFavorite(activeRecipe.id)}
+                    aria-label="المفضلة"
+                    className={`grid size-8 shrink-0 place-items-center rounded-lg border transition-colors ${
+                      activeRecipe.isFavorite
+                        ? 'border-rose-500/30 bg-rose-500/12 text-rose-500'
+                        : 'border-home-border bg-home-raised text-home-muted hover:text-rose-500'
+                    }`}
+                  >
+                    <Heart size={15} fill={activeRecipe.isFavorite ? 'currentColor' : 'none'} />
+                  </button>
+                </div>
+
+                {/* Actions */}
+                <div className="flex items-center gap-2 pt-1">
+                  <Link
+                    to={`/home/recipes?recipe=${encodeURIComponent(activeRecipe.id)}`}
+                    className="inline-flex h-9 flex-1 items-center justify-center rounded-xl bg-home-button px-3 text-xs font-bold text-home-button-text no-underline transition-colors hover:bg-home-button-hover"
+                  >
+                    عرض الوصفة
+                  </Link>
+                  <Tooltip title="تغيير الأكلة">
+                    <button
+                      type="button"
+                      onClick={() => setPickerOpen(true)}
+                      className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-raised text-home-text transition-colors hover:border-home-accent"
+                    >
+                      <Search size={15} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip title="اقترح أكلة أخرى">
+                    <button
+                      type="button"
+                      onClick={handleSuggestForSlot}
+                      className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-raised text-home-text transition-colors hover:border-home-accent"
+                    >
+                      <Dices size={16} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip title="نقل المقادير للمشتريات">
+                    <button
+                      type="button"
+                      disabled={busy === 'ingredients' || !activeRecipe.ingredients.length}
+                      onClick={() => void handleSendIngredients(activeRecipe)}
+                      className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-raised text-home-accent transition-colors hover:border-home-accent disabled:opacity-40"
+                    >
+                      <ShoppingBasket size={16} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip title="إزالة من منيو اليوم">
+                    <button
+                      type="button"
+                      onClick={handleClearSlot}
+                      className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-raised text-home-muted transition-colors hover:border-rose-500/40 hover:text-rose-500"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </Tooltip>
+                </div>
+              </div>
+            ) : (
+              /* Empty Slot State — Clean Dashed Card */
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-home-border bg-home-raised/40 px-4 py-7 text-center">
+                <span className="grid size-12 place-items-center rounded-2xl bg-home-panel text-2xl shadow-2xs">
+                  {MEAL_SLOT_META[activeSlot].emoji}
+                </span>
+                <div>
+                  <div className="text-sm font-extrabold text-home-text">
+                    لسه مختارتش {MEAL_SLOT_META[activeSlot].label} النهارده
+                  </div>
+                  <p className="mt-0.5 text-xs text-home-muted">
+                    اختر أكلة من مكتبة البيت أو خلينا نقترحلك حسب خزينك
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-home-button px-3.5 text-xs font-bold text-home-button-text transition-colors hover:bg-home-button-hover"
+                  >
+                    <Plus size={15} />
+                    <span>اختر من أكلات البيت</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSuggestForSlot}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-home-border bg-home-panel px-3.5 text-xs font-bold text-home-text transition-colors hover:border-home-accent"
+                  >
+                    <Dices size={15} />
+                    <span>اقترح لي</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* LEFT/START COLUMN -> QUICK SHOPPING + TODAY'S CHORES */}
+        <div className="order-2 flex flex-col gap-4 lg:order-1">
+          {/* Quick Shopping Card */}
+          <section className="rounded-2xl border border-home-border bg-home-panel p-4 shadow-2xs">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-8 place-items-center rounded-xl bg-rose-500/12 text-rose-500">
+                  <ShoppingBasket size={17} />
+                </span>
+                <div>
+                  <h2 className="text-[15px] font-extrabold text-home-text leading-tight">
+                    المشتريات السريعة
+                  </h2>
+                  <p className="text-[11px] text-home-muted">
+                    {pendingShopping.length ? `${pendingShopping.length} صنف مطلوب` : 'القائمة مكتملة'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Tooltip title="نسخ القائمة للمشاركة">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyShoppingList()}
+                    className="grid size-8 place-items-center rounded-lg border border-home-border bg-home-raised text-home-muted transition-colors hover:text-home-text"
+                  >
+                    <Copy size={14} />
+                  </button>
+                </Tooltip>
+                <Link
+                  to="/home/shopping"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-home-accent no-underline hover:bg-home-selection"
+                >
+                  <span>الكل</span>
+                  <ArrowLeft size={13} />
+                </Link>
+              </div>
+            </div>
+
+            {/* Inline Quick Add */}
+            <form
+              onSubmit={e => void handleQuickAddShop(e)}
+              className="mb-2.5 flex items-center gap-2 border-b border-dashed border-home-border pb-2"
+            >
+              <Plus size={17} className="shrink-0 text-home-accent" />
+              <input
+                value={shopDraft}
+                onChange={e => setShopDraft(e.target.value)}
+                maxLength={150}
+                placeholder="أضف صنفًا… مثال: 2 كيلو طماطم واضغط Enter"
+                className="min-w-0 flex-1 bg-transparent text-sm text-home-text outline-none placeholder:text-home-muted"
+              />
+              {shopDraft.trim() && (
+                <button
+                  type="submit"
+                  disabled={busy === 'shop-add'}
+                  className="rounded-lg bg-home-button px-2.5 py-1 text-xs font-bold text-home-button-text"
+                >
+                  إضافة
+                </button>
+              )}
+            </form>
+
+            {/* Compact Store Filter */}
+            {pendingShopping.length > 0 && (
+              <div className="mb-2 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]">
+                <button
+                  type="button"
+                  onClick={() => setShopStoreFilter('all')}
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    shopStoreFilter === 'all'
+                      ? 'bg-home-selection text-home-selection-text'
+                      : 'bg-home-raised text-home-muted hover:text-home-text'
+                  }`}
+                >
+                  الكل
+                </button>
+                {SHOPPING_STORE_CONTEXTS.slice(0, 4).map(st => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setShopStoreFilter(st.id)}
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      shopStoreFilter === st.id
+                        ? 'bg-home-selection text-home-selection-text'
+                        : 'bg-home-raised text-home-muted hover:text-home-text'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
               </div>
             )}
 
-            <div className="home-meal-hero-body flex flex-col gap-[7px] min-w-0 max-[768.01px]:!w-full">
-              <div className="home-meal-hero-head flex items-center justify-between gap-2">
-                <div className="home-meal-hero-tags flex items-center gap-1.5 flex-wrap">
-                  <span className="home-hero-badge inline-flex items-center gap-1 text-[10.5px] font-bold p-[2px_7px] rounded-[6px] bg-home-panel text-home-text border border-solid border-home-border whitespace-nowrap shrink-0">
-                    <span aria-hidden="true">{featuredIcon}</span>
-                    <span>مقترح {mealPeriodInfo.label}</span>
-                  </span>
-                  {featuredRecipe.durationMinutes && (
-                    <span className="home-hero-tag inline-flex items-center gap-[3px] text-[10.5px] text-home-muted bg-home-panel p-[2px_6px] rounded-[6px] border border-solid border-home-border">
-                      <Clock3 size={11} /> {featuredRecipe.durationMinutes} دقيقة
-                    </span>
-                  )}
-                  {featuredRecipe.isLight && <span className="home-hero-tag inline-flex items-center gap-[3px] text-[10.5px] text-home-muted bg-home-panel p-[2px_6px] rounded-[6px] border border-solid border-home-border">🌿 خفيفة</span>}
-                </div>
-
-                <div className="home-meal-hero-corner-actions flex items-center gap-[5px] shrink-0">
-                  <HomeButton icon={<Pin size={15} />}
-                    type="button"
-                    className={`home-hero-icon-btn w-7 h-7 rounded-[8px] grid place-items-center bg-home-panel border border-solid border-home-border text-home-muted cursor-pointer [transition:all_.15s_ease] hover:border-home-accent hover:text-home-text hover:[transform:scale(1.05)] [&.is-active-pin]:bg-[rgba(234,__179,__8,_!_0.16)] [&.is-active-pin]:!border-[#facc15] [&.is-active-pin]:!text-[#b45309] [html.dark_&.is-active-pin]:!text-[#facc15] [&.is-active-fav]:bg-[rgba(244,__63,__94,_!_0.14)] [&.is-active-fav]:!border-[#f43f5e] [&.is-active-fav]:!text-[#e11d48] [html.dark_&.is-active-fav]:!text-[#fb7185] ${pinnedMealId === featuredRecipe.id ? 'is-active-pin' : ''}`}
-                    onClick={() => togglePinMeal(featuredRecipe.id)}
-                    title={pinnedMealId === featuredRecipe.id ? 'إلغاء اعتماد وجبة اليوم' : 'تثبيت كوجبة اليوم 📌'}
-                    aria-label="تثبيت وجبة اليوم"
-                  >
-
-                  </HomeButton>
-                  <HomeButton icon={<Heart size={15} fill={featuredRecipe.isFavorite ? 'currentColor' : 'none'} />}
-                    type="button"
-                    className={`home-hero-icon-btn w-7 h-7 rounded-[8px] grid place-items-center bg-home-panel border border-solid border-home-border text-home-muted cursor-pointer [transition:all_.15s_ease] hover:border-home-accent hover:text-home-text hover:[transform:scale(1.05)] [&.is-active-pin]:bg-[rgba(234,__179,__8,_!_0.16)] [&.is-active-pin]:!border-[#facc15] [&.is-active-pin]:!text-[#b45309] [html.dark_&.is-active-pin]:!text-[#facc15] [&.is-active-fav]:bg-[rgba(244,__63,__94,_!_0.14)] [&.is-active-fav]:!border-[#f43f5e] [&.is-active-fav]:!text-[#e11d48] [html.dark_&.is-active-fav]:!text-[#fb7185] ${featuredRecipe.isFavorite ? 'is-active-fav' : ''}`}
-                    onClick={() => void toggleFavorite(featuredRecipe)}
-                    title={featuredRecipe.isFavorite ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة ♥'}
-                    aria-label="المفضلة"
-                  >
-
-                  </HomeButton>
-                </div>
-              </div>
-
-              <h3 className="home-meal-hero-title text-[17px] font-extrabold m-0 leading-[1.35] [&_a]:text-home-text [&_a]:no-underline [&_a:hover]:text-home-accent">
-                <Link to={`/home/recipes?recipe=${encodeURIComponent(featuredRecipe.id)}`}>
-                  {featuredRecipe.title}
-                </Link>
-              </h3>
-
-              <p className="home-meal-hero-desc text-[11.5px] text-home-muted leading-[1.5] m-0 overflow-hidden text-ellipsis whitespace-nowrap">
-                {featuredRecipe.ingredients.length
-                  ? `المكونات: ${featuredRecipe.ingredients.slice(0, 5).map(i => i.name).join(' • ')}`
-                  : 'أكلة مسجلة في مفضلتك المنزلية.'}
-              </p>
-
-              {/* أزرار التفاعل الموحدة في نفس السطر تماماً */}
-              <div className="home-meal-hero-actions !flex !items-center !gap-1.5 !mt-1 !w-full [&>*]:!flex-[1_1_0] [&>*]:!min-w-0 max-[768.01px]:!mt-1.5 max-[768.01px]:!w-full max-[768.01px]:!flex max-[768.01px]:!gap-1.5">
-                <Link
-                  to={`/home/recipes?recipe=${encodeURIComponent(featuredRecipe.id)}`}
-                  className="home-primary-button home-hero-action-btn inline-flex items-center gap-2 font-bold no-underline bg-home-button border border-solid border-home-button text-home-button-text hover:bg-home-button-hover [.home-quick-add_&]:min-h-9 [.home-quick-add_&]:p-[6px_14px] [.home-quick-add_&]:rounded-[10px] [.home-quick-add_&]:text-[13px] max-[600.01px]:[.home-inline-empty_&]:w-full max-[600.01px]:[.home-quick-add_&]:p-[10px_12px] !text-[11.5px] !min-h-[33px] !p-[5px_8px] !rounded-[8px] !whitespace-nowrap !overflow-hidden !text-ellipsis !justify-center max-[768.01px]:!text-[11px] max-[768.01px]:!min-h-[33px] max-[768.01px]:!p-[5px_6px] max-[768.01px]:!flex-[1_1_0] max-[768.01px]:!min-w-0"
-                >
-                  <span>عرض الوصفة</span>
-                  <ArrowLeft size={14} />
-                </Link>
-
-                <HomeButton variant="secondary"
-                  type="button"
-                  className="home-secondary-button home-hero-action-btn inline-flex items-center gap-2 font-bold no-underline bg-home-raised border border-solid border-home-border text-home-text max-[600.01px]:[.home-list-toolbar_&]:text-[13px] !text-[11.5px] !min-h-[33px] !p-[5px_8px] !rounded-[8px] !whitespace-nowrap !overflow-hidden !text-ellipsis !justify-center max-[768.01px]:!text-[11px] max-[768.01px]:!min-h-[33px] max-[768.01px]:!p-[5px_6px] max-[768.01px]:!flex-[1_1_0] max-[768.01px]:!min-w-0"
-                  onClick={randomizeMeal}
-                  title="اقتراح أكلة بديلة عشوائية من المفضلة"
-                >
-                  <Dices size={14} />
-                  <span>اقترح غيرها</span>
-                </HomeButton>
-
-                {featuredRecipe.ingredients.length > 0 && (
-                  <HomeButton variant="secondary"
-                    type="button"
-                    className="home-secondary-button home-hero-action-btn inline-flex items-center gap-2 font-bold no-underline bg-home-raised border border-solid border-home-border text-home-text max-[600.01px]:[.home-list-toolbar_&]:text-[13px] !text-[11.5px] !min-h-[33px] !p-[5px_8px] !rounded-[8px] !whitespace-nowrap !overflow-hidden !text-ellipsis !justify-center max-[768.01px]:!text-[11px] max-[768.01px]:!min-h-[33px] max-[768.01px]:!p-[5px_6px] max-[768.01px]:!flex-[1_1_0] max-[768.01px]:!min-w-0"
-                    disabled={busy === 'ingredients'}
-                    onClick={() => void sendIngredientsToShopping(featuredRecipe)}
-                    title="نقل مقادير هذه الطبخة لقائمة المشتريات"
-                  >
-                    <ShoppingBasket size={14} />
-                    <span>نقل للمشتريات</span>
-                  </HomeButton>
-                )}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="home-inline-empty max-[600.01px]:flex-wrap max-[600.01px]:gap-[11px] max-[600.01px]:[&>div]:min-w-45">
-            <BookOpen size={28} />
-            <div>
-              <h3>لا توجد وصفات بعد</h3>
-              <p>سجّل أكلاتك المفضلة لتظهر لك اقتراحات الوجبات يوميًا بضغطة زر.</p>
-            </div>
-            <Link to="/home/recipes?new=1" className="home-primary-button inline-flex items-center justify-center gap-2 min-h-11.5 p-[10px_17px] rounded-home-control text-[14px] font-bold no-underline whitespace-nowrap bg-home-button border border-solid border-home-button text-home-button-text hover:bg-home-button-hover [.home-quick-add_&]:min-h-9 [.home-quick-add_&]:p-[6px_14px] [.home-quick-add_&]:rounded-[10px] [.home-quick-add_&]:text-[13px] max-[600.01px]:[.home-inline-empty_&]:w-full max-[600.01px]:[.home-quick-add_&]:p-[10px_12px]">
-              إضافة أول وصفة
-            </Link>
-          </div>
-        )}
-
-        {/* شريط مصغر للأكلات المقترحة الأخرى */}
-        {recipes.length > 1 && (
-          <div className="home-other-recipes-row mt-3.5 border-t border-solid border-t-home-border pt-3">
-            <span className="home-other-recipes-label text-[11.5px] font-bold text-home-muted flex items-center gap-[5px] mb-2">
-              <UtensilsCrossed size={14} /> مقترحات أخرى تناسب اليوم:
-            </span>
-            <div className="home-other-recipes-list grid grid-cols-[repeat(auto-fill,__minmax(180px,__1fr))] gap-2">
-              {recipes
-                .filter(r => r.id !== featuredRecipe?.id)
-                .slice(0, 4)
-                .map(r => (
-                  <Link
-                    key={r.id}
-                    to={`/home/recipes?recipe=${encodeURIComponent(r.id)}`}
-                    className="home-mini-recipe-card flex items-center gap-2 p-[7px_10px] bg-home-raised border border-solid border-home-border rounded-[10px] no-underline text-home-text [transition:border-color_.15s] hover:border-home-accent [&_strong]:text-[12px] [&_strong]:font-bold [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_small]:text-[10.5px] [&_small]:text-home-muted"
-                  >
-                    <span className="home-mini-mark text-[20px] shrink-0">
-                      {MEAL_TYPES.find(t => r.mealTypes.includes(t.id))?.icon ?? '🍽️'}
-                    </span>
-                    <div className="min-w-0">
-                      <strong>{r.title}</strong>
-                      <small>{r.durationMinutes ? `${r.durationMinutes} دقيقة` : 'سهلة'}</small>
-                    </div>
-                  </Link>
-                ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* العمودان السفليان: المشتريات + المطلوب اليوم */}
-      <div className="home-overview-columns grid grid-cols-2 gap-4.5 items-stretch w-full max-[768.01px]:!grid-cols-1 max-[768.01px]:!w-full max-[768.01px]:!gap-3.5">
-        {/* كارت المشتريات */}
-        <section className="home-panel home-overview-col-panel max-[600.01px]:p-[17px_14px] max-[600.01px]:rounded-[16px] [.home-space_&]:rounded-home-panel [.home-space_&]:p-4.5 max-[600.01px]:[.home-space_&]:p-3.5 flex flex-col min-h-65">
-          <div className="home-panel-heading !flex !items-start !justify-between !gap-3.5 !mb-3 !w-full [&>div]:flex-1 [&>div]:min-w-0 [&_h2]:!text-[19px] [&_h2]:!font-extrabold [&_h2]:!m-[2px_0_0] [&_h2]:!leading-[1.4] [&_p]:!text-[12px] [&_p]:!text-home-muted [&_p]:!m-[3px_0_0] [&_p]:!leading-[1.5] max-[600.01px]:[&_h2]:text-[21px] [.home-space_&]:!bg-transparent [.home-space_&]:!shadow-none [.home-space_&_h2]:text-[20px]">
-            <div>
-              <span className="home-eyebrow text-[12px] text-home-green font-bold flex items-center gap-[7px] max-[600.01px]:[.home-header_&]:text-[10px] max-[600.01px]:[.home-welcome_p:not(&)]:text-[12px] max-[767.01px]:[.home-header_&]:hidden">
-                <ShoppingBasket size={16} /> المشتريات
-              </span>
-              <h2>احتياجات المنزل</h2>
-            </div>
-            <Link className="home-text-link home-all-recipes-link [.home-panel-heading_&]:!whitespace-nowrap [.home-panel-heading_&]:!inline-flex [.home-panel-heading_&]:!items-center [.home-panel-heading_&]:!gap-[5px] [.home-panel-heading_&]:!shrink-0 [.home-panel-heading_&]:!text-[11.5px] [.home-panel-heading_&]:!font-bold [.home-panel-heading_&]:!p-[5px_11px] [.home-panel-heading_&]:!rounded-[9px] [.home-panel-heading_&]:!bg-home-raised [.home-panel-heading_&]:!border [.home-panel-heading_&]:!border-solid [.home-panel-heading_&]:!border-home-border [.home-panel-heading_&]:!text-home-accent [.home-panel-heading_&]:!no-underline [.home-panel-heading_&]:!min-h-8 [.home-panel-heading_&]:mt-0.5 [.home-panel-heading_&]:![transition:all_.15s_ease] [.home-panel-heading_&:hover]:!bg-home-selection [.home-panel-heading_&:hover]:!border-home-accent max-[600.01px]:[.home-panel-heading_&]:text-[11px] max-[600.01px]:[.home-panel-heading_&]:gap-1 !whitespace-nowrap !inline-flex !items-center !gap-[5px] !shrink-0 !text-[11.5px] !font-bold !p-[5px_11px] !rounded-[9px] !bg-home-raised !border !border-solid !border-home-border !text-home-accent !no-underline !min-h-8 mt-0.5 ![transition:all_.15s_ease] hover:!bg-home-selection hover:!border-home-accent" to="/home/shopping">
-              <span>فتح القائمة ({shopping.length})</span>
-              <ArrowLeft size={16} />
-            </Link>
-          </div>
-
-          {/* شريط الإضافة والفلترة في نفس الصف */}
-          <div className="home-shopping-action-row flex items-center gap-2 w-full mb-3 max-[600.01px]:!gap-1.5">
-            <HomeCompactSearch
-              mode={shoppingFilter}
-              onModeChange={setShoppingFilter}
-              modeLabel="تصفية المشتريات"
-              modeOptions={[
-                { value: 'pending', label: `لم يُشترَ (${pendingShopping.length})` },
-                { value: 'completed', label: `تم الشراء (${completedShopping.length})` },
-                { value: 'all', label: `الكل (${allShoppingTasks.length})` }
-              ]}
-              value={shoppingDraft}
-              onChange={setShoppingDraft}
-              placeholder="أضف طلبًا سريعًا…"
-              addButton
-              shortcut=""
-              selectWidth={145}
-              maxLength={150}
-              loading={!!busy}
-              onAdd={addQuickShopItem}
-              className="home-shopping-quick-add [.home-shopping-action-row_&]:flex-1 [.home-shopping-action-row_&]:min-w-0 [.home-shopping-action-row_&]:!mb-0 max-[600.01px]:!mb-0"
-            />
-          </div>
-
-          {displayedShopping.length ? (
-            <div
-              className={`home-short-list-wrap relative w-full [&::before]:[content:''] [&::before]:absolute [&::before]:left-0 [&::before]:right-0 [&::before]:h-5 [&::before]:[pointer-events:none] [&::before]:z-[3] [&::before]:opacity-[0] [&::before]:[transition:opacity_.18s_ease] [&::before]:top-0 [&::before]:[background:linear-gradient(to_bottom,_var(--home-panel),_transparent)] [&::after]:[content:''] [&::after]:absolute [&::after]:left-0 [&::after]:right-0 [&::after]:h-5 [&::after]:[pointer-events:none] [&::after]:z-[3] [&::after]:opacity-[0] [&::after]:[transition:opacity_.18s_ease] [&::after]:bottom-0 [&::after]:[background:linear-gradient(to_top,_var(--home-panel),_transparent)] [&.has-shadow-top::before]:opacity-[1] [&.has-shadow-bottom::after]:opacity-[1] ${shoppingScroll.top ? 'has-shadow-top' : ''} ${
-                shoppingScroll.bottom ? 'has-shadow-bottom' : ''
-              }`}
-            >
-              <ul
-                ref={shoppingListRef}
-                onScroll={updateShoppingScroll}
-                className="home-short-list-scrollable list-none p-0 m-0 max-h-[225px] overflow-y-auto ![scrollbar-width:none] ![-ms-overflow-style:none] [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:!hidden"
-              >
-                {displayedShopping.map(item => {
-                  const qtyBadge = formatShoppingQuantityBadge(item);
-                  const state = deriveShoppingState(item);
-                  const isDone = item.isBought || state === 'stocked';
-                  return (
-                    <li
-                      key={item.id}
-                      className={`home-short-list-item flex items-center p-[8px_2px] border-b border-solid border-b-home-border [transition:opacity_.15s_ease] [&:last-child]:[border-bottom:0] ${isDone ? 'is-task-done' : ''}`}
-                    >
-                      <HomeCompletion
-                        checked={isDone}
-                        aria-label={isDone ? `إلغاء شراء ${item.title}` : `شراء ${item.title}`}
-                        disabled={!!busy}
-                        onChange={() => void toggleShopItem(item)}
-                        title={isDone ? 'انقر لإلغاء الشطب' : 'انقر للشطب عند الشراء'}
-                      />
-                      <div className="home-short-list-item-content flex items-center justify-between gap-2 flex-1 min-w-0">
-                        <span className="home-short-item-title [.home-short-list-item.is-task-done_&]:line-through [.home-short-list-item.is-task-done_&]:opacity-[0.55] [.home-short-list-item.is-task-done_&]:text-home-muted text-[13px] font-semibold text-home-text overflow-hidden text-ellipsis whitespace-nowrap">{item.title}</span>
-                        {qtyBadge && (
-                          <span className="home-shopping-qty-badge ms-auto shrink-0 text-[11px] font-bold p-[2px_8px] rounded-[6px] bg-home-raised border border-solid border-home-border text-home-accent">{qtyBadge}</span>
+            {/* Shopping List */}
+            {visibleShopping.length ? (
+              <>
+                <ul className="divide-y divide-home-border">
+                  {visibleShopping.slice(0, 6).map(item => {
+                    const qty = formatShoppingQuantityBadge(item);
+                    return (
+                      <li key={item.id} className="flex items-center gap-2.5 py-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleShop(item)}
+                          disabled={busy === item.id}
+                          aria-label={`تم شراء ${item.title}`}
+                          className="grid size-5 shrink-0 place-items-center rounded-full border-2 border-home-border text-transparent transition-colors hover:border-emerald-500"
+                        >
+                          <Check size={11} />
+                        </button>
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-home-text">
+                          {item.title}
+                        </span>
+                        {item.priority === 'high' && (
+                          <span className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-500">
+                            ضروري
+                          </span>
                         )}
-                      </div>
+                        {qty && (
+                          <span className="rounded-md bg-home-raised px-2 py-0.5 text-[11px] font-bold text-home-muted">
+                            {qty}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {visibleShopping.length > 6 && (
+                  <Link
+                    to="/home/shopping"
+                    className="mt-2 inline-block text-xs font-bold text-home-accent no-underline hover:underline"
+                  >
+                    + {visibleShopping.length - 6} أصناف أخرى في القائمة
+                  </Link>
+                )}
+              </>
+            ) : (
+              <div className="py-5 text-center text-xs font-medium text-home-muted">
+                {shopStoreFilter === 'all' ? 'لا توجد نواقص حاليًا 🎉' : 'لا توجد أصناف لهذا المشوار'}
+              </div>
+            )}
+          </section>
+
+          {/* Today's Chores Card */}
+          <section
+            id="home-chores-card"
+            className="rounded-2xl border border-home-border bg-home-panel p-4 shadow-2xs"
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-8 place-items-center rounded-xl bg-sky-500/12 text-sky-500">
+                  <ListChecks size={17} />
+                </span>
+                <div>
+                  <h2 className="text-[15px] font-extrabold text-home-text leading-tight">
+                    أعمال البيت اليوم
+                  </h2>
+                  <p className="text-[11px] text-home-muted">
+                    {doneChoresCount} من {todayChores.length} منجزة
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/home/tasks"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-home-accent no-underline hover:bg-home-selection"
+              >
+                <span>المهام</span>
+                <ArrowLeft size={13} />
+              </Link>
+            </div>
+
+            {/* Progress bar */}
+            <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-sky-500/15">
+              <div
+                className="h-full rounded-full bg-sky-500 transition-[width] duration-400"
+                style={{ width: `${choresPct}%` }}
+              />
+            </div>
+
+            {/* Inline Quick Add Chore */}
+            <form
+              onSubmit={e => void handleQuickAddChore(e)}
+              className="mb-2 flex items-center gap-2 border-b border-dashed border-home-border pb-2"
+            >
+              <Plus size={17} className="shrink-0 text-sky-500" />
+              <input
+                value={choreDraft}
+                onChange={e => setChoreDraft(e.target.value)}
+                maxLength={150}
+                placeholder="أضف مهمة لليوم واضغط Enter…"
+                className="min-w-0 flex-1 bg-transparent text-sm text-home-text outline-none placeholder:text-home-muted"
+              />
+              {choreDraft.trim() && (
+                <button
+                  type="submit"
+                  disabled={busy === 'chore-add'}
+                  className="rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-bold text-white"
+                >
+                  إضافة
+                </button>
+              )}
+            </form>
+
+            {todayChores.length ? (
+              <ul className="divide-y divide-home-border">
+                {todayChores.slice(0, 6).map(task => {
+                  const done = isHomeTaskDone(task, today);
+                  const late = !done && !!task.dueDate && task.dueDate < today;
+                  return (
+                    <li key={task.id} className="flex items-center gap-2.5 py-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleChore(task)}
+                        disabled={busy === task.id}
+                        aria-label={task.title}
+                        className={`grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors ${
+                          done
+                            ? 'border-emerald-500 bg-emerald-500 text-white'
+                            : 'border-home-border text-transparent hover:border-emerald-500'
+                        }`}
+                      >
+                        <Check size={11} />
+                      </button>
+                      <span
+                        className={`min-w-0 flex-1 truncate text-sm font-semibold ${
+                          done ? 'text-home-muted line-through' : 'text-home-text'
+                        }`}
+                      >
+                        {task.title}
+                      </span>
+                      {task.isRecurring ? (
+                        <span className="rounded-full bg-sky-500/12 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400">
+                          يومي
+                        </span>
+                      ) : late ? (
+                        <span className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-500">
+                          متأخرة
+                        </span>
+                      ) : null}
                     </li>
                   );
                 })}
               </ul>
-            </div>
-          ) : (
-            <div className="home-empty-card flex flex-col items-center justify-center text-center p-[24px_14px] flex-1 gap-1.5 text-home-muted [&_h4]:text-[14px] [&_h4]:font-bold [&_h4]:text-home-text [&_h4]:m-0 [&_p]:text-[11.5px] [&_p]:m-0 [&_p]:max-w-60 [&_p]:leading-[1.5]">
-              <div className="home-empty-check-icon w-11 h-11 rounded-home-panel bg-[rgba(180,__199,__151,__0.16)] text-home-green grid place-items-center mb-1">
-                <ShoppingBasket size={24} />
+            ) : (
+              <div className="py-5 text-center text-xs font-medium text-home-muted">
+                لا توجد مهام مستحقة اليوم ✨
               </div>
-              <h4>
-                {shoppingFilter === 'completed'
-                  ? 'لا توجد مشتريات مكتملة اليوم'
-                  : 'قائمة المشتريات خالية'}
-              </h4>
-              <p>
-                {shoppingFilter === 'completed'
-                  ? 'الأغراض التي تشتريها وتشطبها تظهر هنا.'
-                  : 'كل احتياجات البيت متوفرة ومسجلة.'}
-              </p>
-              {shoppingFilter !== 'completed' && (
-                <Link to="/home/shopping" className="home-secondary-button home-empty-action-btn inline-flex items-center justify-center gap-2 rounded-home-control font-bold no-underline whitespace-nowrap bg-home-raised border border-solid border-home-border text-home-text max-[600.01px]:[.home-list-toolbar_&]:text-[13px] mt-2 !text-[11.5px] !min-h-8.5 !p-[5px_12px]">
-                  <Plus size={14} /> إضافة احتياجات للمنزل
-                </Link>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* كارت إدارة أعمال المنزل */}
-        <section className="home-panel home-overview-col-panel max-[600.01px]:p-[17px_14px] max-[600.01px]:rounded-[16px] [.home-space_&]:rounded-home-panel [.home-space_&]:p-4.5 max-[600.01px]:[.home-space_&]:p-3.5 flex flex-col min-h-65">
-          <div className="home-panel-heading !flex !items-start !justify-between !gap-3.5 !mb-3 !w-full [&>div]:flex-1 [&>div]:min-w-0 [&_h2]:!text-[19px] [&_h2]:!font-extrabold [&_h2]:!m-[2px_0_0] [&_h2]:!leading-[1.4] [&_p]:!text-[12px] [&_p]:!text-home-muted [&_p]:!m-[3px_0_0] [&_p]:!leading-[1.5] max-[600.01px]:[&_h2]:text-[21px] [.home-space_&]:!bg-transparent [.home-space_&]:!shadow-none [.home-space_&_h2]:text-[20px]">
-            <div>
-              <span className="home-eyebrow text-[12px] text-home-green font-bold flex items-center gap-[7px] max-[600.01px]:[.home-header_&]:text-[10px] max-[600.01px]:[.home-welcome_p:not(&)]:text-[12px] max-[767.01px]:[.home-header_&]:hidden">
-                <ListChecks size={16} /> إدارة المنزل
-              </span>
-              <h2>المطلوب اليوم</h2>
-            </div>
-            <Link className="home-text-link home-all-recipes-link [.home-panel-heading_&]:!whitespace-nowrap [.home-panel-heading_&]:!inline-flex [.home-panel-heading_&]:!items-center [.home-panel-heading_&]:!gap-[5px] [.home-panel-heading_&]:!shrink-0 [.home-panel-heading_&]:!text-[11.5px] [.home-panel-heading_&]:!font-bold [.home-panel-heading_&]:!p-[5px_11px] [.home-panel-heading_&]:!rounded-[9px] [.home-panel-heading_&]:!bg-home-raised [.home-panel-heading_&]:!border [.home-panel-heading_&]:!border-solid [.home-panel-heading_&]:!border-home-border [.home-panel-heading_&]:!text-home-accent [.home-panel-heading_&]:!no-underline [.home-panel-heading_&]:!min-h-8 [.home-panel-heading_&]:mt-0.5 [.home-panel-heading_&]:![transition:all_.15s_ease] [.home-panel-heading_&:hover]:!bg-home-selection [.home-panel-heading_&:hover]:!border-home-accent max-[600.01px]:[.home-panel-heading_&]:text-[11px] max-[600.01px]:[.home-panel-heading_&]:gap-1 !whitespace-nowrap !inline-flex !items-center !gap-[5px] !shrink-0 !text-[11.5px] !font-bold !p-[5px_11px] !rounded-[9px] !bg-home-raised !border !border-solid !border-home-border !text-home-accent !no-underline !min-h-8 mt-0.5 ![transition:all_.15s_ease] hover:!bg-home-selection hover:!border-home-accent" to="/home/tasks">
-              <span>كل المهام</span>
-              <ArrowLeft size={16} />
-            </Link>
-          </div>
-
-          {due.length ? (
-            <div
-              className={`home-short-list-wrap relative w-full [&::before]:[content:''] [&::before]:absolute [&::before]:left-0 [&::before]:right-0 [&::before]:h-5 [&::before]:[pointer-events:none] [&::before]:z-[3] [&::before]:opacity-[0] [&::before]:[transition:opacity_.18s_ease] [&::before]:top-0 [&::before]:[background:linear-gradient(to_bottom,_var(--home-panel),_transparent)] [&::after]:[content:''] [&::after]:absolute [&::after]:left-0 [&::after]:right-0 [&::after]:h-5 [&::after]:[pointer-events:none] [&::after]:z-[3] [&::after]:opacity-[0] [&::after]:[transition:opacity_.18s_ease] [&::after]:bottom-0 [&::after]:[background:linear-gradient(to_top,_var(--home-panel),_transparent)] [&.has-shadow-top::before]:opacity-[1] [&.has-shadow-bottom::after]:opacity-[1] ${tasksScroll.top ? 'has-shadow-top' : ''} ${
-                tasksScroll.bottom ? 'has-shadow-bottom' : ''
-              }`}
-            >
-              <ul
-                ref={tasksListRef}
-                onScroll={updateTasksScroll}
-                className="home-short-list-scrollable list-none p-0 m-0 max-h-[225px] overflow-y-auto ![scrollbar-width:none] ![-ms-overflow-style:none] [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:!hidden"
-              >
-                {due.map(task => (
-                  <li key={task.id} className="home-short-list-item flex items-center p-[8px_2px] border-b border-solid border-b-home-border [transition:opacity_.15s_ease] [&:last-child]:[border-bottom:0]">
-                    <HomeCompletion
-                      checked={false}
-                      disabled={!!busy}
-                      aria-label={`إكمال ${task.title}`}
-                      onChange={() => void toggleTask(task)}
-                      title="انقر لإكمال المهمة"
-                    />
-                    <div className="home-short-list-item-content flex items-center justify-between gap-2 flex-1 min-w-0">
-                      <span className="home-short-item-title [.home-short-list-item.is-task-done_&]:line-through [.home-short-list-item.is-task-done_&]:opacity-[0.55] [.home-short-list-item.is-task-done_&]:text-home-muted text-[13px] font-semibold text-home-text overflow-hidden text-ellipsis whitespace-nowrap">{task.title}</span>
-                      <span className="home-task-due-badge text-[10.5px] text-home-muted inline-flex items-center gap-[3px] bg-home-raised border border-solid border-home-border p-[1.5px_7px] rounded-[5px] ms-auto shrink-0">
-                        <Clock3 size={11} />
-                        {task.dueDate && task.dueDate < today
-                          ? 'متأخرة'
-                          : task.isRecurring
-                          ? 'روتين اليوم'
-                          : 'اليوم'}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <div className="home-empty-card flex flex-col items-center justify-center text-center p-[24px_14px] flex-1 gap-1.5 text-home-muted [&_h4]:text-[14px] [&_h4]:font-bold [&_h4]:text-home-text [&_h4]:m-0 [&_p]:text-[11.5px] [&_p]:m-0 [&_p]:max-w-60 [&_p]:leading-[1.5]">
-              <div className="home-empty-check-icon w-11 h-11 rounded-home-panel bg-[rgba(180,__199,__151,__0.16)] text-home-green grid place-items-center mb-1">
-                <Check size={24} />
-              </div>
-              <h4>جميع أعمال اليوم منجزة! ✨</h4>
-              <p>لا توجد مهام مستحقة في البيت اليوم، استمتع بوقتك مع الأسرة.</p>
-              <Link to="/home/tasks" className="home-secondary-button home-empty-action-btn inline-flex items-center justify-center gap-2 rounded-home-control font-bold no-underline whitespace-nowrap bg-home-raised border border-solid border-home-border text-home-text max-[600.01px]:[.home-list-toolbar_&]:text-[13px] mt-2 !text-[11.5px] !min-h-8.5 !p-[5px_12px]">
-                <Plus size={14} /> إضافة مهمة منزلية
-              </Link>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        </div>
       </div>
-    </HomeStack>
+
+      {/* ================= MEAL PICKER SIDE DRAWER (Ant Design) ================= */}
+      <Drawer
+        open={pickerOpen}
+        onClose={() => {
+          setPickerOpen(false);
+          setPickerQuery('');
+        }}
+        title={`اختيار وجبة ${MEAL_SLOT_META[activeSlot].label}`}
+        placement="left"
+        width={420}
+        destroyOnHidden
+      >
+        <div dir="rtl" className="flex flex-col gap-3">
+          <Input
+            allowClear
+            prefix={<Search size={15} className="text-home-muted" />}
+            value={pickerQuery}
+            onChange={e => setPickerQuery(e.target.value)}
+            placeholder="ابحث باسم الأكلة أو مكوّن…"
+          />
+
+          <div className="flex flex-col gap-2">
+            {pickerRecipes.length ? (
+              pickerRecipes.map(recipe => {
+                const readiness = getRecipeReadiness(recipe);
+                const isSelected = mealPlan.slots[activeSlot] === recipe.id;
+                const matchesSlot = recipe.mealTypes.includes(MEAL_SLOT_META[activeSlot].mealType);
+                return (
+                  <button
+                    key={recipe.id}
+                    type="button"
+                    onClick={() => handlePickRecipe(recipe)}
+                    className={`flex items-center gap-3 rounded-xl border p-2.5 text-start transition-all ${
+                      isSelected
+                        ? 'border-home-accent bg-home-selection'
+                        : 'border-home-border bg-home-panel hover:border-home-accent'
+                    }`}
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-home-raised text-lg">
+                      {MEAL_TYPES.find(t => recipe.mealTypes.includes(t.id))?.icon ?? '🍲'}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-bold text-home-text">{recipe.title}</span>
+                        {matchesSlot && (
+                          <span className="shrink-0 rounded-full bg-home-green-bg px-1.5 py-0.5 text-[10px] font-bold text-home-green-text">
+                            مناسب
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-home-muted">
+                        {recipe.durationMinutes && <span>⏱ {recipe.durationMinutes} د</span>}
+                        {readiness.total > 0 && (
+                          <span
+                            className={
+                              readiness.have === readiness.total
+                                ? 'font-bold text-emerald-600 dark:text-emerald-400'
+                                : ''
+                            }
+                          >
+                            خزين: {readiness.have}/{readiness.total}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {isSelected && <Check size={16} className="shrink-0 text-home-accent" />}
+                  </button>
+                );
+              })
+            ) : (
+              <div className="py-10 text-center text-sm text-home-muted">
+                لا توجد وصفات مطابقة.{' '}
+                <Link to="/home/recipes?new=1" className="font-bold text-home-accent">
+                  أضف وصفة جديدة
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      </Drawer>
+    </div>
   );
 }

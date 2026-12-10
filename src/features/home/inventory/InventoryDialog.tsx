@@ -1,9 +1,9 @@
 import { HomeFieldGrid } from '../components/HomeLayouts';
 import { HomeButton } from '../components/HomeButton';
-import { Checkbox as HomeCheckbox } from 'antd';
+import { AutoComplete, Checkbox as HomeCheckbox, DatePicker, InputNumber, Select } from 'antd';
+import dayjs from 'dayjs';
 import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
 import { HomeConfirm } from '../HomeConfirm';
-import { Select, AutoComplete } from 'antd';
 import { useState } from 'react';
 import { HomeModal } from '../components/HomeModal';
 import { X } from 'lucide-react';
@@ -34,7 +34,29 @@ export function InventoryDialog({ original, onClose, onSaved }: { original?: Inv
       {!quantity.trim() && mode !== 'purchase' && <label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">حالة الكمية<Select aria-label="حالة الكمية" value={draft.state} onChange={value => update('state', value)} options={[{value:'unknown',label:'غير معروفة'},{value:'available',label:'موجود'},{value:'low',label:'قليل'},{value:'out',label:'نفد'}]} /></label>}
       <label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">المكان<Select aria-label="مكان الصنف" value={draft.location} onChange={value=>update('location',value)} options={[...new Set([...INVENTORY_LOCATIONS,draft.location])].map(value=>({value,label:value}))} /></label>
       <details className="inventory-extra" open={!!original}><summary>الصلاحية والتنبيهات وتفاصيل إضافية (اختياري)</summary><div className="inventory-extra-body"><label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">التصنيف<HomeTextField maxLength={120} value={draft.category} onChange={event=>update('category',event.target.value)} placeholder="ألبان، خضروات…" /></label>
-      <HomeFieldGrid className="inventory-two-columns grid grid-cols-2 gap-3 max-[600.01px]:grid-cols-1"><label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">تاريخ الصلاحية<HomeTextField type="date" value={draft.expiresOn ?? ''} onChange={event => update('expiresOn', event.target.value || null)} /></label><label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">التنبيه عند كمية<HomeTextField type="number" min={0} step="any" value={draft.lowThreshold ?? ''} onChange={event => update('lowThreshold', event.target.value === '' ? null : Number(event.target.value))} placeholder="بنفس وحدة الصنف" /></label></HomeFieldGrid>
+      <HomeFieldGrid className="inventory-two-columns grid grid-cols-2 gap-3 max-[600.01px]:grid-cols-1">
+        <label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">
+          تاريخ الصلاحية
+          <DatePicker
+            className="w-full"
+            format="YYYY-MM-DD"
+            placeholder="اختر تاريخ الصلاحية"
+            value={draft.expiresOn ? dayjs(draft.expiresOn, 'YYYY-MM-DD') : null}
+            onChange={d => update('expiresOn', d ? d.format('YYYY-MM-DD') : null)}
+          />
+        </label>
+        <label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">
+          التنبيه عند كمية
+          <InputNumber
+            className="w-full!"
+            min={0}
+            step={0.5}
+            value={draft.lowThreshold}
+            onChange={val => update('lowThreshold', typeof val === 'number' ? val : null)}
+            placeholder="بنفس وحدة الصنف"
+          />
+        </label>
+      </HomeFieldGrid>
       <div className="recipe-checks flex flex-wrap gap-4 text-[13px] font-semibold [&_label]:inline-flex [&_label]:items-center [&_label]:gap-1.5 [&_label]:cursor-pointer"><label><HomeCheckbox  checked={draft.useFirst} onChange={event => update('useFirst', event.target.checked)} /> استخدم أولًا</label><label><HomeCheckbox  checked={draft.approximate} onChange={event => update('approximate', event.target.checked)} /> الكمية تقريبية</label></div>
       <details><summary>حجم العبوة وملاحظات</summary><HomeFieldGrid className="inventory-two-columns grid grid-cols-2 gap-3 max-[600.01px]:grid-cols-1"><label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">حجم العبوة<HomeTextField type="number" min={0.001} step="any" value={draft.packageSize ?? ''} onChange={event => update('packageSize', event.target.value === '' ? null : Number(event.target.value))} placeholder="مثال: ٠٫٥" /></label><label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">وحدة حجم العبوة<HomeTextField value={draft.packageUnit} onChange={event => update('packageUnit', event.target.value)} maxLength={120} placeholder="كيلو" /></label></HomeFieldGrid><label className="inventory-field flex flex-col gap-1.5 text-[13px] font-semibold">ملاحظات<HomeTextArea rows={2} value={draft.notes} maxLength={4000} onChange={event => update('notes', event.target.value)} /></label></details>
       </div></details>

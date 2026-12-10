@@ -1,57 +1,114 @@
-/* Single household palette, shared by Tailwind and Ant Design (including portals).
-   Prefixed variables do not change the appearance of other spaces. */
+/* Household design tokens — shared by Tailwind v4 and Ant Design (including portals).
+   Default palette: "Fresh Modern Home" (Emerald/Teal + Clean Slate).
+   Fallback palette: [data-home-palette="warm"] (Warm Cream + Indigo). */
+
 :root {
-  --home-bg: #211d19;
-  --home-panel: #2d2722;
-  --home-raised: #362e27;
-  --home-border: #514438;
-  --home-text: #f5eee5;
-  --home-muted: #c2b3a3;
-  --home-accent: #e3a27b;
-  --home-green: #b4c797;
-  --home-page: #191714;
-  --home-input: #25201b;
-  --home-selection: #443124;
-  --home-selection-text: #f0b58e;
-  --home-green-bg: #37412c;
-  --home-green-border: #84946a;
-  --home-green-text: #d5e4c0;
-  --home-button: #e3a27b;
-  --home-button-text: #291c13;
-  --home-button-hover: #efb994;
-  --home-error-bg: #452c26;
-  --home-error-text: #ffd0bd;
-  --home-radius-control: 12px;
-  --home-radius-panel: 14px;
-  --home-control-height: 44px;
-  --home-font-size: 16px;
-  --home-font-family: 'Tajawal', sans-serif;
+  --home-bg: #0c1117;
+  --home-panel: #131a22;
+  --home-raised: #1b2430;
+  --home-border: #263244;
+  --home-text: #f1f5f9;
+  --home-muted: #94a3b8;
+  --home-accent: #2dd4bf;
+  --home-green: #34d399;
+  --home-page: #080c11;
+  --home-input: #0f161e;
+  --home-selection: rgba(45, 212, 191, 0.14);
+  --home-selection-text: #5eead4;
+  --home-green-bg: rgba(16, 185, 129, 0.14);
+  --home-green-border: rgba(52, 211, 153, 0.32);
+  --home-green-text: #6ee7b7;
+  --home-button: #14b8a6;
+  --home-button-text: #042f2e;
+  --home-button-hover: #2dd4bf;
+  --home-error-bg: rgba(239, 68, 68, 0.14);
+  --home-error-text: #fca5a5;
+  --home-warn: #fbbf24;
+  --home-warn-soft: rgba(245, 158, 11, 0.14);
+  --home-danger: #f87171;
+  --home-danger-soft: rgba(239, 68, 68, 0.14);
+  --home-info: #60a5fa;
+  --home-info-soft: rgba(59, 130, 246, 0.14);
+  --home-radius-control: 11px;
+  --home-radius-panel: 16px;
+  --home-control-height: 40px;
+  --home-font-size: 14px;
+  --home-font-family: 'Tajawal', 'IBM Plex Sans Arabic', system-ui, sans-serif;
 }
 
 html.light {
-  --home-bg: #faf6ee;
-  --home-panel: #fffdf8;
-  --home-raised: #f1e8da;
-  --home-border: #d7c8b6;
-  --home-text: #352a20;
-  --home-muted: #71604f;
-  --home-accent: #9a4e2d;
-  --home-green: #536c37;
-  --home-page: #f0e8dc;
-  --home-input: #f5efe5;
-  --home-selection: #f2dfce;
-  --home-selection-text: #834124;
-  --home-green-bg: #e9efdd;
-  --home-green-border: #9aaa80;
-  --home-green-text: #40592c;
-  --home-button: #a65332;
-  --home-button-text: #fffaf4;
-  --home-button-hover: #874024;
-  --home-error-bg: #fbe7df;
-  --home-error-text: #8b3424;
+  --home-bg: #f6f8fa;
+  --home-panel: #ffffff;
+  --home-raised: #f1f5f9;
+  --home-border: #e2e8f0;
+  --home-text: #0f172a;
+  --home-muted: #64748b;
+  --home-accent: #0f766e;
+  --home-green: #059669;
+  --home-page: #eef2f6;
+  --home-input: #ffffff;
+  --home-selection: #ccfbf1;
+  --home-selection-text: #0f766e;
+  --home-green-bg: #ecfdf5;
+  --home-green-border: #a7f3d0;
+  --home-green-text: #065f46;
+  --home-button: #0f766e;
+  --home-button-text: #ffffff;
+  --home-button-hover: #0d9488;
+  --home-error-bg: #fef2f2;
+  --home-error-text: #dc2626;
+  --home-warn: #b45309;
+  --home-warn-soft: #fef3c7;
+  --home-danger: #dc2626;
+  --home-danger-soft: #fee2e2;
+  --home-info: #2563eb;
+  --home-info-soft: #eff6ff;
 }
 
-/* Tailwind 4 configuration. Values resolve at runtime for light/dark mode. */
+/* Fallback Warm Palette (V4 Warm Cream + Indigo) */
+:root[data-home-palette='warm'] {
+  --home-bg: #11141a;
+  --home-panel: #181c24;
+  --home-raised: #1f242e;
+  --home-border: #282e3b;
+  --home-text: #eceef2;
+  --home-muted: #a9afbc;
+  --home-accent: #8c9bff;
+  --home-green: #4cd68e;
+  --home-page: #0c0e13;
+  --home-input: #141820;
+  --home-selection: rgba(140, 155, 255, 0.15);
+  --home-selection-text: #a3afff;
+  --home-green-bg: rgba(76, 214, 142, 0.12);
+  --home-green-border: rgba(76, 214, 142, 0.28);
+  --home-green-text: #6ee7b7;
+  --home-button: #8c9bff;
+  --home-button-text: #10142e;
+  --home-button-hover: #a3afff;
+}
+
+html.light[data-home-palette='warm'] {
+  --home-bg: #f7f5f1;
+  --home-panel: #ffffff;
+  --home-raised: #f3f0ea;
+  --home-border: #e6e0d6;
+  --home-text: #1f1d1a;
+  --home-muted: #5e5950;
+  --home-accent: #4c5fd5;
+  --home-green: #139a57;
+  --home-page: #efeae2;
+  --home-input: #ffffff;
+  --home-selection: #eceefc;
+  --home-selection-text: #3f51c4;
+  --home-green-bg: #e3f5ea;
+  --home-green-border: #a7e3c0;
+  --home-green-text: #0f7a44;
+  --home-button: #4c5fd5;
+  --home-button-text: #ffffff;
+  --home-button-hover: #3f51c4;
+}
+
+/* Tailwind 4 configuration. Values resolve at runtime for light/dark + palette mode. */
 @theme inline {
   --color-home-bg: var(--home-bg);
   --color-home-panel: var(--home-panel);
@@ -73,6 +130,12 @@ html.light {
   --color-home-button-hover: var(--home-button-hover);
   --color-home-error-bg: var(--home-error-bg);
   --color-home-error-text: var(--home-error-text);
+  --color-home-warn: var(--home-warn);
+  --color-home-warn-soft: var(--home-warn-soft);
+  --color-home-danger: var(--home-danger);
+  --color-home-danger-soft: var(--home-danger-soft);
+  --color-home-info: var(--home-info);
+  --color-home-info-soft: var(--home-info-soft);
   --radius-home-control: var(--home-radius-control);
   --radius-home-panel: var(--home-radius-panel);
   --font-home: var(--home-font-family);

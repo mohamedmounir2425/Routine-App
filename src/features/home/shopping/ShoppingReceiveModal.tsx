@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { AutoComplete, Checkbox, DatePicker, Input, Select } from 'antd';
+import dayjs from 'dayjs';
 import { PackageCheck, X, AlertCircle, Layers } from 'lucide-react';
 import {
   INVENTORY_LOCATIONS,
@@ -172,86 +174,78 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="mb-1 block text-xs font-semibold text-home-muted">
                 الكمية المشتراة للمخزون *
               </label>
-              <input
-                type="text"
+              <Input
                 inputMode="decimal"
                 value={quantityInput}
                 onChange={e => setQuantityInput(e.target.value)}
                 placeholder="مثال: 2"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 required
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="mb-1 block text-xs font-semibold text-home-muted">
                 الوحدة *
               </label>
-              <input
-                type="text"
+              <AutoComplete
+                className="w-full"
                 value={unit}
-                onChange={e => setUnit(e.target.value)}
+                onChange={setUnit}
+                options={['كيلو', 'جرام', 'لتر', 'كيس', 'قطعة', 'علبة', 'برطمان', 'زجاجة'].map(value => ({ value }))}
                 placeholder="كجم / لتر / علبة / كيس"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                required
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="mb-1 block text-xs font-semibold text-home-muted">
                 مكان التخزين
               </label>
-              <select
+              <Select
+                className="w-full"
                 value={location}
-                onChange={e => setLocation(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              >
-                {INVENTORY_LOCATIONS.map(loc => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-              </select>
+                onChange={setLocation}
+                options={[...new Set([...INVENTORY_LOCATIONS, location])].map(loc => ({
+                  value: loc,
+                  label: loc,
+                }))}
+              />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="mb-1 block text-xs font-semibold text-home-muted">
                 تاريخ الصلاحية (اختياري)
               </label>
-              <input
-                type="date"
-                value={expiresOn}
-                onChange={e => setExpiresOn(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              <DatePicker
+                className="w-full"
+                format="YYYY-MM-DD"
+                placeholder="اختر التاريخ"
+                value={expiresOn ? dayjs(expiresOn, 'YYYY-MM-DD') : null}
+                onChange={d => setExpiresOn(d ? d.format('YYYY-MM-DD') : '')}
               />
             </div>
           </div>
 
           {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={createNewBatch}
-                onChange={e => setCreateNewBatch(e.target.checked)}
-                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-              />
-              <span>إنشاء دفعة منفصلة في الخزين بدلاً من الإضافة للدفعة الحالية</span>
-            </label>
+            <Checkbox
+              checked={createNewBatch}
+              onChange={e => setCreateNewBatch(e.target.checked)}
+              className="text-xs!"
+            >
+              إنشاء دفعة منفصلة في الخزين بدلاً من الإضافة للدفعة الحالية
+            </Checkbox>
           )}
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-semibold text-home-muted">
               ملاحظة الجرد (اختياري)
             </label>
-            <input
-              type="text"
+            <Input
               value={note}
               onChange={e => setNote(e.target.value)}
               placeholder="مثال: عبوة عرض العيلة"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
 
