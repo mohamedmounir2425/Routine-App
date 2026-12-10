@@ -1,21 +1,24 @@
 import { workspaceStorage, workspaceStorageEntries, CURRENT_WORKSPACE } from './workspaceScope';
 import { db } from './database';
+import { validateHealthRecord } from './healthValidation';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
-import { validateRecipeRecord } from '../features/home/recipes/recipeModel';
-import { validateInventoryRecord } from '../features/home/inventory/inventoryModel';
-import { validateNutritionPlanRecord } from '../features/health/nutrition/nutritionModel';
-import { migrateLegacyHealthData } from './healthPlanService';
+import {
+  validateRecipeRecord,
+  validateInventoryRecord,
+  validateShoppingRecord,
+  validateStockReceiptRecord,
+} from '../features/home/public';
 
 // Authentication tokens and the device/account-specific sync queue are never portable data.
 export const BACKUP_TABLES = {
-  exercises: 'exercises', routines: 'routines', logs: 'workoutLogs', schedule: 'weeklySchedule',
+  healthRecords: 'healthRecords', exercises: 'exercises', routines: 'routines', logs: 'workoutLogs', schedule: 'weeklySchedule',
   settings: 'settings', azkarLogs: 'azkarLogs', tasks: 'tasks', projects: 'projects',
   plans: 'plans', planMilestones: 'planMilestones', workoutSchedules: 'workoutSchedules',
   dayPlans: 'dayPlans', recipes: 'recipes', inventoryItems: 'inventoryItems',
-  nutritionPlans: 'nutritionPlans',
+  shoppingItems: 'shoppingItems', stockReceipts: 'stockReceipts',
 } as const;
 
-export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme)|health_migrated_weekly_schedule_v1)$/.test(key);
+export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme))$/.test(key);
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export async function exportCompleteBackup(): Promise<string> {
@@ -31,12 +34,33 @@ export async function exportCompleteBackup(): Promise<string> {
 }
 
 function validateRecord(key: string, record: unknown): asserts record is Record<string, unknown> {
+  if (key === 'healthRecords') validateHealthRecord(record);
   if (key === 'inventoryItems') validateInventoryRecord(record);
   if (key === 'recipes') validateRecipeRecord(record);
-  if (key === 'nutritionPlans') validateNutritionPlanRecord(record);
+  if (key === 'shoppingItems') validateShoppingRecord(record);
+  if (key === 'stockReceipts') validateStockReceiptRecord(record);
   if (!isObject(record)) throw new Error(`Invalid ${key} record`);
   if (key === 'dayPlans') {
     if (typeof record.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.date) || !Number.isFinite(record.availableMinutes) || Number(record.availableMinutes) < 0 || Number(record.availableMinutes) > 1440 || !Array.isArray(record.essentialTaskIds) || record.essentialTaskIds.some(id => typeof id !== 'string') || typeof record.endTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(record.endTime)) throw new Error('Invalid day plan');
+    if (record.selectedItems !== undefined) {
+      if (!Array.isArray(record.selectedItems)) throw new Error('Invalid day plan selectedItems');
+      const seenKeys = new Set<string>();
+      for (const item of record.selectedItems) {
+        if (!isObject(item) || typeof item.refKey !== 'string' || !item.refKey.trim() || seenKeys.has(item.refKey) || !Number.isFinite(item.position) || typeof item.addedAt !== 'string') {
+          throw new Error('Invalid day plan selected item');
+        }
+        seenKeys.add(item.refKey);
+        if (item.sourceType === 'task') {
+          if (typeof item.taskId !== 'string' || item.refKey !== `task:${item.taskId}`) throw new Error('Invalid task day plan ref');
+        } else if (item.sourceType === 'project_step') {
+          if (typeof item.projectId !== 'string' || typeof item.stepId !== 'string' || item.refKey !== `project_step:${item.projectId}:${item.stepId}`) throw new Error('Invalid project_step day plan ref');
+        } else if (item.sourceType === 'routine_occurrence') {
+          if (typeof item.taskId !== 'string' || typeof item.occurrenceDate !== 'string' || item.refKey !== `routine_occurrence:${item.taskId}:${item.occurrenceDate}`) throw new Error('Invalid routine_occurrence day plan ref');
+        } else {
+          throw new Error('Invalid day plan sourceType');
+        }
+      }
+    }
   } else if (key === 'schedule') {
     if (!Number.isInteger(record.dayOfWeek) || Number(record.dayOfWeek) < 0 || Number(record.dayOfWeek) > 6) throw new Error('Invalid schedule day');
   } else if (typeof record.id !== 'string' || !record.id.trim()) throw new Error(`Missing ${key} ID`);
@@ -52,9 +76,18 @@ function validateRecord(key: string, record: unknown): asserts record is Record<
     if (record.deadlineAt !== undefined && (typeof record.deadlineAt !== 'string' || !Number.isFinite(new Date(record.deadlineAt).getTime()))) throw new Error('Invalid task deadline');
     if (record.commitment !== undefined && !['must', 'should', 'could'].includes(String(record.commitment))) throw new Error('Invalid commitment');
     if (record.dependsOnTaskIds !== undefined && (!Array.isArray(record.dependsOnTaskIds) || record.dependsOnTaskIds.some(id => typeof id !== 'string'))) throw new Error('Invalid task dependencies');
+    if (record.availableFrom !== undefined && (typeof record.availableFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.availableFrom))) throw new Error('Invalid task availableFrom');
+    if (record.reviewDate !== undefined && (typeof record.reviewDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.reviewDate))) throw new Error('Invalid task reviewDate');
+    if (record.isSomeday !== undefined && typeof record.isSomeday !== 'boolean') throw new Error('Invalid task isSomeday');
+    if (record.taskCategory !== undefined && !['general', 'maintenance'].includes(String(record.taskCategory))) throw new Error('Invalid taskCategory');
+    if (record.visibility !== undefined && !['private', 'household'].includes(String(record.visibility))) throw new Error('Invalid task visibility');
   }
   if (key === 'projects' || key === 'plans' || key === 'planMilestones') requireString('title');
-  if (key === 'projects' && !Array.isArray(record.steps)) throw new Error('Invalid project steps');
+  if (key === 'projects') {
+    if (!Array.isArray(record.steps)) throw new Error('Invalid project steps');
+    if (record.reviewDate !== undefined && (typeof record.reviewDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.reviewDate))) throw new Error('Invalid project reviewDate');
+    if (record.visibility !== undefined && !['private', 'household'].includes(String(record.visibility))) throw new Error('Invalid project visibility');
+  }
   if (key === 'logs') { requireString('completedAt'); requireString('routineId'); }
   if (key === 'settings' && record.id !== 'current_settings') throw new Error('Invalid settings ID');
 }
@@ -139,7 +172,6 @@ export async function importCompleteBackup(jsonData: string, conflictMode: Backu
         if (conflictMode === 'use-file' || workspaceStorage.getItem(key) === null) workspaceStorage.setItem(key, value);
       }
     });
-    await migrateLegacyHealthData(db);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('storage'));
     return { success: true, message: 'تم استرجاع النسخة الاحتياطية بنجاح!' };
   } catch (error: unknown) {

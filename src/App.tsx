@@ -1,105 +1,40 @@
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useMemo } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAppController } from './app/useAppController';
 import { Navbar } from './components/common/Navbar';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
-import { HomeDashboard } from './features/dashboard/HomeDashboard';
-import { TodayPage } from './features/today';
-import { ExerciseLibrary } from './features/exercises';
-import { PlannerPage, RoutineBuilderModal } from './features/planner';
-import { NutritionPage } from './features/health/nutrition/NutritionPage';
-import { ProgressStats } from './features/stats';
-import { SettingsView } from './features/settings';
-import { WorkoutPlayer } from './features/player';
-import { SpacesPage } from './features/spaces/SpacesPage';
-import { SpaceTasksView } from './features/spaces/SpaceTasksView';
-import { SpacesOnboardingModal } from './features/spaces/components/SpacesOnboardingModal';
-import { WorshipSpace } from './features/worship/WorshipSpace';
-import { WorkSpace } from './features/work/WorkSpace';
-import { lazy, Suspense } from 'react';
-const HomeSpace = lazy(() => import('./features/home/HomeSpace').then(module => ({default:module.HomeSpace})));
-import { PlansSpace } from './features/plans/PlansSpace';
-import { GlobalProgressSpace } from './features/progress/GlobalProgressSpace';
 import { AuthModal } from './components/auth/AuthModal';
-import { LifeSpaceId } from './types/spaces';
-import { useReminderScheduler } from './app/useReminderScheduler';
+import { useHealthIntegration } from './features/health/public';
+import { HealthProvider } from './features/health/ui';
+import { SpacesPage, SpacesOnboardingModal } from './features/spaces';
+import { SpaceBoundary } from './shared/ui/SpaceBoundary';
+import { UIProvider } from './shared/ui/UIProvider';
+import { useTranslation } from './i18n';
+import type { NutritionRecipeAdapter } from './types/health';
+import type { LifeSpaceId } from './types/spaces';
 import { useContextualSwipeNavigation } from './hooks/useContextualSwipeNavigation';
-import { SessionDetailsModal } from './features/player/components/SessionDetailsModal';
-import './features/health/health.css';
+
+const HealthSpace = lazy(() => import('./features/health').then(module => ({ default: module.HealthSpace })));
+const HomeSpace = lazy(() => import('./features/home').then(module => ({ default: module.HomeSpace })));
+const WorkSpace = lazy(() => import('./features/work').then(module => ({ default: module.WorkSpace })));
+const WorshipSpace = lazy(() => import('./features/worship').then(module => ({ default: module.WorshipSpace })));
+const PlansSpace = lazy(() => import('./features/plans').then(module => ({ default: module.PlansSpace })));
+const GlobalProgressSpace = lazy(() => import('./features/progress').then(module => ({ default: module.GlobalProgressSpace })));
+const TodayPage = lazy(() => import('./features/today').then(module => ({ default: module.TodayPage })));
+const SettingsView = lazy(() => import('./features/settings').then(module => ({ default: module.SettingsView })));
 
 export function App() {
-  const isHealthSpace = useLocation().pathname.startsWith('/health');
-  const isHomeSpace = useLocation().pathname.startsWith('/home');
-  const {
-    isLoading,
-    loadError,
-    isTvMode,
-    setIsTvMode,
-    exercises,
-    routines,
-    weeklySchedule,
-    workoutLogs,
-    settings,
-    todayRoutine,
-    isRestDay,
-    weeklyCompletion,
-    streakStats,
-    isRoutineBuilderOpen,
-    setIsRoutineBuilderOpen,
-    editingRoutine,
-    setEditingRoutine,
-    activeRoutine,
-    setActiveRoutine,
-    activeRoutineExercises,
-    setActiveRoutineExercises,
-    activePlaybackContext,
-    missingExerciseWarning,
-    setMissingExerciseWarning,
-    handleContinueWithAvailableExercises,
-    handleFixRoutineMissingExercises,
-    sessionDetailsTarget,
-    handleOpenSessionDetails,
-    handleCloseSessionDetails,
-    activeResumableSession,
-    handleResumeActiveSession,
-    handleDiscardActiveSession,
-    deferredPrompt,
-    theme,
-    handleToggleTheme,
-    handleSetTheme,
-    handleInstallPwa,
-    startRoutinePlayback,
-    handlePreviewSingleExercise,
-    handleFinishWorkout,
-    handleToggleFavorite,
-    handleAddExercise,
-    handleUpdateScheduleDay,
-    handleApplyPreset,
-    handleUpdateSettings,
-    handleSaveCustomRoutine,
-    handleDeleteCustomRoutine,
-    handleOpenCreateRoutine,
-    handleOpenEditRoutine,
-    loadAppData,
-    miniRescueRoutine,
-  } = useAppController();
-
-  // Background reminder scheduler (workout & desk breaks)
-  useReminderScheduler(settings, streakStats.hasWorkedOutToday);
-
-  // Contextual Left/Right Swipe Navigation (Root tabs & Nested Space tabs)
-  const isWorkoutActive = !!(activeRoutine && activeRoutineExercises.length > 0);
-  useContextualSwipeNavigation({
-    isWorkoutActive,
-  });
-
-  const handleCompleteOnboarding = (enabledSpaces: LifeSpaceId[]) => {
-    handleUpdateSettings({
-      ...settings,
-      enabledSpaces,
-      hasCompletedOnboarding: true,
-    });
-  };
-
+  const app = useAppController();
+  const navigate = useNavigate();
+  const homeEnabled = !!app.settings.enabledSpaces?.includes('home');
+  const recipes = useMemo<NutritionRecipeAdapter>(()=>({
+    enabled: homeEnabled,
+    list: async()=> { if(!homeEnabled) throw new Error('فعّل مساحة المنزل'); return (await import('./features/home/public')).listNutritionRecipes(); },
+    open: id=> { if(homeEnabled) navigate('/home/recipes?recipe='+encodeURIComponent(id)+'&returnTo=nutrition'); },
+    create: ()=> { if(homeEnabled) navigate('/home/recipes?new=1&returnTo=nutrition'); },
+  }),[homeEnabled,navigate]);
+  const { language } = useTranslation();
+  const { loadError, isLoading, loadAppData } = app;
   if (loadError) {
     return <div role="alert" className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center gap-4 p-8 text-center">
       <h1 className="text-xl font-bold">تعذر فتح بياناتك / Unable to load your data</h1>
@@ -116,14 +51,31 @@ export function App() {
             <span className="text-2xl animate-pulse">🧘‍♂️</span>
           </div>
         </div>
-        <h2 className="text-xl font-bold text-white font-['Tajawal']">جاري إعداد روتينك اليومي...</h2>
-        <p className="text-xs text-slate-400 mt-1">تجهيز التمارين وقاعدة البيانات المحلية</p>
+        <h2 className="text-xl font-bold text-white font-['Tajawal']">جارٍ تجهيز يومك…</h2>
+        <p className="text-xs text-slate-400 mt-1">لحظات وتكون مساحاتك جاهزة.</p>
       </div>
     );
   }
 
+
+  return <UIProvider mode={app.theme} language={language}>
+    <HealthProvider recipes={recipes} settings={app.settings} isTvMode={app.isTvMode}><AppContent app={app} /></HealthProvider>
+  </UIProvider>;
+}
+
+function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
+  const location = useLocation();
+  const isHomeSpace = location.pathname.startsWith('/home');
+  const { settings, isTvMode, setIsTvMode, theme, handleToggleTheme, handleSetTheme,
+    handleInstallPwa, deferredPrompt, handleUpdateSettings, loadAppData } = app;
+  const { currentStreak, todayRoutine, startRoutinePlayback, isWorkoutActive } = useHealthIntegration();
+  useContextualSwipeNavigation({ isWorkoutActive });
+  const handleCompleteOnboarding = (enabledSpaces: LifeSpaceId[]) => {
+    void handleUpdateSettings({ ...settings, enabledSpaces, hasCompletedOnboarding: true });
+  };
+
   return (
-    <div className={`min-h-screen bg-[#070b14] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-['Tajawal'] relative overflow-x-hidden ${isHomeSpace ? 'home-app' : ''} ${isHealthSpace ? 'health-app' : ''} ${isTvMode ? 'tv-mode text-lg' : ''}`}>
+    <div className={`min-h-screen bg-[#070b14] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-['Tajawal'] relative overflow-x-hidden ${isHomeSpace ? 'home-app' : ''} ${isTvMode ? 'tv-mode text-lg' : ''}`}>
       {/* Apple Liquid Glass Dynamic Ambient Fluid Mesh Background */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
         <div 
@@ -154,7 +106,7 @@ export function App() {
 
       {/* Top Navbar */}
       <Navbar
-        streakCount={streakStats.currentStreak}
+        streakCount={currentStreak}
         isTvMode={isTvMode}
         onToggleTvMode={() => setIsTvMode(!isTvMode)}
         theme={theme}
@@ -166,12 +118,12 @@ export function App() {
 
       {/* Main Routed Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12 relative z-10">
-        <Routes>
+        <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<p role="status" className="p-6 text-center">جارٍ تحميل المساحة…</p>}><Routes>
           {/* Canonical Today Route */}
           <Route path="/" element={<Navigate to="/today" replace />} />
           <Route
             path="/today"
-            element={<TodayPage onStartRoutine={(r, opts) => void startRoutinePlayback(r, opts)} />}
+            element={<TodayPage onStartRoutine={(r) => startRoutinePlayback(r)} />}
           />
 
           {/* Spaces Master Directory */}
@@ -180,7 +132,7 @@ export function App() {
             element={
               <SpacesPage
                 enabledSpaces={settings.enabledSpaces}
-                streakCount={streakStats.currentStreak}
+                streakCount={currentStreak}
                 todayRoutineName={todayRoutine?.name}
                 onStartRoutine={() => todayRoutine && startRoutinePlayback(todayRoutine)}
               />
@@ -190,73 +142,13 @@ export function App() {
           {/* 🕌 Worship Space */}
           <Route path="/worship/*" element={<WorshipSpace />} />
 
-          {/* 🏋️ Health Space */}
-          <Route
-            path="/health"
-            element={
-              <HomeDashboard
-                todayRoutine={todayRoutine}
-                isRestDay={isRestDay}
-                streakStats={streakStats}
-                miniRescueRoutine={miniRescueRoutine}
-                weeklyCompletion={weeklyCompletion}
-                exercises={exercises}
-                onStartRoutine={(r, opts) => void startRoutinePlayback(r, opts)}
-                onOpenSessionDetails={handleOpenSessionDetails}
-                activeResumableSession={activeResumableSession}
-                onResumeSession={handleResumeActiveSession}
-                onDiscardResumableSession={handleDiscardActiveSession}
-              />
-            }
-          />
-          <Route
-            path="/health/exercises"
-            element={
-              <ExerciseLibrary
-                exercises={exercises}
-                onToggleFavorite={handleToggleFavorite}
-                onAddExercise={handleAddExercise}
-                onPreviewExerciseInPlayer={handlePreviewSingleExercise}
-              />
-            }
-          />
-          <Route
-            path="/health/plans"
-            element={
-              <PlannerPage
-                exercises={exercises}
-                weeklySchedule={weeklySchedule}
-                routines={routines}
-                onStartRoutine={(r, opts) => void startRoutinePlayback(r, opts)}
-                onOpenSessionDetails={handleOpenSessionDetails}
-                activeResumableSession={activeResumableSession}
-                onResumeSession={handleResumeActiveSession}
-                onUpdateScheduleDay={handleUpdateScheduleDay}
-                onApplyPreset={handleApplyPreset}
-                onCreateCustomRoutine={handleOpenCreateRoutine}
-                onEditRoutine={handleOpenEditRoutine}
-                onDeleteRoutine={handleDeleteCustomRoutine}
-              />
-            }
-          />
-          <Route path="/health/nutrition" element={<NutritionPage />} />
-          <Route
-            path="/health/progress"
-            element={
-              <ProgressStats
-                streakStats={streakStats}
-                workoutLogs={workoutLogs}
-              />
-            }
-          />
-          <Route path="/health/tasks" element={<SpaceTasksView spaceId="health" />} />
-          <Route path="/health/*" element={<Navigate to="/health" replace />} />
+          <Route path="/health/*" element={<HealthSpace />} />
 
           {/* 💼 Work Space */}
           <Route path="/work/*" element={<WorkSpace />} />
 
           {/* 🏠 Home Space */}
-          <Route path="/home/*" element={<Suspense fallback={<p role="status" className="p-6">جارٍ تحميل مساحة المنزل…</p>}><HomeSpace /></Suspense>} />
+          <Route path="/home/*" element={<HomeSpace />} />
 
           {/* 🎯 Plans Space */}
           <Route path="/plans/*" element={<PlansSpace />} />
@@ -287,61 +179,8 @@ export function App() {
             }
           />
           <Route path="*" element={<Navigate to="/today" replace />} />
-        </Routes>
+        </Routes></Suspense></SpaceBoundary>
       </main>
-
-      {/* Routine Builder Modal */}
-      <RoutineBuilderModal
-        isOpen={isRoutineBuilderOpen}
-        onClose={() => {
-          setIsRoutineBuilderOpen(false);
-          setEditingRoutine(null);
-        }}
-        onSave={handleSaveCustomRoutine}
-        availableExercises={exercises}
-        initialRoutine={editingRoutine}
-        onCreateExercise={handleAddExercise}
-      />
-
-      {/* Missing Exercise Warning Modal (Prevents Silent Corrupted Playback) */}
-      {missingExerciseWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-amber-500/40 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-black text-amber-300">
-              تنبيه: بعض تمارين الخطة غير متاحة
-            </h3>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              الخطة <strong>({missingExerciseWarning.routine.name})</strong> تشير إلى{' '}
-              {missingExerciseWarning.missingExerciseIds.length} تمرين تم حذفه أو لم يعد موجوداً في المكتبة.
-            </p>
-            <div className="flex flex-col gap-2 pt-2">
-              <button
-                type="button"
-                onClick={handleFixRoutineMissingExercises}
-                className="w-full py-2.5 px-4 rounded-xl bg-amber-500 text-slate-950 font-black text-xs"
-              >
-                فتح الخطة وتعديل التمارين أولاً
-              </button>
-              {missingExerciseWarning.availableExercises.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handleContinueWithAvailableExercises()}
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold text-xs"
-                >
-                  المتابعة صراحةً بالتمارين المتاحة ({missingExerciseWarning.availableExercises.length} تمارين)
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setMissingExerciseWarning(null)}
-                className="w-full py-2 px-4 rounded-xl bg-slate-800 text-slate-300 font-bold text-xs"
-              >
-                إلغاء
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Spaces First-Launch Onboarding Modal */}
       <SpacesOnboardingModal
@@ -352,63 +191,6 @@ export function App() {
       {/* Cloud Authentication Modal */}
       <AuthModal />
 
-      {/* Session Details Modal (Ant Design + Tailwind) */}
-      {sessionDetailsTarget && (
-        <SessionDetailsModal
-          isOpen={Boolean(sessionDetailsTarget)}
-          onClose={handleCloseSessionDetails}
-          routine={sessionDetailsTarget.routine}
-          sessionId={sessionDetailsTarget.sessionId}
-          sessionName={sessionDetailsTarget.sessionName}
-          sessionItems={sessionDetailsTarget.sessionItems}
-          exercises={exercises}
-          hasActiveSession={Boolean(
-            activeResumableSession && activeResumableSession.routineId === sessionDetailsTarget.routine.id &&
-            activeResumableSession.sessionId === sessionDetailsTarget.sessionId &&
-            activeResumableSession.occurrenceId === sessionDetailsTarget.options?.occurrenceId
-          )}
-          onStartFresh={() => {
-            const { routine, options } = sessionDetailsTarget;
-            handleCloseSessionDetails();
-            void startRoutinePlayback(routine, options);
-          }}
-          onResumeSession={() => {
-            handleCloseSessionDetails();
-            void handleResumeActiveSession();
-          }}
-        />
-      )}
-
-      {/* Active Workout Player Modal / Screen */}
-      {activeRoutine && activeRoutineExercises.length > 0 && (
-        <WorkoutPlayer
-          initialSessionState={activePlaybackContext.initialSessionState}
-          routine={activeRoutine}
-          exercises={activeRoutineExercises}
-          allAvailableExercises={exercises}
-          defaultRestSeconds={settings.defaultRestSeconds}
-          soundEnabled={settings.soundBeepsEnabled}
-          voiceCoachEnabled={settings.voiceCoachEnabled}
-          isTvModeInitial={isTvMode}
-          workoutVideoAutoplay={settings.workoutVideoAutoplay ?? true}
-          workoutVideoMuted={settings.workoutVideoMuted ?? true}
-          workoutVideoLoop={settings.workoutVideoLoop ?? true}
-          defaultViewMode={settings.workoutDefaultViewMode || 'video'}
-          sessionId={activePlaybackContext.sessionId}
-          sessionName={activePlaybackContext.sessionName}
-          sessionItems={activePlaybackContext.sessionItems}
-          scheduleId={activePlaybackContext.scheduleId}
-          occurrenceId={activePlaybackContext.occurrenceId}
-          enrollmentId={activePlaybackContext.enrollmentId}
-          isAdHoc={activePlaybackContext.isAdHoc}
-          dueOccurrencesToday={activePlaybackContext.dueOccurrencesToday}
-          onClose={() => {
-            setActiveRoutine(null);
-            setActiveRoutineExercises([]);
-          }}
-          onFinishWorkout={handleFinishWorkout}
-        />
-      )}
     </div>
   );
 }

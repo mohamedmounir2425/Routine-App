@@ -28,10 +28,10 @@ export const LIFE_SPACES_CONFIG: LifeSpaceConfig[] = [
     route: '/health',
     defaultEnabled: true,
     navigation: [
-      { id: 'health-today', path: '/health', labelKey: 'spaceNavHealthToday', iconName: 'Compass' },
-      { id: 'health-plans', path: '/health/plans', labelKey: 'spaceNavPlansList', iconName: 'Calendar' },
+      { id: 'health-overview', path: '/health', labelKey: 'navToday', iconName: 'Compass' },
+      { id: 'health-plans', path: '/health/plans', labelKey: 'spaceNavMyPlans', iconName: 'Calendar' },
       { id: 'health-exercises', path: '/health/exercises', labelKey: 'spaceNavExercises', iconName: 'Dumbbell' },
-      { id: 'health-nutrition', path: '/health/nutrition', labelKey: 'spaceNavNutrition', iconName: 'Apple' },
+      { id: 'health-nutrition', path: '/health/nutrition', labelKey: 'spaceNavNutrition', iconName: 'BookOpen' },
     ],
   },
   {

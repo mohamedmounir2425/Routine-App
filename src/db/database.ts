@@ -1,7 +1,7 @@
 import { workspaceStorage } from './workspaceScope';
 import Dexie, { type Table } from 'dexie';
-import type { Recipe } from '../features/home/recipes/recipeModel';
-import type { InventoryItem } from '../features/home/inventory/inventoryModel';
+import type { HealthRecord } from '../types/health';
+import type { Recipe, InventoryItem, ShoppingItem, StockReceipt } from '../features/home/public';
 import { CURRENT_WORKSPACE, workspaceDatabaseName } from './workspaceScope';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
 import { 
@@ -14,10 +14,9 @@ import {
   HomeProject,
   GoalPlan,
   PlanMilestone,
-  WorkoutScheduleEntry,
-  NutritionPlan
+  WorkoutScheduleEntry 
 } from '../types';
-import { AzkarLog } from '../features/worship/types';
+import { AzkarLog } from '../features/worship/public';
 import { DayPlan } from '../types/tasks';
 import { 
   INITIAL_EXERCISES, 
@@ -42,7 +41,9 @@ export interface PendingSyncItem {
     | 'day_plans'
     | 'recipes'
     | 'inventory_items'
-    | 'nutrition_plans';
+    | 'shopping_items'
+    | 'stock_receipts'
+    | 'health_records';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
@@ -80,6 +81,7 @@ export interface SyncConflict {
 }
 
 export class RoutineDatabase extends Dexie {
+  healthRecords!: Table<HealthRecord, string>;
   exercises!: Table<Exercise, string>;
   routines!: Table<Routine, string>;
   weeklySchedule!: Table<WeeklyScheduleItem, number>;
@@ -97,7 +99,8 @@ export class RoutineDatabase extends Dexie {
   syncConflicts!: Table<SyncConflict, string>;
   recipes!: Table<Recipe, string>;
   inventoryItems!: Table<InventoryItem, string>;
-  nutritionPlans!: Table<NutritionPlan, string>;
+  shoppingItems!: Table<ShoppingItem, string>;
+  stockReceipts!: Table<StockReceipt, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -157,7 +160,7 @@ export class RoutineDatabase extends Dexie {
       if (!owner) return;
       const userId = owner[1];
       for (const entity of SYNC_ENTITIES) {
-        if (['recipes', 'inventoryItems', 'nutritionPlans'].includes(entity.local)) continue; // Added after v8.
+        if (!['settings','workoutLogs','routines','weeklySchedule','azkarLogs','tasks','projects','plans','planMilestones','workoutSchedules','dayPlans'].includes(entity.local)) continue; // Freeze v8's stores: later schemas are not available in this upgrade transaction.
         for (const row of await transaction.table(entity.local).toArray()) {
           if (entity.include && !entity.include(row)) continue;
           const payload = entity.toCloud(userId, row);
@@ -169,7 +172,11 @@ export class RoutineDatabase extends Dexie {
     });
     this.version(9).stores({ recipes: 'id, title, updatedAt, *mealTypes' });
     this.version(10).stores({ inventoryItems: 'id, name, category, location, expiresOn, updatedAt' });
-    this.version(11).stores({ nutritionPlans: 'id, name, isActive, updatedAt' });
+    this.version(11).stores({
+      shoppingItems: 'id, title, category, storeContext, isBought, sourceInventoryItemId, legacyTaskId, archivedAt, updatedAt',
+      stockReceipts: 'id, &operationId, shoppingItemId, inventoryItemId, createdAt',
+    });
+    this.version(12).stores({ healthRecords: 'id, kind' });
   }
 }
 
@@ -193,8 +200,6 @@ export async function initializeDatabase(forceRefresh: boolean = false): Promise
       }
       if (!await db.settings.get('current_settings')) await db.settings.put(DEFAULT_USER_SETTINGS);
     });
-    const { migrateLegacyHealthData } = await import('./healthPlanService');
-    await migrateLegacyHealthData(db);
   } catch (error) {
     console.error('Failed to initialize database:', error);
     throw error;

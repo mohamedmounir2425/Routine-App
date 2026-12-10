@@ -1,83 +1,39 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { boundaryError, stylesheetError } from './space-boundaries.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
-const featuresDir = path.join(rootDir, 'src', 'features');
-
-const SPACE_GROUPS = {
-  health: ['health', 'dashboard', 'planner', 'exercises', 'player', 'stats'],
-  home: ['home'],
-  work: ['work'],
-  worship: ['worship'],
-  plans: ['plans'],
-};
-
-const FOLDER_TO_SPACE = new Map();
-for (const [space, folders] of Object.entries(SPACE_GROUPS)) {
-  for (const folder of folders) {
-    FOLDER_TO_SPACE.set(folder, space);
-  }
-}
-
-function walkFiles(dir) {
-  if (!fs.existsSync(dir)) return [];
-  const entries = fs.readdirSync(dir, { withFileTypes: true });
-  const files = [];
-  for (const entry of entries) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...walkFiles(fullPath));
-    } else if (/\.(ts|tsx|js|jsx|mjs)$/.test(entry.name)) {
-      files.push(fullPath);
-    }
-  }
-  return files;
-}
-
-const importRegex = /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
-
-const violations = [];
-
-for (const [folder, sourceSpace] of FOLDER_TO_SPACE.entries()) {
-  const folderPath = path.join(featuresDir, folder);
-  const files = walkFiles(folderPath);
-
-  for (const file of files) {
-    const content = fs.readFileSync(file, 'utf8');
-    let match;
-    while ((match = importRegex.exec(content)) !== null) {
-      const specifier = match[1] || match[2];
-      if (!specifier || !specifier.startsWith('.')) continue;
-
-      const resolved = path.resolve(path.dirname(file), specifier);
-      const relToFeatures = path.relative(featuresDir, resolved);
-      if (relToFeatures.startsWith('..') || path.isAbsolute(relToFeatures)) {
-        continue;
-      }
-
-      const targetTopFolder = relToFeatures.split(path.sep)[0];
-      const targetSpace = FOLDER_TO_SPACE.get(targetTopFolder);
-
-      if (targetSpace && targetSpace !== sourceSpace) {
-        violations.push({
-          file: path.relative(rootDir, file),
-          sourceSpace,
-          targetSpace,
-          specifier,
-        });
+const root = process.cwd();
+const config = ts.readConfigFile('tsconfig.app.json', ts.sys.readFile).config;
+const options = ts.parseJsonConfigFileContent(config, ts.sys, root).options;
+const files = fs.readdirSync('src', { recursive: true }).filter(file => /\.tsx?$/.test(file));
+let errors = 0;
+for (const file of files) {
+  const importer = path.resolve('src', file);
+  const source = ts.createSourceFile(importer, fs.readFileSync(importer, 'utf8'), ts.ScriptTarget.Latest, true);
+  const visit = node => {
+    let specifier;
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) specifier = node.moduleSpecifier;
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(node.expression) && node.expression.text === 'require')) specifier = node.arguments[0];
+    if (specifier && ts.isStringLiteral(specifier)) {
+      const resolved = ts.resolveModuleName(specifier.text, importer, options, ts.sys).resolvedModule?.resolvedFileName;
+      // TypeScript does not resolve stylesheet side-effect imports.
+      const target = resolved ?? (specifier.text.startsWith('.') ? path.resolve(path.dirname(importer), specifier.text) : null);
+      const message = target && boundaryError(importer, target);
+      if (message) {
+        const line = source.getLineAndCharacterOfPosition(specifier.getStart(source)).line + 1;
+        console.error(`${path.relative(root, importer)}:${line}: ${message}`);
+        errors += 1;
       }
     }
-  }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
 }
-
-if (violations.length > 0) {
-  console.error('❌ Space boundary violations detected:');
-  for (const v of violations) {
-    console.error(`  - ${v.file} (${v.sourceSpace}) imports from (${v.targetSpace}): "${v.specifier}"`);
-  }
-  process.exit(1);
-} else {
-  console.log('✅ Space boundary check passed: 0 cross-space feature imports found.');
+for (const file of fs.readdirSync('src', { recursive: true }).filter(file => file.endsWith('.css'))) {
+  const relative = `src/${file.replaceAll('\\', '/')}`;
+  const message = stylesheetError(relative, fs.readFileSync(relative, 'utf8'));
+  if (message) { console.error(`${relative}: ${message}`); errors += 1; }
 }
+if (errors) process.exitCode = 1;
+else console.log(`Space boundaries checked (${files.length} source files).`);

@@ -22,6 +22,8 @@ export type TodayItemTimeTag =
   | 'completed'; // Finished for today
 
 export type TodayItemStatus =
+  | 'skipped'
+  | 'partial'
   | 'pending'    // Awaiting execution
   | 'now'        // In the active execution window right now
   | 'overdue'    // Scheduled window passed or overdue
@@ -34,8 +36,7 @@ export type TodayActionType =
   | 'open_quran'
   | 'toggle_task'
   | 'complete_project_step'
-  | 'start_focus'
-  | 'open_nutrition';
+  | 'start_focus';
 
 /**
  * Normalized read-model item for Today Execution Center.
@@ -44,6 +45,7 @@ export type TodayActionType =
 export interface TodayItem {
   id: string; // Unique instance ID for today (e.g. 'prayer_dhuhr_2026-09-07')
   sourceId: string; // ID of the underlying entity (taskId, projectId, routineId, prayer name)
+  refKey?: string; // Canonical DayPlanSelectedItem key (e.g. 'task:123', 'project_step:p1:s1')
   type: TodayItemType;
   space: LifeSpaceId;
   title: string;
@@ -56,15 +58,21 @@ export interface TodayItem {
   status: TodayItemStatus;
   isCompleted: boolean;
   completedAt?: string;
+  isSelectedForToday?: boolean;
+  isEssentialForToday?: boolean;
+  selectionPosition?: number;
+  suggestionReason?: string;
   actionType: TodayActionType;
   actionPayload?: Record<string, any>;
   sortKey: number; // Deterministic sorting rank
 }
 
 export type TodaySectionId =
+  | 'skipped'
   | 'now'
   | 'overdue'
   | 'scheduled'
+  | 'selected'
   | 'high_priority'
   | 'next_actions'
   | 'tasks'
@@ -87,17 +95,6 @@ export interface ActivePlanSummary {
   todayActionCount: number;
 }
 
-export interface ActiveNutritionSummary {
-  planId: string;
-  name: string;
-  planTitle?: string;
-  summaryText?: string;
-  displayMode: 'written' | 'meals';
-  trackingEnabled: boolean;
-  todayStatus?: 'adhered' | 'partial' | 'not_adhered' | 'unrecorded';
-  mealsCount: number;
-}
-
 /**
  * The consolidated result returned by todayAggregator
  */
@@ -105,11 +102,11 @@ export interface TodayAggregationResult {
   dateStr: string; // YYYY-MM-DD
   items: TodayItem[];
   sections: TodaySection[];
+  suggestions?: TodayItem[];
   nextUp: TodayItem | null;
   totalCount: number;
   completedCount: number;
   completionRate: number; // 0 to 100
   spaceBreakdown: Record<LifeSpaceId, { total: number; completed: number }>;
   activePlansSummary: ActivePlanSummary[];
-  activeNutritionSummary?: ActiveNutritionSummary | null;
 }

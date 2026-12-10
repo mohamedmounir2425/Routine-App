@@ -1,23 +1,7 @@
-import type { LifeTask, HomeProject, Routine, DayPlan, UserSettings, WorkoutScheduleEntry, WorkoutLog, NutritionPlan } from '../types';
+import type { LifeTask, HomeProject, Routine, DayPlan, UserSettings } from '../types';
+import { validateHealthRecord } from './healthValidation';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import {
-  taskToCloud,
-  taskFromCloud,
-  projectToCloud,
-  projectFromCloud,
-  routineToCloud,
-  routineFromCloud,
-  dayPlanToCloud,
-  dayPlanFromCloud,
-  settingsToCloud,
-  workoutScheduleToCloud,
-  workoutScheduleFromCloud,
-  workoutLogToCloud,
-  workoutLogFromCloud,
-  nutritionPlanToCloud,
-  nutritionPlanFromCloud,
-  type CloudTask,
-} from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask } from './cloudMappers';
 
 export type SyncRow = Record<string, unknown>;
 export interface SyncEntity {
@@ -41,6 +25,34 @@ function simple(cloud: string, local: string, names: string): SyncEntity {
 }
 export const SYNC_ENTITIES: SyncEntity[] = [
   {
+    cloud:'health_records', local:'healthRecords', optional:true, localKey:row=>String(row.id),
+    toCloud:(uid,row)=>({id:uid+':'+row.id,user_id:uid,kind:row.kind,payload:row.data}),
+    fromCloud:row=>{const data=row.payload as SyncRow;const record={id:row.kind==='preferences'?'health-preferences':data.id,kind:row.kind,data};validateHealthRecord(record);return record as unknown as SyncRow;},
+  },
+  {
+    ...simple('shopping_items', 'shoppingItems', 'title:title category:category storeContext:store_context quantityNeeded:quantity_needed unit:unit quantityText:quantity_text quantityPurchased:quantity_purchased quantityStocked:quantity_stocked isBought:is_bought boughtAt:bought_at priority:priority sourceType:source_type sourceInventoryItemId:source_inventory_item_id legacyTaskId:legacy_task_id notes:notes archivedAt:archived_at createdAt:created_at updatedAt:updated_at'),
+    optional: true,
+    fromCloud: row => ({
+      ...simple('shopping_items', 'shoppingItems', 'title:title category:category storeContext:store_context quantityNeeded:quantity_needed unit:unit quantityText:quantity_text quantityPurchased:quantity_purchased quantityStocked:quantity_stocked isBought:is_bought boughtAt:bought_at priority:priority sourceType:source_type sourceInventoryItemId:source_inventory_item_id legacyTaskId:legacy_task_id notes:notes archivedAt:archived_at createdAt:created_at updatedAt:updated_at').fromCloud(row),
+      quantityNeeded: row.quantity_needed !== null && row.quantity_needed !== undefined ? Number(row.quantity_needed) : null,
+      quantityPurchased: row.quantity_purchased !== null && row.quantity_purchased !== undefined ? Number(row.quantity_purchased) : null,
+      quantityStocked: row.quantity_stocked !== null && row.quantity_stocked !== undefined ? Number(row.quantity_stocked) : 0,
+      boughtAt: row.bought_at ?? null,
+      sourceInventoryItemId: row.source_inventory_item_id ?? null,
+      legacyTaskId: row.legacy_task_id ?? null,
+      archivedAt: row.archived_at ?? null,
+    }),
+  },
+  {
+    ...simple('stock_receipts', 'stockReceipts', 'operationId:operation_id shoppingItemId:shopping_item_id inventoryItemId:inventory_item_id quantityAdded:quantity_added unit:unit location:location expiresOn:expires_on createdAt:created_at'),
+    optional: true,
+    fromCloud: row => ({
+      ...simple('stock_receipts', 'stockReceipts', 'operationId:operation_id shoppingItemId:shopping_item_id inventoryItemId:inventory_item_id quantityAdded:quantity_added unit:unit location:location expiresOn:expires_on createdAt:created_at').fromCloud(row),
+      quantityAdded: Number(row.quantity_added),
+      expiresOn: row.expires_on ?? null,
+    }),
+  },
+  {
     ...simple('inventory_items', 'inventoryItems', 'name:name category:category location:location quantity:quantity unit:unit state:state approximate:approximate packageSize:package_size packageUnit:package_unit expiresOn:expires_on useFirst:use_first lowThreshold:low_threshold notes:notes lastCountedAt:last_counted_at history:history createdAt:created_at updatedAt:updated_at'),
     optional: true,
     fromCloud: row => ({ ...simple('inventory_items', 'inventoryItems', 'name:name category:category location:location quantity:quantity unit:unit state:state approximate:approximate packageSize:package_size packageUnit:package_unit expiresOn:expires_on useFirst:use_first lowThreshold:low_threshold notes:notes lastCountedAt:last_counted_at history:history createdAt:created_at updatedAt:updated_at').fromCloud(row), quantity: row.quantity ?? null, packageSize: row.package_size ?? null, expiresOn: row.expires_on ?? null, lowThreshold: row.low_threshold ?? null, lastCountedAt: row.last_counted_at ?? null }),
@@ -63,11 +75,7 @@ export const SYNC_ENTITIES: SyncEntity[] = [
       return result;
     },
   },
-  {
-    cloud: 'workout_logs', local: 'workoutLogs', localKey: value => String(value.id),
-    toCloud: (uid, value) => workoutLogToCloud(uid, value as unknown as WorkoutLog),
-    fromCloud: row => object(workoutLogFromCloud(row as unknown as ReturnType<typeof workoutLogToCloud>)),
-  },
+  simple('workout_logs', 'workoutLogs', 'routineId:routine_id routineName:routine_name completedAt:completed_at durationMinutes:duration_minutes exercisesCompleted:exercises_completed totalExercises:total_exercises weekNumber:week_number sessionCode:session_code prePainScore:pre_pain_score postPainScore:post_pain_score difficultyRating:difficulty_rating notes:notes'),
   {
     cloud: 'custom_routines', local: 'routines', localKey: value => String(value.id), include: value => value.isCustom === true,
     toCloud: (uid, value) => routineToCloud(uid, value as unknown as Routine),
@@ -91,17 +99,7 @@ export const SYNC_ENTITIES: SyncEntity[] = [
   },
   simple('plans', 'plans', 'title:title category:category description:description targetDate:target_date status:status color:color icon:icon createdAt:created_at updatedAt:updated_at'),
   simple('plan_milestones', 'planMilestones', 'planId:plan_id title:title order:order isCompleted:is_completed targetDate:target_date completedAt:completed_at'),
-  {
-    cloud: 'workout_schedules', local: 'workoutSchedules', localKey: value => String(value.id),
-    toCloud: (uid, value) => workoutScheduleToCloud(uid, value as unknown as WorkoutScheduleEntry),
-    fromCloud: row => object(workoutScheduleFromCloud(row as unknown as ReturnType<typeof workoutScheduleToCloud>)),
-  },
-  {
-    cloud: 'nutrition_plans', local: 'nutritionPlans', localKey: value => String(value.id),
-    optional: true,
-    toCloud: (uid, value) => nutritionPlanToCloud(uid, value as unknown as NutritionPlan),
-    fromCloud: row => object(nutritionPlanFromCloud(row as unknown as ReturnType<typeof nutritionPlanToCloud>)),
-  },
+  simple('workout_schedules', 'workoutSchedules', 'dayOfWeek:day_of_week routineId:routine_id scheduledTime:scheduled_time sessionLabel:session_label durationMinutes:duration_minutes isEnabled:is_enabled'),
   {
     cloud: 'day_plans', local: 'dayPlans', localKey: value => String(value.date),
     toCloud: (uid, value) => dayPlanToCloud(uid, value as unknown as DayPlan),

@@ -1,8 +1,7 @@
 import { Routine, WeeklyScheduleItem, PlanSession } from '../types';
+import { getLocalDateString } from '../utils/dateUtils';
 import { db, getUserSettings, updateUserSettings } from './database';
 import { FOUR_WEEK_PLAN } from './seedData';
-import { getLocalDateString, parseLocalDate } from '../utils/dateUtils';
-import { getDayHealthScheduleStatus, FOUR_WEEK_TEMPLATE_PLAN_ID, saveWorkoutPlan, deleteWorkoutPlanWithOptions } from './healthPlanService';
 
 export interface TodayPlanStatus {
   isWorkoutDay: boolean;
@@ -27,58 +26,55 @@ export interface TodayPlanStatus {
   totalOverallSessions: number;
 }
 
-export async function getTodayPlanStatus(customDateStr?: string): Promise<TodayPlanStatus> {
+export async function getTodayPlanStatus(): Promise<TodayPlanStatus> {
   const settings = await getUserSettings();
   const currentWeekNum = settings.currentWeekNumber || 1;
-  const dateStr = customDateStr || getLocalDateString();
-  const parsedDate = parseLocalDate(dateStr);
-  const todayDay = parsedDate.getDay();
-  const dayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const todayDay = new Date().getDay();
 
-  const dayStatus = await getDayHealthScheduleStatus(dateStr);
-  const primaryOcc = dayStatus.dueOccurrences[0] || dayStatus.completedOccurrences[0] || dayStatus.occurrences[0];
+  let scheduleItem = await db.weeklySchedule.get(todayDay);
+  if (!scheduleItem) {
+    scheduleItem = {
+      dayOfWeek: todayDay,
+      dayNameAr: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'][todayDay],
+      routineId: null,
+      isRestDay: true,
+    };
+  }
 
   const currentWeek = FOUR_WEEK_PLAN.find(w => w.weekNumber === currentWeekNum) || FOUR_WEEK_PLAN[0];
   let todaySession: PlanSession | null = null;
-  let routine: Routine | null = null;
 
-  if (primaryOcc) {
-    routine = (await db.routines.get(primaryOcc.routineId)) || null;
-    if (primaryOcc.sessionCode) {
-      todaySession = currentWeek.sessions.find(s => s.sessionCode === primaryOcc.sessionCode) || null;
-    } else {
-      todaySession = currentWeek.sessions.find(s => s.routineId === primaryOcc.routineId) || null;
-    }
+  if (scheduleItem.sessionCode) {
+    todaySession = currentWeek.sessions.find(s => s.sessionCode === scheduleItem?.sessionCode) || null;
+  } else if (scheduleItem.routineId) {
+    todaySession = currentWeek.sessions.find(s => s.routineId === scheduleItem?.routineId) || null;
   }
 
-  const isWorkoutDay = dayStatus.occurrences.filter(o => o.status !== 'postponed').length > 0;
-  const isRestDay = !isWorkoutDay;
+  let routine: Routine | null = null;
+  if (scheduleItem.routineId) {
+    routine = (await db.routines.get(scheduleItem.routineId)) || null;
+  }
+  if (!routine && todaySession) {
+    routine = (await db.routines.get(todaySession.routineId)) || null;
+  }
 
-  const scheduleItem: WeeklyScheduleItem = {
-    dayOfWeek: todayDay,
-    dayNameAr: dayNames[todayDay],
-    routineId: routine?.id || null,
-    isRestDay: dayStatus.isPlannedRestDay,
-    restReason: dayStatus.isPlannedRestDay
-      ? (dayStatus.restReason || 'يوم راحة مخطط')
-      : 'لا توجد جلسات مجدولة اليوم',
-    sessionCode: (primaryOcc?.sessionCode as WeeklyScheduleItem['sessionCode']) || todaySession?.sessionCode,
-    weekNumber: primaryOcc?.weekNumber || currentWeekNum,
-  };
+  const isRestDay = !routine || scheduleItem.isRestDay === true;
+  const isWorkoutDay = !isRestDay;
 
   let nextSessionInfo: TodayPlanStatus['nextSession'] = undefined;
   if (isRestDay) {
-    for (let i = 1; i <= 7; i++) {
-      const nextDate = new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate() + i);
-      const nextDateStr = getLocalDateString(nextDate);
-      const nextStatus = await getDayHealthScheduleStatus(nextDateStr);
-      const nextOcc = nextStatus.dueOccurrences[0] || nextStatus.occurrences.find(o => o.status !== 'postponed');
-      if (nextOcc) {
+    const dayOrder = [6, 0, 1, 2, 3, 4, 5];
+    const todayIndex = dayOrder.indexOf(todayDay);
+    for (let i = 1; i <= 6; i++) {
+      const nextDayNum = dayOrder[(todayIndex + i) % 7];
+      const nextItem = await db.weeklySchedule.get(nextDayNum);
+      if (nextItem && nextItem.routineId) {
+        const nextSession = currentWeek.sessions.find(s => s.sessionCode === nextItem.sessionCode || s.routineId === nextItem.routineId);
         nextSessionInfo = {
-          dayNameAr: dayNames[nextDate.getDay()],
-          sessionCode: (nextOcc.sessionCode || 'A') as 'A' | 'B' | 'C' | 'D',
-          title: nextOcc.sessionName || nextOcc.routineName || 'جلسة التمرين التالية',
-          time: `${nextOcc.durationMinutes || 15} دقيقة`,
+          dayNameAr: nextItem.dayNameAr,
+          sessionCode: (nextItem.sessionCode || nextSession?.sessionCode || 'A') as any,
+          title: nextSession ? nextSession.title : 'جلسة التمرين التالية',
+          time: '15-20 دقيقة',
         };
         break;
       }
@@ -95,13 +91,13 @@ export async function getTodayPlanStatus(customDateStr?: string): Promise<TodayP
   return {
     isWorkoutDay,
     isRestDay,
-    restReason: scheduleItem.restReason,
+    restReason: scheduleItem.restReason || 'راحة واستشفاء للغضاريف والعضلات',
     weekNumber: currentWeekNum,
-    sessionCode: scheduleItem.sessionCode,
-    sessionTitle: primaryOcc?.sessionName || todaySession?.title || routine?.name,
+    sessionCode: scheduleItem.sessionCode || todaySession?.sessionCode,
+    sessionTitle: todaySession?.title,
     session: todaySession,
     routine,
-    estimatedMinutes: primaryOcc?.durationMinutes || routine?.totalEstimatedMinutes || 0,
+    estimatedMinutes: routine?.totalEstimatedMinutes || (todaySession ? 15 : 0),
     scheduleItem,
     nextSession: nextSessionInfo,
     completedSessionsThisWeek: completedRoutinesThisWeek.size,
@@ -116,48 +112,13 @@ export async function setActivePlanWeek(weekNumber: number): Promise<void> {
   const week = FOUR_WEEK_PLAN.find(w => w.weekNumber === weekNumber);
   if (!week) return;
 
-  const templatePlan = await db.routines.get(FOUR_WEEK_TEMPLATE_PLAN_ID);
-  if (templatePlan) {
-    const nextEnrollment = {
-      ...(templatePlan.enrollment || {
-        enrollmentId: `enroll-${FOUR_WEEK_TEMPLATE_PLAN_ID}-${Date.now()}`,
-        status: 'active' as const,
-        startedAt: new Date().toISOString(),
-        startDate: getLocalDateString(),
-      }),
-      currentWeekNumber: weekNumber,
-    };
-    await db.routines.put({
-      ...templatePlan,
-      isCustom: true,
-      enrollment: nextEnrollment,
-    });
-  }
-
-  // Update unified workoutSchedules for the 4-week sessions
-  const existingSchedules = await db.workoutSchedules.toArray();
-  const fourWeekRoutineIds = new Set(
-    FOUR_WEEK_PLAN.flatMap(w => w.sessions.map(s => s.routineId))
-  );
-  for (const s of existingSchedules) {
-    if (fourWeekRoutineIds.has(s.routineId) || s.id.startsWith('fourweek-ws-')) {
-      await db.workoutSchedules.delete(s.id);
-    }
-  }
-
   for (const s of week.sessions) {
-    await db.workoutSchedules.put({
-      id: `fourweek-ws-day-${s.dayOfWeek}`,
+    await db.weeklySchedule.put({
       dayOfWeek: s.dayOfWeek,
+      dayNameAr: s.dayNameAr,
       routineId: s.routineId,
-      sessionId: s.id,
-      sessionName: s.title,
-      scheduledTime: '',
-      sessionLabel: s.title,
-      durationMinutes: s.estimatedMinutes,
-      isEnabled: true,
-      weekNumber,
       sessionCode: s.sessionCode,
+      weekNumber: weekNumber,
     });
   }
 }
@@ -200,24 +161,18 @@ export async function calculateStreakStats(): Promise<StreakStats> {
   const lastWorkoutDate = lastWorkout ? lastWorkout.completedAt : null;
 
   const uniqueDates = Array.from(
-    new Set(
-      allLogs.map(l => {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(l.completedAt)) return l.completedAt;
-        const d = new Date(l.completedAt);
-        return Number.isNaN(d.getTime()) ? l.completedAt.slice(0, 10) : getLocalDateString(d);
-      })
-    )
+    new Set(allLogs.map(l => getLocalDateString(new Date(l.completedAt))))
   ).sort().reverse();
 
-  const today = new Date();
-  const todayStr = getLocalDateString(today);
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const todayStr = getLocalDateString(new Date());
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
   const yesterdayStr = getLocalDateString(yesterday);
 
   const hasWorkedOutToday = uniqueDates.includes(todayStr);
 
   let currentStreak = 0;
-  let checkDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  let checkDate = new Date();
 
   if (!hasWorkedOutToday) {
     if (uniqueDates.includes(yesterdayStr)) {
@@ -261,8 +216,8 @@ function calculateLongestStreak(sortedDescDates: string[]): number {
   let current = 1;
 
   for (let i = 1; i < sortedAsc.length; i++) {
-    const prev = parseLocalDate(sortedAsc[i - 1]);
-    const curr = parseLocalDate(sortedAsc[i]);
+    const prev = new Date(sortedAsc[i - 1]);
+    const curr = new Date(sortedAsc[i]);
     const diffTime = curr.getTime() - prev.getTime();
     const diffDays = Math.round(diffTime / (1000 * 3600 * 24));
 
@@ -278,35 +233,18 @@ function calculateLongestStreak(sortedDescDates: string[]): number {
 }
 
 export async function saveCustomRoutine(routine: Routine): Promise<void> {
-  const sessions = routine.sessions && routine.sessions.length > 0
-    ? routine.sessions
-    : [
-        {
-          id: `session-1`,
-          name: routine.name,
-          estimatedMinutes: routine.totalEstimatedMinutes,
-          items: (routine.exerciseIds || []).map((id, idx) => ({
-            itemId: `item-${idx}`,
-            exerciseId: id,
-            sets: 1,
-            mode: 'duration' as const,
-            durationSeconds: routine.customExerciseConfigs?.[id]?.durationSeconds || 45,
-            restSeconds: routine.customExerciseConfigs?.[id]?.restAfterSeconds ?? 15,
-          })),
-        },
-      ];
-
-  await saveWorkoutPlan(
-    {
-      ...routine,
-      sessions,
-    },
-    db
-  );
+  await db.routines.put({
+    ...routine,
+    isCustom: true,
+  });
 }
 
 export async function deleteCustomRoutine(routineId: string): Promise<void> {
-  await deleteWorkoutPlanWithOptions(routineId, 'delete_keep_history', db);
+  await db.routines.delete(routineId);
+  const affectedDays = await db.weeklySchedule.where('routineId').equals(routineId).toArray();
+  for (const day of affectedDays) {
+    await db.weeklySchedule.update(day.dayOfWeek, { routineId: null });
+  }
 }
 
 export async function getWeeklyCompletionStatus(): Promise<{ [dayOfWeek: number]: boolean }> {
