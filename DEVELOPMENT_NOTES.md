@@ -19,6 +19,32 @@ Run `npm run build` for the TypeScript and production/PWA build. Run `npm test` 
 - Dexie mutations refresh the feed; the page also refreshes each minute and when returning to the tab. Visible save/load errors offer recovery instead of silent failure.
 - Preferences can hide spaces or categories, and future-dated tasks will not appear until due. Search/status filters do not change the underlying records or the global daily progress totals.
 
+## Health and Nutrition Redesign (Batch 1 & Batch 2)
+
+- **Navigation**: Health reorganized into 4 primary tabs: `/health` (اليوم), `/health/plans` (خططي), `/health/exercises` (التمارين), `/health/nutrition` (التغذية), with secondary routes `/health/tasks` and `/health/progress`. Legacy routes `/exercises`, `/planner`, and `/stats` redirect seamlessly.
+- **Simplified Plan Creation**: Users can create a plan by entering a name and selecting at least 1 exercise. No mandatory goals, dates, or complex structures required.
+- **SessionExerciseItem**: Decoupled `itemId` from `exerciseId`. The same exercise can appear multiple times in a single session with independent configurations (mode: duration vs reps, sets, rest, hold seconds, sides, notes). Editing a plan never mutates catalog exercises or other plans.
+- **Pre-Playback Missing Exercise Detection**: The player warns users if a plan contains deleted or unavailable exercises, offering options to edit the plan or continue with available exercises.
+- **Unified Schedule & Independent Occurrences**:
+  - `workoutSchedules` is the single source of truth. Legacy `weeklySchedule` entries migrate idempotently with deduplication and conflict reviews.
+  - Distinguishes unscheduled days from planned rest days (`isRestDay: true`). Planned rest days and paused periods never count as missed workouts in adherence math.
+  - Occurrences (`occ:${scheduleId}:${originalDate}[:${enrollmentId}]`) operate independently. Users can complete, postpone (`postponed` to a specific date without shifting the schedule), or skip (`skipped` with reason) individual sessions.
+  - Ad-hoc workouts log as extra executions (`isAdHoc: true`) without prematurely completing scheduled occurrences unless explicitly chosen.
+- **Plan Enrollment Lifecycle**: Supports start, pause (halts due sessions without accumulated debt), resume, restart (fresh cycle with preserved history), archive, and delete-with-history.
+- **Personal Nutrition & Home Recipe Integration**:
+  - Nutrition space at `/health/nutrition` supporting multiple plans with one active plan (`isActive: true`).
+  - Supports dual modes: Meals mode (`meals`) and Written mode (`written`) with lossless mode switching.
+  - Links meal slots to Home recipes via read-only `src/db/recipeAdapter.ts` with strict zero imports from `src/features/home`. Gracefully handles missing/deleted recipes with clear alerts and unlink/replace options.
+  - Daily adherence tracking (`adhered`, `partial`, `not_adhered`) with in-place editing, 7-day adherence summary, and weight log (`kg` / `lb`).
+  - Single compact Nutrition card on `/health` and `/today` when an active plan exists.
+- **Database & Sync**:
+  - Dexie version 11 adds `nutritionPlans`.
+  - Supabase migration `20261114160000_add_nutrition_plans.sql` provides cloud persistence, version triggers, and RPC inclusion. Marked optional in sync entities for graceful offline-first durability.
+- **Verification**:
+  - 13 comprehensive acceptance test scenarios in `src/features/health/healthRedesign.test.ts` covering all redesign rules. All 208 test scenarios pass.
+  - Space boundaries strictly verified via `scripts/check-boundaries.mjs` (0 violations).
+  - TypeScript compilation and Vite production build succeed with zero errors.
+
 ## Data protection
 
 Initialization now inserts missing built-in records transactionally instead of clearing custom data and schedules. Forced exercise refresh preserves favorites. Database loading failures show a retry view.

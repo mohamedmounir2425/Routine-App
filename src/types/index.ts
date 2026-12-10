@@ -16,6 +16,10 @@ export interface Exercise {
   videoUrl?: string;       // Embed URL
   youtubeUrl?: string;     // Original YouTube link
   animationSlug?: string;  // slug for built-in visual animation
+  gifUrl?: string;
+  thumbnailUrl?: string;
+  mediaId?: string;
+  datasetId?: string;
   isFavorite?: boolean;
   createdAt: string;
 }

@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
-import { ArrowUpRight, CalendarPlus, Plus, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { ArrowUpRight, CalendarPlus, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { aggregateTodayFeed } from './todayAggregator';
 import { TodayAggregationResult, TodayItem } from './todayTypes';
 import { executeToggleTask, executeTogglePrayer, executeCompleteProjectAction, executeAddQuranPage } from './todayActions';
@@ -54,10 +54,17 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   const [selectedSpace, setSelectedSpace] = useState<LifeSpaceId | 'all'>('all');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [busy, setBusy] = useState(false);
   const actionLock = useRef(false);
   const requestId = useRef(0);
+  const agendaRef = useRef<HTMLElement>(null);
   const invalidateRequests = useCallback(() => { requestId.current += 1; }, []);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedSpace, query, status, pageSize]);
 
   useEffect(() => {
     const subscription = liveQuery(() => db.settings.get('current_settings')).subscribe({
@@ -174,10 +181,65 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     setEditingTask(null); setIsQuickAddOpen(true);
   };
   const spaceConfig = LIFE_SPACES_CONFIG.find(space => space.id === selectedSpace);
-  const matching = (item: TodayItem) => (selectedSpace === 'all' || item.space === selectedSpace)
-    && (!query.trim() || `${item.title} ${item.subtitle || ''} ${item.categoryLabel || ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-    && (status === 'all' || (status === 'pending' && !item.isCompleted) || (status === 'completed' && item.isCompleted) || (status === 'priority' && item.priority === 'high' && !item.isCompleted));
-  const sections = (data?.sections || []).map(section => ({ ...section, items: section.items.filter(matching), badgeCount: section.items.filter(matching).length })).filter(section => section.items.length);
+  const sections = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase();
+    const matching = (item: TodayItem) => (selectedSpace === 'all' || item.space === selectedSpace)
+      && (!q || `${item.title} ${item.subtitle || ''} ${item.categoryLabel || ''}`.toLocaleLowerCase().includes(q))
+      && (status === 'all' || (status === 'pending' && !item.isCompleted) || (status === 'completed' && item.isCompleted) || (status === 'priority' && item.priority === 'high' && !item.isCompleted));
+    return (data?.sections || [])
+      .map(section => {
+        const items = section.items.filter(matching);
+        return { ...section, items, badgeCount: items.length };
+      })
+      .filter(section => section.items.length);
+  }, [data?.sections, selectedSpace, query, status]);
+
+  const totalFilteredItems = useMemo(
+    () => sections.reduce((sum, section) => sum + section.items.length, 0),
+    [sections]
+  );
+  const totalPages = Math.max(1, Math.ceil(totalFilteredItems / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const endIndex = startIndex + pageSize;
+
+  const paginatedSections = useMemo(() => {
+    const result: typeof sections = [];
+    let offset = 0;
+    for (const section of sections) {
+      const sectionEnd = offset + section.items.length;
+      if (sectionEnd > startIndex && offset < endIndex) {
+        const sliceStart = Math.max(0, startIndex - offset);
+        const sliceEnd = Math.min(section.items.length, endIndex - offset);
+        result.push({
+          ...section,
+          items: section.items.slice(sliceStart, sliceEnd),
+          badgeCount: section.items.length,
+        });
+      }
+      offset = sectionEnd;
+    }
+    return result;
+  }, [sections, startIndex, endIndex]);
+
+  const pageNumbers = useMemo(() => {
+    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages: Array<number | 'ellipsis'> = [1];
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    if (start > 2) pages.push('ellipsis');
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (end < totalPages - 1) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  }, [safePage, totalPages]);
+
+  const goToPage = (page: number) => {
+    const next = Math.max(1, Math.min(totalPages, page));
+    if (next === safePage) return;
+    setCurrentPage(next);
+    agendaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const suggestions = (data?.suggestions || []).filter(item => selectedSpace === 'all' || item.space === selectedSpace);
   const decision = decideToday(data?.items || [], insights?.tasks || [], insights?.dayPlan, new Date(), sessionMinutes);
   const remainingMinutes = (data?.items || []).filter(item => !item.isCompleted).reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0);
@@ -213,7 +275,7 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       })}</div>
     </section>
     <div className="today-workspace">
-      <section className="today-agenda" aria-busy={busy || isLoading}>
+      <section ref={agendaRef} className="today-agenda" aria-busy={busy || isLoading}>
         <div className="today-section-heading"><h2>{spaceConfig ? spaceNames[spaceConfig.id] : (ar ? 'جدول يومك' : 'Your daily agenda')}</h2><div className="flex items-center gap-2"><button className="today-secondary" onClick={() => setIsSpacePickerOpen(true)}><CalendarPlus size={14} />{ar ? 'اختيار من المساحات' : 'Pick from spaces'}</button><button className="today-secondary" onClick={() => void loadFeed()} aria-label={ar ? 'تحديث اليوم' : 'Refresh Today'}><RefreshCw size={14} /></button></div></div>
         <div className="today-toolbar">
           <label className="today-search"><Search size={16} /><input aria-label={ar ? 'البحث في اليوم' : 'Search your day'} placeholder={ar ? 'ابحث في مهامك وخططك...' : 'Search tasks and plans…'} value={query} onChange={e => setQuery(e.target.value)} /></label>
@@ -221,8 +283,72 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
             <option value="all">{ar ? 'الكل' : 'All items'}</option><option value="pending">{ar ? 'المتبقي' : 'Remaining'}</option><option value="priority">{ar ? 'الأولوية العالية' : 'High priority'}</option><option value="completed">{ar ? 'المكتمل' : 'Completed'}</option>
           </select>
         </div>
-        {isLoading && !data ? <div className="today-empty" role="status">{ar ? 'جاري تجهيز يومك...' : 'Preparing your day…'}</div> : sections.length ? <>
-          <fieldset disabled={busy} className="min-w-0"><TodaySectionList sections={sections} expandCompleted={status === 'completed'} onExecuteAction={handleExecuteAction} onAddQuranPage={amount => void perform(() => { executeAddQuranPage(amount); })} onEditTask={editTask} onRemoveFromDay={handleRemoveFromDay} /></fieldset>
+        {isLoading && !data ? <div className="today-empty" role="status">{ar ? 'جاري تجهيز يومك...' : 'Preparing your day…'}</div> : paginatedSections.length ? <>
+          <fieldset disabled={busy} className="min-w-0"><TodaySectionList sections={paginatedSections} expandCompleted={status === 'completed'} onExecuteAction={handleExecuteAction} onAddQuranPage={amount => void perform(() => { executeAddQuranPage(amount); })} onEditTask={editTask} onRemoveFromDay={handleRemoveFromDay} /></fieldset>
+          {totalFilteredItems > 0 && (
+            <nav className="today-pagination" aria-label={ar ? 'ترقيم صفحات تكليفات اليوم' : 'Today items pagination'}>
+              <div className="today-pagination-meta">
+                <span>
+                  {ar
+                    ? `عرض ${startIndex + 1}–${Math.min(endIndex, totalFilteredItems)} من ${totalFilteredItems}`
+                    : `Showing ${startIndex + 1}–${Math.min(endIndex, totalFilteredItems)} of ${totalFilteredItems}`}
+                </span>
+                <label className="today-pagination-size">
+                  <span>{ar ? 'لكل صفحة:' : 'Per page:'}</span>
+                  <select
+                    aria-label={ar ? 'عدد البنود في الصفحة' : 'Items per page'}
+                    value={pageSize}
+                    onChange={e => setPageSize(Number(e.target.value))}
+                  >
+                    {[5, 10, 20, 50].map(size => (
+                      <option key={size} value={size}>{size}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {totalPages > 1 && (
+                <div className="today-pagination-controls">
+                  <button
+                    type="button"
+                    className="today-secondary today-page-btn"
+                    disabled={safePage <= 1}
+                    onClick={() => goToPage(safePage - 1)}
+                    aria-label={ar ? 'الصفحة السابقة' : 'Previous page'}
+                  >
+                    {ar ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+                    <span>{ar ? 'السابق' : 'Prev'}</span>
+                  </button>
+                  <div className="today-page-numbers">
+                    {pageNumbers.map((entry, idx) =>
+                      entry === 'ellipsis' ? (
+                        <span key={`ellipsis-${idx}`} className="today-page-ellipsis" aria-hidden="true">…</span>
+                      ) : (
+                        <button
+                          key={entry}
+                          type="button"
+                          className={`today-page-num ${entry === safePage ? 'is-active' : ''}`}
+                          aria-current={entry === safePage ? 'page' : undefined}
+                          onClick={() => goToPage(entry)}
+                        >
+                          {entry}
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="today-secondary today-page-btn"
+                    disabled={safePage >= totalPages}
+                    onClick={() => goToPage(safePage + 1)}
+                    aria-label={ar ? 'الصفحة التالية' : 'Next page'}
+                  >
+                    <span>{ar ? 'التالي' : 'Next'}</span>
+                    {ar ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
+                  </button>
+                </div>
+              )}
+            </nav>
+          )}
         </> : <div className="today-empty"><h3>{ar ? 'مساحة لخطوتك القادمة' : 'Room for your next step'}</h3><p>{ar ? 'لا توجد بنود تطابق هذا العرض. اختر مهمة جاهزة من المساحات أو أضف مهمة جديدة.' : 'No items match this view. Pick a ready task from your spaces or add a new task.'}</p><div className="flex items-center justify-center gap-2 mt-4 flex-wrap"><button className="today-secondary" onClick={() => setIsSpacePickerOpen(true)}><CalendarPlus size={16} />{ar ? 'اختيار من المساحات' : 'Pick from spaces'}</button><button className="today-primary" onClick={addTask}><Plus size={16} />{ar ? 'إضافة مهمة' : 'Add a task'}</button></div></div>}
       </section>
       <aside className="today-sidebar">

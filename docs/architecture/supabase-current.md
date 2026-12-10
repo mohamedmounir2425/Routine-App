@@ -290,6 +290,31 @@ RLS: مفعّل. المفتاح الأساسي: id.
 
 - day_plans_user_id_fkey: user_id → auth.users(id).
 
+## public.nutrition_plans
+
+أضيف عبر migration `20261114160000_add_nutrition_plans.sql` لدعم مساحة الصحة/التغذية.
+RLS: مفعّل (الوصول للمالك فقط `auth.uid() = user_id`). المفتاح الأساسي: id.
+
+| العمود | النوع | يقبل null | الافتراضي |
+|---|---|---|---|
+| id | text | لا | — |
+| user_id | uuid | لا | auth.users(id) |
+| name | text | لا | — |
+| description | text | نعم | — |
+| mode | text | لا | 'meals'::text (CHECK in 'meals', 'written') |
+| meal_slots | jsonb | لا | '[]'::jsonb |
+| written_content | text | نعم | — |
+| daily_logs | jsonb | لا | '[]'::jsonb |
+| weight_logs | jsonb | لا | '[]'::jsonb |
+| is_active | bool | لا | false |
+| is_archived | bool | لا | false |
+| updated_at | timestamptz | لا | now() |
+
+العلاقات:
+- nutrition_plans_user_id_fkey: user_id → auth.users(id).
+- Trigger: `trg_nutrition_plans_version` يرفع `sync_entity_versions` عند كل تعديل.
+- مدمج في إجراءات RPC: `apply_sync_mutation` و`read_sync_snapshot`.
+
 ## الصلاحيات والقيود
 
 الجداول الجديدة projects/plans/plan_milestones/workout_schedules/day_plans تقبل CRUD للدور authenticated فقط. سياسة own_rows تستخدم (select auth.uid()) = user_id في USING وWITH CHECK. أُلغيت صلاحيات anon عليها. تم التحقق من ذلك باستعلام metadata مباشر، وليس باختبار تسجيل دخول فعلي بحسابين.
