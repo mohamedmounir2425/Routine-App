@@ -653,7 +653,13 @@ function WorshipSpaceShell() {
           </header>
 
           {/* Routed Page Content */}
-          <div className="flex-1 px-3.5 pt-4 pb-24 sm:px-5 md:px-6 md:pb-8 max-w-4xl w-full mx-auto">
+          <div
+            className={
+              pathname.startsWith('/worship/tasbeeh')
+                ? 'flex-1 px-2 pt-2 pb-[70px] sm:px-5 sm:pt-3 md:pb-4 max-w-4xl w-full mx-auto overflow-hidden'
+                : 'flex-1 px-3.5 pt-4 pb-24 sm:px-5 md:px-6 md:pb-8 max-w-4xl w-full mx-auto'
+            }
+          >
             <Routes>
               <Route index element={<WorshipTodayRoute />} />
               <Route path="tasbeeh" element={<WorshipTasbeehRoute />} />
