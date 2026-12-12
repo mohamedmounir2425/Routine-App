@@ -25,6 +25,91 @@ function simple(cloud: string, local: string, names: string): SyncEntity {
 }
 export const SYNC_ENTITIES: SyncEntity[] = [
   {
+    cloud: 'worship_settings',
+    local: 'worshipSettings',
+    optional: true,
+    localKey: () => 'current_worship_settings',
+    toCloud: (uid, row) => ({
+      id: uid,
+      user_id: uid,
+      prayer_city: row.prayerCity ?? 'cairo',
+      prayer_latitude: row.prayerLatitude ?? 30.0444,
+      prayer_longitude: row.prayerLongitude ?? 31.2357,
+      calculation_method: row.calculationMethod ?? 'Egyptian',
+      quran_daily_goal_pages: row.quranDailyGoalPages ?? 4,
+      quran_current_surah: row.quranCurrentSurah ?? 2,
+      quran_current_ayah: row.quranCurrentAyah ?? 1,
+      quran_current_page: row.quranCurrentPage ?? 2,
+      tasbeeh_fullscreen_tap: row.tasbeehFullscreenTap ?? true,
+      tasbeeh_vibrate_every: row.tasbeehVibrateEvery ?? 33,
+      hide_charity_amounts: row.hideCharityAmounts ?? true,
+      streak_freeze_count: row.streakFreezeCount ?? 0,
+      updated_at: row.updatedAt ?? new Date().toISOString(),
+    }),
+    fromCloud: (row) => ({
+      id: 'current_worship_settings',
+      prayerCity: row.prayer_city ?? 'cairo',
+      prayerLatitude: Number(row.prayer_latitude ?? 30.0444),
+      prayerLongitude: Number(row.prayer_longitude ?? 31.2357),
+      calculationMethod: row.calculation_method ?? 'Egyptian',
+      quranDailyGoalPages: Number(row.quran_daily_goal_pages ?? 4),
+      quranCurrentSurah: Number(row.quran_current_surah ?? 2),
+      quranCurrentAyah: Number(row.quran_current_ayah ?? 1),
+      quranCurrentPage: Number(row.quran_current_page ?? 2),
+      tasbeehFullscreenTap: row.tasbeeh_fullscreen_tap ?? true,
+      tasbeehVibrateEvery: Number(row.tasbeeh_vibrate_every ?? 33),
+      hideCharityAmounts: row.hide_charity_amounts ?? true,
+      streakFreezeCount: Number(row.streak_freeze_count ?? 0),
+      updatedAt: row.updated_at ?? new Date().toISOString(),
+    }),
+  },
+  {
+    ...simple('prayer_daily_logs', 'prayerDailyLogs', 'logDate:log_date prayerCode:prayer_code status:status completedAt:completed_at'),
+    optional: true,
+  },
+  {
+    ...simple('worship_seasons', 'worshipSeasons', 'name:name seasonType:season_type startDate:start_date endDate:end_date khatmaTargetCount:khatma_target_count isActive:is_active createdAt:created_at'),
+    optional: true,
+  },
+  {
+    ...simple('wird_targets', 'wirdTargets', 'seasonId:season_id kind:kind codeOrKey:code_or_key title:title timeSlot:time_slot scheduleScope:schedule_scope targetCount:target_count minTarget:min_target sortOrder:sort_order isActive:is_active'),
+    optional: true,
+  },
+  {
+    ...simple('wird_logs', 'wirdLogs', 'wirdId:wird_id logDate:log_date completedCount:completed_count durationSeconds:duration_seconds charityAmount:charity_amount note:note operationId:operation_id completedAt:completed_at'),
+    optional: true,
+    fromCloud: row => ({
+      ...simple('wird_logs', 'wirdLogs', 'wirdId:wird_id logDate:log_date completedCount:completed_count durationSeconds:duration_seconds charityAmount:charity_amount note:note operationId:operation_id completedAt:completed_at').fromCloud(row),
+      charityAmount: row.charity_amount !== null && row.charity_amount !== undefined ? Number(row.charity_amount) : null,
+      wirdId: row.wird_id ?? null,
+      note: row.note ?? null,
+    }),
+  },
+  {
+    ...simple('quran_hifz_tracker', 'quranHifzTracker', 'surahNumber:surah_number fromAyah:from_ayah toAyah:to_ayah fromPage:from_page toPage:to_page strengthLevel:strength_level intervalDays:interval_days lastReviewedAt:last_reviewed_at nextReviewDate:next_review_date memorizedAt:memorized_at'),
+    optional: true,
+  },
+  {
+    ...simple('quran_logs', 'quranLogs', 'seasonId:season_id hifzTrackerId:hifz_tracker_id logDate:log_date activityType:activity_type surahNumber:surah_number fromAyah:from_ayah toAyah:to_ayah fromPage:from_page toPage:to_page pagesCount:pages_count qualityRating:quality_rating note:note createdAt:created_at'),
+    optional: true,
+    fromCloud: row => ({
+      ...simple('quran_logs', 'quranLogs', 'seasonId:season_id hifzTrackerId:hifz_tracker_id logDate:log_date activityType:activity_type surahNumber:surah_number fromAyah:from_ayah toAyah:to_ayah fromPage:from_page toPage:to_page pagesCount:pages_count qualityRating:quality_rating note:note createdAt:created_at').fromCloud(row),
+      pagesCount: Number(row.pages_count ?? 0),
+    }),
+  },
+  {
+    ...simple('learning_items', 'learningItems', 'spaceId:space_id goalPlanId:goal_plan_id itemType:item_type title:title authorOrTeacher:author_or_teacher totalUnits:total_units completedUnits:completed_units unitLabel:unit_label status:status targetDailyUnits:target_daily_units lastStudiedAt:last_studied_at createdAt:created_at updatedAt:updated_at'),
+    optional: true,
+    fromCloud: row => ({
+      ...simple('learning_items', 'learningItems', 'spaceId:space_id goalPlanId:goal_plan_id itemType:item_type title:title authorOrTeacher:author_or_teacher totalUnits:total_units completedUnits:completed_units unitLabel:unit_label status:status targetDailyUnits:target_daily_units lastStudiedAt:last_studied_at createdAt:created_at updatedAt:updated_at').fromCloud(row),
+      targetDailyUnits: Number(row.target_daily_units ?? 1),
+    }),
+  },
+  {
+    ...simple('learning_logs', 'learningLogs', 'learningItemId:learning_item_id logDate:log_date unitsCompleted:units_completed reflectionNote:reflection_note loggedAt:logged_at'),
+    optional: true,
+  },
+  {
     cloud:'health_records', local:'healthRecords', optional:true, localKey:row=>String(row.id),
     toCloud:(uid,row)=>({id:uid+':'+row.id,user_id:uid,kind:row.kind,payload:row.data}),
     fromCloud:row=>{const data=row.payload as SyncRow;const record={id:row.kind==='preferences'?'health-preferences':data.id,kind:row.kind,data};validateHealthRecord(record);return record as unknown as SyncRow;},

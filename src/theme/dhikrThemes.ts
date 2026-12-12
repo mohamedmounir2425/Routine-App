@@ -7,7 +7,7 @@
  * 4. 🕯️ Solitude (الخلوة) — Minimalist deep onyx & quiet stone
  */
 
-export type DhikrThemeId = 'serenity' | 'dawn' | 'evening' | 'solitude';
+export type DhikrThemeId = 'serenity' | 'dawn' | 'evening' | 'solitude' | 'mushaf_olive' | 'sanctuary_teal';
 
 export interface DhikrThemeTokens {
   id: DhikrThemeId;
@@ -328,6 +328,126 @@ export const DHIKR_THEMES: Record<DhikrThemeId, DhikrThemeTokens> = {
       borderHex: '#B8A77A',
       accentHex: '#B8A77A',
       textHex: '#E9E5D8',
+      sampleSnippet: '﴿ الذكر ﴾',
+    },
+  },
+
+  mushaf_olive: {
+    id: 'mushaf_olive',
+    nameArabic: 'ورق المصحف',
+    subtitleArabic: 'ثيم مساحة العبادة — زيتوني دافئ وورق هادئ',
+    icon: '◈',
+
+    sessionBgHex: '#0C120E',
+    sessionBgStyle: 'bg-[#0C120E]',
+    headerBgStyle: 'bg-[#121B15]/95 border-[#7CA04F]/22',
+    dockBgStyle: 'bg-[#16221B]/92 border-[#7CA04F]/22',
+
+    ambientOrb1Class: 'bg-[#7CA04F]/12',
+    ambientOrb2Class: 'bg-[#D4AD54]/10',
+    ambientOrbOpacityNormal: 'opacity-70',
+    ambientOrbOpacityFocus: 'opacity-15',
+
+    arabicTextColor: '#F5F2EA',
+    primaryTextColor: 'text-[#F5F2EA]',
+    secondaryTextColor: 'text-[#CBC5B5]',
+
+    cardBgNormal: 'bg-[#16221B]/90',
+    cardBgFocus: 'bg-[#101812]/96',
+    cardBorderNormal: 'border-[#7CA04F]/22 hover:border-[#7CA04F]/40',
+    cardBorderFocus: 'border-[#7CA04F]/22',
+    cardBorderDone: 'border-[#7CA04F]/35 bg-[#16221B]/95',
+    cardBorderWaiting: 'border-[#D4AD54]/60 bg-[#16221B] ring-1 ring-[#D4AD54]/30 shadow-[#7CA04F]/15',
+
+    accentPrimary: 'text-[#B8D68D]',
+    accentSecondary: 'text-[#D4AD54]',
+    accentText: 'text-[#0C120E]',
+    accentGradient: 'bg-gradient-to-r from-[#567330] via-[#7CA04F] to-[#98B86D] text-[#0C120E] shadow-[#7CA04F]/20',
+    accentGradientFocus: 'bg-gradient-to-r from-[#567330] to-[#7CA04F] text-[#0C120E] shadow-none',
+    accentShadow: 'shadow-[#7CA04F]/20',
+    accentRingWaiting: 'ring-[#D4AD54]/40 shadow-[#7CA04F]/25',
+
+    progressBarTrack: 'bg-[#16221B]',
+    progressBarFill: 'bg-gradient-to-r from-[#567330] to-[#7CA04F] shadow-[#7CA04F]/25',
+
+    badgeClass: 'bg-[#7CA04F]/15 text-[#B8D68D] border border-[#7CA04F]/25',
+    badgeFocusClass: 'bg-[#7CA04F]/12 text-[#B8D68D]/90 border border-[#7CA04F]/22',
+
+    tadabburDrawerNormal: 'bg-[#16221B]/96 border border-[#7CA04F]/22 text-[#F5F2EA]',
+    tadabburDrawerFocus: 'bg-[#101812]/98 border border-[#7CA04F]/22 text-[#F5F2EA]',
+    tadabburButtonNormal: 'text-[#D4AD54] bg-[#D4AD54]/12 border border-[#D4AD54]/22 hover:bg-[#D4AD54]/20',
+    tadabburButtonFocus: 'text-[#D4AD54] bg-[#D4AD54]/12 border border-[#D4AD54]/22',
+
+    completedText: 'text-[#B8D68D]',
+    completedBadge: 'bg-[#7CA04F]/18 text-[#B8D68D] border border-[#7CA04F]/30',
+    completedIconColor: 'text-[#B8D68D]',
+
+    preview: {
+      bgHex: '#0C120E',
+      cardBgHex: '#16221B',
+      borderHex: '#7CA04F',
+      accentHex: '#D4AD54',
+      textHex: '#F5F2EA',
+      sampleSnippet: '﴿ الذكر ﴾',
+    },
+  },
+
+  sanctuary_teal: {
+    id: 'sanctuary_teal',
+    nameArabic: 'السكينة الزمردية',
+    subtitleArabic: 'ثيم السبحة — زمردي عميق وذهبي دافئ',
+    icon: '◇',
+
+    sessionBgHex: '#071316',
+    sessionBgStyle: 'bg-[#071316]',
+    headerBgStyle: 'bg-[#0B1C20]/95 border-[#17A88E]/22',
+    dockBgStyle: 'bg-[#0F252A]/92 border-[#17A88E]/22',
+
+    ambientOrb1Class: 'bg-[#17A88E]/12',
+    ambientOrb2Class: 'bg-[#F5B727]/10',
+    ambientOrbOpacityNormal: 'opacity-70',
+    ambientOrbOpacityFocus: 'opacity-15',
+
+    arabicTextColor: '#F4F8F8',
+    primaryTextColor: 'text-[#F4F8F8]',
+    secondaryTextColor: 'text-[#C5D6D6]',
+
+    cardBgNormal: 'bg-[#0F252A]/90',
+    cardBgFocus: 'bg-[#09191D]/96',
+    cardBorderNormal: 'border-[#17A88E]/22 hover:border-[#17A88E]/40',
+    cardBorderFocus: 'border-[#17A88E]/22',
+    cardBorderDone: 'border-[#17A88E]/35 bg-[#0F252A]/95',
+    cardBorderWaiting: 'border-[#F5B727]/60 bg-[#0F252A] ring-1 ring-[#F5B727]/30 shadow-[#17A88E]/15',
+
+    accentPrimary: 'text-[#6CE5CD]',
+    accentSecondary: 'text-[#F5B727]',
+    accentText: 'text-[#071316]',
+    accentGradient: 'bg-gradient-to-r from-[#136F63] via-[#17A88E] to-[#4ED2B9] text-[#071316] shadow-[#17A88E]/20',
+    accentGradientFocus: 'bg-gradient-to-r from-[#136F63] to-[#17A88E] text-[#071316] shadow-none',
+    accentShadow: 'shadow-[#17A88E]/20',
+    accentRingWaiting: 'ring-[#F5B727]/40 shadow-[#17A88E]/25',
+
+    progressBarTrack: 'bg-[#0F252A]',
+    progressBarFill: 'bg-gradient-to-r from-[#136F63] to-[#17A88E] shadow-[#17A88E]/25',
+
+    badgeClass: 'bg-[#17A88E]/15 text-[#6CE5CD] border border-[#17A88E]/25',
+    badgeFocusClass: 'bg-[#17A88E]/12 text-[#6CE5CD]/90 border border-[#17A88E]/22',
+
+    tadabburDrawerNormal: 'bg-[#0F252A]/96 border border-[#17A88E]/22 text-[#F4F8F8]',
+    tadabburDrawerFocus: 'bg-[#09191D]/98 border border-[#17A88E]/22 text-[#F4F8F8]',
+    tadabburButtonNormal: 'text-[#F5B727] bg-[#F5B727]/12 border border-[#F5B727]/22 hover:bg-[#F5B727]/20',
+    tadabburButtonFocus: 'text-[#F5B727] bg-[#F5B727]/12 border border-[#F5B727]/22',
+
+    completedText: 'text-[#6CE5CD]',
+    completedBadge: 'bg-[#17A88E]/18 text-[#6CE5CD] border border-[#17A88E]/30',
+    completedIconColor: 'text-[#6CE5CD]',
+
+    preview: {
+      bgHex: '#071316',
+      cardBgHex: '#0F252A',
+      borderHex: '#17A88E',
+      accentHex: '#F5B727',
+      textHex: '#F4F8F8',
       sampleSnippet: '﴿ الذكر ﴾',
     },
   },

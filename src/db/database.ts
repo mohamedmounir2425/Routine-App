@@ -16,7 +16,18 @@ import {
   PlanMilestone,
   WorkoutScheduleEntry 
 } from '../types';
-import { AzkarLog } from '../features/worship/public';
+import {
+  AzkarLog,
+  WorshipSettings,
+  PrayerDailyLog,
+  WorshipSeason,
+  WirdTarget,
+  WirdLog,
+  QuranHifzTracker,
+  QuranLog,
+  LearningItem,
+  LearningLog,
+} from '../features/worship/public';
 import { DayPlan } from '../types/tasks';
 import { 
   INITIAL_EXERCISES, 
@@ -43,7 +54,16 @@ export interface PendingSyncItem {
     | 'inventory_items'
     | 'shopping_items'
     | 'stock_receipts'
-    | 'health_records';
+    | 'health_records'
+    | 'worship_settings'
+    | 'prayer_daily_logs'
+    | 'worship_seasons'
+    | 'wird_targets'
+    | 'wird_logs'
+    | 'quran_hifz_tracker'
+    | 'quran_logs'
+    | 'learning_items'
+    | 'learning_logs';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
@@ -101,6 +121,15 @@ export class RoutineDatabase extends Dexie {
   inventoryItems!: Table<InventoryItem, string>;
   shoppingItems!: Table<ShoppingItem, string>;
   stockReceipts!: Table<StockReceipt, string>;
+  worshipSettings!: Table<WorshipSettings, string>;
+  prayerDailyLogs!: Table<PrayerDailyLog, string>;
+  worshipSeasons!: Table<WorshipSeason, string>;
+  wirdTargets!: Table<WirdTarget, string>;
+  wirdLogs!: Table<WirdLog, string>;
+  quranHifzTracker!: Table<QuranHifzTracker, string>;
+  quranLogs!: Table<QuranLog, string>;
+  learningItems!: Table<LearningItem, string>;
+  learningLogs!: Table<LearningLog, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -177,6 +206,17 @@ export class RoutineDatabase extends Dexie {
       stockReceipts: 'id, &operationId, shoppingItemId, inventoryItemId, createdAt',
     });
     this.version(12).stores({ healthRecords: 'id, kind' });
+    this.version(13).stores({
+      worshipSettings: 'id, updatedAt',
+      prayerDailyLogs: 'id, &[logDate+prayerCode], logDate, prayerCode, status',
+      worshipSeasons: 'id, seasonType, isActive, startDate, endDate',
+      wirdTargets: 'id, kind, seasonId, timeSlot, scheduleScope, sortOrder, isActive',
+      wirdLogs: 'id, &operationId, wirdId, logDate, completedAt',
+      quranHifzTracker: 'id, surahNumber, nextReviewDate, strengthLevel',
+      quranLogs: 'id, logDate, activityType, seasonId, hifzTrackerId, createdAt',
+      learningItems: 'id, spaceId, goalPlanId, itemType, status, lastStudiedAt',
+      learningLogs: 'id, learningItemId, logDate, loggedAt',
+    });
   }
 }
 

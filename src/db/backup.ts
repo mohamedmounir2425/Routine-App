@@ -16,6 +16,11 @@ export const BACKUP_TABLES = {
   plans: 'plans', planMilestones: 'planMilestones', workoutSchedules: 'workoutSchedules',
   dayPlans: 'dayPlans', recipes: 'recipes', inventoryItems: 'inventoryItems',
   shoppingItems: 'shoppingItems', stockReceipts: 'stockReceipts',
+  worshipSettings: 'worshipSettings', prayerDailyLogs: 'prayerDailyLogs',
+  worshipSeasons: 'worshipSeasons', wirdTargets: 'wirdTargets',
+  wirdLogs: 'wirdLogs', quranHifzTracker: 'quranHifzTracker',
+  quranLogs: 'quranLogs', learningItems: 'learningItems',
+  learningLogs: 'learningLogs',
 } as const;
 
 export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme))$/.test(key);

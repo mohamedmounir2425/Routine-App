@@ -1,0 +1,153 @@
+/* ============================================================
+   WORSHIP SPACE V2 — AUTHENTIC ISLAMIC DESIGN TOKENS
+   Palette 1 (Default): Warm Mushaf Parchment & Olive (آية / ترتيل)
+   Palette 2 (Alternate): Deep Islamic Teal & Gold (السكينة الزمردية)
+   ============================================================ */
+
+/* DARK MODE — DEFAULT (Warm Sanctuary Olive) */
+:root {
+  --w-bg: #0c120e;
+  --w-panel: #121b15;
+  --w-surface: #16221b;
+  --w-surface-elevated: #1c2a21;
+  --w-surface-inset: rgba(255, 250, 238, 0.045);
+  --w-surface-hover: rgba(255, 250, 238, 0.08);
+  --w-border: rgba(235, 226, 204, 0.1);
+  --w-border-strong: rgba(235, 226, 204, 0.18);
+
+  --w-text: #f5f2ea;
+  --w-text-secondary: #cbc5b5;
+  --w-text-muted: #938e7f;
+
+  --w-emerald: #7ca04f;
+  --w-emerald-soft: rgba(124, 160, 79, 0.16);
+  --w-emerald-border: rgba(124, 160, 79, 0.38);
+  --w-emerald-ink: #b8d68d;
+
+  --w-gold: #d4ad54;
+  --w-gold-soft: rgba(212, 173, 84, 0.15);
+  --w-gold-border: rgba(212, 173, 84, 0.36);
+  --w-gold-ink: #ecd086;
+
+  --w-indigo: #7c9cc4;
+  --w-indigo-soft: rgba(124, 156, 196, 0.15);
+  --w-indigo-border: rgba(124, 156, 196, 0.36);
+  --w-indigo-ink: #b6cde8;
+
+  --w-ring-track: rgba(245, 242, 234, 0.1);
+  --w-tap-bg: radial-gradient(circle at 50% 42%, #1d2e20 0%, #0d1610 75%);
+  --w-fullscreen-bg: radial-gradient(circle at 50% 35%, #203424 0%, #0a120d 80%);
+  --w-lcd-bg: #dce0d1;
+  --w-lcd-ink: #1a2117;
+  --w-sheet-bg: #152019;
+}
+
+/* LIGHT MODE — DEFAULT (Warm Mushaf Parchment — like Ayah & Azkar Al-Muslim) */
+html.light {
+  --w-bg: #f5f1e8;
+  --w-panel: #fbf8f1;
+  --w-surface: #fffdf8;
+  --w-surface-elevated: #ffffff;
+  --w-surface-inset: #f0ebe0;
+  --w-surface-hover: #e8e1d2;
+  --w-border: rgba(94, 84, 62, 0.14);
+  --w-border-strong: rgba(94, 84, 62, 0.25);
+
+  --w-text: #1f241b;
+  --w-text-secondary: #484d41;
+  --w-text-muted: #767465;
+
+  --w-emerald: #567330;
+  --w-emerald-soft: rgba(86, 115, 48, 0.11);
+  --w-emerald-border: rgba(86, 115, 48, 0.34);
+  --w-emerald-ink: #3f5721;
+
+  --w-gold: #a67c2e;
+  --w-gold-soft: rgba(166, 124, 46, 0.11);
+  --w-gold-border: rgba(166, 124, 46, 0.34);
+  --w-gold-ink: #85611e;
+
+  --w-indigo: #3e647a;
+  --w-indigo-soft: rgba(62, 100, 122, 0.11);
+  --w-indigo-border: rgba(62, 100, 122, 0.32);
+  --w-indigo-ink: #2c4c5e;
+
+  --w-ring-track: rgba(94, 84, 62, 0.12);
+  --w-tap-bg: radial-gradient(circle at 50% 42%, #243825 0%, #132016 78%);
+  --w-fullscreen-bg: radial-gradient(circle at 50% 35%, #273e28 0%, #111d14 82%);
+  --w-lcd-bg: #e2e6d8;
+  --w-lcd-ink: #1a2117;
+  --w-sheet-bg: #fbf8f0;
+}
+
+/* ALTERNATE PALETTE: DEEP ISLAMIC TEAL & GOLD (DARK) */
+html[data-worship-palette='teal'] {
+  --w-bg: #071316;
+  --w-panel: #0b1c20;
+  --w-surface: #0f252a;
+  --w-surface-elevated: #143036;
+  --w-surface-inset: rgba(255, 255, 255, 0.045);
+  --w-surface-hover: rgba(255, 255, 255, 0.08);
+  --w-border: rgba(255, 255, 255, 0.09);
+  --w-border-strong: rgba(255, 255, 255, 0.18);
+
+  --w-text: #f4f8f8;
+  --w-text-secondary: #c5d6d6;
+  --w-text-muted: #849e9f;
+
+  --w-emerald: #17a88e;
+  --w-emerald-soft: rgba(23, 168, 142, 0.15);
+  --w-emerald-border: rgba(23, 168, 142, 0.38);
+  --w-emerald-ink: #6ce5cd;
+
+  --w-gold: #f5b727;
+  --w-gold-soft: rgba(245, 183, 39, 0.14);
+  --w-gold-border: rgba(245, 183, 39, 0.38);
+  --w-gold-ink: #fcd34d;
+
+  --w-indigo: #5ea6c8;
+  --w-indigo-soft: rgba(94, 166, 200, 0.15);
+  --w-indigo-border: rgba(94, 166, 200, 0.36);
+  --w-indigo-ink: #a2d5ed;
+
+  --w-ring-track: rgba(255, 255, 255, 0.09);
+  --w-tap-bg: radial-gradient(circle at 50% 42%, #0e3f40 0%, #062123 76%);
+  --w-fullscreen-bg: radial-gradient(circle at 50% 35%, #0e4748 0%, #051f21 80%);
+  --w-sheet-bg: #0c1f23;
+}
+
+/* ALTERNATE PALETTE: DEEP ISLAMIC TEAL & GOLD (LIGHT) */
+html.light[data-worship-palette='teal'] {
+  --w-bg: #f1f6f5;
+  --w-panel: #f9fcfb;
+  --w-surface: #ffffff;
+  --w-surface-elevated: #ffffff;
+  --w-surface-inset: #e8f0ee;
+  --w-surface-hover: #dce8e5;
+  --w-border: rgba(15, 76, 70, 0.12);
+  --w-border-strong: rgba(15, 76, 70, 0.24);
+
+  --w-text: #112423;
+  --w-text-secondary: #35504e;
+  --w-text-muted: #617c7a;
+
+  --w-emerald: #136f63;
+  --w-emerald-soft: rgba(19, 111, 99, 0.1);
+  --w-emerald-border: rgba(19, 111, 99, 0.32);
+  --w-emerald-ink: #0d574d;
+
+  --w-gold: #b8841e;
+  --w-gold-soft: rgba(184, 132, 30, 0.11);
+  --w-gold-border: rgba(184, 132, 30, 0.34);
+  --w-gold-ink: #916512;
+
+  --w-indigo: #2c6e8f;
+  --w-indigo-soft: rgba(44, 110, 143, 0.1);
+  --w-indigo-border: rgba(44, 110, 143, 0.3);
+  --w-indigo-ink: #1e536e;
+
+  --w-ring-track: rgba(15, 76, 70, 0.11);
+  --w-tap-bg: radial-gradient(circle at 50% 42%, #0e4647 0%, #062628 78%);
+  --w-fullscreen-bg: radial-gradient(circle at 50% 35%, #0e4c4d 0%, #052224 82%);
+  --w-sheet-bg: #ffffff;
+}

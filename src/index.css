@@ -1,6 +1,7 @@
 @layer theme, base, antd, components, utilities;
 @import "tailwindcss";
 @import "./features/home/home.tokens.css";
+@import "./features/worship/worship.tokens.css";
 
 @theme {
   --font-tajawal: 'Tajawal', sans-serif;
@@ -681,4 +682,49 @@ html.light :focus-visible {
    ============================================================ */
 body.azkar-session-active .liquid-glass-dock {
   display: none !important;
+}
+
+/* ============================================================
+   WORSHIP SPACE V2 UTILITIES
+   ============================================================ */
+.worship-card {
+  background: var(--w-surface);
+  border: 1px solid var(--w-border);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  color: var(--w-text);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.worship-inset {
+  background: var(--w-surface-inset);
+  border: 1px solid var(--w-border);
+}
+
+.worship-tap-surface {
+  background: var(--w-tap-bg);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.worship-zen-fullscreen {
+  background: var(--w-fullscreen-bg);
+  color: var(--w-text);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.worship-space-active,
+body.worship-space-active .bg-\[\#070b14\],
+html.light body.worship-space-active,
+html.light body.worship-space-active .bg-\[\#070b14\] {
+  background-color: var(--w-bg) !important;
+  color: var(--w-text) !important;
+}
+
+header.worship-navbar,
+html.light header.worship-navbar {
+  background-color: var(--w-panel) !important;
+  border-bottom: 1px solid var(--w-border) !important;
+  backdrop-filter: blur(20px) !important;
 }

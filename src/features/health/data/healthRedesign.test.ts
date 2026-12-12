@@ -82,7 +82,7 @@ export async function runHealthRedesignTests() {
   await oldDatabase.table('routines').put({id:'upgrade-routine',name:'Retained',description:'',exerciseIds:[exercise.id],totalEstimatedMinutes:1,level:'gentle',tag:'',isCustom:true});
   oldDatabase.close();
   const upgraded=new RoutineDatabase(oldName);await upgraded.open();await migrateHealth(upgraded,date);
-  check('An actual v7 account database upgrades through v12 without reading nonexistent future stores',upgraded.verno===12&&!!await upgraded.exercises.get(exercise.id)&&(await healthRows('plan',upgraded)).some(p=>p.id==='training-upgrade-routine'));
+  check('An actual v7 account database upgrades through v12 without reading nonexistent future stores',upgraded.verno>=12&&!!await upgraded.exercises.get(exercise.id)&&(await healthRows('plan',upgraded)).some(p=>p.id==='training-upgrade-routine'));
   upgraded.close();await upgraded.delete();
 
   const nutrition={...emptyNutrition(),name:'نظام مكتوب',text:'النظام الشخصي'};await saveNutrition(nutrition,database);await activateNutrition(nutrition.id,database);

@@ -112,7 +112,7 @@ export const MobileDock: React.FC = () => {
     };
   }, [currentPath, activeTabPath]);
 
-  if (sessionActive || isAzkarSessionActive() || currentPath.startsWith('/home')) {
+  if (sessionActive || isAzkarSessionActive() || currentPath.startsWith('/home') || currentPath.startsWith('/worship')) {
     return null;
   }
 

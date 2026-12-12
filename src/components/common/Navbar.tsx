@@ -36,6 +36,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { user, syncStatus, syncError, pendingCount, lastSyncedAt, openAuthModal, signOut, triggerSync } = useAuth();
   const currentPath = location.pathname;
   const homeArea = currentPath.startsWith("/home");
+  const worshipArea = currentPath.startsWith("/worship");
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
   const desktopNavRef = useRef<HTMLElement>(null);
@@ -96,7 +97,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className={`${homeArea ? "home-navbar home-theme" : ""} sticky top-0 z-40 w-full rounded-none border-b border-white/10 dark:border-white/10 bg-slate-950/80 dark:bg-slate-950/80 backdrop-blur-xl transition-colors`}>
+      <header className={`${homeArea ? "home-navbar home-theme" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-40 w-full rounded-none border-b border-white/10 dark:border-white/10 bg-slate-950/80 dark:bg-slate-950/80 backdrop-blur-xl transition-colors`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between">
           {/* Brand */}
           <div 

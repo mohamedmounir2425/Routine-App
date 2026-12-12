@@ -133,12 +133,12 @@ export const AzkarPlayer: React.FC<Props> = ({
   const [sessionTheme, setSessionTheme] = useState<DhikrThemeId>(() => {
     try {
       const saved = workspaceStorage.getItem('azkar_session_theme');
-      if (saved && (saved === 'serenity' || saved === 'dawn' || saved === 'evening' || saved === 'solitude')) {
+      if (saved && saved in DHIKR_THEMES) {
         return saved as DhikrThemeId;
       }
       return getDefaultThemeForCategory(categoryKey);
     } catch {
-      return 'serenity';
+      return 'mushaf_olive';
     }
   });
 
@@ -858,107 +858,126 @@ export const AzkarPlayer: React.FC<Props> = ({
 
       {/* Top Header Bar — rigidly locked to top */}
       <header 
-        className={`sticky top-0 z-30 shrink-0 w-full flex items-center justify-between px-3 sm:px-6 py-3 border-b backdrop-blur-xl gap-2 transition-colors duration-300 ${theme.headerBgStyle}`}
-        style={{ backgroundColor: `${theme.sessionBgHex}ea` }}
+        className={`sticky top-0 z-30 shrink-0 w-full flex flex-col sm:flex-row sm:items-center sm:justify-between px-3 sm:px-6 py-2.5 sm:py-3 border-b backdrop-blur-xl gap-2 transition-colors duration-300 ${theme.headerBgStyle}`}
+        style={{ backgroundColor: `${theme.sessionBgHex}f2` }}
       >
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl liquid-glass-pill text-slate-400 hover:text-white transition-colors shrink-0 cursor-pointer"
-            title="إغلاق والعودة"
-          >
-            <X className="w-5 h-5" />
-          </button>
+        <div className="flex items-center justify-between gap-2 w-full sm:w-auto min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <button
+              onClick={onClose}
+              className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-colors shrink-0 cursor-pointer"
+              title="إغلاق والعودة"
+            >
+              <X className="w-5 h-5" />
+            </button>
 
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-white truncate">
-              {title}
-            </h2>
-            <p className="text-[11px] text-slate-400">
-              {viewMode === 'cards'
-                ? `الذكر ${currentIndex + 1} من ${totalDhikrs}`
-                : `تم إنجاز ${continuousCompletedCount} من ${totalDhikrs}`}
-            </p>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm sm:text-base font-black text-white truncate leading-snug m-0">
+                {title}
+              </h2>
+              <p className="text-[11px] text-slate-300/80 whitespace-nowrap m-0">
+                {viewMode === 'cards'
+                  ? `الذكر ${currentIndex + 1} من ${totalDhikrs}`
+                  : `تم إنجاز ${continuousCompletedCount} من ${totalDhikrs}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:hidden shrink-0">
+            <button
+              onClick={() => setSoundEnabled(!soundEnabled)}
+              className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all cursor-pointer"
+              title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
+            >
+              {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+            </button>
+            <button
+              onClick={() => setShowSettingsModal(true)}
+              className={`p-2 rounded-xl liquid-glass-pill transition-all cursor-pointer ${
+                showSettingsModal ? `${theme.badgeClass}` : 'text-slate-300 hover:text-white'
+              }`}
+              title="إعدادات جلسة الأذكار والثيمات"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
-        {/* Center: Mode Switch */}
-        <div className="flex items-center p-0.5 rounded-xl bg-white/5 border border-white/10 text-xs shrink-0">
-          <button
-            type="button"
-            onClick={() => setViewMode('cards')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-all text-[11px] cursor-pointer ${
-              viewMode === 'cards'
-                ? `${theme.badgeClass} shadow-sm`
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            بطاقات
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('continuous')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-all text-[11px] cursor-pointer ${
-              viewMode === 'continuous'
-                ? `${theme.badgeClass} shadow-sm`
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            قراءة متواصلة
-          </button>
-        </div>
-
-        {/* Right Tools (Sound, Font size, Copy, Focus, Settings) */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            onClick={toggleFontSize}
-            className="px-2.5 py-1.5 rounded-xl liquid-glass-pill text-xs text-slate-300 hover:text-white transition-all font-bold cursor-pointer"
-            title="تغيير حجم الخط"
-          >
-            A{fontSizeMultiplier > 1 ? '+' : fontSizeMultiplier < 1 ? '-' : ''}
-          </button>
-
-          {viewMode === 'cards' && (
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+          <div className="flex items-center p-0.5 rounded-xl bg-white/5 border border-white/10 text-xs shrink-0">
             <button
-              onClick={handleCopy}
-              className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all cursor-pointer"
-              title="نسخ الذكر"
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`px-3 py-1.5 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap ${
+                viewMode === 'cards'
+                  ? `${theme.badgeClass} shadow-sm`
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
-              {copied ? <Check className={`w-4 h-4 ${theme.accentPrimary}`} /> : <Copy className="w-4 h-4" />}
+              بطاقات
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => setViewMode('continuous')}
+              className={`px-3 py-1.5 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap ${
+                viewMode === 'continuous'
+                  ? `${theme.badgeClass} shadow-sm`
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              قراءة متواصلة
+            </button>
+          </div>
 
-          <button
-            onClick={() => setSoundEnabled(!soundEnabled)}
-            className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all cursor-pointer"
-            title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
-          >
-            {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className="w-4 h-4 text-slate-500" />}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={toggleFontSize}
+              className="px-2.5 py-1.5 rounded-xl liquid-glass-pill text-xs text-slate-300 hover:text-white transition-all font-bold cursor-pointer"
+              title="تغيير حجم الخط"
+            >
+              A{fontSizeMultiplier > 1 ? '+' : fontSizeMultiplier < 1 ? '-' : ''}
+            </button>
 
-          {/* Focus Mode Quick Toggle */}
-          <button
-            onClick={() => handleToggleFocusMode(!focusMode)}
-            className={`p-2 rounded-xl liquid-glass-pill transition-all cursor-pointer ${
-              focusMode
-                ? `${theme.badgeFocusClass} shadow-sm`
-                : 'text-slate-300 hover:text-white'
-            }`}
-            title={focusMode ? 'وضع التركيز والتدبر: مفعّل (انقر للتعطيل)' : 'تفعيل وضع التركيز والتدبر (خلو من المشتتات)'}
-          >
-            {focusMode ? <Eye className={`w-4 h-4 ${theme.accentPrimary}`} /> : <EyeOff className="w-4 h-4" />}
-          </button>
+            {viewMode === 'cards' && (
+              <button
+                onClick={handleCopy}
+                className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all cursor-pointer"
+                title="نسخ الذكر"
+              >
+                {copied ? <Check className={`w-4 h-4 ${theme.accentPrimary}`} /> : <Copy className="w-4 h-4" />}
+              </button>
+            )}
 
-          {/* Session Settings Button */}
-          <button
-            onClick={() => setShowSettingsModal(true)}
-            className={`p-2 rounded-xl liquid-glass-pill transition-all cursor-pointer ${
-              showSettingsModal ? `${theme.badgeClass}` : 'text-slate-300 hover:text-white'
-            }`}
-            title="إعدادات جلسة الأذكار (المظهر / الانتقال / وضع التركيز)"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
+            <button
+              onClick={() => setSoundEnabled(!soundEnabled)}
+              className="hidden sm:flex p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all cursor-pointer"
+              title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
+            >
+              {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+            </button>
+
+            <button
+              onClick={() => handleToggleFocusMode(!focusMode)}
+              className={`p-2 rounded-xl liquid-glass-pill transition-all cursor-pointer ${
+                focusMode
+                  ? `${theme.badgeFocusClass} shadow-sm`
+                  : 'text-slate-300 hover:text-white'
+              }`}
+              title={focusMode ? 'وضع التركيز والتدبر: مفعّل (انقر للتعطيل)' : 'تفعيل وضع التركيز والتدبر (خلو من المشتتات)'}
+            >
+              {focusMode ? <Eye className={`w-4 h-4 ${theme.accentPrimary}`} /> : <EyeOff className="w-4 h-4" />}
+            </button>
+
+            <button
+              onClick={() => setShowSettingsModal(true)}
+              className={`hidden sm:flex p-2 rounded-xl liquid-glass-pill transition-all cursor-pointer ${
+                showSettingsModal ? `${theme.badgeClass}` : 'text-slate-300 hover:text-white'
+              }`}
+              title="إعدادات جلسة الأذكار (المظهر / الانتقال / وضع التركيز)"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
