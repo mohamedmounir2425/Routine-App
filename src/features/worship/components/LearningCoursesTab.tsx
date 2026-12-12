@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Button, Input, InputNumber, Progress, Segmented, Select, Tag, Tooltip, message } from 'antd';
-import { AlertCircle, BookOpen, Check, GraduationCap, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { AlertCircle, BookOpen, GraduationCap, Plus, Trash2 } from 'lucide-react';
 import type { LearningItem, LearningItemType, LearningUnitLabel } from '../types';
 import { computeLearningForecast, getUnitLabelAr } from '../data/worshipCalc';
 import { WorshipBottomSheet } from './WorshipBottomSheet';
@@ -82,9 +82,6 @@ export const LearningCoursesTab: React.FC<LearningCoursesTabProps> = ({
   const [unitLabel, setUnitLabel] = useState<LearningUnitLabel>('lesson');
   const [targetDaily, setTargetDaily] = useState(1);
 
-  const [loggingItemId, setLoggingItemId] = useState<string | null>(null);
-  const [reflectionText, setReflectionText] = useState('');
-
   const filteredItems = useMemo(() => {
     return learningItems
       .filter((item) => {
@@ -116,15 +113,12 @@ export const LearningCoursesTab: React.FC<LearningCoursesTabProps> = ({
     message.success('تمت الإضافة بنجاح');
   };
 
-  const handleQuickLog = async (item: LearningItem, withNote?: string) => {
+  const handleQuickLog = async (item: LearningItem) => {
     const step = item.unitLabel === 'page' ? Math.max(1, item.targetDailyUnits || 10) : 1;
     await onLogProgress({
       learningItemId: item.id,
       unitsCompleted: step,
-      reflectionNote: withNote?.trim() || undefined,
     });
-    setLoggingItemId(null);
-    setReflectionText('');
     message.success('تم تسجيل إنجازك وتحديث التقدم');
   };
 
@@ -186,7 +180,6 @@ export const LearningCoursesTab: React.FC<LearningCoursesTabProps> = ({
               item.unitLabel === 'page'
                 ? `+ أنجزت ${item.targetDailyUnits || 10} صفحات`
                 : `+ أنجزت ${unitAr}`;
-            const isLoggingThis = loggingItemId === item.id;
 
             return (
               <div
@@ -231,10 +224,7 @@ export const LearningCoursesTab: React.FC<LearningCoursesTabProps> = ({
                     {item.status !== 'completed' && (
                       <Button
                         type="primary"
-                        onClick={() => {
-                          setReflectionText('');
-                          setLoggingItemId(isLoggingThis ? null : item.id);
-                        }}
+                        onClick={() => void handleQuickLog(item)}
                       >
                         {stepLabel}
                       </Button>
@@ -265,38 +255,6 @@ export const LearningCoursesTab: React.FC<LearningCoursesTabProps> = ({
                     size="small"
                   />
                 </div>
-
-                {/* Auto-focused Quick Note Input (Enter saves immediately, Esc cancels) */}
-                {isLoggingThis && (
-                  <div className="worship-inset rounded-2xl p-3 space-y-2.5 animate-in fade-in duration-150">
-                    <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--w-emerald-ink)' }}>
-                      <Sparkles size={13} />
-                      <span>دوّن فائدة سريعة (اختياري) واضغط Enter للتأكيد فوراً</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        autoFocus
-                        value={reflectionText}
-                        onChange={(e) => setReflectionText(e.target.value)}
-                        onPressEnter={() => void handleQuickLog(item, reflectionText)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') {
-                            setLoggingItemId(null);
-                            setReflectionText('');
-                          }
-                        }}
-                        placeholder="اكتب فائدة أو اضغط Enter مباشرة..."
-                      />
-                      <Button
-                        type="primary"
-                        icon={<Check size={14} />}
-                        onClick={() => void handleQuickLog(item, reflectionText)}
-                      >
-                        تأكيد
-                      </Button>
-                    </div>
-                  </div>
-                )}
               </div>
             );
           })}

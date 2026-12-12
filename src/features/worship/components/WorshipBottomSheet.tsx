@@ -1,4 +1,5 @@
 import React, { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface WorshipBottomSheetProps {
@@ -31,9 +32,9 @@ export const WorshipBottomSheet: React.FC<WorshipBottomSheetProps> = ({
 
   if (!open) return null;
 
-  return (
+  const content = (
     <div
-      className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[2500] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       dir="rtl"
@@ -102,4 +103,6 @@ export const WorshipBottomSheet: React.FC<WorshipBottomSheetProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };

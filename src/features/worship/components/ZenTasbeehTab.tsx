@@ -178,20 +178,27 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   const safeIdx = currentIdx < playlist.length ? currentIdx : 0;
   const activeDhikr = playlist[safeIdx];
 
+  const activeOpId = `tasbeeh_${activeDhikr.id}_${todayStr}`;
+
   const persistedCountForActive = useMemo(() => {
-    return wirdLogs
-      .filter((l) => l.logDate === todayStr && l.wirdId === activeDhikr.id)
-      .reduce((sum, l) => sum + l.completedCount, 0);
-  }, [wirdLogs, todayStr, activeDhikr.id]);
+    const sessionRow = wirdLogs.find((l) => l.operationId === activeOpId);
+    return sessionRow ? sessionRow.completedCount : 0;
+  }, [wirdLogs, activeOpId]);
 
   const [localCount, setLocalCount] = useState(persistedCountForActive);
   const localCountRef = useRef(localCount);
   localCountRef.current = localCount;
   const saveTimerRef = useRef<number | null>(null);
+  const lastSyncedOpIdRef = useRef<string>(activeOpId);
 
+  // Only resync localCount from DB when switching to a different dhikr or day (never mid-tap!)
   useEffect(() => {
-    setLocalCount(persistedCountForActive);
-  }, [persistedCountForActive, activeDhikr.id]);
+    if (lastSyncedOpIdRef.current !== activeOpId) {
+      lastSyncedOpIdRef.current = activeOpId;
+      setLocalCount(persistedCountForActive);
+      localCountRef.current = persistedCountForActive;
+    }
+  }, [activeOpId, persistedCountForActive]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -320,13 +327,15 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   ]);
 
   const handleUndo = () => {
-    if (localCount <= 0) return;
-    const next = localCount - 1;
+    if (localCountRef.current <= 0) return;
+    const next = localCountRef.current - 1;
+    localCountRef.current = next;
     setLocalCount(next);
     persistCount(activeDhikr.id, next, timerSeconds);
   };
 
   const handleResetCount = () => {
+    localCountRef.current = 0;
     setLocalCount(0);
     void onLogTasbeeh({
       wirdId: activeDhikr.id,
