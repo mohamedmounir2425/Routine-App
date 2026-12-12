@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>صفحة اليوم الذكية — البوصلة ومضاد التشتت</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-6 m-0 select-none">
+  <div class="max-w-3xl mx-auto space-y-4">
+
+    <!-- Top Simulation Bar: Test entering at any random time + Rescue + DB X-Ray -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">🧭</span>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold">بوصلة اليوم الذكية (Today)</h1>
+            <p class="text-xs text-[var(--muted-foreground)]">جرّب تغيّر الوقت عشوائياً وشوف إزاي الصفحة بتفهم اللحظة وتمنع التوتر</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="toggleRescueMode()" id="rescueBtn" class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-bold cursor-pointer transition">
+            ⚡ حاسس بتقل / أنقذ يومي
+          </button>
+          <button onclick="toggleDb()" id="dbBtn" class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs font-semibold cursor-pointer">
+            🗄️ ربط الـ DB
+          </button>
+        </div>
+      </div>
+
+      <!-- Random Time Window Simulator -->
+      <div class="flex gap-1.5 overflow-x-auto whitespace-nowrap pt-1">
+        <button onclick="setWindow('fajr')" id="win-fajr" class="win-btn px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+          🌅 بعد الفجر (5:40 ص)
+        </button>
+        <button onclick="setWindow('pre_dhuhr')" id="win-pre_dhuhr" class="win-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+          ☀️ الصبح قبل الظهر (10:15 ص)
+        </button>
+        <button onclick="setWindow('pre_asr')" id="win-pre_asr" class="win-btn px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+          🌤️ قبل العصر (2:20 م)
+        </button>
+        <button onclick="setWindow('pre_maghrib')" id="win-pre_maghrib" class="win-btn px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+          🌇 قبل المغرب (4:35 م)
+        </button>
+        <button onclick="setWindow('evening')" id="win-evening" class="win-btn px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+          🌙 بعد العشاء (8:30 م)
+        </button>
+      </div>
+    </div>
+
+    <!-- Current Window Context Strip (Where am I right now?) -->
+    <div id="contextCard" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="windowBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] font-bold">
+              نافذة قبل الظهر • طاقة تركيز عميق 🧠
+            </span>
+            <span id="remainingWindowTime" class="text-xs font-mono text-[var(--muted-foreground)]">
+              باقي ساعة و 35 د على أذان الظهر
+            </span>
+          </div>
+          <p id="windowAdvice" class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-1.5">
+            مخك في أعلى صفاء ذهني دلوقتي — أخفينا كل المهام الروتينية عشان تركز في خطوة واحدة تقربك من هدفك الأكبر.
+          </p>
+        </div>
+
+        <!-- Calm Capacity Pill (No scary red warnings!) -->
+        <div class="bg-[var(--background)] border border-[var(--border)] rounded-xl px-3 py-2 text-xs shrink-0">
+          <div class="font-bold" id="capacityStatus">🟢 يوم متوازن (ساعتين من 3 متاحة)</div>
+          <div class="text-[var(--muted-foreground)]">أهم النتائج: <strong id="top3Progress">1 / 3 مكتمل</strong></div>
+        </div>
+      </div>
+
+      <div class="db-badge hidden mt-3 pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+        DB: DAY_PLAN (available_minutes, end_time, energy_mode, rescue_activated_at) + حساب مواقيت الصلاة من WORSHIP_SETTINGS
+      </div>
+    </div>
+
+    <!-- HERO CARD: THE ONE BEST ACTION RIGHT NOW (Zero Decision Paralysis) -->
+    <div class="bg-[var(--card)] border-2 border-[var(--primary)] rounded-2xl p-5 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="heroTag" class="text-xs px-2.5 py-0.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">
+              🎯 أنسب خطوة ليك دلوقتي
+            </span>
+            <span id="heroGoalBadge" class="text-xs text-[var(--muted-foreground)]">
+              يخدم هدف: إتقان .NET والـ Backend
+            </span>
+          </div>
+          <h2 id="heroTitle" class="text-base sm:text-lg font-bold pt-1">
+            مراجعة وتثبيت علاقات الجروب 6 و 7 في الـ ERD
+          </h2>
+          <p id="heroReason" class="text-xs text-[var(--muted-foreground)]">
+            💡 ليه دي دلوقتي؟ لأنها محتاجة تركيز عميق (`deep`) ومحصورة في 35 دقيقة بس قبل الظهر — مش مهمة مفتوحة بلا نهاية.
+          </p>
+        </div>
+        <span id="heroDuration" class="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] shrink-0">
+          35 دقيقة
+        </span>
+      </div>
+
+      <!-- Micro-Start Box (Breaks procrastination & escapism!) -->
+      <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs space-y-0.5">
+          <div class="font-bold">🪄 بداية كسر التقل (أول 5 دقائق فقط):</div>
+          <div id="heroMicroStep" class="text-[var(--muted-foreground)]">
+            افتح ملف erd_master_design.md وبص على جدول DAY_PLAN_ITEM فقط — مش مطلوب منك تخلص كله!
+          </div>
+        </div>
+        <button onclick="startQuickTimer()" id="timerBtn" class="px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold cursor-pointer shrink-0">
+          ▶️ ابدأ 10 دقائق بس (<span id="quickTimerText">10:00</span>)
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button onclick="completeHeroNow()" class="px-4 py-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-bold cursor-pointer">
+          ✓ أنجزت نصيب النهارده (Done for Today)
+        </button>
+        <button onclick="swapSuggestion()" class="text-xs text-[var(--muted-foreground)] underline cursor-pointer">
+          مش مناسب دلوقتي؟ اقترح البديل الأخف ↻
+        </button>
+      </div>
+
+      <div class="db-badge hidden pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+        DB: DAY_PLAN_ITEM (time_window, allocated_minutes, micro_step_title, status_in_day='done_for_today') + TASK (cognitive_load='deep'|'light')
+      </div>
+    </div>
+
+    <!-- RESCUE MODE BANNER (Only visible when overwhelmed!) -->
+    <div id="rescuePanel" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-xs sm:text-sm font-bold">🛡️ وضع إنقاذ اليوم مفعّل (بدون أي تأنيب ضمير!)</span>
+        <span class="text-xs text-[var(--muted-foreground)]">تم إخفاء كل المهام غير الضرورية</span>
+      </div>
+      <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+        انسَ الساعات اللي عدّت الصبح تماماً — اليوم لسه فيه مكسب! رحّلنا المهام التقيلة لبكرة تلقائياً، وسيبنا لك <strong>خطوة واحدة بس مدتها 10 دقائق</strong> عشان تكسب يومك ومتدخلش في دوامة الموبايل والأفلام.
+      </p>
+      <div class="db-badge hidden pt-1 text-xs font-mono text-[var(--primary)]">
+        DB: DAY_PLAN.energy_mode='overwhelmed_rescue' + rescue_activated_at=NOW() | الباقي تحول إلى status_in_day='rescued_to_tomorrow'
+      </div>
+    </div>
+
+    <!-- RULE OF 3: ONLY TOP 3 DAILY OUTCOMES SHOWN (Calm, Finite, Achievable!) -->
+    <div id="top3Section" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold">⭐ أهم 3 نتائج ليومك (لو خلصوا يومك ناجح 100%)</h3>
+          <p class="text-xs text-[var(--muted-foreground)]">حد أقصى 3 عناصر فقط لمنع الإحساس بالزحمة والمهام اللي مبتخلصش</p>
+        </div>
+      </div>
+
+      <div id="top3List" class="space-y-2"></div>
+
+      <!-- Collapsed Drawer for everything else (Zero visual clutter!) -->
+      <div class="pt-2 border-t border-[var(--border)] flex items-center justify-between text-xs">
+        <button onclick="toggleMoreDrawer()" id="moreBtn" class="text-[var(--muted-foreground)] font-semibold cursor-pointer">
+          ▾ باقي عناصر نافذتك الحالية والأعمال الخفيفة (3 عناصر مخفية لراحتك)
+        </button>
+        <span class="text-[var(--muted-foreground)]">المؤجل والمرن لا يظهر بالأحمر أبداً</span>
+      </div>
+
+      <div id="moreList" class="hidden space-y-2 pt-1"></div>
+
+      <div class="db-badge hidden pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+        DB: DAY_PLAN.max_top_outcomes=3 | DAY_PLAN_ITEM.importance ('top_3' | 'window_fit' | 'bonus_hidden')
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    let isRescue = false;
+    let showDb = false;
+    let showMore = false;
+    let currentWin = 'pre_dhuhr';
+    let altIdx = 0;
+    let countdown = 600;
+    let countdownInterval = null;
+
+    const windowsData = {
+      fajr: {
+        badge: 'نافذة بعد الفجر • صفاء روحي وحفظ 🌅',
+        rem: 'باقي 50 د على الشروق',
+        advice: 'أنسب وقت في اليوم كله للحفظ الجديد وأذكار الصباح قبل ما تبدأ مشاغل الدنيا.',
+        recs: [
+          {
+            title: 'حفظ 5 آيات جديدة من سورة البقرة + مراجعة الربع الأول',
+            goal: 'هدف: حفظ سورة البقرة والمصحف',
+            reason: 'الذاكرة في أعلى نقاء بعد الفجر، ومطلوب 20 دقيقة فقط.',
+            duration: '20 دقيقة',
+            micro: 'افتح المصحف على الآية واقرأها 3 مرات بتأنٍّ فقط.'
+          },
+          {
+            title: 'أذكار الصباح + ورد سبحان الله وبحمده (100 مرة)',
+            goal: 'مساحة العبادة • وِرد الصباح',
+            reason: 'خفيفة جداً (7 دقائق) وتحصّن يومك وتفتح شهيتك للإنجاز.',
+            duration: '7 دقائق',
+            micro: 'افتح السبحة الذكية بملء الشاشة واضغط أول 10 تسبيحات.'
+          }
+        ]
+      },
+      pre_dhuhr: {
+        badge: 'نافذة الصبح قبل الظهر • طاقة تركيز عميق 🧠',
+        rem: 'باقي ساعة و 35 د على أذان الظهر',
+        advice: 'مخك في أعلى طاقة تحليلية — أخفينا المشاوير والروتين عشان تنجز خطوة حقيقية في هدفك المهني.',
+        recs: [
+          {
+            title: 'مراجعة وتثبيت علاقات الجروب 6 و 7 في الـ ERD',
+            goal: 'يخدم هدف: إتقان .NET والـ Backend',
+            reason: 'مهمة تركيز عميق (deep) مقسّمة لبلوك مريح 35 دقيقة بدل مهمة مفتوحة تخوّفك.',
+            duration: '35 دقيقة',
+            micro: 'افتح ملف erd_master_design.md وبص على جدول DAY_PLAN_ITEM فقط.'
+          },
+          {
+            title: 'تطبيق عملي سريع على العلاقات 1:N و M:N في SQL',
+            goal: 'يخدم هدف: إتقان .NET والـ Backend',
+            reason: 'بديل عملي قصير يثبّت مذاكرة الصبح قبل وقت الظهر.',
+            duration: '25 دقيقة',
+            micro: 'اكتب جملة CREATE TABLE واحدة بس كتجربة.'
+          }
+        ]
+      },
+      pre_asr: {
+        badge: 'نافذة بعد الظهر وقبل العصر • إنجاز عملي متوسط 🌤️',
+        rem: 'باقي ساعة و 10 د على أذان العصر',
+        advice: 'بعد الظهر الطاقة متوسطة — وقت ممتاز لإنهاء مهمة تنفيذية محددة بدون ضغط.',
+        recs: [
+          {
+            title: 'تجهيز قائمة نواقص البيت والأسبوع في المطبخ',
+            goal: 'مساحة المنزل والمطبخ',
+            reason: 'مهمة متوسطة التركيز (medium) تخلص في 15 دقيقة وتريّح دماغك باقي الأسبوع.',
+            duration: '15 دقيقة',
+            micro: 'بص على فلاتر الأصناف القليلة في المخزون واضغط إضافة للمشتريات.'
+          },
+          {
+            title: 'تكملة بلوك بسيط في مشروع Routine App',
+            goal: 'مشروع العمل',
+            reason: 'خطوة محددة وواضحة تتحقق قبل أذان العصر.',
+            duration: '30 دقيقة',
+            micro: 'شغّل المشروع وبص على ملف واحد فقط.'
+          }
+        ]
+      },
+      pre_maghrib: {
+        badge: 'نافذة بعد العصر وقبل المغرب • حركة وتجديد نشاط 🌇',
+        rem: 'باقي 50 د على أذان المغرب',
+        advice: 'نهاية النهار مش وقت مذاكرة معقدة! ده أنسب وقت لفصل دماغك بحركة رياضية وأذكار المساء.',
+        recs: [
+          {
+            title: 'جلسة تمرين تقوية الظهر والجذع + أذكار المساء',
+            goal: 'هدف: تحسين اللياقة والفقرات',
+            reason: 'جسمك محتاج حركة بعد قعدة النهار، والـ 20 دقيقة دول هيجددوا طاقتك لآخر اليوم.',
+            duration: '20 دقيقة',
+            micro: 'البس لبس التمرين وافتح أول تمرين إطالة فقط (دقيقتين).'
+          },
+          {
+            title: 'جلسة إنقاذ سريعة للظهر (Mini Rescue - 7 دقائق)',
+            goal: 'بديل خفيف لو حاسس بإجهاد',
+            reason: 'تحافظ على استمراريتك وتفك الفقرات من غير أي مجهود ثقيل.',
+            duration: '7 دقائق',
+            micro: 'افرد السجادة واعمل تمرين إطالة واحد.'
+          }
+        ]
+      },
+      evening: {
+        badge: 'نافذة المساء بعد العشاء • هدوء وتغذية روحية 🌙',
+        rem: 'باقي ساعة و 40 د على موعد نومك المخطط',
+        advice: 'وقت هادي بدون ضغط شغل — مثالي لدرس في دورة دينية أو 10 صفحات من كتاب ثم قفلة اليوم.',
+        recs: [
+          {
+            title: 'سماع مجلس واحد من دورة تدبر أسماء الله الحسنى + كتابة فائدة',
+            goal: 'مساحة العبادة • الدورات الشرعية',
+            reason: 'فاضلك 12 مجلس وتختم الدورة قبل رمضان — مجلس واحد هادي يختم يومك ببركة.',
+            duration: '20 دقيقة',
+            micro: 'شغّل أول 3 دقائق من المجلس فقط وأنت مسترخي.'
+          },
+          {
+            title: 'قراءة 10 صفحات من كتاب الداء والدواء + طقس قفلة اليوم',
+            goal: 'القراءة وتطوير النفس',
+            reason: 'قراءة هادية تبعدك عن سهر الفيديوهات وتجهزك لنوم مريح.',
+            duration: '15 دقيقة',
+            micro: 'افتح الكتاب على العلامة واقرأ صفحة واحدة فقط.'
+          }
+        ]
+      }
+    };
+
+    const top3Outcomes = [
+      { id: 1, title: 'ورد الحفظ والمراجعة (سورة البقرة)', window: 'بعد الفجر', mins: 20, done: true },
+      { id: 2, title: 'بلوك مذاكرة DB & ERD (35 دقيقة فقط)', window: 'قبل الظهر', mins: 35, done: false },
+      { id: 3, title: 'جلسة تمرين الظهر + مجلس دورة أسماء الله الحسنى', window: 'قبل المغرب / المساء', mins: 35, done: false },
+    ];
+
+    const hiddenBonus = [
+      { title: 'مراجعة نواقص مخزون المطبخ قبل مشوار السوبرماركت', tag: 'مرن • 10 د' },
+      { title: 'صدقة اليوم / عمل خير', tag: 'عبادة • دقيقتين' },
+      { title: 'قراءة 10 صفحات من كتاب الداء والدواء', tag: 'بونص مسائي • 15 د' },
+    ];
+
+    function renderView() {
+      const w = windowsData[currentWin];
+      document.getElementById('windowBadge').textContent = w.badge;
+      document.getElementById('remainingWindowTime').textContent = w.rem;
+      document.getElementById('windowAdvice').textContent = w.advice;
+
+      const rec = isRescue ? {
+        title: 'خطوة إنقاذ صغيرة: 10 دقائق فقط في أسهل جزء قدامك',
+        goal: '🛡️ وضع كسر الهروب واللامبالاة',
+        reason: 'لغينا ضغط اليوم كله! 10 دقائق واحدة دلوقتي تكسر دائرة الفيديوهات وتحسبلك اليوم مكسب.',
+        duration: '10 دقائق فقط',
+        micro: w.recs[0].micro
+      } : w.recs[altIdx % w.recs.length];
+
+      document.getElementById('heroTag').textContent = isRescue ? '🛡️ خطوة الإنقاذ الهادئة (10 دقائق)' : '🎯 أنسب خطوة ليك دلوقتي';
+      document.getElementById('heroGoalBadge').textContent = rec.goal;
+      document.getElementById('heroTitle').textContent = rec.title;
+      document.getElementById('heroReason').textContent = '💡 ' + rec.reason;
+      document.getElementById('heroDuration').textContent = rec.duration;
+      document.getElementById('heroMicroStep').textContent = rec.micro;
+
+      document.getElementById('rescuePanel').classList.toggle('hidden', !isRescue);
+      document.getElementById('top3Section').classList.toggle('hidden', isRescue);
+      document.getElementById('capacityStatus').textContent = isRescue
+        ? '🛡️ وضع خفيف جداً (10 دقائق فقط مطلوبة)'
+        : '🟢 يوم متوازن (ساعة ونص من 3 متاحة)';
+
+      const doneCount = top3Outcomes.filter(x => x.done).length;
+      document.getElementById('top3Progress').textContent = `${doneCount} / 3 مكتمل`;
+
+      document.getElementById('top3List').innerHTML = top3Outcomes.map(item => `
+        <div onclick="toggleTop3(${item.id})" class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] flex items-center justify-between gap-3 cursor-pointer">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center text-xs shrink-0" style="border-color: var(--primary); background: ${item.done ? 'var(--primary)' : 'transparent'}; color: var(--primary-foreground)">
+              ${item.done ? '✓' : ''}
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs sm:text-sm font-semibold ${item.done ? 'line-through text-[var(--muted-foreground)]' : ''}">${item.title}</div>
+              <div class="text-xs text-[var(--muted-foreground)]">النافذة الأنسب: ${item.window} • مخصص لها ${item.mins} دقيقة</div>
+            </div>
+          </div>
+          <span class="text-xs px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] shrink-0">Top 3</span>
+        </div>
+      `).join('');
+
+      document.getElementById('moreList').innerHTML = hiddenBonus.map(b => `
+        <div class="p-2.5 rounded-xl bg-[var(--background)] border border-dashed border-[var(--border)] flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span>${b.title}</span>
+          <span>${b.tag}</span>
+        </div>
+      `).join('');
+    }
+
+    function setWindow(win) {
+      currentWin = win;
+      altIdx = 0;
+      ['fajr', 'pre_dhuhr', 'pre_asr', 'pre_maghrib', 'evening'].forEach(k => {
+        const btn = document.getElementById('win-' + k);
+        if (k === win) {
+          btn.className = 'win-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer';
+        } else {
+          btn.className = 'win-btn px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--border)] bg-[var(--background)] cursor-pointer';
+        }
+      });
+      renderView();
+    }
+
+    function swapSuggestion() {
+      altIdx++;
+      renderView();
+    }
+
+    function toggleRescueMode() {
+      isRescue = !isRescue;
+      const btn = document.getElementById('rescueBtn');
+      btn.textContent = isRescue ? '✓ إلغاء وضع الإنقاذ والعودة لليوم' : '⚡ حاسس بتقل / أنقذ يومي';
+      renderView();
+    }
+
+    function toggleTop3(id) {
+      const it = top3Outcomes.find(x => x.id === id);
+      if (it) {
+        it.done = !it.done;
+        renderView();
+      }
+    }
+
+    function completeHeroNow() {
+      const pending = top3Outcomes.find(x => !x.done);
+      if (pending) pending.done = true;
+      isRescue = false;
+      document.getElementById('rescueBtn').textContent = '⚡ حاسس بتقل / أنقذ يومي';
+      swapSuggestion();
+    }
+
+    function toggleMoreDrawer() {
+      showMore = !showMore;
+      document.getElementById('moreList').classList.toggle('hidden', !showMore);
+      document.getElementById('moreBtn').textContent = showMore
+        ? '▴ إخفاء العناصر الإضافية للهدوء البصري'
+        : '▾ باقي عناصر نافذتك الحالية والأعمال الخفيفة (3 عناصر مخفية لراحتك)';
+    }
+
+    function startQuickTimer() {
+      if (countdownInterval) {
+        clearInterval(countdownInterval);
+        countdownInterval = null;
+        countdown = 600;
+        document.getElementById('quickTimerText').textContent = '10:00';
+        return;
+      }
+      countdownInterval = setInterval(() => {
+        if (countdown > 0) {
+          countdown--;
+          const m = String(Math.floor(countdown / 60)).padStart(2, '0');
+          const s = String(countdown % 60).padStart(2, '0');
+          document.getElementById('quickTimerText').textContent = `${m}:${s}`;
+        }
+      }, 1000);
+    }
+
+    function toggleDb() {
+      showDb = !showDb;
+      document.querySelectorAll('.db-badge').forEach(el => el.classList.toggle('hidden', !showDb));
+    }
+
+    renderView();
+  </script>
+</body>
+</html>

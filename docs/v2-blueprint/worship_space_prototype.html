@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نموذج مساحة العبادة الذكية + ربط قاعدة البيانات</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-6 m-0 select-none">
+  <div class="max-w-3xl mx-auto space-y-4">
+
+    <!-- Top Header + Season Switcher + DB X-Ray Toggle -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-lg">🕌</span>
+          <h1 class="text-base sm:text-lg font-bold">مساحة العبادة — التصميم العالمي المقترح</h1>
+        </div>
+        <p id="seasonSubtitle" class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          وضع شهر رجب: التمهيد الهادئ وبناء العادات قبل شعبان ورمضان
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="seasonSelect" onchange="switchSeason(this.value)" class="bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] text-xs rounded-xl px-3 py-1.5 font-medium cursor-pointer">
+          <option value="normal">الأيام العادية</option>
+          <option value="rajab" selected>🌙 موسم رجب وشعبان</option>
+          <option value="ramadan">✨ وضع شهر رمضان</option>
+        </select>
+
+        <button id="dbToggleBtn" onclick="toggleDbBadges()" class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold cursor-pointer transition">
+          🗄️ إظهار ربط الـ DB
+        </button>
+      </div>
+    </div>
+
+    <!-- DB Badge Helper Banner -->
+    <div id="dbBanner" class="hidden bg-[var(--card)] border border-dashed border-[var(--primary)] rounded-xl p-3 text-xs text-[var(--muted-foreground)]">
+      <strong class="text-[var(--foreground)]">وضع مهندس الـ DB مفعّل:</strong> العلامات المنقطة توضح أي جدول وعمود في الـ ERD بيشغّل كل عنصر تحفيزي في الواجهة.
+    </div>
+
+    <!-- Summary Bar: 3 World-Class Rings + Streak with Grace -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <!-- 3 Rings -->
+        <div class="flex items-center gap-4">
+          <div class="relative w-20 h-20 flex items-center justify-center shrink-0">
+            <svg class="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="34" fill="none" stroke="var(--border)" stroke-width="5" />
+              <circle id="ringWird" cx="40" cy="40" r="34" fill="none" stroke="var(--chart-1)" stroke-width="5" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="64" />
+              <circle cx="40" cy="40" r="26" fill="none" stroke="var(--border)" stroke-width="5" />
+              <circle id="ringQuran" cx="40" cy="40" r="26" fill="none" stroke="var(--chart-2)" stroke-width="5" stroke-linecap="round" stroke-dasharray="163.3" stroke-dashoffset="40" />
+              <circle cx="40" cy="40" r="18" fill="none" stroke="var(--border)" stroke-width="5" />
+              <circle id="ringLearn" cx="40" cy="40" r="18" fill="none" stroke="var(--chart-3)" stroke-width="5" stroke-linecap="round" stroke-dasharray="113" stroke-dashoffset="56" />
+            </svg>
+            <span id="overallPct" class="absolute text-xs font-bold font-mono">68%</span>
+          </div>
+
+          <div class="space-y-1 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full inline-block" style="background: var(--chart-1)"></span>
+              <span>الصلاة والأوراد: <strong id="wirdSummaryText">3/5 مكتمل</strong></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full inline-block" style="background: var(--chart-2)"></span>
+              <span>القرآن (حفظ ومراجعة): <strong id="quranSummaryText">تمت المراجعة</strong></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full inline-block" style="background: var(--chart-3)"></span>
+              <span>العلم والخير: <strong id="learnSummaryText">صدقة اليوم ✓</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Streak + Minimum Viable Day (Anti-burnout) -->
+        <div class="flex items-center gap-3 bg-[var(--background)] border border-[var(--border)] rounded-xl px-3.5 py-2.5">
+          <div class="text-xl">🔥</div>
+          <div class="text-xs">
+            <div class="font-bold">14 يوم استمرارية</div>
+            <div class="text-[var(--muted-foreground)]">محمية بنظام "الحد الأدنى لليوم المزدحم" 🛡️</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="db-badge hidden mt-3 pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+        DB: Derived Rings ← PRAYER_DAILY_LOG + WIRD_LOG + QURAN_LOG + LEARNING_LOG | min_target vs target_count يمنع كسر السلسلة
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="flex gap-2 overflow-x-auto whitespace-nowrap pb-1">
+      <button onclick="showTab('today')" id="tab-today" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+        ☀️ يومي المرتب
+      </button>
+      <button onclick="showTab('tasbeeh')" id="tab-tasbeeh" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">
+        📿 السبحة الذكية (ملء الشاشة)
+      </button>
+      <button onclick="showTab('quran')" id="tab-quran" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">
+        📖 الحفظ والمراجعة الذكية
+      </button>
+      <button onclick="showTab('learning')" id="tab-learning" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">
+        🎓 الدورات والكتب والفوائد
+      </button>
+    </div>
+
+    <!-- TAB 1: TODAY'S CALM TIMELINE -->
+    <div id="panel-today" class="space-y-3">
+      <!-- Readwise-style Flashback Reflection -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-1.5">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span>💡 من فوائدك وتدبراتك السابقة (تذكير ذكي)</span>
+          <span>دورة تدبر أسماء الله الحسنى</span>
+        </div>
+        <p class="text-xs sm:text-sm font-medium leading-relaxed">
+          "اسم الله (اللطيف): يوصل إليك الخير من طرق خفية كنت تظنها ابتلاءً — تذكّر هذا كلما ضاق عليك أمر."
+        </p>
+        <div class="db-badge hidden pt-1 text-xs font-mono text-[var(--primary)]">
+          DB: LEARNING_LOG.reflection_note (عشوائي من سجل فوائدك لتثبيت العلم)
+        </div>
+      </div>
+
+      <!-- Time-grouped Wirds -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold">أوراد وأعمال اليوم (حسب الوقت بدون زحمة)</h2>
+          <button onclick="toggleCharityPrivacy()" id="privacyBtn" class="text-xs text-[var(--muted-foreground)] underline cursor-pointer">
+            👁️ المبالغ مخفية
+          </button>
+        </div>
+
+        <div id="wirdList" class="space-y-2"></div>
+
+        <div class="db-badge hidden pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+          DB: WIRD_TARGET (kind, time_slot, target_count, min_target, season_id) ← WIRD_LOG (completed_count, charity_amount)
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: SMART FULL-SCREEN TASBEEH -->
+    <div id="panel-tasbeeh" class="hidden space-y-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-xs text-[var(--muted-foreground)]">قائمة تسبيح اليوم التلقائية (<span id="dhikrIndexLabel">1/3</span>)</span>
+            <h2 id="currentDhikrTitle" class="text-base font-bold mt-0.5">سبحان الله وبحمده</h2>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono">
+              ⏱️ <span id="tasbeehTimer">00:00</span>
+            </span>
+            <button onclick="resetTasbeeh()" class="px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              إعادة
+            </button>
+          </div>
+        </div>
+
+        <!-- Giant Full-Area Tap Zone -->
+        <div onclick="tapTasbeeh()" class="w-full py-12 px-4 rounded-2xl bg-[var(--background)] border-2 border-[var(--primary)] flex flex-col items-center justify-center cursor-pointer active:scale-[0.99] transition space-y-3">
+          <div class="relative w-36 h-36 flex items-center justify-center">
+            <svg class="w-36 h-36 -rotate-90" viewBox="0 0 120 120">
+              <circle cx="60" cy="60" r="52" fill="none" stroke="var(--border)" stroke-width="8" />
+              <circle id="tasbeehRing" cx="60" cy="60" r="52" fill="none" stroke="var(--primary)" stroke-width="8" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7" />
+            </svg>
+            <div class="absolute text-center">
+              <div id="tasbeehCount" class="text-3xl font-black font-mono">0</div>
+              <div class="text-xs text-[var(--muted-foreground)]">من <span id="tasbeehTarget">100</span></div>
+            </div>
+          </div>
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">
+            اضغط في أي مكان داخل المساحة للعدّ • ينتقل تلقائياً للذكر التالي عند الاكتمال
+          </div>
+        </div>
+
+        <div class="flex gap-2 overflow-x-auto text-xs">
+          <button onclick="selectDhikr(0)" class="px-3 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)] cursor-pointer">سبحان الله وبحمده (100)</button>
+          <button onclick="selectDhikr(1)" class="px-3 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)] cursor-pointer">الصلاة على النبي ﷺ (100)</button>
+          <button onclick="selectDhikr(2)" class="px-3 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)] cursor-pointer">أستغفر الله وأتوب إليه (100)</button>
+        </div>
+
+        <div class="db-badge hidden pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+          DB: WORSHIP_SETTINGS (fullscreen_tap, vibrate_every=33) + WIRD_TARGET (kind='tasbeeh', sort_order) + WIRD_LOG (completed_count, duration_seconds)
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: QURAN HIFZ & SPACED REPETITION -->
+    <div id="panel-quran" class="hidden space-y-3">
+      <!-- Spaced Repetition Card -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <span class="text-xs px-2 py-0.5 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)] font-semibold">مرشّح المراجعة الذكي (Spaced Repetition)</span>
+            <h3 class="text-sm font-bold mt-1.5">سورة البقرة — الآيات 1 إلى 29 (الربع الأول)</h3>
+            <p id="reviewStatusMsg" class="text-xs text-[var(--muted-foreground)]">آخر مراجعة منذ 7 أيام • راجعها قبل حفظ اليوم لتثبيتها</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-xs">
+          <button onclick="rateHifz('يحتاج تثبيت', 1)" class="py-2 px-2 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] font-semibold cursor-pointer">
+            🔁 يحتاج تثبيت<br/><span class="text-[var(--muted-foreground)] font-normal">مراجعة غداً</span>
+          </button>
+          <button onclick="rateHifz('جيد', 5)" class="py-2 px-2 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] font-semibold cursor-pointer">
+            👍 جيد<br/><span class="text-[var(--muted-foreground)] font-normal">بعد 5 أيام</span>
+          </button>
+          <button onclick="rateHifz('متقن تماماً', 14)" class="py-2 px-2 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] font-semibold cursor-pointer">
+            🌟 متقن تماماً<br/><span class="text-[var(--muted-foreground)] font-normal">بعد 14 يوماً</span>
+          </button>
+        </div>
+
+        <div class="db-badge hidden pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+          DB: QURAN_HIFZ_TRACKER (surah_number, from_ayah, to_ayah, strength_level, interval_days, next_review_date) + QURAN_LOG (activity_type='revision')
+        </div>
+      </div>
+
+      <!-- Visual Mastery Map of Al-Baqarah -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold">خريطة إتقان سورة البقرة (49 صفحة)</h3>
+          <span class="text-xs font-mono font-bold">14 / 49 صفحة محفوظة</span>
+        </div>
+
+        <div id="baqarahGrid" class="grid grid-cols-10 sm:grid-cols-14 gap-1.5"></div>
+
+        <div class="flex flex-wrap gap-4 text-xs text-[var(--muted-foreground)]">
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded inline-block" style="background: var(--chart-2)"></span> متقن</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded inline-block" style="background: var(--chart-4)"></span> موعد مراجعته</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded border border-[var(--border)] inline-block"></span> قادم في الخطة</span>
+        </div>
+
+        <div id="khatmaBox" class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] flex items-center justify-between text-xs">
+          <span>📖 <strong>ورد التلاوة الموسمي:</strong> مطلوب <strong>10 صفحات اليوم</strong> لإتمام ختمة الموسم في موعدها</span>
+          <span class="font-mono font-bold">صفحة 142</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: COURSES & BOOKS -->
+    <div id="panel-learning" class="hidden space-y-3">
+      <div id="learningList" class="space-y-3"></div>
+      <div class="db-badge hidden p-3 rounded-xl bg-[var(--card)] border border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+        DB: LEARNING_ITEM (item_type='course'|'book', total_units, completed_units, target_pace, last_studied_at) ← LEARNING_LOG (units_done, reflection_note)
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    let showDb = false;
+    let hideCharityAmounts = true;
+    let currentSeason = 'rajab';
+
+    const wirds = [
+      { id: 1, slot: 'الصباح', title: 'أذكار الصباح', meta: '24 ذكر • 5 دقائق', done: true, season: 'all' },
+      { id: 2, slot: 'الصباح', title: 'ورد التسبيح: سبحان الله وبحمده (100) + الصلاة على النبي ﷺ (100)', meta: 'افتح في السبحة الذكية', done: true, season: 'all' },
+      { id: 3, slot: 'النهار', title: 'صدقة اليوم / عمل خير', meta: 'جبر خاطر أو صدقة إلكترونية', amount: '50 ج.م', done: true, season: 'all' },
+      { id: 4, slot: 'النهار', title: 'صيام تطوع (الإثنين والخميس / الأيام البيض)', meta: 'موسم رجب وشعبان', done: false, season: 'rajab' },
+      { id: 5, slot: 'قبل المغرب', title: 'أذكار المساء + دعاء قبل الغروب', meta: '24 ذكر', done: false, season: 'all' },
+      { id: 6, slot: 'الليل', title: 'صلاة التراويح والقيام + الوتر', meta: 'وضع شهر رمضان المبارك', done: false, season: 'ramadan' },
+    ];
+
+    const dhikrPlaylist = [
+      { title: 'سبحان الله وبحمده', target: 100, count: 0 },
+      { title: 'اللهم صلِّ وسلم على نبينا محمد', target: 100, count: 0 },
+      { title: 'أستغفر الله وأتوب إليه', target: 100, count: 0 },
+    ];
+    let currentDhikrIdx = 0;
+    let timerSeconds = 0;
+    let timerHandle = null;
+
+    const learningItems = [
+      { id: 1, type: 'دورة دينية', title: 'تدبر أسماء الله الحسنى', author: '30 مجلس', done: 18, total: 30, unit: 'درس', forecast: 'تختمها قبل رمضان بـ 6 أيام بمعدلك الحالي' },
+      { id: 2, type: 'دورة دينية', title: 'السيرة النبوية وتطبيقاتها', author: '24 محاضرة', done: 9, total: 24, unit: 'محاضرة', forecast: 'آخر درس منذ 4 أيام — لا تنقطع، سجل محاضرة اليوم!' },
+      { id: 3, type: 'كتاب', title: 'الداء والدواء (الجواب الكافي)', author: 'ابن القيم', done: 110, total: 280, unit: 'صفحة', forecast: '10 صفحات يومياً تختمه في 17 يوماً' },
+    ];
+
+    function renderWirds() {
+      const container = document.getElementById('wirdList');
+      const filtered = wirds.filter(w => w.season === 'all' || w.season === currentSeason || (currentSeason === 'ramadan' && w.season === 'rajab'));
+      container.innerHTML = filtered.map(w => `
+        <div onclick="toggleWird(${w.id})" class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] flex items-center justify-between gap-3 cursor-pointer transition">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center text-xs shrink-0" style="border-color: var(--primary); background: ${w.done ? 'var(--primary)' : 'transparent'}; color: var(--primary-foreground)">
+              ${w.done ? '✓' : ''}
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs sm:text-sm font-semibold ${w.done ? 'line-through text-[var(--muted-foreground)]' : ''}">${w.title}</div>
+              <div class="text-xs text-[var(--muted-foreground)]">${w.slot} • ${w.meta}</div>
+            </div>
+          </div>
+          ${w.amount ? `<span class="text-xs px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono shrink-0">${hideCharityAmounts ? '••• مخفي' : w.amount}</span>` : ''}
+        </div>
+      `).join('');
+
+      const doneCount = filtered.filter(w => w.done).length;
+      document.getElementById('wirdSummaryText').textContent = `${doneCount}/${filtered.length} مكتمل`;
+      const pct = filtered.length ? doneCount / filtered.length : 0;
+      document.getElementById('ringWird').setAttribute('stroke-dashoffset', String(213.6 * (1 - pct)));
+      document.getElementById('overallPct').textContent = `${Math.round((pct + 0.75 + 0.5) / 3 * 100)}%`;
+    }
+
+    function toggleWird(id) {
+      const item = wirds.find(w => w.id === id);
+      if (item) {
+        item.done = !item.done;
+        renderWirds();
+      }
+    }
+
+    function toggleCharityPrivacy() {
+      hideCharityAmounts = !hideCharityAmounts;
+      document.getElementById('privacyBtn').textContent = hideCharityAmounts ? '👁️ المبالغ مخفية' : '👁️ المبالغ ظاهرة';
+      renderWirds();
+    }
+
+    function switchSeason(val) {
+      currentSeason = val;
+      const sub = document.getElementById('seasonSubtitle');
+      const khatma = document.getElementById('khatmaBox');
+      if (val === 'normal') {
+        sub.textContent = 'الوضع اليومي الهادئ: الأوراد الأساسية فقط بدون أي زحمة موسمية';
+        khatma.innerHTML = '<span>📖 <strong>ورد التلاوة اليومي:</strong> صفحتان يومياً للحفاظ على الصلة بالمصحف</span><span class="font-mono font-bold">صفحة 142</span>';
+      } else if (val === 'rajab') {
+        sub.textContent = 'وضع رجب وشعبان: التمهيد بصيام النوافل ورفع ورد التلاوة تدريجياً';
+        khatma.innerHTML = '<span>📖 <strong>ختمة التمهيد (رجب/شعبان):</strong> 10 صفحات يومياً</span><span class="font-mono font-bold">صفحة 142</span>';
+      } else {
+        sub.textContent = 'وضع شهر رمضان المبارك: جدول الصيام، التراويح، الصدقة اليومية، وختمة رمضان';
+        khatma.innerHTML = '<span>✨ <strong>ختمة رمضان (ختمتان):</strong> مطلوب 40 صفحة اليوم (8 صفحات بعد كل صلاة)</span><span class="font-mono font-bold">الجزء 8</span>';
+      }
+      renderWirds();
+    }
+
+    function showTab(name) {
+      ['today', 'tasbeeh', 'quran', 'learning'].forEach(t => {
+        document.getElementById('panel-' + t).classList.toggle('hidden', t !== name);
+        const btn = document.getElementById('tab-' + t);
+        if (t === name) {
+          btn.className = 'tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer';
+        } else {
+          btn.className = 'tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer';
+        }
+      });
+    }
+
+    function toggleDbBadges() {
+      showDb = !showDb;
+      document.getElementById('dbBanner').classList.toggle('hidden', !showDb);
+      document.querySelectorAll('.db-badge').forEach(el => el.classList.toggle('hidden', !showDb));
+      document.getElementById('dbToggleBtn').textContent = showDb ? '🗄️ إخفاء ربط الـ DB' : '🗄️ إظهار ربط الـ DB';
+    }
+
+    function startTimerIfNeeded() {
+      if (timerHandle) return;
+      timerHandle = setInterval(() => {
+        timerSeconds++;
+        const m = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+        const s = String(timerSeconds % 60).padStart(2, '0');
+        document.getElementById('tasbeehTimer').textContent = `${m}:${s}`;
+      }, 1000);
+    }
+
+    function updateTasbeehUI() {
+      const d = dhikrPlaylist[currentDhikrIdx];
+      document.getElementById('dhikrIndexLabel').textContent = `${currentDhikrIdx + 1}/${dhikrPlaylist.length}`;
+      document.getElementById('currentDhikrTitle').textContent = d.title;
+      document.getElementById('tasbeehCount').textContent = d.count;
+      document.getElementById('tasbeehTarget').textContent = d.target;
+      const pct = Math.min(1, d.count / d.target);
+      document.getElementById('tasbeehRing').setAttribute('stroke-dashoffset', String(326.7 * (1 - pct)));
+    }
+
+    function tapTasbeeh() {
+      startTimerIfNeeded();
+      const d = dhikrPlaylist[currentDhikrIdx];
+      if (d.count < d.target) {
+        d.count++;
+        if (navigator.vibrate) {
+          if (d.count === d.target) navigator.vibrate([60, 40, 60]);
+          else if (d.count % 33 === 0) navigator.vibrate(30);
+        }
+        updateTasbeehUI();
+        if (d.count === d.target && currentDhikrIdx < dhikrPlaylist.length - 1) {
+          setTimeout(() => {
+            currentDhikrIdx++;
+            updateTasbeehUI();
+          }, 450);
+        }
+      }
+    }
+
+    function selectDhikr(idx) {
+      currentDhikrIdx = idx;
+      updateTasbeehUI();
+    }
+
+    function resetTasbeeh() {
+      dhikrPlaylist[currentDhikrIdx].count = 0;
+      updateTasbeehUI();
+    }
+
+    function rateHifz(label, days) {
+      document.getElementById('reviewStatusMsg').innerHTML = `✅ تم تسجيل المراجعة (<strong>${label}</strong>) • الموعد الذكي القادم: <strong>بعد ${days} ${days === 1 ? 'يوم' : 'أيام'}</strong>`;
+    }
+
+    function renderBaqarahGrid() {
+      const grid = document.getElementById('baqarahGrid');
+      let html = '';
+      for (let i = 1; i <= 49; i++) {
+        let style = 'border: 1px solid var(--border);';
+        if (i <= 11) style = 'background: var(--chart-2); color: #fff;';
+        else if (i <= 14) style = 'background: var(--chart-4); color: #fff;';
+        html += `<div class="h-6 rounded flex items-center justify-center text-xs font-mono" style="${style}">${i}</div>`;
+      }
+      grid.innerHTML = html;
+    }
+
+    function renderLearning() {
+      const container = document.getElementById('learningList');
+      container.innerHTML = learningItems.map(item => {
+        const pct = Math.round((item.done / item.total) * 100);
+        return `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)]">${item.type}</span>
+                <h3 class="text-sm font-bold mt-1">${item.title}</h3>
+                <p class="text-xs text-[var(--muted-foreground)]">${item.forecast}</p>
+              </div>
+              <button onclick="incrementLearning(${item.id})" class="px-3 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold cursor-pointer shrink-0">
+                + أنجزت ${item.unit === 'صفحة' ? '10 صفحات' : 'درساً'}
+              </button>
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs font-mono">
+                <span>${item.done} / ${item.total} ${item.unit}</span>
+                <span>${pct}%</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-[var(--background)] overflow-hidden">
+                <div class="h-full rounded-full transition-all" style="width: ${pct}%; background: var(--primary)"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function incrementLearning(id) {
+      const item = learningItems.find(x => x.id === id);
+      if (!item) return;
+      const step = item.unit === 'صفحة' ? 10 : 1;
+      item.done = Math.min(item.total, item.done + step);
+      item.forecast = '🎉 أحسنت! تم تحديث تقدمك اليوم وتسجيل النشاط';
+      renderLearning();
+    }
+
+    renderWirds();
+    updateTasbeehUI();
+    renderBaqarahGrid();
+    renderLearning();
+  </script>
+</body>
+</html>

@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مساحة الماليات الذكية — المرتب والميزانية والادخار</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-6 m-0 select-none">
+  <div class="max-w-3xl mx-auto space-y-4">
+
+    <!-- Header + Privacy Mode + DB X-Ray -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-lg">💰</span>
+          <h1 class="text-base sm:text-lg font-bold">مساحة الماليات الذكية (YNAB + Copilot Style)</h1>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          الدورة المالية تبدأ يوم قبض المرتب (يوم 27) • باقي 15 يوماً على المرتب القادم
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button onclick="togglePrivacy()" id="privacyBtn" class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold cursor-pointer">
+          👁️ إخفاء الأرقام
+        </button>
+        <button onclick="toggleDb()" id="dbBtn" class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-semibold cursor-pointer">
+          🗄️ ربط الـ DB
+        </button>
+      </div>
+    </div>
+
+    <!-- HERO: SAFE-TO-SPEND (The #1 metric that stops overspending!) -->
+    <div class="bg-[var(--card)] border-2 border-[var(--primary)] rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="space-y-1">
+          <span class="text-xs px-2.5 py-0.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">
+            🟢 المتاح للصرف بأمان (بعد خصم الفواتير وتحويشة الأهداف!)
+          </span>
+          <div class="flex items-baseline gap-3 pt-1">
+            <span id="safeTotalText" class="text-2xl sm:text-3xl font-black font-mono">5,400 ج.م</span>
+            <span class="text-xs text-[var(--muted-foreground)]">
+              يعني مسموحلك يومياً: <strong id="safeDailyText" class="text-[var(--foreground)] font-mono">360 ج.م / يوم</strong>
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">
+            💡 الرقم ده خالص الفواتير والالتزامات وحصة صندوق العربية — اصرف منه وأنت مطمئن 100%.
+          </p>
+        </div>
+
+        <!-- Salary Breakdown Mini-Pills -->
+        <div class="grid grid-cols-3 gap-2 text-xs w-full sm:w-auto">
+          <div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-center">
+            <div class="text-[var(--muted-foreground)]">المرتب والدخل</div>
+            <div id="incomeText" class="font-bold font-mono mt-0.5">22,000</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-center">
+            <div class="text-[var(--muted-foreground)]">محجوز للأهداف</div>
+            <div id="savedText" class="font-bold font-mono mt-0.5">5,500</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-center">
+            <div class="text-[var(--muted-foreground)]">فواتير ومصروف</div>
+            <div id="spentText" class="font-bold font-mono mt-0.5">11,100</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick 3-Second Expense Logger -->
+      <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+          <input id="quickAmount" type="number" placeholder="المبلغ (مثلاً 150)" class="w-28 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-mono" />
+          <select id="quickCat" class="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs">
+            <option value="dining">☕ مطاعم وكافيهات</option>
+            <option value="groceries">🛒 بيت ومطبخ</option>
+            <option value="transport">⛽ مواصلات وبنزين</option>
+          </select>
+          <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] cursor-pointer">
+            <input id="quickImpulse" type="checkbox" class="accent-[var(--primary)]" />
+            <span>⚡ شروة اندفاعية؟</span>
+          </label>
+        </div>
+        <button onclick="addQuickExpense()" class="px-3.5 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold cursor-pointer shrink-0">
+          + سجّل في ثانيتين
+        </button>
+      </div>
+
+      <div class="db-badge hidden pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+        DB: FINANCE_SETTINGS (month_start_day=27, hide_balances) + Derived Safe-to-Spend = Income - RECURRING_COMMITMENT - SAVINGS_VAULT deposits - Expenses
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="flex gap-2 overflow-x-auto whitespace-nowrap pb-1">
+      <button onclick="switchTab('radar')" id="tab-radar" class="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+        📊 أين يذهب المرتب؟ (رادار الصرف)
+      </button>
+      <button onclick="switchTab('vaults')" id="tab-vaults" class="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--card)] border border-[var(--border)] cursor-pointer">
+        🚗 صناديق الادخار والأهداف
+      </button>
+      <button onclick="switchTab('accounts')" id="tab-accounts" class="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--card)] border border-[var(--border)] cursor-pointer">
+        🏦 محافظي والفواتير القادمة
+      </button>
+    </div>
+
+    <!-- TAB 1: PACING RADAR & ENVELOPES -->
+    <div id="panel-radar" class="space-y-3">
+      <!-- Behavioral Insight Card -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="space-y-1 text-xs">
+          <div class="font-bold">🔍 كاشف التسريب المالي هذا الشهر:</div>
+          <div class="text-[var(--muted-foreground)]">
+            مرّ <strong>50% من الشهر</strong>، لكن بند <strong>المطاعم والكافيهات استهلك 80%</strong>! • المصروفات الاندفاعية المسجلة: <strong id="impulseTotalText" class="font-mono text-[var(--foreground)]">650 ج.م</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Budget Envelopes List -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+        <h3 class="text-sm font-bold">أظرف الميزانية الشهرية (مقارنة بسرعة مرور الشهر: 50%)</h3>
+        <div id="envelopesList" class="space-y-3"></div>
+
+        <div class="db-badge hidden pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+          DB: FINANCE_CATEGORY (group_type: needs/wants/savings) + CATEGORY_BUDGET (limit_amount) + FINANCE_TRANSACTION (is_impulse_spend, stock_receipt_id, wird_log_id)
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: SAVINGS VAULTS (LINKED TO GOALS!) -->
+    <div id="panel-vaults" class="hidden space-y-3">
+      <div id="vaultsList" class="space-y-3"></div>
+      <div class="db-badge hidden p-3 rounded-xl bg-[var(--card)] border border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+        DB: SAVINGS_VAULT (goal_plan_id FK → GOAL_PLAN.id, target_amount, monthly_contribution_target) + FINANCE_TRANSACTION (tx_type='vault_deposit', vault_id)
+      </div>
+    </div>
+
+    <!-- TAB 3: WALLETS & UPCOMING BILLS -->
+    <div id="panel-accounts" class="hidden space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" id="accountsGrid"></div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2.5">
+        <h3 class="text-sm font-bold">📅 التزامات وفواتير الشهر (تظهر تلقائياً في صفحة Today يوم استحقاقها)</h3>
+        <div class="space-y-2 text-xs">
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] flex items-center justify-between">
+            <span>🌐 فاتورة الإنترنت المنزلي • يوم 15 في الشهر</span>
+            <span class="font-mono font-bold maskable" data-raw="420 ج.م">420 ج.م</span>
+          </div>
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] flex items-center justify-between">
+            <span>🚗 تحويل تلقائي لصندوق شراء العربية • يوم 28 (بعد المرتب)</span>
+            <span class="font-mono font-bold maskable" data-raw="4,000 ج.م">4,000 ج.م</span>
+          </div>
+        </div>
+
+        <div class="db-badge hidden pt-2 border-t border-dashed border-[var(--border)] text-xs font-mono text-[var(--primary)]">
+          DB: FINANCE_ACCOUNT (is_included_in_spendable) + RECURRING_COMMITMENT (due_day, next_due_date, auto_remind_in_today) → DAY_PLAN_ITEM
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    let hiddenMoney = false;
+    let showDb = false;
+    let safeTotal = 5400;
+    let spentTotal = 11100;
+    let savedTotal = 5500;
+    let impulseTotal = 650;
+
+    const envelopes = [
+      { key: 'groceries', name: '🛒 مشتريات البيت والمطبخ (مربوط بإيصالات الجروب 3 تلقائياً)', spent: 3100, limit: 6000, status: '🟢 ماشي صح مع سرعة الشهر' },
+      { key: 'dining', name: '☕ مطاعم وكافيهات وأكل بره', spent: 1600, limit: 2000, status: '⚠️ تحذير: استهلكت 80% في نص الشهر!' },
+      { key: 'transport', name: '⛽ مواصلات وبنزين', spent: 850, limit: 1800, status: '🟢 في الأمان' },
+      { key: 'charity', name: '🌱 صدقات وأعمال خير (مربوط بسجل العبادة الجروب 5)', spent: 550, limit: 1000, status: '💚 بارك الله في مالك' },
+    ];
+
+    const vaults = [
+      { id: 1, title: '🚗 صندوق مقدم شراء العربية', badge: 'مربوط بهدف الجروب 2 (GOAL_PLAN) تلقائياً', current: 44000, target: 200000, monthly: 4000, eta: 'بمعدلك الحالي + أي توفير إضافي، تكمل المقدم وفق خطتك' },
+      { id: 2, title: '🛡️ صندوق الطوارئ والأمان المالي (3 شهور)', badge: 'لا يدخل في الرصيد المتاح للصرف اليومي', current: 28000, target: 45000, monthly: 1500, eta: 'محفوظ في حساب التوفير بعيداً عن كارت الصرف' },
+    ];
+
+    const accounts = [
+      { name: '🏦 حساب المرتب (البنك)', type: 'متاح للصرف', bal: 6800 },
+      { name: '📱 محفظة إنستاباي / كاش الجيب', type: 'متاح للصرف', bal: 1450 },
+      { name: '🔒 وعاء الادخار / التوفير', type: 'معزول عن الصرف اليومي', bal: 72000 },
+    ];
+
+    function fmt(num) {
+      return hiddenMoney ? '•••••' : num.toLocaleString('en-US') + ' ج.م';
+    }
+
+    function renderAll() {
+      document.getElementById('safeTotalText').textContent = fmt(safeTotal);
+      document.getElementById('safeDailyText').textContent = hiddenMoney ? '•••' : Math.max(0, Math.round(safeTotal / 15)) + ' ج.م / يوم';
+      document.getElementById('incomeText').textContent = hiddenMoney ? '••••' : '22,000';
+      document.getElementById('savedText').textContent = hiddenMoney ? '••••' : savedTotal.toLocaleString('en-US');
+      document.getElementById('spentText').textContent = hiddenMoney ? '••••' : spentTotal.toLocaleString('en-US');
+      document.getElementById('impulseTotalText').textContent = fmt(impulseTotal);
+
+      document.getElementById('envelopesList').innerHTML = envelopes.map(e => {
+        const pct = Math.min(100, Math.round((e.spent / e.limit) * 100));
+        const barColor = pct >= 75 ? 'var(--warning)' : 'var(--chart-2)';
+        return `
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="font-bold">${e.name}</span>
+              <span class="font-mono">${fmt(e.spent)} / ${fmt(e.limit)} (${pct}%)</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-[var(--card)] overflow-hidden relative">
+              <div class="h-full rounded-full transition-all" style="width:${pct}%; background:${barColor}"></div>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)]">${e.status}</div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('vaultsList').innerHTML = vaults.map(v => {
+        const pct = Math.min(100, Math.round((v.current / v.target) * 100));
+        return `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <span class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)]">${v.badge}</span>
+                <h3 class="text-sm font-bold mt-1.5">${v.title}</h3>
+                <p class="text-xs text-[var(--muted-foreground)]">${v.eta}</p>
+              </div>
+              <button onclick="boostVault(${v.id})" class="px-3 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold cursor-pointer shrink-0">
+                + حوّل 500 ج للصندوق
+              </button>
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs font-mono font-bold">
+                <span>${fmt(v.current)} من ${fmt(v.target)}</span>
+                <span>${pct}%</span>
+              </div>
+              <div class="w-full h-2.5 rounded-full bg-[var(--background)] overflow-hidden">
+                <div class="h-full rounded-full transition-all" style="width:${pct}%; background:var(--chart-1)"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('accountsGrid').innerHTML = accounts.map(a => `
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-1">
+          <div class="text-xs text-[var(--muted-foreground)]">${a.type}</div>
+          <div class="text-sm font-bold">${a.name}</div>
+          <div class="text-base font-black font-mono pt-1">${fmt(a.bal)}</div>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.maskable').forEach(el => {
+        el.textContent = hiddenMoney ? '••••' : el.getAttribute('data-raw');
+      });
+    }
+
+    function addQuickExpense() {
+      const val = Number(document.getElementById('quickAmount').value);
+      if (!val || val <= 0) return;
+      const cat = document.getElementById('quickCat').value;
+      const isImp = document.getElementById('quickImpulse').checked;
+      safeTotal = Math.max(0, safeTotal - val);
+      spentTotal += val;
+      if (isImp) impulseTotal += val;
+      const env = envelopes.find(e => e.key === cat);
+      if (env) env.spent += val;
+      document.getElementById('quickAmount').value = '';
+      document.getElementById('quickImpulse').checked = false;
+      renderAll();
+    }
+
+    function boostVault(id) {
+      if (safeTotal < 500) return;
+      const v = vaults.find(x => x.id === id);
+      if (!v) return;
+      v.current += 500;
+      savedTotal += 500;
+      safeTotal -= 500;
+      renderAll();
+    }
+
+    function togglePrivacy() {
+      hiddenMoney = !hiddenMoney;
+      document.getElementById('privacyBtn').textContent = hiddenMoney ? '👁️ إظهار الأرقام' : '👁️ إخفاء الأرقام';
+      renderAll();
+    }
+
+    function switchTab(name) {
+      ['radar', 'vaults', 'accounts'].forEach(t => {
+        document.getElementById('panel-' + t).classList.toggle('hidden', t !== name);
+        const btn = document.getElementById('tab-' + t);
+        btn.className = t === name
+          ? 'px-4 py-2 rounded-xl text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer'
+          : 'px-4 py-2 rounded-xl text-xs font-bold bg-[var(--card)] border border-[var(--border)] cursor-pointer';
+      });
+    }
+
+    function toggleDb() {
+      showDb = !showDb;
+      document.querySelectorAll('.db-badge').forEach(el => el.classList.toggle('hidden', !showDb));
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
