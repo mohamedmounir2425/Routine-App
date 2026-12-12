@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Button, Progress, Segmented, Select, Tag, message } from 'antd';
+import { Button, Progress, Segmented, Select, Spin, Tag, message } from 'antd';
 import {
   Award,
   BookMarked,
@@ -8,8 +8,12 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Compass,
+  Eye,
+  EyeOff,
+  Lightbulb,
   Plus,
   RotateCcw,
+  Shuffle,
   Sparkles,
   ThumbsUp,
 } from 'lucide-react';
@@ -28,6 +32,11 @@ import {
   type QuranJuzInfo,
   type QuranRubInfo,
 } from '../data/quranJuzMeta';
+import {
+  fetchMushafPageAyahs,
+  pickRandomAyahQuestion,
+  type RandomQuizQuestion,
+} from '../data/quranAyahService';
 import { computeSeasonalKhatmaPace } from '../data/worshipCalc';
 import { WorshipBottomSheet } from './WorshipBottomSheet';
 import { RangePickerSheet } from './RangePickerSheet';
@@ -60,10 +69,30 @@ interface QuranHifzTabProps {
 
 interface QuizQuestion {
   tracker: QuranHifzTracker;
+  page: number;
   surahName: string;
   juzNumber: number;
-  opening: string;
+  fallbackOpening: string;
+  realQuestion?: RandomQuizQuestion | null;
+  offlineFallback?: boolean;
   answered?: 'solid' | 'good' | 'needs_review';
+}
+
+function formatReviewCountdown(nextReviewDate: string, todayStr: string): string {
+  const nextMs = Date.parse(`${nextReviewDate}T00:00:00`);
+  const todayMs = Date.parse(`${todayStr}T00:00:00`);
+  if (Number.isNaN(nextMs) || Number.isNaN(todayMs)) return '';
+  const diffDays = Math.round((nextMs - todayMs) / 86_400_000);
+  if (diffDays < 0) {
+    const abs = Math.abs(diffDays);
+    if (abs === 1) return 'متأخرة منذ يوم';
+    if (abs === 2) return 'متأخرة منذ يومين';
+    return `متأخرة منذ ${abs} أيام`;
+  }
+  if (diffDays === 0) return 'موعدها اليوم';
+  if (diffDays === 1) return 'المراجعة غداً';
+  if (diffDays === 2) return 'المراجعة بعد يومين';
+  return `المراجعة بعد ${diffDays} أيام`;
 }
 
 export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
@@ -79,6 +108,7 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
   onUpdateDailyGoal,
 }) => {
   const [mapMode, setMapMode] = useState<'rub' | 'juz' | 'surah'>('rub');
+  const [mapFilter, setMapFilter] = useState<'all' | 'due' | 'mastered' | 'unmemorized'>('all');
   const [activeJuzNum, setActiveJuzNum] = useState<number>(() => {
     const firstTracker = hifzTrackers[0];
     return firstTracker ? getJuzForPage(firstTracker.fromPage).number : 1;
@@ -92,11 +122,16 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
   const [reviewSurahNum, setReviewSurahNum] = useState<number>(2);
   const [reviewRubIdx, setReviewRubIdx] = useState<number>(1);
 
-  // Self-Quiz Sheet
+  // Self-Quiz Sheet (Real Random Uthmani Ayahs)
   const [quizOpen, setQuizOpen] = useState(false);
+  const [quizScopeJuz, setQuizScopeJuz] = useState<QuranJuzInfo | undefined>(undefined);
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
   const [quizIdx, setQuizIdx] = useState(0);
   const [quizDone, setQuizDone] = useState(false);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizShowHint, setQuizShowHint] = useState(false);
+  const [quizRevealNext, setQuizRevealNext] = useState(false);
+  const [quizHideSurah, setQuizHideSurah] = useState(false);
 
   // Custom Add Hifz Sheet
   const [addSheetOpen, setAddSheetOpen] = useState(false);
@@ -260,8 +295,28 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
     message.success(`تم تسجيل ${label} وتحديث جدول المراجعة بنجاح`);
   };
 
-  // Start Self-Quiz from memorized segments (filtered by activeJuz if it has trackers, else all)
-  const handleStartQuiz = (onlyJuz?: QuranJuzInfo) => {
+  const loadRealAyahForQuestion = async (
+    q: QuizQuestion,
+    excludeKey?: string
+  ): Promise<QuizQuestion> => {
+    const ayahs = await fetchMushafPageAyahs(q.page);
+    if (!ayahs) {
+      return { ...q, realQuestion: null, offlineFallback: true };
+    }
+    const picked = pickRandomAyahQuestion(ayahs, excludeKey);
+    if (!picked) {
+      return { ...q, realQuestion: null, offlineFallback: true };
+    }
+    return {
+      ...q,
+      surahName: picked.promptAyah.surahName || q.surahName,
+      realQuestion: picked,
+      offlineFallback: false,
+    };
+  };
+
+  // Start Self-Quiz from real random memorized pages (filtered by onlyJuz if provided)
+  const handleStartQuiz = async (onlyJuz?: QuranJuzInfo) => {
     let pool = hifzTrackers;
     if (onlyJuz) {
       const inJuz = hifzTrackers.filter(
@@ -274,17 +329,82 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
       return;
     }
 
-    const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, 4);
-    const questions: QuizQuestion[] = shuffled.map((tracker) => ({
+    // Build all (tracker, page) pairs so even a single Rub' with 2-3 pages gives varied random ayahs
+    const pagePairs: Array<{ tracker: QuranHifzTracker; page: number }> = [];
+    for (const tracker of pool) {
+      for (let p = tracker.fromPage; p <= tracker.toPage; p++) {
+        pagePairs.push({ tracker, page: p });
+      }
+    }
+
+    const pickedPairs: Array<{ tracker: QuranHifzTracker; page: number }> = [];
+    const shuffled = [...pagePairs].sort(() => Math.random() - 0.5);
+    const targetCount = Math.min(5, Math.max(3, shuffled.length));
+    for (let i = 0; i < targetCount; i++) {
+      pickedPairs.push(shuffled[i % shuffled.length]);
+    }
+
+    const baseQuestions: QuizQuestion[] = pickedPairs.map(({ tracker, page }) => ({
       tracker,
+      page,
       surahName: getSurahByNumber(tracker.surahNumber).name,
-      juzNumber: getJuzForPage(tracker.fromPage).number,
-      opening: getOpeningForTracker(tracker),
+      juzNumber: getJuzForPage(page).number,
+      fallbackOpening: getOpeningForTracker(tracker),
     }));
-    setQuizQuestions(questions);
+
+    setQuizScopeJuz(onlyJuz);
+    setQuizQuestions(baseQuestions);
     setQuizIdx(0);
     setQuizDone(false);
+    setQuizShowHint(false);
+    setQuizRevealNext(false);
     setQuizOpen(true);
+    setQuizLoading(true);
+
+    const hydratedFirst = await loadRealAyahForQuestion(baseQuestions[0]);
+    setQuizQuestions((prev) => prev.map((item, i) => (i === 0 ? hydratedFirst : item)));
+    setQuizLoading(false);
+  };
+
+  const handleDrawAnotherAyah = async () => {
+    const current = quizQuestions[quizIdx];
+    if (!current) return;
+    setQuizLoading(true);
+    setQuizShowHint(false);
+    setQuizRevealNext(false);
+
+    // Pick another random page from the same scope if available
+    let pool = hifzTrackers;
+    if (quizScopeJuz) {
+      const inJuz = hifzTrackers.filter(
+        (t) => t.fromPage >= quizScopeJuz.startPage && t.fromPage <= quizScopeJuz.endPage
+      );
+      if (inJuz.length > 0) pool = inJuz;
+    }
+    const pagePairs: Array<{ tracker: QuranHifzTracker; page: number }> = [];
+    for (const tracker of pool) {
+      for (let p = tracker.fromPage; p <= tracker.toPage; p++) {
+        pagePairs.push({ tracker, page: p });
+      }
+    }
+    const chosen = pagePairs[Math.floor(Math.random() * pagePairs.length)] ?? {
+      tracker: current.tracker,
+      page: current.page,
+    };
+    const prevKey = current.realQuestion
+      ? `${current.realQuestion.promptAyah.surahNumber}:${current.realQuestion.promptAyah.numberInSurah}`
+      : undefined;
+
+    const freshBase: QuizQuestion = {
+      tracker: chosen.tracker,
+      page: chosen.page,
+      surahName: getSurahByNumber(chosen.tracker.surahNumber).name,
+      juzNumber: getJuzForPage(chosen.page).number,
+      fallbackOpening: getOpeningForTracker(chosen.tracker),
+    };
+    const hydrated = await loadRealAyahForQuestion(freshBase, prevKey);
+    setQuizQuestions((prev) => prev.map((item, i) => (i === quizIdx ? hydrated : item)));
+    setQuizLoading(false);
   };
 
   const handleAnswerQuiz = async (rating: QuranQualityRating) => {
@@ -296,9 +416,22 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
       i === quizIdx ? { ...q, answered: rating } : q
     );
     setQuizQuestions(nextQuestions);
+    setQuizShowHint(false);
+    setQuizRevealNext(false);
 
     if (quizIdx < nextQuestions.length - 1) {
-      setQuizIdx((i) => i + 1);
+      const nextIndex = quizIdx + 1;
+      setQuizIdx(nextIndex);
+      const nextItem = nextQuestions[nextIndex];
+      if (!nextItem.realQuestion && !nextItem.offlineFallback) {
+        setQuizLoading(true);
+        const prevKey = current.realQuestion
+          ? `${current.realQuestion.promptAyah.surahNumber}:${current.realQuestion.promptAyah.numberInSurah}`
+          : undefined;
+        const hydrated = await loadRealAyahForQuestion(nextItem, prevKey);
+        setQuizQuestions((prev) => prev.map((item, i) => (i === nextIndex ? hydrated : item)));
+        setQuizLoading(false);
+      }
     } else {
       setQuizDone(true);
     }
@@ -336,6 +469,17 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
     const hasDue = pages.some((p) => duePages.has(p));
     const isComplete = savedCount === pages.length;
 
+    // Find earliest nextReviewDate among trackers overlapping this Rub'
+    const overlappingTrackers = hifzTrackers.filter(
+      (t) => t.fromPage <= rub.toPage && t.toPage >= rub.fromPage
+    );
+    const earliestReviewDate = overlappingTrackers
+      .map((t) => t.nextReviewDate)
+      .sort()[0];
+    const reviewCountdown = earliestReviewDate
+      ? formatReviewCountdown(earliestReviewDate, todayStr)
+      : '';
+
     return (
       <div
         key={`${activeJuz.number}-${rub.index}`}
@@ -359,12 +503,12 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
           </div>
           <Tag
             color={isComplete && !hasDue ? 'success' : hasDue ? 'gold' : savedCount > 0 ? 'orange' : 'default'}
-            className="m-0 text-[10px] font-bold font-mono"
+            className="m-0 text-[10px] font-bold"
           >
-            {isComplete && !hasDue
-              ? 'متقن'
-              : hasDue
-                ? 'يحتاج مراجعة'
+            {hasDue
+              ? `يحتاج مراجعة · ${reviewCountdown || 'اليوم'}`
+              : isComplete
+                ? `متقن · ${reviewCountdown || 'قريباً'}`
                 : savedCount > 0
                   ? `قيد الحفظ (${savedCount}/${pages.length})`
                   : `ص ${rub.fromPage}–${rub.toPage}`}
@@ -463,10 +607,12 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-black flex items-center gap-1.5" style={{ color: 'var(--w-gold-ink)' }}>
                 <Sparkles size={14} />
-                <span>2. مراجعة القريب المستحقة الآن (السبقي)</span>
+                <span>
+                  2. مراجعة اليوم ({dueTrackers.length > 0 ? `${dueTrackers.length} مستحقة الآن` : 'لا توجد متأخرات'})
+                </span>
               </span>
-              <span className="text-[11px] font-mono" style={{ color: 'var(--w-text-muted)' }}>
-                ص {featuredReview.fromPage}–{featuredReview.toPage}
+              <span className="text-[11px] font-bold" style={{ color: 'var(--w-gold-ink)' }}>
+                {formatReviewCountdown(featuredReview.nextReviewDate, todayStr)} · ص {featuredReview.fromPage}–{featuredReview.toPage}
               </span>
             </div>
 
@@ -568,7 +714,96 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
           size="small"
         />
 
-        {mapMode === 'rub' && (
+        {/* Clear Filter Bar for Map & Due Reviews */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'all' as const, label: 'الكل' },
+            { id: 'due' as const, label: `يحتاج مراجعة (${dueTrackers.length})` },
+            { id: 'mastered' as const, label: 'متقن' },
+            { id: 'unmemorized' as const, label: 'لم يُحفظ بعد' },
+          ].map((f) => {
+            const active = mapFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setMapFilter(f.id)}
+                className="px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-all active:scale-95"
+                style={{
+                  background: active
+                    ? f.id === 'due'
+                      ? 'var(--w-gold)'
+                      : 'var(--w-emerald)'
+                    : 'var(--w-surface-inset)',
+                  color: active ? '#ffffff' : 'var(--w-text-secondary)',
+                  border: `1px solid ${active ? 'transparent' : 'var(--w-border)'}`,
+                }}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* When "يحتاج مراجعة" filter is active, show ALL due items across the whole Mushaf with 1-tap review */}
+        {mapFilter === 'due' ? (
+          dueTrackers.length === 0 ? (
+            <div className="worship-inset rounded-2xl p-6 text-center space-y-1.5">
+              <CheckCircle2 size={28} className="mx-auto" style={{ color: 'var(--w-emerald)' }} />
+              <div className="text-sm font-black" style={{ color: 'var(--w-text)' }}>
+                ما شاء الله! لا توجد مراجعات متأخرة اليوم
+              </div>
+              <p className="text-xs m-0" style={{ color: 'var(--w-text-muted)' }}>
+                كل محفوظك متقن حالياً، وسيظهر هنا تلقائياً عند حلول موعد مراجعته القادم.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {dueTrackers.map((t) => {
+                const surahName = getSurahByNumber(t.surahNumber).name;
+                const juz = getJuzForPage(t.fromPage);
+                return (
+                  <div
+                    key={t.id}
+                    className="worship-inset rounded-2xl p-3.5 space-y-2.5"
+                    style={{ borderColor: 'var(--w-gold-border)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-black" style={{ color: 'var(--w-text)' }}>
+                          سورة {surahName}
+                        </span>
+                        <Tag color="green" className="m-0 text-[10px] font-bold">
+                          الجزء {juz.number}
+                        </Tag>
+                        <span className="text-[11px] font-mono" style={{ color: 'var(--w-text-muted)' }}>
+                          ص {t.fromPage}–{t.toPage}
+                        </span>
+                      </div>
+                      <Tag color="gold" className="m-0 text-[10px] font-bold">
+                        {formatReviewCountdown(t.nextReviewDate, todayStr)}
+                      </Tag>
+                    </div>
+                    <div className="dhikr-text text-sm text-right opacity-90" style={{ color: 'var(--w-text-secondary)' }}>
+                      ﴿{getOpeningForTracker(t)}﴾
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <Button size="small" onClick={() => void handleRate(t, 'needs_review')}>
+                        تثبيت (غداً)
+                      </Button>
+                      <Button size="small" onClick={() => void handleRate(t, 'good')}>
+                        جيد (5 أيام)
+                      </Button>
+                      <Button size="small" type="primary" onClick={() => void handleRate(t, 'solid')}>
+                        متقن (14 يوم)
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : mapMode === 'rub' && (
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <Select
@@ -582,18 +817,51 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
                   label: `الجزء ${j.number}: ${j.name} — سورة ${getSurahByNumber(j.startSurah).name}`,
                 }))}
               />
-              <Button icon={<ClipboardCheck size={14} />} onClick={() => handleStartQuiz(activeJuz)}>
+              <Button icon={<ClipboardCheck size={14} />} onClick={() => void handleStartQuiz(activeJuz)}>
                 اختبار الجزء
               </Button>
             </div>
 
-            <div className="space-y-2.5">{activeRubs.map(renderRubCard)}</div>
+            {(() => {
+              const filteredRubs = activeRubs.filter((rub) => {
+                if (mapFilter === 'all') return true;
+                const pages: number[] = [];
+                for (let p = rub.fromPage; p <= rub.toPage; p++) pages.push(p);
+                const savedCount = pages.filter((p) => memorizedPagesSet.has(p)).length;
+                const hasDue = pages.some((p) => duePages.has(p));
+                const isComplete = savedCount === pages.length;
+                if (mapFilter === 'mastered') return isComplete && !hasDue;
+                if (mapFilter === 'unmemorized') return savedCount === 0;
+                return true;
+              });
+              if (filteredRubs.length === 0) {
+                return (
+                  <div className="worship-inset rounded-2xl p-5 text-center text-xs" style={{ color: 'var(--w-text-muted)' }}>
+                    لا توجد أرباع مطابقة لهذا الفلتر في الجزء {activeJuz.number}.
+                  </div>
+                );
+              }
+              return <div className="space-y-2.5">{filteredRubs.map(renderRubCard)}</div>;
+            })()}
           </div>
         )}
 
-        {mapMode === 'juz' && (
+        {mapFilter !== 'due' && mapMode === 'juz' && (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {QURAN_JUZ_LIST.map((juz) => {
+            {QURAN_JUZ_LIST.filter((juz) => {
+              if (mapFilter === 'all') return true;
+              const total = juz.endPage - juz.startPage + 1;
+              let mastered = 0;
+              let due = 0;
+              for (let p = juz.startPage; p <= juz.endPage; p++) {
+                if (duePages.has(p)) due++;
+                else if (masteredPages.has(p)) mastered++;
+              }
+              const pct = Math.round(((mastered + due) / total) * 100);
+              if (mapFilter === 'mastered') return pct >= 90 && due === 0;
+              if (mapFilter === 'unmemorized') return pct === 0;
+              return true;
+            }).map((juz) => {
               const startSurahName = getSurahByNumber(juz.startSurah).name;
               const total = juz.endPage - juz.startPage + 1;
               let mastered = 0;
@@ -655,7 +923,7 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
           </div>
         )}
 
-        {mapMode === 'surah' && (
+        {mapFilter !== 'due' && mapMode === 'surah' && (
           <div className="space-y-3">
             <Select
               showSearch
@@ -801,14 +1069,14 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
         </div>
       </WorshipBottomSheet>
 
-      {/* Self-Quiz Bottom Sheet */}
+      {/* Self-Quiz Bottom Sheet — Real Random Uthmani Ayahs */}
       <WorshipBottomSheet
         open={quizOpen}
         onClose={() => setQuizOpen(false)}
         title={
           <span className="flex items-center gap-2">
             <ClipboardCheck size={16} style={{ color: 'var(--w-emerald)' }} />
-            <span>الاختبار الذاتي السريع</span>
+            <span>اختبر حفظك (آيات عشوائية)</span>
           </span>
         }
       >
@@ -830,45 +1098,153 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
                 {quizQuestions.length}
               </div>
               <p className="text-xs m-0" style={{ color: 'var(--w-text-muted)' }}>
-                تمت جدولة أي موضع ترددت فيه تلقائياً لمراجعة الغد.
+                أي آية ترددت فيها تمت جدولتها تلقائياً لمراجعة الغد.
               </p>
             </div>
-            <Button type="primary" block size="large" onClick={() => setQuizOpen(false)}>
-              إغلاق
-            </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button size="large" icon={<Shuffle size={14} />} onClick={() => void handleStartQuiz(quizScopeJuz)}>
+                اختبار جديد
+              </Button>
+              <Button type="primary" size="large" onClick={() => setQuizOpen(false)}>
+                إغلاق
+              </Button>
+            </div>
           </div>
         ) : quizQuestions[quizIdx] ? (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs" style={{ color: 'var(--w-text-muted)' }}>
-              <span>
+          <div className="space-y-3.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs" style={{ color: 'var(--w-text-muted)' }}>
+              <span className="font-bold">
                 سؤال {quizIdx + 1} من {quizQuestions.length}
               </span>
-              <Tag color="green" className="m-0 font-bold">
-                الجزء {quizQuestions[quizIdx].juzNumber} · سورة {quizQuestions[quizIdx].surahName}
-              </Tag>
+              <div className="flex items-center gap-1.5">
+                {!quizHideSurah && (
+                  <Tag color="green" className="m-0 font-bold">
+                    الجزء {quizQuestions[quizIdx].juzNumber} · سورة {quizQuestions[quizIdx].surahName}
+                  </Tag>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setQuizHideSurah((v) => !v)}
+                  className="px-2 py-0.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  style={{
+                    background: 'var(--w-surface-inset)',
+                    border: '1px solid var(--w-border)',
+                    color: 'var(--w-text-secondary)',
+                  }}
+                >
+                  {quizHideSurah ? <Eye size={12} /> : <EyeOff size={12} />}
+                  <span>{quizHideSurah ? 'إظهار السورة' : 'إخفاء السورة'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="worship-inset rounded-2xl p-4 space-y-2 text-center">
-              <div className="text-xs font-bold" style={{ color: 'var(--w-text-muted)' }}>
-                سمّع غيباً بدءاً من هذا الموضع:
+            {quizLoading ? (
+              <div className="worship-inset rounded-2xl p-8 flex flex-col items-center justify-center gap-2">
+                <Spin />
+                <span className="text-xs" style={{ color: 'var(--w-text-muted)' }}>
+                  جاري اختيار آية عشوائية من محفوظك...
+                </span>
               </div>
-              <div className="dhikr-text text-xl font-black" style={{ color: 'var(--w-text)' }}>
-                ﴿{quizQuestions[quizIdx].opening}﴾
+            ) : quizQuestions[quizIdx].realQuestion ? (
+              <div className="worship-inset rounded-2xl p-4 space-y-3 text-center">
+                <div className="text-[11px] font-bold" style={{ color: 'var(--w-text-muted)' }}>
+                  أكمل التلاوة غيباً بعد قوله تعالى:
+                </div>
+                <div className="dhikr-text text-xl sm:text-2xl font-black leading-loose" style={{ color: 'var(--w-text)' }}>
+                  ﴿{quizQuestions[quizIdx].realQuestion!.promptAyah.text}﴾
+                </div>
+                <div className="text-[11px] font-mono" style={{ color: 'var(--w-text-muted)' }}>
+                  الآية {quizQuestions[quizIdx].realQuestion!.promptAyah.numberInSurah} · صفحة {quizQuestions[quizIdx].page}
+                </div>
+
+                {/* Hint Box */}
+                {quizShowHint && !quizRevealNext && (
+                  <div
+                    className="rounded-xl p-2.5 text-sm dhikr-text"
+                    style={{ background: 'var(--w-gold-soft)', border: '1px solid var(--w-gold-border)', color: 'var(--w-gold-ink)' }}
+                  >
+                    تلميح: {quizQuestions[quizIdx].realQuestion!.hintWords}
+                  </div>
+                )}
+
+                {/* Revealed Next Ayahs for Self-Check */}
+                {quizRevealNext && (
+                  <div
+                    className="rounded-xl p-3 space-y-2 text-right"
+                    style={{ background: 'var(--w-emerald-soft)', border: '1px solid var(--w-emerald-border)' }}
+                  >
+                    <div className="text-[11px] font-black" style={{ color: 'var(--w-emerald-ink)' }}>
+                      الآيات التالية للتصحيح:
+                    </div>
+                    {quizQuestions[quizIdx].realQuestion!.nextAyahs.length > 0 ? (
+                      quizQuestions[quizIdx].realQuestion!.nextAyahs.map((a) => (
+                        <div key={`${a.surahNumber}-${a.numberInSurah}`} className="dhikr-text text-base leading-relaxed" style={{ color: 'var(--w-text)' }}>
+                          {a.text}{' '}
+                          <span className="text-xs font-mono" style={{ color: 'var(--w-emerald-ink)' }}>
+                            ({a.numberInSurah})
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-xs" style={{ color: 'var(--w-text-secondary)' }}>
+                        هذه آخر آية في صفحة {quizQuestions[quizIdx].page}.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Helper Controls: Hint · Reveal · Draw Another Ayah */}
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                  {!quizRevealNext && (
+                    <Button
+                      size="small"
+                      icon={<Lightbulb size={13} />}
+                      onClick={() => setQuizShowHint(true)}
+                      disabled={quizShowHint}
+                    >
+                      تلميح
+                    </Button>
+                  )}
+                  <Button
+                    size="small"
+                    type={quizRevealNext ? 'default' : 'primary'}
+                    ghost={!quizRevealNext}
+                    icon={quizRevealNext ? <EyeOff size={13} /> : <Eye size={13} />}
+                    onClick={() => setQuizRevealNext((v) => !v)}
+                  >
+                    {quizRevealNext ? 'إخفاء الإجابة' : 'اكشف الآيات التالية'}
+                  </Button>
+                  <Button size="small" icon={<Shuffle size={13} />} onClick={() => void handleDrawAnotherAyah()}>
+                    آية أخرى
+                  </Button>
+                </div>
               </div>
-              <div className="text-[11px] font-mono" style={{ color: 'var(--w-text-muted)' }}>
-                صفحات {quizQuestions[quizIdx].tracker.fromPage}–{quizQuestions[quizIdx].tracker.toPage}
+            ) : (
+              <div className="worship-inset rounded-2xl p-4 space-y-2 text-center">
+                <div className="text-xs font-bold" style={{ color: 'var(--w-text-muted)' }}>
+                  سمّع غيباً بدءاً من هذا الموضع:
+                </div>
+                <div className="dhikr-text text-xl font-black" style={{ color: 'var(--w-text)' }}>
+                  ﴿{quizQuestions[quizIdx].fallbackOpening}﴾
+                </div>
+                <div className="text-[11px]" style={{ color: 'var(--w-text-muted)' }}>
+                  وضع عدم الاتصال — اتصل بالإنترنت لسحب آيات عشوائية من نص الصفحة {quizQuestions[quizIdx].page}
+                </div>
+                <Button size="small" icon={<Shuffle size={13} />} onClick={() => void handleDrawAnotherAyah()}>
+                  موضع آخر
+                </Button>
               </div>
-            </div>
+            )}
 
             <div className="grid grid-cols-3 gap-2">
               <Button size="large" onClick={() => void handleAnswerQuiz('needs_review')}>
-                نسيت / خطأ
+                نسيت (غداً)
               </Button>
               <Button size="large" onClick={() => void handleAnswerQuiz('good')}>
-                تردّدت قليلاً
+                تلجلجت (5 أيام)
               </Button>
               <Button size="large" type="primary" onClick={() => void handleAnswerQuiz('solid')}>
-                بلا خطأ
+                بإتقان (14 يوم)
               </Button>
             </div>
           </div>
