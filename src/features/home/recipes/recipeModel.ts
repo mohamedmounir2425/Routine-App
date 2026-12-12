@@ -6,7 +6,14 @@ export const MEAL_TYPES = [
   { id: 'sandwich', label: 'السندويشات', icon: '🥪' },
 ] as const;
 export type MealType = typeof MEAL_TYPES[number]['id'];
-export interface RecipeIngredient { name: string; quantity: string }
+export interface RecipeIngredient {
+  name: string;
+  quantity: string;
+  /** Optional link to HouseholdItem.id for exact inventory matching */
+  householdItemId?: string | null;
+  /** Whether this ingredient is essential for cooking the recipe (default true) */
+  isEssential?: boolean;
+}
 export interface Recipe {
   id: string;
   title: string;
@@ -46,7 +53,23 @@ export function cleanRecipeDraft(draft: RecipeDraft): RecipeDraft {
   if (draft.ingredients.some(item => !item.name.trim() && item.quantity.trim())) throw new Error('اكتب اسم المكون بجانب كميته.');
   if (draft.ingredients.some(item => item.name.length > 160 || item.quantity.length > 120) || draft.steps.some(step => step.length > 4000) || draft.notes.length > 8000) throw new Error('التفاصيل أطول من الحد المسموح.');
   for (const [value, max] of [[draft.durationMinutes, 1440], [draft.servings, 100]] as const) if (value !== null && (!Number.isInteger(value) || value < 1 || value > max)) throw new Error('راجع المدة وعدد الأفراد؛ استخدم أرقامًا صحيحة موجبة.');
-  return { ...draft, title, mealTypes: [...new Set(draft.mealTypes)], ingredients: draft.ingredients.filter(item => item.name.trim()).map(item => ({ name: item.name.trim(), quantity: item.quantity.trim() })), steps: draft.steps.map(step => step.trim()).filter(Boolean), notes: draft.notes.trim(), imageUrl: safeMediaUrl(draft.imageUrl), videoUrl: safeMediaUrl(draft.videoUrl, true) };
+  return {
+    ...draft,
+    title,
+    mealTypes: [...new Set(draft.mealTypes)],
+    ingredients: draft.ingredients
+      .filter(item => item.name.trim())
+      .map(item => ({
+        name: item.name.trim(),
+        quantity: item.quantity.trim(),
+        ...(item.householdItemId ? { householdItemId: item.householdItemId.trim() } : {}),
+        ...(item.isEssential === false ? { isEssential: false } : {}),
+      })),
+    steps: draft.steps.map(step => step.trim()).filter(Boolean),
+    notes: draft.notes.trim(),
+    imageUrl: safeMediaUrl(draft.imageUrl),
+    videoUrl: safeMediaUrl(draft.videoUrl, true),
+  };
 }
 export function validateRecipeRecord(value: unknown): asserts value is Recipe {
   if (!value || typeof value !== 'object') throw new Error('بيانات الأكلة غير صحيحة.');
@@ -65,4 +88,115 @@ export function filterRecipes(recipes: Recipe[], filter: RecipeFilters): Recipe[
     && (!query || normalizeFoodText([recipe.title, recipe.notes, ...recipe.ingredients.map(item => item.name)].join(' ')).includes(query))
     && wanted.every(term => recipe.ingredients.some(item => normalizeFoodText(item.name).includes(term))))
     .sort((a, b) => filter.sort === 'title' ? a.title.localeCompare(b.title, 'ar') : filter.sort === 'duration' ? (a.durationMinutes ?? Infinity) - (b.durationMinutes ?? Infinity) || a.title.localeCompare(b.title, 'ar') : b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title, 'ar'));
+}
+
+export interface RecipeMatchIngredientStatus {
+  ingredient: RecipeIngredient;
+  available: boolean;
+  isEssential: boolean;
+  matchedBy: 'catalog_id' | 'name' | 'none';
+}
+
+export interface RecipeMatchResult {
+  totalCount: number;
+  matchedCount: number;
+  matchPercent: number;
+  essentialTotal: number;
+  essentialMatched: number;
+  essentialPercent: number;
+  ingredients: RecipeMatchIngredientStatus[];
+  missingIngredients: RecipeIngredient[];
+  missingEssential: RecipeIngredient[];
+  /** True when >= 70% of ingredients are available in the pantry */
+  isReady70Plus: boolean;
+  isFullMatch: boolean;
+}
+
+export interface MatchableBatch {
+  householdItemId?: string | null;
+  name: string;
+  quantity: number | null;
+  state: 'available' | 'low' | 'out' | 'unknown';
+  expiresOn: string | null;
+}
+
+export interface MatchableCatalogItem {
+  id: string;
+  name: string;
+  normalizedName: string;
+}
+
+/**
+ * Evaluates recipe readiness against actual inventory batches & household catalog.
+ * Prefers explicit `ingredient.householdItemId` link, falling back to normalized name match.
+ */
+export function evaluateRecipeMatch(
+  recipe: Recipe,
+  batches: MatchableBatch[],
+  catalog: MatchableCatalogItem[] = [],
+  today?: string
+): RecipeMatchResult {
+  const availableItemIds = new Set<string>();
+  const availableNames = new Set<string>();
+
+  const catalogById = new Map(catalog.map(c => [c.id, c]));
+
+  for (const batch of batches) {
+    const isOut = batch.quantity === 0 || batch.state === 'out';
+    const isExpired = Boolean(today && batch.expiresOn && batch.expiresOn < today);
+    if (isOut || isExpired) continue;
+
+    if (batch.householdItemId) {
+      availableItemIds.add(batch.householdItemId);
+      const cat = catalogById.get(batch.householdItemId);
+      if (cat?.normalizedName) availableNames.add(cat.normalizedName);
+    }
+    const norm = normalizeFoodText(batch.name);
+    if (norm) availableNames.add(norm);
+  }
+
+  const availableNameList = [...availableNames];
+
+  const statuses: RecipeMatchIngredientStatus[] = recipe.ingredients.map(ingredient => {
+    const isEssential = ingredient.isEssential !== false;
+    if (ingredient.householdItemId && availableItemIds.has(ingredient.householdItemId)) {
+      return { ingredient, available: true, isEssential, matchedBy: 'catalog_id' };
+    }
+    const normIng = normalizeFoodText(ingredient.name);
+    if (
+      normIng &&
+      availableNameList.some(
+        pantryName => pantryName === normIng || pantryName.includes(normIng) || normIng.includes(pantryName)
+      )
+    ) {
+      return { ingredient, available: true, isEssential, matchedBy: 'name' };
+    }
+    return { ingredient, available: false, isEssential, matchedBy: 'none' };
+  });
+
+  const totalCount = statuses.length;
+  const matchedCount = statuses.filter(s => s.available).length;
+  const matchPercent = totalCount > 0 ? Math.round((matchedCount / totalCount) * 100) : 0;
+
+  const essentialList = statuses.filter(s => s.isEssential);
+  const essentialTotal = essentialList.length;
+  const essentialMatched = essentialList.filter(s => s.available).length;
+  const essentialPercent = essentialTotal > 0 ? Math.round((essentialMatched / essentialTotal) * 100) : matchPercent;
+
+  const missingIngredients = statuses.filter(s => !s.available).map(s => s.ingredient);
+  const missingEssential = essentialList.filter(s => !s.available).map(s => s.ingredient);
+
+  return {
+    totalCount,
+    matchedCount,
+    matchPercent,
+    essentialTotal,
+    essentialMatched,
+    essentialPercent,
+    ingredients: statuses,
+    missingIngredients,
+    missingEssential,
+    isReady70Plus: totalCount > 0 && matchPercent >= 70,
+    isFullMatch: totalCount > 0 && missingIngredients.length === 0,
+  };
 }

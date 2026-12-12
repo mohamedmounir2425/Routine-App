@@ -81,6 +81,7 @@ export interface LifeTask {
   householdId?: string;
   visibility?: 'private' | 'household';
   assignedUserId?: string;
+  completedByUserId?: string;
 }
 
 export type DayPlanSourceType = 'task' | 'project_step' | 'routine_occurrence';

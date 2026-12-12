@@ -71,7 +71,7 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
   const versions = new Map(snapshot.versions.map(item => [entityKey(item.entity_table, item.entity_id), { ...item, revision: Number(item.revision) }]));
   for (const entity of SYNC_ENTITIES) if (!entity.optional && !Array.isArray(snapshot.tables[entity.cloud])) throw new Error('استجابة ناقصة من ' + entity.cloud);
   // Parents before milestones/tasks. Deletion cascades are acknowledged safely by the server.
-  const order = ['profiles','custom_routines','weekly_schedule','workout_logs','azkar_logs','projects','plans','plan_milestones','life_tasks','workout_schedules','day_plans','recipes','inventory_items','shopping_items','stock_receipts','health_records'];
+  const order = ['profiles','custom_routines','weekly_schedule','workout_logs','azkar_logs','projects','plans','plan_milestones','life_tasks','workout_schedules','day_plans','recipes','household_items','inventory_items','shopping_items','stock_receipts','share_grants','health_records'];
   for (const name of order) {
     const entity = SYNC_ENTITIES.find(item => item.cloud === name)!;
     if (entity.optional && !Array.isArray(snapshot.tables[name])) {

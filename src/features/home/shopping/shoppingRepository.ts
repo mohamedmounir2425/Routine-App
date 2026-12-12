@@ -10,7 +10,9 @@ import {
   type InventoryEntry,
   type InventoryItem,
 } from '../inventory/inventoryModel';
-import type { Recipe } from '../recipes/recipeModel';
+import { ensureHouseholdItemTx } from '../inventory/householdItemRepository';
+import { summarizeHouseholdCatalog } from '../inventory/householdItemModel';
+import type { Recipe, RecipeIngredient } from '../recipes/recipeModel';
 import {
   cleanShoppingDraft,
   deriveShoppingState,
@@ -186,6 +188,7 @@ export async function toggleShoppingItemBought(
     isBought: nextIsBought,
     quantityPurchased: nextQuantityPurchased,
     boughtAt: nextIsBought ? existing.boughtAt ?? now : null,
+    boughtByUserId: nextIsBought ? existing.boughtByUserId ?? (owner || null) : null,
     updatedAt: now,
   };
 
@@ -270,18 +273,77 @@ export async function addShortagesFromInventoryToShopping(
   database: RoutineDatabase = db,
   owner = ownerId()
 ): Promise<{ added: number; skipped: number }> {
-  const activeShopping = (await database.shoppingItems.toArray()).filter(
+  const [allShopping, catalog] = await Promise.all([
+    database.shoppingItems.toArray(),
+    database.householdItems.toArray(),
+  ]);
+  const activeShopping = allShopping.filter(
     item => !item.archivedAt && deriveShoppingState(item) !== 'stocked'
   );
   const existingSourceIds = new Set(
     activeShopping.map(item => item.sourceInventoryItemId).filter((id): id is string => Boolean(id))
+  );
+  const existingCatalogIds = new Set(
+    activeShopping.map(item => item.householdItemId).filter((id): id is string => Boolean(id))
   );
   const existingNames = new Set(activeShopping.map(item => normalizeShoppingKey(item.title)));
 
   let added = 0;
   let skipped = 0;
 
+  // 1. Par Level & catalog-level shortages first (aggregates all batches per HouseholdItem)
+  const overview = summarizeHouseholdCatalog(catalog, items, today);
+  const handledBatchIds = new Set<string>();
+
+  for (const summary of overview.summaries) {
+    summary.batches.forEach(b => handledBatchIds.add(b.id));
+    if (!summary.isOut && !summary.isLow && !summary.isBelowPar) continue;
+
+    const normalizedName = normalizeShoppingKey(summary.item.name);
+    if (existingCatalogIds.has(summary.item.id) || existingNames.has(normalizedName)) {
+      skipped++;
+      continue;
+    }
+
+    const firstBatch = summary.batches[0];
+    const quantityNeeded = summary.deficit > 0 ? summary.deficit : null;
+    const costNote =
+      summary.estimatedRestockCost !== null
+        ? ` • تقديري ${summary.estimatedRestockCost} ج.م`
+        : '';
+
+    await saveShoppingItem(
+      {
+        ...emptyShoppingDraft(),
+        title: summary.item.name,
+        category: summary.item.category || firstBatch?.category || 'pantry',
+        storeContext: 'supermarket',
+        quantityNeeded,
+        unit: summary.unit,
+        quantityText:
+          quantityNeeded === null && firstBatch?.packageSize && firstBatch?.packageUnit
+            ? `عبوة ${firstBatch.packageSize} ${firstBatch.packageUnit}`
+            : '',
+        priority: summary.isOut ? 'high' : 'medium',
+        sourceType: 'inventory_low',
+        sourceInventoryItemId: firstBatch?.id ?? null,
+        householdItemId: summary.item.id,
+        notes: `${summary.isBelowPar ? `للوصول لحد الكفاية (${summary.item.targetQuantity})` : `نقص في ${firstBatch?.location ?? 'الخزين'}`}${costNote}`,
+      },
+      undefined,
+      database,
+      owner
+    );
+
+    existingCatalogIds.add(summary.item.id);
+    if (firstBatch) existingSourceIds.add(firstBatch.id);
+    existingNames.add(normalizedName);
+    added++;
+  }
+
+  // 2. Fallback for any unlinked legacy batches
   for (const inv of items) {
+    if (handledBatchIds.has(inv.id)) continue;
     const flags = inventoryFlags(inv, today);
     if (!flags.out && !flags.low) continue;
 
@@ -313,6 +375,7 @@ export async function addShortagesFromInventoryToShopping(
         priority: flags.out ? 'high' : 'medium',
         sourceType: 'inventory_low',
         sourceInventoryItemId: inv.id,
+        householdItemId: inv.householdItemId ?? null,
         notes: `نقص في ${inv.location}`,
       },
       undefined,
@@ -331,7 +394,8 @@ export async function addShortagesFromInventoryToShopping(
 export async function addRecipeIngredientsToShopping(
   recipe: Recipe,
   database: RoutineDatabase = db,
-  owner = ownerId()
+  owner = ownerId(),
+  onlyIngredients?: RecipeIngredient[]
 ): Promise<{ added: number; skipped: number }> {
   const activeShopping = (await database.shoppingItems.toArray()).filter(
     item => !item.archivedAt && deriveShoppingState(item) !== 'stocked'
@@ -340,8 +404,9 @@ export async function addRecipeIngredientsToShopping(
 
   let added = 0;
   let skipped = 0;
+  const list = onlyIngredients ?? recipe.ingredients;
 
-  for (const ingredient of recipe.ingredients) {
+  for (const ingredient of list) {
     const title = ingredient.name.trim();
     if (!title) continue;
     const key = normalizeShoppingKey(title);
@@ -358,8 +423,10 @@ export async function addRecipeIngredientsToShopping(
         quantityNeeded: null,
         unit: '',
         quantityText: ingredient.quantity.trim(),
-        priority: 'medium',
+        priority: ingredient.isEssential === false ? 'low' : 'medium',
         sourceType: 'recipe',
+        householdItemId: ingredient.householdItemId ?? null,
+        sourceRecipeId: recipe.id,
         notes: `لوصفة: ${recipe.title}`,
       },
       undefined,
@@ -380,6 +447,8 @@ export interface ReceiveShoppingToInventoryInput {
   unit: string;
   location: string;
   expiresOn?: string | null;
+  brand?: string;
+  totalCost?: number | null;
   targetInventoryItemId?: string | null;
   createNewBatch?: boolean;
   note?: string;
@@ -415,6 +484,7 @@ export async function receiveShoppingToInventory(
   return database.transaction(
     'rw',
     [
+      database.householdItems,
       database.shoppingItems,
       database.inventoryItems,
       database.stockReceipts,
@@ -456,12 +526,26 @@ export async function receiveShoppingToInventory(
         ? await database.inventoryItems.get(candidateTargetId)
         : undefined;
 
-      // Batch separation rule: if location or expiry date differs, create a new independent batch!
+      const catalogItem = await ensureHouseholdItemTx(
+        database,
+        {
+          id: shoppingItem.householdItemId ?? candidateTarget?.householdItemId ?? null,
+          name: candidateTarget?.name ?? shoppingItem.title,
+          category: candidateTarget?.category || shoppingItem.category || '',
+          defaultUnit: unit,
+          lowThreshold: candidateTarget?.lowThreshold ?? null,
+        },
+        owner || null
+      );
+
+      // Batch separation rule: if location, expiry date, or brand differs, create a new independent batch!
+      const incomingBrand = input.brand?.trim() ?? '';
       const canMergeIntoTarget =
         Boolean(candidateTarget) &&
         !input.createNewBatch &&
         candidateTarget!.location.trim() === location &&
-        (candidateTarget!.expiresOn ?? null) === expiresOn;
+        (candidateTarget!.expiresOn ?? null) === expiresOn &&
+        (!incomingBrand || (candidateTarget!.brand ?? '').trim() === incomingBrand);
 
       let savedInventory: InventoryItem;
 
@@ -490,9 +574,12 @@ export async function receiveShoppingToInventory(
           delta: roundedAdded,
           unit,
           note: input.note?.trim() || 'إدخال من قائمة المشتريات',
+          ...(owner ? { performedByUserId: owner } : {}),
         };
         const cleaned = cleanInventory({
           ...candidateTarget,
+          householdItemId: catalogItem.id,
+          brand: incomingBrand || candidateTarget.brand || '',
           quantity: nextQty,
           unit,
           location,
@@ -529,10 +616,13 @@ export async function receiveShoppingToInventory(
           delta: roundedAdded,
           unit,
           note: input.note?.trim() || 'دفعة جديدة من قائمة المشتريات',
+          ...(owner ? { performedByUserId: owner } : {}),
         };
         const cleaned = cleanInventory({
           ...emptyInventory(),
-          name: candidateTarget?.name ?? shoppingItem.title,
+          householdItemId: catalogItem.id,
+          brand: incomingBrand,
+          name: catalogItem.name,
           category: candidateTarget?.category || shoppingItem.category || '',
           location,
           quantity: roundedAdded,
@@ -582,9 +672,16 @@ export async function receiveShoppingToInventory(
         quantityStocked: nextStocked,
         isBought: true,
         boughtAt: shoppingItem.boughtAt ?? now,
+        boughtByUserId: shoppingItem.boughtByUserId ?? (owner || null),
         sourceInventoryItemId: shoppingItem.sourceInventoryItemId ?? savedInventory.id,
+        householdItemId: shoppingItem.householdItemId ?? catalogItem.id,
         updatedAt: now,
       };
+
+      const totalCost =
+        input.totalCost !== undefined && input.totalCost !== null && Number.isFinite(input.totalCost) && input.totalCost >= 0
+          ? Math.round(input.totalCost * 100) / 100
+          : null;
 
       const receipt: StockReceipt = {
         id: makeId(),
@@ -595,6 +692,8 @@ export async function receiveShoppingToInventory(
         unit,
         location,
         expiresOn,
+        ...(totalCost !== null ? { totalCost } : {}),
+        ...(owner ? { receivedByUserId: owner } : {}),
         createdAt: now,
       };
       validateStockReceiptRecord(receipt);

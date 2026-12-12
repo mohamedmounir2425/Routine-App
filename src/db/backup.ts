@@ -5,8 +5,10 @@ import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
 import {
   validateRecipeRecord,
   validateInventoryRecord,
+  validateHouseholdItemRecord,
   validateShoppingRecord,
   validateStockReceiptRecord,
+  validateShareGrantRecord,
 } from '../features/home/public';
 
 // Authentication tokens and the device/account-specific sync queue are never portable data.
@@ -14,8 +16,8 @@ export const BACKUP_TABLES = {
   healthRecords: 'healthRecords', exercises: 'exercises', routines: 'routines', logs: 'workoutLogs', schedule: 'weeklySchedule',
   settings: 'settings', azkarLogs: 'azkarLogs', tasks: 'tasks', projects: 'projects',
   plans: 'plans', planMilestones: 'planMilestones', workoutSchedules: 'workoutSchedules',
-  dayPlans: 'dayPlans', recipes: 'recipes', inventoryItems: 'inventoryItems',
-  shoppingItems: 'shoppingItems', stockReceipts: 'stockReceipts',
+  dayPlans: 'dayPlans', recipes: 'recipes', householdItems: 'householdItems', inventoryItems: 'inventoryItems',
+  shoppingItems: 'shoppingItems', stockReceipts: 'stockReceipts', shareGrants: 'shareGrants',
   worshipSettings: 'worshipSettings', prayerDailyLogs: 'prayerDailyLogs',
   worshipSeasons: 'worshipSeasons', wirdTargets: 'wirdTargets',
   wirdLogs: 'wirdLogs', quranHifzTracker: 'quranHifzTracker',
@@ -40,10 +42,12 @@ export async function exportCompleteBackup(): Promise<string> {
 
 function validateRecord(key: string, record: unknown): asserts record is Record<string, unknown> {
   if (key === 'healthRecords') validateHealthRecord(record);
+  if (key === 'householdItems') validateHouseholdItemRecord(record);
   if (key === 'inventoryItems') validateInventoryRecord(record);
   if (key === 'recipes') validateRecipeRecord(record);
   if (key === 'shoppingItems') validateShoppingRecord(record);
   if (key === 'stockReceipts') validateStockReceiptRecord(record);
+  if (key === 'shareGrants') validateShareGrantRecord(record);
   if (!isObject(record)) throw new Error(`Invalid ${key} record`);
   if (key === 'dayPlans') {
     if (typeof record.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.date) || !Number.isFinite(record.availableMinutes) || Number(record.availableMinutes) < 0 || Number(record.availableMinutes) > 1440 || !Array.isArray(record.essentialTaskIds) || record.essentialTaskIds.some(id => typeof id !== 'string') || typeof record.endTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(record.endTime)) throw new Error('Invalid day plan');

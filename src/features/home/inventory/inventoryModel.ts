@@ -2,14 +2,59 @@ import { normalizeFoodText } from '../recipes/recipeModel';
 export const INVENTORY_LOCATIONS = ['الثلاجة', 'الديب فريزر', 'التموين', 'غير محدد'] as const;
 export type StockState = 'available' | 'low' | 'out' | 'unknown';
 export type InventoryMode = 'count' | 'purchase' | 'edit';
-export interface InventoryEntry { id: string; at: string; kind: InventoryMode; before: number | null; after: number | null; unit: string; delta: number | null; note: string }
+export interface InventoryEntry {
+  id: string;
+  at: string;
+  kind: InventoryMode;
+  before: number | null;
+  after: number | null;
+  unit: string;
+  delta: number | null;
+  note: string;
+  performedByUserId?: string | null;
+}
 export interface InventoryItem {
-  id: string; name: string; category: string; location: string; quantity: number | null; unit: string; state: StockState;
-  approximate: boolean; packageSize: number | null; packageUnit: string; expiresOn: string | null; useFirst: boolean; lowThreshold: number | null;
-  notes: string; lastCountedAt: string | null; history: InventoryEntry[]; createdAt: string; updatedAt: string;
+  id: string;
+  /** FK -> HouseholdItem.id (catalog item). Optional for backward compatibility during migration. */
+  householdItemId?: string | null;
+  /** Specific brand for this batch (e.g. جهينة / المراعي) */
+  brand?: string;
+  name: string;
+  category: string;
+  location: string;
+  quantity: number | null;
+  unit: string;
+  state: StockState;
+  approximate: boolean;
+  packageSize: number | null;
+  packageUnit: string;
+  expiresOn: string | null;
+  useFirst: boolean;
+  lowThreshold: number | null;
+  notes: string;
+  lastCountedAt: string | null;
+  history: InventoryEntry[];
+  createdAt: string;
+  updatedAt: string;
 }
 export type InventoryDraft = Omit<InventoryItem, 'id' | 'lastCountedAt' | 'history' | 'createdAt' | 'updatedAt'>;
-export const emptyInventory = (): InventoryDraft => ({ name: '', category: '', location: 'غير محدد', quantity: null, unit: '', state: 'unknown', approximate: false, packageSize: null, packageUnit: '', expiresOn: null, useFirst: false, lowThreshold: null, notes: '' });
+export const emptyInventory = (): InventoryDraft => ({
+  householdItemId: null,
+  brand: '',
+  name: '',
+  category: '',
+  location: 'غير محدد',
+  quantity: null,
+  unit: '',
+  state: 'unknown',
+  approximate: false,
+  packageSize: null,
+  packageUnit: '',
+  expiresOn: null,
+  useFirst: false,
+  lowThreshold: null,
+  notes: '',
+});
 export function numericInput(value: string): number | null {
   const normalized = value.trim().replace(/[٠-٩]/g, ch => String(ch.charCodeAt(0) - 1632)).replace(/[۰-۹]/g, ch => String(ch.charCodeAt(0) - 1776)).replace(/[٫,]/g, '.');
   if (!normalized) return null;
@@ -28,7 +73,9 @@ export function cleanInventory(draft: InventoryDraft): InventoryDraft {
   if (draft.expiresOn !== null && !validStockDate(draft.expiresOn)) throw new Error('تاريخ الصلاحية غير صحيح.');
   if (draft.quantity !== null && draft.quantity > 0 && !draft.unit.trim()) throw new Error('حدد وحدة الكمية، مثل كيلو أو كيس أو قطعة.');
   const quantity = draft.state === 'out' ? 0 : draft.quantity;
-  return { ...draft, name: draft.name.trim(), category: draft.category.trim(), location: draft.location.trim() || 'غير محدد', unit: draft.unit.trim(), packageUnit: draft.packageUnit.trim(), notes: draft.notes.trim(), quantity, state: quantity === 0 ? 'out' : quantity !== null ? draft.state === 'low' ? 'low' : 'available' : draft.state };
+  const brand = typeof draft.brand === 'string' ? draft.brand.trim().slice(0, 120) : '';
+  const householdItemId = typeof draft.householdItemId === 'string' && draft.householdItemId.trim() ? draft.householdItemId.trim() : null;
+  return { ...draft, householdItemId, brand, name: draft.name.trim(), category: draft.category.trim(), location: draft.location.trim() || 'غير محدد', unit: draft.unit.trim(), packageUnit: draft.packageUnit.trim(), notes: draft.notes.trim(), quantity, state: quantity === 0 ? 'out' : quantity !== null ? draft.state === 'low' ? 'low' : 'available' : draft.state };
 }
 export function validateInventoryRecord(value: unknown): asserts value is InventoryItem {
   if (!value || typeof value !== 'object') throw new Error('سجل مخزون غير صحيح.');

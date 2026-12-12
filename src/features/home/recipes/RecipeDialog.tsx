@@ -1,21 +1,30 @@
 import { HomeFieldGrid } from '../components/HomeLayouts';
 import { HomeButton } from '../components/HomeButton';
-import { Checkbox as HomeCheckbox } from 'antd';
+import { AutoComplete, Checkbox as HomeCheckbox } from 'antd';
 import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { liveQuery } from 'dexie';
+import { db } from '../../../db/database';
+import type { HouseholdItem } from '../inventory/householdItemModel';
 import { HomeModal } from '../components/HomeModal';
 import { Clock3, ExternalLink, Plus, Trash2, Users, X } from 'lucide-react';
-import { MEAL_TYPES, emptyRecipe, safeMediaUrl, type Recipe, type RecipeDraft } from './recipeModel';
+import { MEAL_TYPES, emptyRecipe, normalizeFoodText, safeMediaUrl, type Recipe, type RecipeDraft } from './recipeModel';
 import { deleteRecipe, saveRecipe } from './recipeRepository';
 
-export function RecipeDialog({ recipe, creating, onClose, onSaved }: { recipe?: Recipe; creating: boolean; onClose: () => void; onSaved: (message: string) => void }) {
-  const [editing, setEditing] = useState(creating);
+export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSaved }: { recipe?: Recipe; creating: boolean; initialEditing?: boolean; onClose: () => void; onSaved: (message: string) => void }) {
+  const [editing, setEditing] = useState(initialEditing ?? creating);
   const [draft, setDraft] = useState<RecipeDraft>(() => recipe ? { ...recipe, ingredients: recipe.ingredients.map(item => ({ ...item })), steps: [...recipe.steps] } : emptyRecipe());
   const [stepsText, setStepsText] = useState(recipe?.steps.join('\n') ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
   const [failedImage, setFailedImage] = useState(false);
+  const [catalog, setCatalog] = useState<HouseholdItem[]>([]);
+
+  useEffect(() => {
+    const sub = liveQuery(() => db.householdItems.toArray()).subscribe({ next: setCatalog });
+    return () => sub.unsubscribe();
+  }, []);
   const initial = recipe ?? emptyRecipe();
   const dirty = editing && (JSON.stringify({ ...draft, steps: stepsText.split('\n') }) !== JSON.stringify({ ...initial, steps: initial.steps.length ? initial.steps : [''] }));
   const close = () => { if (busy) return; if (dirty) setConfirm('discard'); else onClose(); };
@@ -47,16 +56,34 @@ export function RecipeDialog({ recipe, creating, onClose, onSaved }: { recipe?: 
         {editing ? <form id="recipe-form" className="recipe-dialog-body min-h-0 overflow-y-auto overscroll-contain p-[18px_20px] flex flex-col gap-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]" onSubmit={event => { event.preventDefault(); void submit(); }}>
           <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">اسم الوصفة <span aria-hidden="true">*</span><HomeTextField autoFocus required maxLength={160} value={draft.title} onChange={event => update('title', event.target.value)} placeholder="مثلاً: سندوتش فراخ بالفلفل" /></label>
           <fieldset><legend>نوع الوجبة <small>يمكن اختيار أكثر من وجبة أو تركها دون تصنيف</small></legend><div className="recipe-chips flex items-center gap-[5px] flex-wrap mb-1.5">{MEAL_TYPES.map(type => <HomeButton key={type.id} type="button" className="recipe-chip" aria-pressed={draft.mealTypes.includes(type.id)} onClick={() => update('mealTypes', draft.mealTypes.includes(type.id) ? draft.mealTypes.filter(item => item !== type.id) : [...draft.mealTypes, type.id])}>{type.icon} {type.label}</HomeButton>)}</div></fieldset>
-          <fieldset><legend>المكونات <small>الكمية اختيارية — Enter يضيف سطر جديد</small></legend>
-            <div className="recipe-ingredient-labels grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_1fr)_34px] gap-2 text-[11.5px] font-bold text-[var(--recipe-muted)] mb-1"><span>المكون</span><span>الكمية / الوحدة</span></div>
-            {draft.ingredients.map((ingredient, index) => <div key={index} className="recipe-ingredient-row grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_1fr)_44px] gap-2 mt-1.5 items-center" onKeyDown={event => {
-              if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && draft.ingredients.length < 100) { event.preventDefault(); update('ingredients', [...draft.ingredients, { name: '', quantity: '' }]); requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus()); }
+          <fieldset><legend>المكونات <small>يمكن ربطها بكتالوج الخزين وتحديد الأساسي/الاختياري — Enter يضيف سطر جديد</small></legend>
+            <div className="recipe-ingredient-labels grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_0.9fr)_auto_34px] gap-2 text-[11.5px] font-bold text-[var(--recipe-muted)] mb-1"><span>المكون</span><span>الكمية / الوحدة</span><span>أساسي</span></div>
+            {draft.ingredients.map((ingredient, index) => <div key={index} className="recipe-ingredient-row grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_0.9fr)_auto_44px] gap-2 mt-1.5 items-center" onKeyDown={event => {
+              if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && draft.ingredients.length < 100) { event.preventDefault(); update('ingredients', [...draft.ingredients, { name: '', quantity: '', isEssential: true }]); requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus()); }
             }}>
-              <HomeTextField id={'ingredient-' + index} aria-label={'المكون ' + (index + 1)} maxLength={160} value={ingredient.name} placeholder="بانيه" onChange={event => update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, name: event.target.value } : item))} />
+              <AutoComplete
+                id={'ingredient-' + index}
+                className="w-full"
+                aria-label={'المكون ' + (index + 1)}
+                value={ingredient.name}
+                placeholder="بانيه، لبن، بيض…"
+                options={catalog.map(c => ({ value: c.name, label: c.name }))}
+                filterOption={(input, opt) => normalizeFoodText(String(opt?.value ?? '')).includes(normalizeFoodText(input ?? ''))}
+                onChange={val => {
+                  const text = typeof val === 'string' ? val : '';
+                  const matched = catalog.find(c => c.normalizedName === normalizeFoodText(text));
+                  update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, name: text, householdItemId: matched?.id ?? null } : item));
+                }}
+              />
               <HomeTextField aria-label={'كمية المكون ' + (index + 1)} maxLength={120} value={ingredient.quantity} placeholder="نصف كيلو" onChange={event => update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, quantity: event.target.value } : item))} />
+              <HomeCheckbox
+                checked={ingredient.isEssential !== false}
+                onChange={e => update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, isEssential: e.target.checked } : item))}
+                title="مكون أساسي في الوصفة"
+              />
               <HomeButton icon={<X size={16} />} type="button" className="recipe-icon-button w-8.5 h-8.5 inline-flex items-center justify-center border border-solid border-home-border rounded-[10px] bg-home-input text-[var(--recipe-ink)] [transition:all_.15s_ease] hover:border-home-accent hover:text-home-accent [.recipe-ingredient-row_&]:w-8.5 [.recipe-ingredient-row_&]:h-8.5 [.recipe-ingredient-row_&]:text-[#ef4444]" aria-label={'حذف المكون ' + (index + 1)} onClick={() => update('ingredients', draft.ingredients.filter((_, i) => i !== index))}></HomeButton>
             </div>)}
-            <HomeButton type="button" className="recipe-text-button inline-flex items-center gap-1 text-[12px] font-bold text-[var(--recipe-accent)] [background:none] [border:0] p-[4px_6px] rounded-[6px] hover:bg-home-raised" disabled={draft.ingredients.length >= 100} onClick={() => { update('ingredients', [...draft.ingredients, { name: '', quantity: '' }]); requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus()); }}><Plus size={16} /> إضافة مكون</HomeButton>
+            <HomeButton type="button" className="recipe-text-button inline-flex items-center gap-1 text-[12px] font-bold text-[var(--recipe-accent)] [background:none] [border:0] p-[4px_6px] rounded-[6px] hover:bg-home-raised" disabled={draft.ingredients.length >= 100} onClick={() => { update('ingredients', [...draft.ingredients, { name: '', quantity: '', isEssential: true }]); requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus()); }}><Plus size={16} /> إضافة مكون</HomeButton>
           </fieldset>
           <details className="recipe-extra border border-solid border-home-border rounded-home-control p-[10px_14px] bg-home-raised [&_summary]:cursor-pointer [&_summary]:font-bold [&_summary]:text-[13px] [&_summary]:text-[var(--recipe-accent)]" open={!!recipe}><summary>طريقة التحضير وتفاصيل إضافية</summary><div className="recipe-extra-body flex flex-col gap-3.5 pt-3">
           <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">طريقة التحضير <small>كل خطوة في سطر منفصل</small><HomeTextArea rows={4} maxLength={400000} value={stepsText} onChange={event => setStepsText(event.target.value)} placeholder={'نتبل الفراخ.\nنشوح الفلفل ونضيف الفراخ.\nنجهز السندوتشات.'} /></label>

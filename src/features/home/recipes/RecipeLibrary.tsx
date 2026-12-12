@@ -35,16 +35,18 @@ import { getLocalDateString } from '../../../utils/dateUtils';
 import {
   MEAL_TYPES,
   defaultRecipeFilters,
+  evaluateRecipeMatch,
   filterRecipes,
   safeMediaUrl,
   type MealType,
   type Recipe,
   type RecipeFilters,
+  type RecipeMatchResult,
 } from './recipeModel';
 import { deleteRecipe, toggleRecipeFavorite } from './recipeRepository';
 import { RecipeDialog } from './RecipeDialog';
-import { inventoryFlags, type InventoryItem } from '../inventory/inventoryModel';
-import { normalizeShoppingKey } from '../shopping/shoppingModel';
+import type { InventoryItem } from '../inventory/inventoryModel';
+import type { HouseholdItem } from '../inventory/householdItemModel';
 import { addRecipeIngredientsToShopping } from '../shopping/shoppingRepository';
 import { MEAL_SLOT_META, setMealForSlot, type MealSlotId } from '../homeMealPlan';
 import { KeyboardShortcutsModal } from '../components/KeyboardShortcutsModal';
@@ -60,6 +62,7 @@ export function RecipeLibrary() {
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [catalog, setCatalog] = useState<HouseholdItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [filters, setFilters] = useState<RecipeFilters>(() => ({
@@ -81,10 +84,12 @@ export function RecipeLibrary() {
     const sub = liveQuery(async () => ({
       recipes: await db.recipes.toArray(),
       inventory: await db.inventoryItems.toArray(),
+      catalog: await db.householdItems.toArray(),
     })).subscribe({
       next: data => {
         setRecipes(data.recipes);
         setInventory(data.inventory);
+        setCatalog(data.catalog);
         setLoading(false);
       },
       error: () => {
@@ -142,34 +147,26 @@ export function RecipeLibrary() {
     return () => document.removeEventListener('keydown', onKey);
   }, [editTarget, showShortcuts, navigate]);
 
-  const availablePantryKeys = useMemo(
-    () =>
-      inventory
-        .filter(i => !inventoryFlags(i, today).out)
-        .map(i => normalizeShoppingKey(i.name)),
-    [inventory, today]
+  const matchMap = useMemo(() => {
+    const map = new Map<string, RecipeMatchResult>();
+    for (const recipe of recipes) {
+      map.set(recipe.id, evaluateRecipeMatch(recipe, inventory, catalog, today));
+    }
+    return map;
+  }, [recipes, inventory, catalog, today]);
+
+  const ready70Count = useMemo(
+    () => recipes.filter(r => matchMap.get(r.id)?.isReady70Plus).length,
+    [recipes, matchMap]
   );
-
-  const hasIngredientInPantry = (name: string) => {
-    const key = normalizeShoppingKey(name);
-    return Boolean(key && availablePantryKeys.some(p => p.includes(key) || key.includes(p)));
-  };
-
-  const getReadiness = (recipe: Recipe) => {
-    const total = recipe.ingredients.length;
-    if (!total) return { have: 0, total: 0 };
-    const have = recipe.ingredients.filter(i => hasIngredientInPantry(i.name)).length;
-    return { have, total };
-  };
 
   const visible = useMemo(() => {
     const base = filterRecipes(recipes, filters);
     if (!onlyAvailable) return base;
-    return base.filter(r => {
-      const st = getReadiness(r);
-      return st.total > 0 && st.have === st.total;
-    });
-  }, [recipes, filters, onlyAvailable, availablePantryKeys]);
+    return base
+      .filter(r => matchMap.get(r.id)?.isReady70Plus)
+      .sort((a, b) => (matchMap.get(b.id)?.matchPercent ?? 0) - (matchMap.get(a.id)?.matchPercent ?? 0));
+  }, [recipes, filters, onlyAvailable, matchMap]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -198,15 +195,26 @@ export function RecipeLibrary() {
     })),
   });
 
-  const handleSendToShopping = async (recipe: Recipe) => {
+  const handleSendToShopping = async (recipe: Recipe, onlyMissing = false) => {
     if (!recipe.ingredients.length) {
       antMessage.info('لا توجد مقادير مسجلة لهذه الوصفة.');
       return;
     }
+    const match = matchMap.get(recipe.id);
+    const list = onlyMissing && match ? match.missingIngredients : undefined;
+    if (onlyMissing && (!list || list.length === 0)) {
+      antMessage.info('كل مكونات الوصفة متوفرة في الخزين بالفعل 🎉');
+      return;
+    }
     try {
-      const { added } = await addRecipeIngredientsToShopping(recipe);
-      if (added > 0) antMessage.success(`تم نقل ${added} مقادير إلى المشتريات`);
-      else antMessage.info('كل المقادير موجودة بالفعل في المشتريات.');
+      const { added } = await addRecipeIngredientsToShopping(recipe, db, undefined, list);
+      if (added > 0) {
+        antMessage.success(
+          onlyMissing ? `تمت إضافة ${added} نواقص إلى قائمة المشتريات` : `تم نقل ${added} مقادير إلى المشتريات`
+        );
+      } else {
+        antMessage.info('كل المقادير المطلوبة موجودة بالفعل في المشتريات.');
+      }
     } catch {
       antMessage.error('تعذر نقل المقادير.');
     }
@@ -292,10 +300,10 @@ export function RecipeLibrary() {
               ? 'border-home-accent bg-home-selection text-home-selection-text'
               : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
           }`}
-          title="إظهار الوصفات التي كل مكوناتها متوفرة في الخزين"
+          title="إظهار الوصفات المتاح مكوناتها بنسبة 70% فأكثر من الخزين"
         >
           <Package size={15} />
-          <span className="hidden sm:inline">متوفر في الخزين</span>
+          <span className="hidden sm:inline">متاح 70%+ ({ready70Count})</span>
         </button>
 
         <Popover content={filterPopover} trigger="click" placement="bottomLeft" title="الفلاتر والترتيب">
@@ -417,7 +425,8 @@ export function RecipeLibrary() {
               } catch {
                 img = '';
               }
-              const readiness = getReadiness(recipe);
+              const match = matchMap.get(recipe.id);
+              const missingPreview = match?.missingIngredients.slice(0, 2).map(m => m.name).join('، ');
               return (
                 <article
                   key={recipe.id}
@@ -465,21 +474,31 @@ export function RecipeLibrary() {
                       <h3 className="line-clamp-2 text-sm font-extrabold text-home-text leading-snug">
                         {recipe.title}
                       </h3>
-                      <div className="mt-auto flex items-center justify-between gap-2 pt-1.5 text-[11px] font-semibold text-home-muted">
-                        {readiness.total > 0 ? (
-                          <span
-                            className={
-                              readiness.have === readiness.total
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : ''
-                            }
-                          >
-                            خزين {readiness.have}/{readiness.total}
-                          </span>
-                        ) : (
-                          <span>بدون مقادير</span>
+                      <div className="mt-auto flex flex-col gap-1 pt-1.5 text-[11px] font-semibold text-home-muted">
+                        <div className="flex items-center justify-between gap-2">
+                          {match && match.totalCount > 0 ? (
+                            <span
+                              className={
+                                match.isFullMatch
+                                  ? 'font-bold text-emerald-600 dark:text-emerald-400'
+                                  : match.isReady70Plus
+                                    ? 'font-bold text-amber-600 dark:text-amber-400'
+                                    : ''
+                              }
+                            >
+                              متاح {match.matchPercent}% ({match.matchedCount}/{match.totalCount})
+                            </span>
+                          ) : (
+                            <span>بدون مقادير</span>
+                          )}
+                          {recipe.isLight && <span className="text-emerald-600 dark:text-emerald-400">خفيفة</span>}
+                        </div>
+                        {match && match.isReady70Plus && !match.isFullMatch && missingPreview && (
+                          <div className="truncate text-[10.5px] text-amber-700/90 dark:text-amber-300/90">
+                            ناقص فقط: {missingPreview}
+                            {match.missingIngredients.length > 2 ? ` +${match.missingIngredients.length - 2}` : ''}
+                          </div>
                         )}
-                        {recipe.isLight && <span className="text-emerald-600 dark:text-emerald-400">خفيفة</span>}
                       </div>
                     </div>
                   </button>
@@ -563,16 +582,29 @@ export function RecipeLibrary() {
                   <span>لمنيو اليوم</span>
                 </button>
               </Dropdown>
-              {drawerRecipe.ingredients.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handleSendToShopping(drawerRecipe)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-home-border bg-home-raised px-3 text-xs font-bold text-home-accent hover:border-home-accent"
-                >
-                  <ShoppingBasket size={15} />
-                  <span>للمشتريات</span>
-                </button>
-              )}
+              {drawerRecipe.ingredients.length > 0 && (() => {
+                const dm = matchMap.get(drawerRecipe.id);
+                const missingCount = dm?.missingIngredients.length ?? 0;
+                return missingCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleSendToShopping(drawerRecipe, true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/12 px-3 text-xs font-bold text-emerald-700 hover:border-emerald-500 dark:text-emerald-300"
+                  >
+                    <ShoppingBasket size={15} />
+                    <span>إضافة النواقص فقط ({missingCount})</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleSendToShopping(drawerRecipe, false)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-home-border bg-home-raised px-3 text-xs font-bold text-home-accent hover:border-home-accent"
+                  >
+                    <ShoppingBasket size={15} />
+                    <span>للمشتريات</span>
+                  </button>
+                );
+              })()}
               <Popconfirm
                 title={`حذف وصفة «${drawerRecipe.title}»؟`}
                 okText="حذف"
@@ -633,30 +665,52 @@ export function RecipeLibrary() {
               {drawerRecipe.isLight && <span className="text-emerald-600 dark:text-emerald-400">🌿 خفيفة</span>}
             </div>
 
-            {/* Ingredients with Pantry Availability Check */}
+            {/* Ingredients with Pantry Availability Check (70%+ Match) */}
             <div>
-              <h4 className="mb-2 text-sm font-extrabold text-home-text">المكونات</h4>
+              {(() => {
+                const dm = matchMap.get(drawerRecipe.id);
+                return (
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-extrabold text-home-text">المكونات</h4>
+                    {dm && dm.totalCount > 0 && (
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          dm.isFullMatch
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : dm.isReady70Plus
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'bg-home-raised text-home-muted'
+                        }`}
+                      >
+                        متاح {dm.matchPercent}% ({dm.matchedCount}/{dm.totalCount})
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
               {drawerRecipe.ingredients.length ? (
                 <ul className="divide-y divide-home-border overflow-hidden rounded-xl border border-home-border">
-                  {drawerRecipe.ingredients.map((ing, idx) => {
-                    const available = hasIngredientInPantry(ing.name);
-                    return (
-                      <li
-                        key={`${ing.name}-${idx}`}
-                        className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                      >
-                        <span className="inline-flex items-center gap-2 font-semibold text-home-text">
-                          {available ? (
-                            <CheckCircle2 size={14} className="shrink-0 text-emerald-500" />
-                          ) : (
-                            <Info size={14} className="shrink-0 text-home-muted/60" />
-                          )}
-                          <span>{ing.name}</span>
-                        </span>
-                        <span className="font-bold text-home-accent">{ing.quantity || '—'}</span>
-                      </li>
-                    );
-                  })}
+                  {(matchMap.get(drawerRecipe.id)?.ingredients ?? []).map((status, idx) => (
+                    <li
+                      key={`${status.ingredient.name}-${idx}`}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                    >
+                      <span className="inline-flex items-center gap-2 font-semibold text-home-text">
+                        {status.available ? (
+                          <CheckCircle2 size={14} className="shrink-0 text-emerald-500" />
+                        ) : (
+                          <Info size={14} className="shrink-0 text-amber-500/80" />
+                        )}
+                        <span>{status.ingredient.name}</span>
+                        {!status.isEssential && (
+                          <span className="rounded bg-home-raised px-1.5 py-0.5 text-[10px] text-home-muted">
+                            اختياري
+                          </span>
+                        )}
+                      </span>
+                      <span className="font-bold text-home-accent">{status.ingredient.quantity || '—'}</span>
+                    </li>
+                  ))}
                 </ul>
               ) : (
                 <p className="text-xs text-home-muted">لم تُضف المكونات بعد.</p>
@@ -692,8 +746,10 @@ export function RecipeLibrary() {
       {/* Existing RecipeDialog Preserved 100% */}
       {editTarget && (
         <RecipeDialog
+          key={editTarget === 'new' ? 'new' : editTarget.id}
           recipe={editTarget === 'new' ? undefined : editTarget}
           creating={editTarget === 'new'}
+          initialEditing={true}
           onClose={() => setEditTarget(null)}
           onSaved={msg => antMessage.success(msg)}
         />

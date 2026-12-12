@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { db } from '../../../db/database';
+import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
 import { getLocalDateString } from '../../../utils/dateUtils';
 import type { InventoryItem } from '../inventory/inventoryModel';
 import {
@@ -46,6 +47,7 @@ const COMMON_UNITS = ['كيلو', 'جرام', 'لتر', 'كيس', 'قطعة', '�
 export const ShoppingView: React.FC = () => {
   const { message } = App.useApp();
   const today = getLocalDateString();
+  const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
 
   // Quick composer state
   const [titleInput, setTitleInput] = useState('');
@@ -495,6 +497,11 @@ export const ShoppingView: React.FC = () => {
                           {item.priority === 'high' && !checked && (
                             <span className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-500">
                               ضروري
+                            </span>
+                          )}
+                          {checked && item.boughtByUserId && (
+                            <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                              {currentUserId && item.boughtByUserId === currentUserId ? 'اشتريته' : 'اشتراه الشريك'}
                             </span>
                           )}
                         </div>

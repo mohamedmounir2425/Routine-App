@@ -43,9 +43,12 @@ export interface ShoppingItem {
   quantityStocked: number;
   isBought: boolean;
   boughtAt: string | null;
+  boughtByUserId?: string | null;
   priority: ShoppingPriority;
   sourceType: ShoppingSourceType;
   sourceInventoryItemId: string | null;
+  householdItemId?: string | null;
+  sourceRecipeId?: string | null;
   legacyTaskId: string | null;
   notes: string;
   archivedAt: string | null;
@@ -67,6 +70,8 @@ export interface StockReceipt {
   unit: string;
   location: string;
   expiresOn: string | null;
+  totalCost?: number | null;
+  receivedByUserId?: string | null;
   createdAt: string;
 }
 
@@ -87,6 +92,9 @@ export function emptyShoppingDraft(): ShoppingDraft {
     priority: 'medium',
     sourceType: 'manual',
     sourceInventoryItemId: null,
+    householdItemId: null,
+    sourceRecipeId: null,
+    boughtByUserId: null,
     legacyTaskId: null,
     notes: '',
   };
@@ -162,6 +170,15 @@ export function cleanShoppingDraft(draft: ShoppingDraft): ShoppingDraft {
   const sourceInventoryItemId = draft.sourceInventoryItemId
     ? cleanText(draft.sourceInventoryItemId, 512)
     : null;
+  const householdItemId = draft.householdItemId
+    ? cleanText(draft.householdItemId, 512)
+    : null;
+  const sourceRecipeId = draft.sourceRecipeId
+    ? cleanText(draft.sourceRecipeId, 512)
+    : null;
+  const boughtByUserId = draft.boughtByUserId
+    ? cleanText(draft.boughtByUserId, 128)
+    : null;
   const legacyTaskId = draft.legacyTaskId
     ? cleanText(draft.legacyTaskId, 512)
     : null;
@@ -175,9 +192,12 @@ export function cleanShoppingDraft(draft: ShoppingDraft): ShoppingDraft {
     quantityText,
     quantityPurchased,
     isBought: Boolean(draft.isBought),
+    boughtByUserId: boughtByUserId || null,
     priority: draft.priority,
     sourceType: draft.sourceType,
     sourceInventoryItemId: sourceInventoryItemId || null,
+    householdItemId: householdItemId || null,
+    sourceRecipeId: sourceRecipeId || null,
     legacyTaskId: legacyTaskId || null,
     notes,
   };
@@ -333,6 +353,13 @@ export function validateStockReceiptRecord(value: unknown): asserts value is Sto
   }
   if (r.expiresOn !== null && !isIsoDate(r.expiresOn)) {
     throw new Error('تاريخ صلاحية الإيصال غير صحيح.');
+  }
+  if (
+    r.totalCost !== undefined &&
+    r.totalCost !== null &&
+    (typeof r.totalCost !== 'number' || !Number.isFinite(r.totalCost) || r.totalCost < 0 || r.totalCost > 100_000_000)
+  ) {
+    throw new Error('التكلفة الإجمالية في الإيصال غير صحيحة.');
   }
   if (!isIsoTimestamp(r.createdAt)) {
     throw new Error('وقت إنشاء الإيصال غير صحيح.');

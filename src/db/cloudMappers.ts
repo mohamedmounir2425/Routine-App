@@ -21,6 +21,7 @@ export function taskToCloud(userId: string, task: LifeTask) {
     review_date: task.reviewDate ?? null, task_category: task.taskCategory ?? null,
     household_id: task.householdId ?? null, visibility: task.visibility ?? 'private',
     assigned_user_id: task.assignedUserId ?? null,
+    completed_by_user_id: task.completedByUserId ?? null,
     created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 2,
   };
 }
@@ -74,6 +75,7 @@ export function taskFromCloud(row: CloudTask, local?: LifeTask): LifeTask {
     householdId: row.household_id ?? undefined,
     visibility: row.visibility && row.visibility !== 'private' ? row.visibility : local?.visibility ? row.visibility ?? undefined : undefined,
     assignedUserId: row.assigned_user_id ?? undefined,
+    completedByUserId: row.completed_by_user_id ?? undefined,
   };
 }
 

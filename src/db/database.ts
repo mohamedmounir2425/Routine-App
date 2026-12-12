@@ -1,7 +1,14 @@
 import { workspaceStorage } from './workspaceScope';
 import Dexie, { type Table } from 'dexie';
 import type { HealthRecord } from '../types/health';
-import type { Recipe, InventoryItem, ShoppingItem, StockReceipt } from '../features/home/public';
+import type {
+  Recipe,
+  InventoryItem,
+  HouseholdItem,
+  ShoppingItem,
+  StockReceipt,
+  ShareGrant,
+} from '../features/home/public';
 import { CURRENT_WORKSPACE, workspaceDatabaseName } from './workspaceScope';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
 import { 
@@ -51,9 +58,11 @@ export interface PendingSyncItem {
     | 'workout_schedules'
     | 'day_plans'
     | 'recipes'
+    | 'household_items'
     | 'inventory_items'
     | 'shopping_items'
     | 'stock_receipts'
+    | 'share_grants'
     | 'health_records'
     | 'worship_settings'
     | 'prayer_daily_logs'
@@ -118,9 +127,11 @@ export class RoutineDatabase extends Dexie {
   syncBaselines!: Table<SyncBaseline, string>;
   syncConflicts!: Table<SyncConflict, string>;
   recipes!: Table<Recipe, string>;
+  householdItems!: Table<HouseholdItem, string>;
   inventoryItems!: Table<InventoryItem, string>;
   shoppingItems!: Table<ShoppingItem, string>;
   stockReceipts!: Table<StockReceipt, string>;
+  shareGrants!: Table<ShareGrant, string>;
   worshipSettings!: Table<WorshipSettings, string>;
   prayerDailyLogs!: Table<PrayerDailyLog, string>;
   worshipSeasons!: Table<WorshipSeason, string>;
@@ -216,6 +227,82 @@ export class RoutineDatabase extends Dexie {
       quranLogs: 'id, logDate, activityType, seasonId, hifzTrackerId, createdAt',
       learningItems: 'id, spaceId, goalPlanId, itemType, status, lastStudiedAt',
       learningLogs: 'id, learningItemId, logDate, loggedAt',
+    });
+    this.version(14).stores({
+      householdItems: 'id, &normalizedName, name, category, updatedAt',
+      inventoryItems: 'id, householdItemId, name, category, location, expiresOn, updatedAt',
+      shoppingItems: 'id, title, category, storeContext, isBought, sourceInventoryItemId, householdItemId, sourceRecipeId, legacyTaskId, archivedAt, updatedAt',
+      shareGrants: 'id, invitedByUserId, sharedWithUserId, invitedEmail, userSpaceId, sectionScope, status, invitedAt',
+    }).upgrade(async transaction => {
+      // Lossless migration: build HOUSEHOLD_ITEM catalog from existing inventoryItems
+      // and link every batch + linked shoppingItem to its householdItemId without dropping any data.
+      const normalize = (value: string) =>
+        value
+          .normalize('NFKC')
+          .toLowerCase()
+          .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+          .replace(/[أإآٱ]/g, 'ا')
+          .replace(/ى/g, 'ي')
+          .replace(/ة/g, 'ه')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      const batches = (await transaction.table('inventoryItems').toArray()) as InventoryItem[];
+      const catalogByNorm = new Map<string, HouseholdItem>();
+      const batchToCatalog = new Map<string, string>();
+      const now = new Date().toISOString();
+
+      for (const batch of batches) {
+        const norm = normalize(batch.name || '');
+        if (!norm) continue;
+        let item = catalogByNorm.get(norm);
+        if (!item) {
+          item = {
+            id: batch.householdItemId || (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `hi_${batch.id}`),
+            name: batch.name.trim(),
+            normalizedName: norm,
+            category: batch.category || '',
+            defaultUnit: batch.unit || '',
+            lowThreshold: batch.lowThreshold ?? null,
+            targetQuantity: null,
+            estimatedUnitPrice: null,
+            createdAt: batch.createdAt || now,
+            updatedAt: batch.updatedAt || now,
+          };
+          catalogByNorm.set(norm, item);
+          await transaction.table('householdItems').put(item);
+        } else {
+          let changed = false;
+          if (!item.category && batch.category) { item.category = batch.category; changed = true; }
+          if (!item.defaultUnit && batch.unit) { item.defaultUnit = batch.unit; changed = true; }
+          if (item.lowThreshold === null && batch.lowThreshold !== null) { item.lowThreshold = batch.lowThreshold; changed = true; }
+          if (changed) await transaction.table('householdItems').put(item);
+        }
+
+        batchToCatalog.set(batch.id, item.id);
+        if (batch.householdItemId !== item.id || batch.brand === undefined) {
+          await transaction.table('inventoryItems').put({
+            ...batch,
+            householdItemId: item.id,
+            brand: batch.brand ?? '',
+          });
+        }
+      }
+
+      const shoppingRows = (await transaction.table('shoppingItems').toArray()) as ShoppingItem[];
+      for (const row of shoppingRows) {
+        const linkedCatalogId =
+          row.householdItemId ??
+          (row.sourceInventoryItemId ? batchToCatalog.get(row.sourceInventoryItemId) ?? null : null) ??
+          catalogByNorm.get(normalize(row.title || ''))?.id ??
+          null;
+        if (linkedCatalogId && row.householdItemId !== linkedCatalogId) {
+          await transaction.table('shoppingItems').put({
+            ...row,
+            householdItemId: linkedCatalogId,
+          });
+        }
+      }
     });
   }
 }

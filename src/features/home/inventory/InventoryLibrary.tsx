@@ -25,6 +25,11 @@ import {
   numericInput,
   type InventoryItem,
 } from './inventoryModel';
+import {
+  summarizeHouseholdCatalog,
+  type HouseholdItem,
+} from './householdItemModel';
+import { normalizeFoodText } from '../recipes/recipeModel';
 import { deleteInventory, saveInventoryBatch } from './inventoryRepository';
 import {
   formatInventoryQuantity,
@@ -83,6 +88,7 @@ export function InventoryLibrary() {
   const [params, setParams] = useSearchParams();
 
   const [items, setItems] = useState<InventoryItem[]>([]);
+  const [catalog, setCatalog] = useState<HouseholdItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState(() => params.get('q') ?? '');
   const [place, setPlace] = useState('all');
@@ -118,9 +124,13 @@ export function InventoryLibrary() {
   }, [params, setParams]);
 
   useEffect(() => {
-    const sub = liveQuery(() => db.inventoryItems.toArray()).subscribe({
-      next: rows => {
-        setItems(rows);
+    const sub = liveQuery(async () => ({
+      items: await db.inventoryItems.toArray(),
+      catalog: await db.householdItems.toArray(),
+    })).subscribe({
+      next: data => {
+        setItems(data.items);
+        setCatalog(data.catalog);
         setLoading(false);
       },
       error: () => {
@@ -130,6 +140,20 @@ export function InventoryLibrary() {
     });
     return () => sub.unsubscribe();
   }, [antMessage]);
+
+  const catalogOverview = useMemo(
+    () => summarizeHouseholdCatalog(catalog, items, today),
+    [catalog, items, today]
+  );
+
+  const summaryByItemId = useMemo(() => {
+    const map = new Map<string, (typeof catalogOverview.summaries)[number]>();
+    for (const s of catalogOverview.summaries) {
+      map.set(s.item.id, s);
+      map.set(`name:${s.item.normalizedName}`, s);
+    }
+    return map;
+  }, [catalogOverview]);
 
   const places = useMemo(() => {
     const used = new Set(items.map(i => i.location).filter(Boolean));
@@ -147,12 +171,14 @@ export function InventoryLibrary() {
   );
 
   const shortagesCount = useMemo(
-    () =>
+    () => Math.max(
+      catalogOverview.lowOrOutCount,
       items.filter(i => {
         const f = inventoryFlags(i, today);
         return f.low || f.out;
-      }).length,
-    [items, today]
+      }).length
+    ),
+    [catalogOverview.lowOrOutCount, items, today]
   );
 
   const visible = useMemo(() => {
@@ -289,15 +315,11 @@ export function InventoryLibrary() {
 
   const handleAddAllShortages = () =>
     run(async () => {
-      const shortages = items.filter(i => {
-        const f = inventoryFlags(i, today);
-        return f.out || f.low;
-      });
-      if (!shortages.length) {
+      if (shortagesCount === 0) {
         antMessage.info('لا توجد نواقص حاليًا.');
         return;
       }
-      const { added } = await addShortagesFromInventoryToShopping(shortages, today);
+      const { added } = await addShortagesFromInventoryToShopping(items, today);
       antMessage.success(
         added > 0 ? `تم نقل ${added} أصناف ناقصة للمشتريات` : 'كل النواقص موجودة بالفعل في المشتريات.'
       );
@@ -410,6 +432,31 @@ export function InventoryLibrary() {
         </div>
       )}
 
+      {/* ================= 2B. PAR LEVEL & ESTIMATED SHORTAGE COST BANNER ================= */}
+      {(catalogOverview.parShortageCount > 0 || catalogOverview.totalEstimatedShortageCost > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/8 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="font-extrabold text-emerald-700 dark:text-emerald-300">
+              حد الكفاية (Par Level): {catalogOverview.parShortageCount} أصناف أقل من المطلوب
+            </span>
+            {catalogOverview.totalEstimatedShortageCost > 0 && (
+              <span className="rounded-full bg-home-panel px-2.5 py-0.5 font-bold text-home-text shadow-2xs">
+                التكلفة التقديرية للنواقص: {catalogOverview.totalEstimatedShortageCost.toLocaleString('ar-EG')} ج.م
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleAddAllShortages()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-home-button px-3 text-xs font-bold text-home-button-text hover:bg-home-button-hover disabled:opacity-50"
+          >
+            <ShoppingBasket size={14} />
+            <span>نقل النواقص للمشتريات</span>
+          </button>
+        </div>
+      )}
+
       {/* ================= 3. QUICK INLINE ADD BAR ================= */}
       <form
         onSubmit={e => void handleQuickAdd(e)}
@@ -486,6 +533,9 @@ export function InventoryLibrary() {
           <div className="divide-y divide-home-border">
             {visible.map(item => {
               const flags = inventoryFlags(item, today);
+              const catSummary =
+                (item.householdItemId ? summaryByItemId.get(item.householdItemId) : undefined) ??
+                summaryByItemId.get(`name:${normalizeFoodText(item.name)}`);
               return (
                 <div
                   key={item.id}
@@ -502,14 +552,39 @@ export function InventoryLibrary() {
                     onClick={() => setDrawerItemId(item.id)}
                     className="min-w-0 flex-1 text-start"
                   >
-                    <div className="truncate text-sm font-bold text-home-text group-hover:text-home-accent">
-                      {item.name}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate text-sm font-bold text-home-text group-hover:text-home-accent">
+                        {item.name}
+                      </span>
+                      {item.brand && (
+                        <span className="rounded-md bg-home-raised px-1.5 py-0.5 text-[10px] font-bold text-home-muted">
+                          {item.brand}
+                        </span>
+                      )}
+                      {catSummary?.item.targetQuantity !== null && catSummary?.item.targetQuantity !== undefined && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                            catSummary.isBelowPar
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {catSummary.isBelowPar
+                            ? `ناقص ${catSummary.deficit} من ${catSummary.item.targetQuantity}`
+                            : `كفاية ${catSummary.totalQuantity}/${catSummary.item.targetQuantity}`}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-home-muted">
                       <span>{item.location || 'غير محدد'}</span>
                       {item.expiresOn && (
                         <span className={flags.expired ? 'font-bold text-rose-500' : ''}>
                           · ينتهي {new Date(item.expiresOn + 'T12:00:00').toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })}
+                        </span>
+                      )}
+                      {catSummary?.estimatedRestockCost !== null && catSummary?.estimatedRestockCost !== undefined && (
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          · ~{catSummary.estimatedRestockCost} ج.م
                         </span>
                       )}
                     </div>

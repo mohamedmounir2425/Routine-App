@@ -52,6 +52,8 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   const [unit, setUnit] = useState(item.unit || linkedBatch?.unit || 'قطعة');
   const [location, setLocation] = useState(linkedBatch?.location || 'التموين');
   const [expiresOn, setExpiresOn] = useState(linkedBatch?.expiresOn || '');
+  const [brand, setBrand] = useState(linkedBatch?.brand || '');
+  const [totalCostInput, setTotalCostInput] = useState('');
   const [createNewBatch, setCreateNewBatch] = useState(
     !linkedBatch || linkedBatch.quantity === null
   );
@@ -89,6 +91,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
         setError('حدد وحدة الكمية (مثل: كجم، لتر، عبوة، قطعة).');
         return;
       }
+      const parsedCost = totalCostInput.trim() ? numericInput(totalCostInput) : null;
       setSubmitting(true);
       const result = await receiveShoppingToInventory({
         shoppingItemId: item.id,
@@ -97,6 +100,8 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
         unit: unit.trim(),
         location: location.trim() || 'غير محدد',
         expiresOn: expiresOn.trim() || null,
+        brand: brand.trim() || undefined,
+        totalCost: parsedCost,
         targetInventoryItemId: linkedBatch?.id ?? null,
         createNewBatch:
           createNewBatch || batchHasUnknownBaseline || batchHasUnitMismatch,
@@ -224,6 +229,31 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
                 placeholder="اختر التاريخ"
                 value={expiresOn ? dayjs(expiresOn, 'YYYY-MM-DD') : null}
                 onChange={d => setExpiresOn(d ? d.format('YYYY-MM-DD') : '')}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-home-muted">
+                الماركة (اختياري)
+              </label>
+              <Input
+                value={brand}
+                onChange={e => setBrand(e.target.value)}
+                placeholder="مثال: جهينة، المراعي…"
+                maxLength={120}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-home-muted">
+                التكلفة الإجمالية (ج.م — اختياري)
+              </label>
+              <Input
+                inputMode="decimal"
+                value={totalCostInput}
+                onChange={e => setTotalCostInput(e.target.value)}
+                placeholder="مثال: 85"
               />
             </div>
           </div>

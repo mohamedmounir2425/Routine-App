@@ -47,6 +47,8 @@ try {
   extraResults.push(...await redesign.runHealthRedesignTests());
   const worshipV2 = await server.ssrLoadModule('/src/features/worship/__tests__/worshipV2.test.ts');
   extraResults.push(...await worshipV2.runWorshipV2Tests());
+  const slice5 = await server.ssrLoadModule('/src/features/home/slice5KitchenAndSharing.test.ts');
+  extraResults.push(...await slice5.runSlice5Tests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);

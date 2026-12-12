@@ -34,7 +34,7 @@ export async function runReliabilityTests() {
   workspaceStorage.setItem('sb-private-auth-token', 'must-not-export');
   const backup = await exportCompleteBackup();
   const parsed = JSON.parse(backup);
-  check('Backup includes every portable database table and excludes credentials/queue', Object.keys(parsed.data).length === 26 && 'healthRecords' in parsed.data && 'shoppingItems' in parsed.data && 'stockReceipts' in parsed.data && 'worshipSettings' in parsed.data && 'wirdTargets' in parsed.data && 'learningItems' in parsed.data && !backup.includes('must-not-export') && !('pendingSync' in parsed.data));
+  check('Backup includes every portable database table and excludes credentials/queue', Object.keys(parsed.data).length === 28 && 'healthRecords' in parsed.data && 'householdItems' in parsed.data && 'shareGrants' in parsed.data && 'shoppingItems' in parsed.data && 'stockReceipts' in parsed.data && 'worshipSettings' in parsed.data && 'wirdTargets' in parsed.data && 'learningItems' in parsed.data && !backup.includes('must-not-export') && !('pendingSync' in parsed.data));
   await db.tasks.clear(); await db.projects.clear(); await db.exercises.delete('custom-preserve');
   workspaceStorage.removeItem(`routine_prayers_${date}`);
   const restored = await importCompleteBackup(backup);

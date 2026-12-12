@@ -16,6 +16,7 @@ import {
   Repeat,
   Search,
   ShoppingBasket,
+  Users,
   Wrench,
 } from 'lucide-react';
 import { db } from '../../db/database';
@@ -34,6 +35,7 @@ import './home.css';
 const RecipeLibrary = lazy(() => import('./recipes/RecipeLibrary').then(m => ({ default: m.RecipeLibrary })));
 const InventoryLibrary = lazy(() => import('./inventory/InventoryLibrary').then(m => ({ default: m.InventoryLibrary })));
 const ShoppingView = lazy(() => import('./shopping/ShoppingView').then(m => ({ default: m.ShoppingView })));
+const HomeSharingView = lazy(() => import('./sharing/HomeSharingView').then(m => ({ default: m.HomeSharingView })));
 
 const COLLAPSE_KEY = 'home_sidebar_collapsed_v1';
 
@@ -113,6 +115,13 @@ const MANAGEMENT_NAV: NavEntry[] = [
     accent: 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-300',
     match: p => p.startsWith('/home/projects'),
   },
+  {
+    to: '/home/sharing',
+    label: 'المشاركة الزوجية',
+    icon: <Users size={17} />,
+    accent: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
+    match: p => p.startsWith('/home/sharing'),
+  },
 ];
 
 function getPageMeta(pathname: string): { title: string; subtitle: string } {
@@ -129,6 +138,7 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
   if (pathname.startsWith('/home/routines')) return { title: 'الروتين المنزلي', subtitle: 'العادات والأعمال الدورية للبيت' };
   if (pathname.startsWith('/home/maintenance')) return { title: 'الصيانة', subtitle: 'متابعة صيانة الأجهزة والمنزل' };
   if (pathname.startsWith('/home/projects')) return { title: 'مشاريع المنزل', subtitle: 'تنظيم وتطوير البيت' };
+  if (pathname.startsWith('/home/sharing')) return { title: 'المشاركة الزوجية', subtitle: 'إدارة صلاحيات المنزل وحارس الخصوصية' };
   return { title: 'المنزل والأسرة', subtitle: '' };
 }
 
@@ -505,6 +515,14 @@ function HomeSpaceShell() {
                 element={
                   <Suspense fallback={<p role="status" className="p-6 text-center text-home-muted">جارٍ تحميل خزين البيت…</p>}>
                     <InventoryLibrary />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="sharing"
+                element={
+                  <Suspense fallback={<p role="status" className="p-6 text-center text-home-muted">جارٍ تحميل إعدادات المشاركة…</p>}>
+                    <HomeSharingView />
                   </Suspense>
                 }
               />
