@@ -24,7 +24,8 @@ import {
 } from 'lucide-react';
 import { useSwipeGesture } from '../../../../hooks/useSwipeGesture';
 import { DHIKR_THEMES, DhikrThemeId, getDefaultThemeForCategory } from '../../../../theme/dhikrThemes';
-import { IslamicPatternBg } from '../../components/WorshipIcons';
+import { IslamicPatternBg, TasbeehIcon } from '../../components/WorshipIcons';
+import { InlineTasbeehOverlay } from '../../components/InlineTasbeehOverlay';
 
 interface Props {
   dhikrList: Dhikr[];
@@ -87,6 +88,7 @@ export const AzkarPlayer: React.FC<Props> = ({
     }
   });
   const [showCompanionPicker, setShowCompanionPicker] = useState(false);
+  const [inlineTasbeehIndex, setInlineTasbeehIndex] = useState<number | null>(null);
   const [expandedContinuousTadabbur, setExpandedContinuousTadabbur] = useState<Record<number, boolean>>({});
   const continuousItemRefs = useRef<(HTMLDivElement | null)[]>([]);
   const continuousFeedRef = useRef<HTMLElement | null>(null);
@@ -1315,6 +1317,18 @@ export const AzkarPlayer: React.FC<Props> = ({
                 </button>
               )}
 
+              {/* Inline Smart Tasbeeh Button (for multi-count dhikr like 3, 7, 10, 33, 100) */}
+              {targetCount > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setInlineTasbeehIndex(currentIndex)}
+                  className="p-3 rounded-2xl liquid-glass-pill transition-all text-amber-300 hover:text-amber-200 hover:bg-amber-500/15 border border-amber-400/25 cursor-pointer active:scale-95"
+                  title="عدّ هذا الذكر بالمسبحة الذكية"
+                >
+                  <TasbeehIcon size={20} />
+                </button>
+              )}
+
               {/* Reset Current Count Button */}
               <button
                 onClick={handleResetCurrent}
@@ -1572,6 +1586,20 @@ export const AzkarPlayer: React.FC<Props> = ({
 
                   <div className="flex items-center gap-2 flex-wrap">
                     {/* Reset Button for this dhikr */}
+                    {target > 1 && !isDone && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInlineTasbeehIndex(idx);
+                        }}
+                        className="p-2.5 rounded-2xl liquid-glass-pill transition-all select-none shrink-0 text-amber-300 hover:text-amber-200 hover:bg-amber-500/15 border border-amber-400/25 cursor-pointer active:scale-95"
+                        title="عدّ هذا الذكر بالمسبحة الذكية"
+                      >
+                        <TasbeehIcon size={16} />
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={(e) => handleResetDhikr(idx, e)}
@@ -2164,6 +2192,42 @@ export const AzkarPlayer: React.FC<Props> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Inline Smart Tasbeeh Overlay */}
+      {inlineTasbeehIndex !== null && effectiveDhikrList[inlineTasbeehIndex] && (
+        <InlineTasbeehOverlay
+          open={true}
+          dhikrText={effectiveDhikrList[inlineTasbeehIndex].text}
+          initialCount={dhikrCounts[inlineTasbeehIndex] || 0}
+          targetCount={effectiveDhikrList[inlineTasbeehIndex].count || 1}
+          soundEnabled={soundEnabled}
+          onSyncCount={(newCount) => {
+            const idx = inlineTasbeehIndex;
+            setDhikrCounts((prev) => ({ ...prev, [idx]: newCount }));
+          }}
+          onComplete={() => {
+            const idx = inlineTasbeehIndex;
+            const itemTarget = effectiveDhikrList[idx]?.count || 1;
+            setDhikrCounts((prev) => ({ ...prev, [idx]: itemTarget }));
+            setInlineTasbeehIndex(null);
+            if (viewMode === 'cards' && autoAdvance) {
+              if (idx >= totalDhikrs - 1) {
+                const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
+                setIsFinished(true);
+                try {
+                  confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+                } catch {}
+                onComplete(durationSec);
+              } else {
+                setCurrentIndex(idx + 1);
+              }
+            } else if (viewMode === 'continuous' && continuousAutoScroll && idx < totalDhikrs - 1) {
+              setTimeout(() => scrollToContinuousItem(idx + 1, true), 200);
+            }
+          }}
+          onClose={() => setInlineTasbeehIndex(null)}
+        />
       )}
     </div>,
     document.body

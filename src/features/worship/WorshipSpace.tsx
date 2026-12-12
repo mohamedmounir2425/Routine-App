@@ -25,6 +25,7 @@ import { LearningCoursesTab } from './components/LearningCoursesTab';
 import { PrayerTimesDrawer } from './components/PrayerTimesDrawer';
 import {
   addQuranHifzSegment,
+  batchRateQuranReview,
   createLearningItem,
   createWirdTarget,
   deleteLearningItem,
@@ -264,6 +265,10 @@ function WorshipQuranRoute() {
       quranLogs={snapshot.quranLogs}
       onRateReview={async (trackerId, rating) => {
         await rateQuranHifzReview(trackerId, rating, snapshot.todayStr);
+        await refresh();
+      }}
+      onBatchReview={async (input) => {
+        await batchRateQuranReview({ ...input, todayStr: snapshot.todayStr });
         await refresh();
       }}
       onAddHifz={async (input) => {

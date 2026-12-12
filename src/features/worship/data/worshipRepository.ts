@@ -476,6 +476,57 @@ export async function rateQuranHifzReview(
   return updated;
 }
 
+export async function batchRateQuranReview(input: {
+  trackerIds: string[];
+  rating: QuranQualityRating;
+  label?: string;
+  pagesCount?: number;
+  surahNumber?: number;
+  todayStr?: string;
+}): Promise<number> {
+  await ensureWorshipV2Ready();
+  const todayStr = input.todayStr ?? getLocalDateString();
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  for (const id of input.trackerIds) {
+    const tracker = await db.quranHifzTracker.get(id);
+    if (!tracker) continue;
+    const next = computeSpacedRepetitionNext(tracker, input.rating, todayStr);
+    const updated: QuranHifzTracker = {
+      ...tracker,
+      strengthLevel: next.strengthLevel,
+      intervalDays: next.intervalDays,
+      lastReviewedAt: nowIso,
+      nextReviewDate: next.nextReviewDate,
+    };
+    await db.quranHifzTracker.put(updated);
+    await enqueueCloudSync('quran_hifz_tracker', updated, 'upsert');
+    updatedCount++;
+  }
+
+  const revLog: QuranLog = {
+    id: `qlog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    seasonId: null,
+    hifzTrackerId: input.trackerIds[0] ?? null,
+    logDate: todayStr,
+    activityType: 'revision',
+    surahNumber: input.surahNumber ?? null,
+    fromAyah: null,
+    toAyah: null,
+    fromPage: null,
+    toPage: null,
+    pagesCount: Math.max(1, input.pagesCount ?? updatedCount * 2),
+    qualityRating: input.rating,
+    note: input.label ?? null,
+    createdAt: nowIso,
+  };
+  await db.quranLogs.put(revLog);
+  await enqueueCloudSync('quran_logs', revLog, 'upsert');
+
+  return updatedCount;
+}
+
 export async function recordQuranTilawah(input: {
   pagesCount: number;
   seasonId?: string | null;
