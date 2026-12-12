@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useSwipeGesture } from '../../../../hooks/useSwipeGesture';
 import { DHIKR_THEMES, DhikrThemeId, getDefaultThemeForCategory } from '../../../../theme/dhikrThemes';
+import { IslamicPatternBg } from '../../components/WorshipIcons';
 
 interface Props {
   dhikrList: Dhikr[];
@@ -872,10 +873,10 @@ export const AzkarPlayer: React.FC<Props> = ({
             </button>
 
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm sm:text-base font-black text-white truncate leading-snug m-0">
+              <h2 className={`text-sm sm:text-base font-black truncate leading-snug m-0 ${theme.primaryTextColor}`}>
                 {title}
               </h2>
-              <p className="text-[11px] text-slate-300/80 whitespace-nowrap m-0">
+              <p className={`text-[11px] whitespace-nowrap m-0 ${theme.secondaryTextColor}`}>
                 {viewMode === 'cards'
                   ? `الذكر ${currentIndex + 1} من ${totalDhikrs}`
                   : `تم إنجاز ${continuousCompletedCount} من ${totalDhikrs}`}
@@ -980,6 +981,11 @@ export const AzkarPlayer: React.FC<Props> = ({
           </div>
         </div>
       </header>
+
+      {/* Subtle Islamic Geometric Pattern matching Tasbeeh & Worship Space */}
+      <div className={theme.isLight ? 'text-[#567330]' : 'text-white'}>
+        <IslamicPatternBg />
+      </div>
 
       {/* Overall Progress Line */}
       <div className={`w-full ${theme.progressBarTrack} h-1.5 relative overflow-hidden transition-colors`}>

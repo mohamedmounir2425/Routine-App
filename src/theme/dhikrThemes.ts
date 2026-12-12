@@ -7,13 +7,23 @@
  * 4. 🕯️ Solitude (الخلوة) — Minimalist deep onyx & quiet stone
  */
 
-export type DhikrThemeId = 'serenity' | 'dawn' | 'evening' | 'solitude' | 'mushaf_olive' | 'sanctuary_teal';
+export type DhikrThemeId =
+  | 'mushaf_light'
+  | 'fajr_breeze'
+  | 'warm_sand'
+  | 'sanctuary_teal'
+  | 'mushaf_olive'
+  | 'serenity'
+  | 'dawn'
+  | 'evening'
+  | 'solitude';
 
 export interface DhikrThemeTokens {
   id: DhikrThemeId;
   nameArabic: string;
   subtitleArabic: string;
   icon: string;
+  isLight?: boolean;
 
   // Backgrounds
   sessionBgHex: string;
@@ -80,6 +90,189 @@ export interface DhikrThemeTokens {
 }
 
 export const DHIKR_THEMES: Record<DhikrThemeId, DhikrThemeTokens> = {
+  mushaf_light: {
+    id: 'mushaf_light',
+    nameArabic: 'ورق المصحف الفاتح',
+    subtitleArabic: 'كريمي دافئ مريح للعين لقراءة الصباح',
+    icon: '◈',
+    isLight: true,
+
+    sessionBgHex: '#F6F1E4',
+    sessionBgStyle: 'bg-[#F6F1E4]',
+    headerBgStyle: 'bg-[#FBF8F0]/95 border-[#567330]/20',
+    dockBgStyle: 'bg-[#FFFDF6]/95 border-[#567330]/20',
+
+    ambientOrb1Class: 'bg-[#567330]/8',
+    ambientOrb2Class: 'bg-[#A67C2E]/8',
+    ambientOrbOpacityNormal: 'opacity-60',
+    ambientOrbOpacityFocus: 'opacity-15',
+
+    arabicTextColor: '#1F241B',
+    primaryTextColor: 'text-[#1F241B]',
+    secondaryTextColor: 'text-[#5D5B4E]',
+
+    cardBgNormal: 'bg-[#FFFDF6]',
+    cardBgFocus: 'bg-[#FFFDF6]',
+    cardBorderNormal: 'border-[#D9D0B8] hover:border-[#567330]/50',
+    cardBorderFocus: 'border-[#D9D0B8]',
+    cardBorderDone: 'border-[#567330]/40 bg-[#F2F6EC]',
+    cardBorderWaiting: 'border-[#567330] bg-[#FFFDF6] ring-1 ring-[#567330]/25 shadow-[#567330]/10',
+
+    accentPrimary: 'text-[#3F5721]',
+    accentSecondary: 'text-[#85611E]',
+    accentText: 'text-white',
+    accentGradient: 'bg-gradient-to-r from-[#4A6528] to-[#567330] text-white shadow-[#567330]/20',
+    accentGradientFocus: 'bg-gradient-to-r from-[#4A6528] to-[#567330] text-white shadow-none',
+    accentShadow: 'shadow-[#567330]/15',
+    accentRingWaiting: 'ring-[#567330]/35 shadow-[#567330]/15',
+
+    progressBarTrack: 'bg-[#E8E1D0]',
+    progressBarFill: 'bg-gradient-to-r from-[#567330] to-[#7CA04F]',
+
+    badgeClass: 'bg-[#567330]/12 text-[#3F5721] border border-[#567330]/28',
+    badgeFocusClass: 'bg-[#567330]/10 text-[#3F5721] border border-[#567330]/22',
+
+    tadabburDrawerNormal: 'bg-[#F4EFE2] border border-[#D9D0B8] text-[#1F241B]',
+    tadabburDrawerFocus: 'bg-[#F4EFE2] border border-[#D9D0B8] text-[#1F241B]',
+    tadabburButtonNormal: 'text-[#85611E] bg-[#A67C2E]/10 border border-[#A67C2E]/25 hover:bg-[#A67C2E]/18',
+    tadabburButtonFocus: 'text-[#85611E] bg-[#A67C2E]/10 border border-[#A67C2E]/25',
+
+    completedText: 'text-[#3F5721]',
+    completedBadge: 'bg-[#567330]/15 text-[#3F5721] border border-[#567330]/30',
+    completedIconColor: 'text-[#3F5721]',
+
+    preview: {
+      bgHex: '#F6F1E4',
+      cardBgHex: '#FFFDF6',
+      borderHex: '#567330',
+      accentHex: '#567330',
+      textHex: '#1F241B',
+      sampleSnippet: '﴿ الذكر ﴾',
+    },
+  },
+
+  fajr_breeze: {
+    id: 'fajr_breeze',
+    nameArabic: 'نسيم الفجر',
+    subtitleArabic: 'أخضر فستقي هادئ جداً بدون وهج',
+    icon: '◇',
+    isLight: true,
+
+    sessionBgHex: '#EEF4F0',
+    sessionBgStyle: 'bg-[#EEF4F0]',
+    headerBgStyle: 'bg-[#F6FAF7]/95 border-[#136F63]/20',
+    dockBgStyle: 'bg-[#FAFDFB]/95 border-[#136F63]/20',
+
+    ambientOrb1Class: 'bg-[#136F63]/8',
+    ambientOrb2Class: 'bg-[#B8841E]/8',
+    ambientOrbOpacityNormal: 'opacity-55',
+    ambientOrbOpacityFocus: 'opacity-15',
+
+    arabicTextColor: '#112423',
+    primaryTextColor: 'text-[#112423]',
+    secondaryTextColor: 'text-[#4C6664]',
+
+    cardBgNormal: 'bg-[#FAFDFB]',
+    cardBgFocus: 'bg-[#FAFDFB]',
+    cardBorderNormal: 'border-[#CFE0DA] hover:border-[#136F63]/50',
+    cardBorderFocus: 'border-[#CFE0DA]',
+    cardBorderDone: 'border-[#136F63]/40 bg-[#E6F4F0]',
+    cardBorderWaiting: 'border-[#136F63] bg-[#FAFDFB] ring-1 ring-[#136F63]/25 shadow-[#136F63]/10',
+
+    accentPrimary: 'text-[#0D574D]',
+    accentSecondary: 'text-[#916512]',
+    accentText: 'text-white',
+    accentGradient: 'bg-gradient-to-r from-[#0F5E54] to-[#136F63] text-white shadow-[#136F63]/20',
+    accentGradientFocus: 'bg-gradient-to-r from-[#0F5E54] to-[#136F63] text-white shadow-none',
+    accentShadow: 'shadow-[#136F63]/15',
+    accentRingWaiting: 'ring-[#136F63]/35 shadow-[#136F63]/15',
+
+    progressBarTrack: 'bg-[#DCEAE4]',
+    progressBarFill: 'bg-gradient-to-r from-[#136F63] to-[#17A88E]',
+
+    badgeClass: 'bg-[#136F63]/12 text-[#0D574D] border border-[#136F63]/28',
+    badgeFocusClass: 'bg-[#136F63]/10 text-[#0D574D] border border-[#136F63]/22',
+
+    tadabburDrawerNormal: 'bg-[#E9F2EE] border border-[#CFE0DA] text-[#112423]',
+    tadabburDrawerFocus: 'bg-[#E9F2EE] border border-[#CFE0DA] text-[#112423]',
+    tadabburButtonNormal: 'text-[#916512] bg-[#B8841E]/10 border border-[#B8841E]/25 hover:bg-[#B8841E]/18',
+    tadabburButtonFocus: 'text-[#916512] bg-[#B8841E]/10 border border-[#B8841E]/25',
+
+    completedText: 'text-[#0D574D]',
+    completedBadge: 'bg-[#136F63]/15 text-[#0D574D] border border-[#136F63]/30',
+    completedIconColor: 'text-[#0D574D]',
+
+    preview: {
+      bgHex: '#EEF4F0',
+      cardBgHex: '#FAFDFB',
+      borderHex: '#136F63',
+      accentHex: '#136F63',
+      textHex: '#112423',
+      sampleSnippet: '﴿ الذكر ﴾',
+    },
+  },
+
+  warm_sand: {
+    id: 'warm_sand',
+    nameArabic: 'الرمال الدافئة',
+    subtitleArabic: 'بيج ترابي هادئ ونحاسي وقور',
+    icon: '❖',
+    isLight: true,
+
+    sessionBgHex: '#F4ECE0',
+    sessionBgStyle: 'bg-[#F4ECE0]',
+    headerBgStyle: 'bg-[#FAF4EA]/95 border-[#7D5A38]/20',
+    dockBgStyle: 'bg-[#FDF9F2]/95 border-[#7D5A38]/20',
+
+    ambientOrb1Class: 'bg-[#7D5A38]/8',
+    ambientOrb2Class: 'bg-[#4F6D45]/8',
+    ambientOrbOpacityNormal: 'opacity-55',
+    ambientOrbOpacityFocus: 'opacity-15',
+
+    arabicTextColor: '#292118',
+    primaryTextColor: 'text-[#292118]',
+    secondaryTextColor: 'text-[#6A5A49]',
+
+    cardBgNormal: 'bg-[#FDF9F2]',
+    cardBgFocus: 'bg-[#FDF9F2]',
+    cardBorderNormal: 'border-[#DFD1BC] hover:border-[#7D5A38]/50',
+    cardBorderFocus: 'border-[#DFD1BC]',
+    cardBorderDone: 'border-[#4F6D45]/40 bg-[#EFF4EC]',
+    cardBorderWaiting: 'border-[#7D5A38] bg-[#FDF9F2] ring-1 ring-[#7D5A38]/25 shadow-[#7D5A38]/10',
+
+    accentPrimary: 'text-[#6E4D2E]',
+    accentSecondary: 'text-[#3F5936]',
+    accentText: 'text-white',
+    accentGradient: 'bg-gradient-to-r from-[#6E4D2E] to-[#8C643E] text-white shadow-[#7D5A38]/20',
+    accentGradientFocus: 'bg-gradient-to-r from-[#6E4D2E] to-[#8C643E] text-white shadow-none',
+    accentShadow: 'shadow-[#7D5A38]/15',
+    accentRingWaiting: 'ring-[#7D5A38]/35 shadow-[#7D5A38]/15',
+
+    progressBarTrack: 'bg-[#E6DAC7]',
+    progressBarFill: 'bg-gradient-to-r from-[#7D5A38] to-[#A67C52]',
+
+    badgeClass: 'bg-[#7D5A38]/12 text-[#6E4D2E] border border-[#7D5A38]/28',
+    badgeFocusClass: 'bg-[#7D5A38]/10 text-[#6E4D2E] border border-[#7D5A38]/22',
+
+    tadabburDrawerNormal: 'bg-[#EFE6D8] border border-[#DFD1BC] text-[#292118]',
+    tadabburDrawerFocus: 'bg-[#EFE6D8] border border-[#DFD1BC] text-[#292118]',
+    tadabburButtonNormal: 'text-[#3F5936] bg-[#4F6D45]/10 border border-[#4F6D45]/25 hover:bg-[#4F6D45]/18',
+    tadabburButtonFocus: 'text-[#3F5936] bg-[#4F6D45]/10 border border-[#4F6D45]/25',
+
+    completedText: 'text-[#3F5936]',
+    completedBadge: 'bg-[#4F6D45]/15 text-[#3F5936] border border-[#4F6D45]/30',
+    completedIconColor: 'text-[#3F5936]',
+
+    preview: {
+      bgHex: '#F4ECE0',
+      cardBgHex: '#FDF9F2',
+      borderHex: '#7D5A38',
+      accentHex: '#7D5A38',
+      textHex: '#292118',
+      sampleSnippet: '﴿ الذكر ﴾',
+    },
+  },
+
   serenity: {
     id: 'serenity',
     nameArabic: 'السكينة',
@@ -461,7 +654,7 @@ export const DHIKR_THEMES: Record<DhikrThemeId, DhikrThemeTokens> = {
  * - Otherwise: Serenity (🌿 السكينة)
  */
 export function getDefaultThemeForCategory(categoryKey?: string): DhikrThemeId {
-  if (categoryKey === 'morning') return 'dawn';
-  if (categoryKey === 'evening') return 'evening';
-  return 'serenity';
+  if (categoryKey === 'morning') return 'mushaf_light';
+  if (categoryKey === 'evening') return 'sanctuary_teal';
+  return 'mushaf_olive';
 }
