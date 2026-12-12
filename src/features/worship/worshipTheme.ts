@@ -88,7 +88,7 @@ export function createWorshipTheme(light: boolean, palette: WorshipPalette): The
       controlHeight: 40,
       fontSize: 13,
       fontFamily: "'Tajawal', 'Inter', system-ui, sans-serif",
-      zIndexPopupBase: 1400,
+      zIndexPopupBase: 3000,
     },
     components: {
       Button: {
