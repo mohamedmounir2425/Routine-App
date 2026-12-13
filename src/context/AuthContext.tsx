@@ -30,6 +30,7 @@ interface AuthContextType {
   closeAuthModal: () => void;
   setAuthModalMode: (mode: AuthModalMode) => void;
   signInWithEmail: (email: string, password: string) => Promise<{ error: { message: string } | null }>;
+  signInWithGoogle: () => Promise<{ error: { message: string } | null }>;
   signUpWithEmail: (email: string, password: string, fullName?: string) => Promise<{ error: { message: string } | null; data: Awaited<ReturnType<typeof supabase.auth.signUp>>['data'] | null }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: { message: string } | null }>;
@@ -73,6 +74,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSyncStatus('syncing');
     try {
       workspaceGuard.assertAccount(userId);
+      // Claim any verified-email pending share invitations before pulling snapshot.
+      try {
+        await supabase.rpc('claim_pending_share_grants');
+      } catch {
+        // Optional RPC: safe to ignore if Slice 5 migration is not yet applied on remote.
+      }
       const result = await syncAllWithCloud(userId);
       workspaceGuard.assertAccount(userId);
       if (userRef.current?.id !== userId) return;
@@ -298,6 +305,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!result.error) closeAuthModal();
     return { error: result.error };
   };
+  const signInWithGoogle = async () => {
+    if (!isConfigured) return { error: { message: 'خدمة الحسابات غير مهيأة' } };
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
+    const result = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo },
+    });
+    return { error: result.error };
+  };
   const signUpWithEmail = async (email: string, password: string, fullName?: string) => {
     if (!isConfigured) return { error: { message: 'خدمة الحسابات غير مهيأة' }, data: null };
     const result = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName || email.split('@')[0] } } });
@@ -342,7 +358,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return <AuthContext.Provider value={{
     user, session, isLoading, isConfigured, syncStatus, lastSyncedAt, syncError, pendingCount,
     isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal, setAuthModalMode,
-    signInWithEmail, signUpWithEmail, signOut, resetPassword, triggerSync,
+    signInWithEmail, signInWithGoogle, signUpWithEmail, signOut, resetPassword, triggerSync,
   }}>
     {workspaceReady ? <>
       {offlineWorkspace && <p role="status" dir="rtl" className="fixed bottom-20 inset-x-4 z-[90] rounded-xl bg-amber-950 border border-amber-500/40 p-3 text-xs text-amber-100 shadow-lg">بيانات الحساب المحفوظة متاحة محليًا. المزامنة متوقفة لحين عودة الاتصال أو تسجيل الدخول.</p>}

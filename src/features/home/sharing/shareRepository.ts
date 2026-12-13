@@ -105,6 +105,7 @@ export async function createShareInvite(
         .filter(
           g =>
             g.userSpaceId === grant.userSpaceId &&
+            g.taskId === grant.taskId &&
             g.sectionScope === grant.sectionScope &&
             (g.status === 'pending' || g.status === 'accepted')
         )

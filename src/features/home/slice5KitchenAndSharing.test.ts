@@ -283,8 +283,19 @@ export async function runSlice5Tests(): Promise<Array<{ name: string; passed: bo
       const upgraded = await updateShareGrantPermission(grant.id, 'edit', db, 'husband-1');
       const revoked = await revokeShareGrant(grant.id, db, 'husband-1');
 
+      const taskShare1 = await createShareInvite(
+        { invitedEmail: 'friend@example.com', userSpaceId: null, taskId: 'task-a', sectionScope: 'all', permission: 'edit' },
+        db,
+        'husband-1'
+      );
+      const taskShare2 = await createShareInvite(
+        { invitedEmail: 'friend@example.com', userSpaceId: null, taskId: 'task-b', sectionScope: 'all', permission: 'view' },
+        db,
+        'husband-1'
+      );
+
       check(
-        'slice5: SHARE_GRANT enforces self-share/duplicate guards and full invite->accept->edit->revoke lifecycle',
+        'slice5: SHARE_GRANT enforces self-share/duplicate guards, per-task sharing, and full invite->accept->edit->revoke lifecycle',
         selfRejected &&
           duplicateBlocked &&
           grant.invitedEmail === 'wife@example.com' &&
@@ -292,7 +303,9 @@ export async function runSlice5Tests(): Promise<Array<{ name: string; passed: bo
           accepted.sharedWithUserId === 'wife-2' &&
           upgraded.permission === 'edit' &&
           revoked.status === 'revoked' &&
-          Boolean(revoked.revokedAt)
+          Boolean(revoked.revokedAt) &&
+          taskShare1.taskId === 'task-a' &&
+          taskShare2.taskId === 'task-b'
       );
     } finally {
       await db.delete();

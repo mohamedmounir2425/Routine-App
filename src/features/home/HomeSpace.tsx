@@ -30,6 +30,7 @@ import { HomeRoutinesView } from './routines/HomeRoutinesView';
 import { HomeMaintenanceView } from './maintenance/HomeMaintenanceView';
 import { HomeUIProvider, useHomePalette } from './HomeUIProvider';
 import { HomeCommandPalette } from './HomeCommandPalette';
+import { SharedContextBar } from './sharing/SharedContextBar';
 import './home.css';
 
 const RecipeLibrary = lazy(() => import('./recipes/RecipeLibrary').then(m => ({ default: m.RecipeLibrary })));
@@ -117,7 +118,7 @@ const MANAGEMENT_NAV: NavEntry[] = [
   },
   {
     to: '/home/sharing',
-    label: 'المشاركة الزوجية',
+    label: 'المشاركة والصلاحيات',
     icon: <Users size={17} />,
     accent: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
     match: p => p.startsWith('/home/sharing'),
@@ -138,7 +139,7 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
   if (pathname.startsWith('/home/routines')) return { title: 'الروتين المنزلي', subtitle: 'العادات والأعمال الدورية للبيت' };
   if (pathname.startsWith('/home/maintenance')) return { title: 'الصيانة', subtitle: 'متابعة صيانة الأجهزة والمنزل' };
   if (pathname.startsWith('/home/projects')) return { title: 'مشاريع المنزل', subtitle: 'تنظيم وتطوير البيت' };
-  if (pathname.startsWith('/home/sharing')) return { title: 'المشاركة الزوجية', subtitle: 'إدارة صلاحيات المنزل وحارس الخصوصية' };
+  if (pathname.startsWith('/home/sharing')) return { title: 'المشاركة والصلاحيات', subtitle: 'مشاركة المنزل والمهام مع الأسرة والأصدقاء بحماية RLS' };
   return { title: 'المنزل والأسرة', subtitle: '' };
 }
 
@@ -488,6 +489,7 @@ function HomeSpaceShell() {
 
           {/* Routed Page Content */}
           <div className="flex-1 px-5 pt-5 pb-24 md:px-6 md:pb-8 max-[600px]:px-3 max-[600px]:pt-4">
+            <SharedContextBar />
             <Routes>
               <Route index element={<HomeOverview />} />
               <Route path="tasks" element={<HomeTasksView />} />

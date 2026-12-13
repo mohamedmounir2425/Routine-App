@@ -501,7 +501,7 @@ export const ShoppingView: React.FC = () => {
                           )}
                           {checked && item.boughtByUserId && (
                             <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                              {currentUserId && item.boughtByUserId === currentUserId ? 'اشتريته' : 'اشتراه الشريك'}
+                              {currentUserId && item.boughtByUserId === currentUserId ? 'اشتريته' : 'اشتراه عضو مشارك'}
                             </span>
                           )}
                         </div>
