@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { liveQuery } from 'dexie';
-import { Link, useLocation } from 'react-router-dom';
-import { App } from 'antd';
-import { Check, Home, RefreshCw, Users, X } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { App, Tooltip } from 'antd';
+import { Check, Home, ListChecks, RefreshCw, Share2, Users, X } from 'lucide-react';
 import { db } from '../../../db/database';
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
 import { useAuth } from '../../../context/AuthContext';
@@ -16,10 +16,10 @@ import {
 import { useSharedHome } from './SharedHomeContext';
 
 const AVATAR_COLORS = [
-  'bg-emerald-500 text-white',
-  'bg-sky-500 text-white',
-  'bg-violet-500 text-white',
-  'bg-amber-500 text-white',
+  'bg-emerald-600 text-white',
+  'bg-sky-600 text-white',
+  'bg-violet-600 text-white',
+  'bg-amber-600 text-white',
 ];
 
 function sectionFromPathname(pathname: string): string {
@@ -33,12 +33,14 @@ function sectionFromPathname(pathname: string): string {
 export const SharedContextBar: React.FC = () => {
   const { message } = App.useApp();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { user, triggerSync } = useAuth();
   const {
     activeSharedOwnerId,
     setActiveSharedOwnerId,
     availableSharedHomes,
     incomingGrants,
+    sharedWithMeTasks,
     participantProfiles: profiles,
     loadingShared,
     refreshSharedHome,
@@ -77,12 +79,12 @@ export const SharedContextBar: React.FC = () => {
     if (!currentUserId) {
       return {
         pendingIncoming: [] as ShareGrant[],
-        activeParticipants: [] as Array<{ key: string; name: string; scope: string }>,
+        activeParticipants: [] as Array<{ key: string; name: string; scope: string; userId?: string }>,
         roomOwnerId: null as string | null,
       };
     }
     const incoming: ShareGrant[] = [];
-    const participantsMap = new Map<string, { key: string; name: string; scope: string }>();
+    const participantsMap = new Map<string, { key: string; name: string; scope: string; userId?: string }>();
     let sharedOwner: string | null = activeSharedOwnerId;
 
     for (const g of grants) {
@@ -91,22 +93,20 @@ export const SharedContextBar: React.FC = () => {
         incoming.push(g);
       }
       if (g.status === 'accepted') {
-        const otherId = isInviter ? (g.sharedWithUserId ?? g.invitedEmail ?? g.id) : g.invitedByUserId;
+        const otherUid = isInviter ? (g.sharedWithUserId ?? undefined) : g.invitedByUserId;
+        const otherKey = otherUid ?? g.invitedEmail ?? g.id;
         if (!isInviter && !sharedOwner) sharedOwner = g.invitedByUserId;
         const resolvedName =
-          (g.sharedWithUserId && isInviter
-            ? profiles[g.sharedWithUserId]
-            : !isInviter
-              ? profiles[g.invitedByUserId]
-              : undefined) ||
+          (otherUid ? profiles[otherUid] : undefined) ||
           g.partnerDisplayName ||
           g.invitedEmail ||
           'عضو مشارك';
-        if (!participantsMap.has(otherId)) {
-          participantsMap.set(otherId, {
-            key: otherId,
+        if (!participantsMap.has(otherKey)) {
+          participantsMap.set(otherKey, {
+            key: otherKey,
+            userId: otherUid,
             name: resolvedName,
-            scope: getShareScopeLabel(g.sectionScope),
+            scope: g.taskId ? 'مهمة مشتركة' : getShareScopeLabel(g.sectionScope),
           });
         }
       }
@@ -119,7 +119,6 @@ export const SharedContextBar: React.FC = () => {
     };
   }, [grants, currentUserId, profiles, activeSharedOwnerId]);
 
-  // Subscribe to Supabase Realtime for live presence + instant shared updates
   useEffect(() => {
     if (!currentUserId || !user) {
       setOnlineUsers([]);
@@ -140,7 +139,7 @@ export const SharedContextBar: React.FC = () => {
         onRemoteChange: table => {
           clearTimeout(syncTimer);
           syncTimer = setTimeout(() => {
-            if (table === 'share_grants') {
+            if (table === 'share_grants' || table === 'life_tasks') {
               void refreshIncomingGrants();
             }
             if (activeSharedOwnerId) {
@@ -171,10 +170,13 @@ export const SharedContextBar: React.FC = () => {
   if (
     pendingIncoming.length === 0 &&
     activeParticipants.length === 0 &&
-    availableSharedHomes.length === 0
+    availableSharedHomes.length === 0 &&
+    sharedWithMeTasks.length === 0
   ) {
     return null;
   }
+
+  const onlineIds = new Set(onlineUsers.map(u => u.userId));
 
   const handleRespond = async (grant: ShareGrant, decision: 'accepted' | 'declined') => {
     if (busyId) return;
@@ -185,10 +187,14 @@ export const SharedContextBar: React.FC = () => {
         await respondToShareInvite(grant.id, decision, currentUserId ?? undefined);
       }
       await refreshIncomingGrants();
-      if (decision === 'accepted' && grant.userSpaceId === 'home') {
-        setActiveSharedOwnerId(grant.invitedByUserId);
+      if (decision === 'accepted') {
+        if (grant.userSpaceId === 'home') {
+          setActiveSharedOwnerId(grant.invitedByUserId);
+        } else if (grant.taskId) {
+          navigate('/home/tasks');
+        }
       }
-      message.success(decision === 'accepted' ? 'تم قبول المشاركة وفتح المساحة المشتركة!' : 'تم رفض الدعوة.');
+      message.success(decision === 'accepted' ? 'تم قبول المشاركة!' : 'تم رفض الدعوة.');
       void triggerSync();
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'تعذر تحديث الدعوة.');
@@ -198,28 +204,33 @@ export const SharedContextBar: React.FC = () => {
   };
 
   return (
-    <div className="mb-3 flex flex-col gap-2" dir="rtl">
-      {/* 1. Incoming invitations banner */}
+    <div className="mb-3.5 flex flex-col gap-2" dir="rtl">
+      {/* Pending incoming invitations (only shown when action is needed) */}
       {pendingIncoming.map(grant => {
-        const inviterName = profiles[grant.invitedByUserId] || grant.partnerDisplayName || 'مستخدم';
+        const inviterName = profiles[grant.invitedByUserId] || grant.partnerDisplayName || 'عضو';
         return (
           <div
             key={grant.id}
-            className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-home-accent/35 bg-home-selection/60 px-3.5 py-2.5"
+            className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-home-accent/35 bg-home-selection/65 px-3.5 py-2"
           >
-            <div className="min-w-0 flex-1 text-xs">
-              <span className="font-extrabold text-home-text">دعوة مشاركة من {inviterName}</span>
-              <span className="ms-1.5 text-home-muted">
-                ({grant.taskId ? 'مهمة مشتركة' : getShareScopeLabel(grant.sectionScope)} ·{' '}
-                {grant.permission === 'edit' ? 'مشاهدة وتعديل' : 'مشاهدة فقط'})
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 text-xs">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-home-button text-[11px] font-extrabold text-home-button-text">
+                {inviterName.trim().charAt(0)}
               </span>
+              <div className="min-w-0">
+                <span className="font-extrabold text-home-text">دعوة من {inviterName}</span>
+                <span className="ms-1.5 text-home-muted">
+                  · {grant.taskId ? 'مهمة مشتركة' : getShareScopeLabel(grant.sectionScope)} (
+                  {grant.permission === 'edit' ? 'تعديل' : 'مشاهدة فقط'})
+                </span>
+              </div>
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={busyId === grant.id}
                 onClick={() => void handleRespond(grant, 'accepted')}
-                className="inline-flex h-8 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 <Check size={13} /> قبول
               </button>
@@ -227,7 +238,7 @@ export const SharedContextBar: React.FC = () => {
                 type="button"
                 disabled={busyId === grant.id}
                 onClick={() => void handleRespond(grant, 'declined')}
-                className="inline-flex h-8 items-center gap-1 rounded-xl border border-home-border bg-home-panel px-2.5 text-xs font-bold text-home-muted hover:text-rose-500 disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-home-border bg-home-panel px-2.5 text-xs font-bold text-home-muted hover:text-rose-500 disabled:opacity-50"
               >
                 <X size={13} /> رفض
               </button>
@@ -236,102 +247,113 @@ export const SharedContextBar: React.FC = () => {
         );
       })}
 
-      {/* 2. Shared Home Switcher (for recipients with accepted home shares) */}
-      {availableSharedHomes.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/8 px-3 py-2 text-xs">
+      {/* Single unified ClickUp/Linear-style collaboration bar */}
+      {(availableSharedHomes.length > 0 || activeParticipants.length > 0 || sharedWithMeTasks.length > 0) && (
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-home-border bg-home-panel/90 px-3 py-1.5 text-xs shadow-2xs">
+          {/* Right side: Workspace Switcher + Shared Tasks shortcut */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveSharedOwnerId(null)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-3 font-bold transition-all ${
-                activeSharedOwnerId === null
-                  ? 'bg-home-panel text-home-text shadow-2xs border border-home-border'
-                  : 'text-home-muted hover:text-home-text'
-              }`}
-            >
-              <Home size={13} />
-              <span>مساحتي الخاصة</span>
-            </button>
-            {availableSharedHomes.map(home => {
-              const active = activeSharedOwnerId === home.ownerUserId;
-              return (
+            {availableSharedHomes.length > 0 && (
+              <div className="inline-flex items-center gap-1 rounded-lg bg-home-raised p-0.5">
                 <button
-                  key={home.ownerUserId}
                   type="button"
-                  onClick={() => setActiveSharedOwnerId(home.ownerUserId)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-3 font-bold transition-all ${
-                    active
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'border border-emerald-500/30 bg-home-panel/80 text-emerald-700 hover:border-emerald-500 dark:text-emerald-300'
+                  onClick={() => setActiveSharedOwnerId(null)}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-bold transition-all ${
+                    activeSharedOwnerId === null
+                      ? 'bg-home-panel text-home-text shadow-2xs'
+                      : 'text-home-muted hover:text-home-text'
                   }`}
                 >
-                  <Users size={13} />
-                  <span>منزل {home.ownerDisplayName} (مشترك)</span>
+                  <Home size={12} />
+                  <span>مساحتي</span>
                 </button>
-              );
-            })}
-          </div>
+                {availableSharedHomes.map(home => {
+                  const active = activeSharedOwnerId === home.ownerUserId;
+                  return (
+                    <button
+                      key={home.ownerUserId}
+                      type="button"
+                      onClick={() => setActiveSharedOwnerId(home.ownerUserId)}
+                      className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-bold transition-all ${
+                        active
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'text-home-muted hover:text-home-text'
+                      }`}
+                    >
+                      <Users size={12} />
+                      <span>منزل {home.ownerDisplayName}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-          {activeSharedOwnerId && (
-            <button
-              type="button"
-              disabled={loadingShared}
-              onClick={() => void refreshSharedHome()}
-              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
-            >
-              <RefreshCw size={12} className={loadingShared ? 'animate-spin' : ''} />
-              <span>تحديث</span>
-            </button>
-          )}
-        </div>
-      )}
+            {sharedWithMeTasks.length > 0 && !pathname.startsWith('/home/tasks') && (
+              <Link
+                to="/home/tasks"
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 text-[11.5px] font-bold text-sky-700 no-underline hover:bg-sky-500/15 dark:text-sky-300"
+              >
+                <ListChecks size={13} />
+                <span>مهام مشتركة معي ({sharedWithMeTasks.length})</span>
+              </Link>
+            )}
 
-      {/* 3. Active shared participants & live presence pill */}
-      {activeParticipants.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-home-border bg-home-panel/90 px-3.5 py-2 text-xs shadow-2xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex -space-x-1.5 space-x-reverse">
-              {activeParticipants.slice(0, 3).map((p, idx) => (
-                <span
-                  key={p.key}
-                  title={`${p.name} — ${p.scope}`}
-                  className={`grid size-6 place-items-center rounded-full border-2 border-home-panel text-[10px] font-extrabold ${AVATAR_COLORS[idx % AVATAR_COLORS.length]}`}
+            {activeSharedOwnerId && (
+              <Tooltip title="تحديث البيانات المشتركة">
+                <button
+                  type="button"
+                  disabled={loadingShared}
+                  onClick={() => void refreshSharedHome()}
+                  aria-label="تحديث البيانات المشتركة"
+                  className="grid size-7 place-items-center rounded-lg text-home-muted hover:bg-home-raised hover:text-home-text"
                 >
-                  {p.name.trim().charAt(0)}
-                </span>
-              ))}
-              {activeParticipants.length > 3 && (
-                <span className="grid size-6 place-items-center rounded-full border-2 border-home-panel bg-home-raised text-[10px] font-bold text-home-muted">
-                  +{activeParticipants.length - 3}
-                </span>
-              )}
-            </div>
-
-            <span className="font-bold text-home-text">
-              مشترك مع:{' '}
-              {activeParticipants
-                .slice(0, 3)
-                .map(p => p.name)
-                .join('، ')}
-            </span>
-
-            {onlineUsers.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-                <span>
-                  {onlineUsers[0].displayName} في {onlineUsers[0].section} الآن
-                </span>
-              </span>
+                  <RefreshCw size={13} className={loadingShared ? 'animate-spin' : ''} />
+                </button>
+              </Tooltip>
             )}
           </div>
 
-          <Link
-            to="/home/sharing"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-home-accent no-underline hover:bg-home-raised"
-          >
-            <Users size={13} />
-            <span>إدارة المشاركة</span>
-          </Link>
+          {/* Left side: Avatar stack + Live presence + Share CTA */}
+          <div className="flex items-center gap-2">
+            {activeParticipants.length > 0 && (
+              <div className="flex items-center gap-2">
+                <div className="flex -space-x-1.5 space-x-reverse">
+                  {activeParticipants.slice(0, 4).map((p, idx) => {
+                    const isOnline = Boolean(p.userId && onlineIds.has(p.userId));
+                    return (
+                      <Tooltip key={p.key} title={`${p.name} · ${p.scope}${isOnline ? ' (متواجد الآن)' : ''}`}>
+                        <span
+                          className={`relative grid size-6.5 place-items-center rounded-full border-2 border-home-panel text-[10px] font-extrabold ${AVATAR_COLORS[idx % AVATAR_COLORS.length]}`}
+                        >
+                          {p.name.trim().charAt(0)}
+                          {isOnline && (
+                            <span className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-home-panel bg-emerald-400" />
+                          )}
+                        </span>
+                      </Tooltip>
+                    );
+                  })}
+                  {activeParticipants.length > 4 && (
+                    <span className="grid size-6.5 place-items-center rounded-full border-2 border-home-panel bg-home-raised text-[10px] font-bold text-home-muted">
+                      +{activeParticipants.length - 4}
+                    </span>
+                  )}
+                </div>
+                {onlineUsers.length > 0 && (
+                  <span className="hidden text-[11px] font-semibold text-emerald-600 sm:inline dark:text-emerald-400">
+                    {onlineUsers[0].displayName} في {onlineUsers[0].section} الآن
+                  </span>
+                )}
+              </div>
+            )}
+
+            <Link
+              to="/home/sharing"
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-home-border bg-home-raised px-2.5 text-[11.5px] font-bold text-home-text no-underline transition-colors hover:border-home-accent hover:text-home-accent"
+            >
+              <Share2 size={12} />
+              <span>مشاركة</span>
+            </Link>
+          </div>
         </div>
       )}
     </div>

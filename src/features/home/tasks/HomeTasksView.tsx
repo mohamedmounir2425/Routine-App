@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { InputRef } from 'antd';
 import { HomeCompletion } from '../components/HomeCompletion';
 import { liveQuery } from 'dexie';
-import { Plus, Pencil, Trash2, ShoppingBasket, ListChecks, CheckCheck, CalendarPlus, Check } from 'lucide-react';
+import { Plus, Pencil, Trash2, ShoppingBasket, ListChecks, CheckCheck, CalendarPlus, Check, Users } from 'lucide-react';
 import { db } from '../../../db/database';
 import type { LifeTask, HomeProject, DayPlan } from '../../../types';
 import { saveTask, deleteTask, toggleTaskCompletion } from '../../../db/taskQueries';
+import { useSharedHome } from '../sharing/SharedHomeContext';
 import {
   getDayPlan,
   addItemToDayPlan,
@@ -32,7 +33,14 @@ export function parseShoppingTitle(rawTitle: string) {
 type HomeTaskFilter = 'pending' | 'quick' | 'later' | 'completed' | 'all';
 
 export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
-  const [tasks, setTasks] = useState<LifeTask[]>([]);
+  const {
+    isViewingShared,
+    sharedData,
+    loadingShared,
+    sharedWithMeTasks,
+    toggleSharedTask,
+  } = useSharedHome();
+  const [localTasks, setLocalTasks] = useState<LifeTask[]>([]);
   const [projects, setProjects] = useState<HomeProject[]>([]);
   const [dayPlan, setDayPlan] = useState<DayPlan | undefined>(undefined);
   const [query, setQuery] = useState('');
@@ -41,7 +49,7 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
   const [quickQty, setQuickQty] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [localLoading, setLocalLoading] = useState(true);
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState<LifeTask | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -55,18 +63,21 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
       dayPlan: await getDayPlan(today),
     })).subscribe({
       next: data => {
-        setTasks(data.tasks);
+        setLocalTasks(data.tasks);
         setProjects(data.projects);
         setDayPlan(data.dayPlan);
-        setLoading(false);
+        setLocalLoading(false);
       },
       error: () => {
         setError('تعذر تحميل القائمة. أعد فتح الصفحة.');
-        setLoading(false);
+        setLocalLoading(false);
       }
     });
     return () => subscription.unsubscribe();
   }, [today]);
+
+  const tasks = isViewingShared ? (sharedData?.tasks ?? []) : localTasks;
+  const loading = isViewingShared ? loadingShared && !sharedData : localLoading;
 
   const scoped = useMemo(
     () =>
@@ -267,6 +278,69 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
               className="home-shopping-progress-bar-fill h-full rounded-[4px] [background:linear-gradient(90deg,_var(--home-accent),_var(--home-green))] [transition:width_.3s_ease]"
               style={{ width: `${progressPercent}%` }}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Shared-with-me individual tasks section */}
+      {!shopping && sharedWithMeTasks.length > 0 && (
+        <div className="mb-4 rounded-2xl border border-home-border bg-home-panel p-3.5 shadow-2xs">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-home-text">
+              <span className="grid size-6 place-items-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                <Users size={13} />
+              </span>
+              <span>مهام مشتركة معي ({sharedWithMeTasks.length})</span>
+            </div>
+          </div>
+          <div className="divide-y divide-home-border">
+            {sharedWithMeTasks.map(item => {
+              const done = Boolean(item.task.isCompleted);
+              const canEdit = item.permission === 'edit';
+              return (
+                <div
+                  key={item.grantId}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0.5 last:pb-0"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={busy || !canEdit}
+                      onClick={() =>
+                        void action(() =>
+                          toggleSharedTask(item.ownerUserId, item.task.id, !done)
+                        )
+                      }
+                      aria-label={item.task.title}
+                      title={canEdit ? 'تبديل حالة الإنجاز' : 'مشاهدة فقط'}
+                      className={`grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors ${
+                        done
+                          ? 'border-emerald-500 bg-emerald-500 text-white'
+                          : canEdit
+                            ? 'border-home-border text-transparent hover:border-emerald-500'
+                            : 'border-home-border/50 text-transparent opacity-60 cursor-not-allowed'
+                      }`}
+                    >
+                      <Check size={12} />
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={`truncate text-sm font-bold ${
+                          done ? 'text-home-muted line-through' : 'text-home-text'
+                        }`}
+                      >
+                        {item.task.title}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-home-muted">
+                        <span>من: {item.ownerDisplayName}</span>
+                        <span>· {canEdit ? 'مشاهدة وتعديل' : 'مشاهدة فقط'}</span>
+                        {item.task.dueDate && <span>· الموعد: {item.task.dueDate}</span>}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

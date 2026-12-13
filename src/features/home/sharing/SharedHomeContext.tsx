@@ -7,7 +7,8 @@ import type { HouseholdItem } from '../inventory/householdItemModel';
 import type { InventoryItem } from '../inventory/inventoryModel';
 import type { ShoppingItem } from '../shopping/shoppingModel';
 import type { Recipe } from '../recipes/recipeModel';
-import type { ShareGrant } from './shareModel';
+import type { LifeTask } from '../../../types';
+import type { ShareGrant, SharePermission } from './shareModel';
 import {
   adjustInventoryDeltaCloud,
   fetchIncomingShareGrants,
@@ -31,6 +32,15 @@ export interface SharedHomeSnapshot {
   inventoryItems: InventoryItem[];
   shoppingItems: ShoppingItem[];
   recipes: Recipe[];
+  tasks: LifeTask[];
+}
+
+export interface SharedWithMeTask {
+  grantId: string;
+  ownerUserId: string;
+  ownerDisplayName: string;
+  permission: SharePermission;
+  task: LifeTask;
 }
 
 export interface SharedHomeOption {
@@ -44,6 +54,7 @@ interface SharedHomeContextValue {
   setActiveSharedOwnerId: (ownerId: string | null) => void;
   availableSharedHomes: SharedHomeOption[];
   incomingGrants: ShareGrant[];
+  sharedWithMeTasks: SharedWithMeTask[];
   participantProfiles: Record<string, string>;
   sharedData: SharedHomeSnapshot | null;
   loadingShared: boolean;
@@ -51,6 +62,7 @@ interface SharedHomeContextValue {
   isViewingShared: boolean;
   refreshSharedHome: () => Promise<void>;
   refreshIncomingGrants: () => Promise<void>;
+  toggleSharedTask: (ownerUserId: string, taskId: string, nextCompleted: boolean) => Promise<void>;
   mutateSharedRow: (
     table: 'household_items' | 'inventory_items' | 'shopping_items' | 'stock_receipts' | 'recipes' | 'life_tasks',
     id: string,
@@ -76,6 +88,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
 
   const [incomingGrants, setIncomingGrants] = useState<ShareGrant[]>([]);
+  const [sharedWithMeTasks, setSharedWithMeTasks] = useState<SharedWithMeTask[]>([]);
   const [participantProfiles, setParticipantProfiles] = useState<Record<string, string>>({});
   const [activeSharedOwnerId, setActiveSharedOwnerIdState] = useState<string | null>(() => {
     try {
@@ -101,14 +114,32 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const refreshIncomingGrants = useCallback(async () => {
     if (!currentUserId || !user || !isSupabaseConfigured()) {
       setIncomingGrants([]);
+      setSharedWithMeTasks([]);
       return;
     }
-    const [grants, profiles] = await Promise.all([
+    const [grants, profiles, sharedTasksRes] = await Promise.all([
       fetchIncomingShareGrants(currentUserId),
       fetchShareParticipantProfiles(),
+      supabase.rpc('read_shared_with_me_tasks').then(r => r.data, () => []),
     ]);
     setIncomingGrants(grants);
     setParticipantProfiles(profiles);
+    if (Array.isArray(sharedTasksRes)) {
+      const taskEntity = SYNC_ENTITIES.find(e => e.cloud === 'life_tasks');
+      setSharedWithMeTasks(
+        sharedTasksRes
+          .filter(item => item && item.task)
+          .map(item => ({
+            grantId: String(item.grantId),
+            ownerUserId: String(item.ownerUserId),
+            ownerDisplayName: String(item.ownerDisplayName || 'عضو مشارك'),
+            permission: (item.permission === 'edit' ? 'edit' : 'view') as SharePermission,
+            task: (taskEntity
+              ? taskEntity.fromCloud(item.task as Record<string, unknown>)
+              : item.task) as unknown as LifeTask,
+          }))
+      );
+    }
   }, [currentUserId, user]);
 
   useEffect(() => {
@@ -173,6 +204,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         inventoryItems: mapCloudRows<InventoryItem>('inventory_items', payload.tables?.inventory_items),
         shoppingItems: mapCloudRows<ShoppingItem>('shopping_items', payload.tables?.shopping_items),
         recipes: mapCloudRows<Recipe>('recipes', payload.tables?.recipes),
+        tasks: mapCloudRows<LifeTask>('life_tasks', payload.tables?.life_tasks),
       });
     } catch (err) {
       setSharedError(err instanceof Error ? err.message : 'تعذر تحميل المساحة المشتركة.');
@@ -230,12 +262,29 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [activeSharedOwnerId, refreshSharedHome]
   );
 
+  const toggleSharedTask = useCallback(
+    async (ownerUserId: string, taskId: string, nextCompleted: boolean) => {
+      if (!isSupabaseConfigured()) return;
+      const { error } = await supabase.rpc('toggle_shared_task_completion', {
+        p_owner_id: ownerUserId,
+        p_task_id: taskId,
+        p_is_completed: nextCompleted,
+      });
+      if (error) {
+        throw new Error(error.message || 'تعذر تحديث حالة المهمة المشتركة.');
+      }
+      await Promise.all([refreshIncomingGrants(), refreshSharedHome()]);
+    },
+    [refreshIncomingGrants, refreshSharedHome]
+  );
+
   const value = useMemo<SharedHomeContextValue>(
     () => ({
       activeSharedOwnerId,
       setActiveSharedOwnerId,
       availableSharedHomes,
       incomingGrants,
+      sharedWithMeTasks,
       participantProfiles,
       sharedData,
       loadingShared,
@@ -243,6 +292,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       isViewingShared: Boolean(activeSharedOwnerId),
       refreshSharedHome,
       refreshIncomingGrants,
+      toggleSharedTask,
       mutateSharedRow,
       adjustSharedInventoryDelta,
     }),
@@ -251,12 +301,14 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setActiveSharedOwnerId,
       availableSharedHomes,
       incomingGrants,
+      sharedWithMeTasks,
       participantProfiles,
       sharedData,
       loadingShared,
       sharedError,
       refreshSharedHome,
       refreshIncomingGrants,
+      toggleSharedTask,
       mutateSharedRow,
       adjustSharedInventoryDelta,
     ]
@@ -273,6 +325,7 @@ export function useSharedHome(): SharedHomeContextValue {
       setActiveSharedOwnerId: () => {},
       availableSharedHomes: [],
       incomingGrants: [],
+      sharedWithMeTasks: [],
       participantProfiles: {},
       sharedData: null,
       loadingShared: false,
@@ -280,6 +333,7 @@ export function useSharedHome(): SharedHomeContextValue {
       isViewingShared: false,
       refreshSharedHome: async () => {},
       refreshIncomingGrants: async () => {},
+      toggleSharedTask: async () => {},
       mutateSharedRow: async () => {},
       adjustSharedInventoryDelta: async () => {},
     };
