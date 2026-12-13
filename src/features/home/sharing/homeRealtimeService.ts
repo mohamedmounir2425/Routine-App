@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
+import type { ShareGrant, SharePermission, ShareSectionScope, ShareStatus } from './shareModel';
 
 export interface ParticipantProfile {
   userId: string;
@@ -43,6 +44,43 @@ export async function claimPendingInvitesCloud(): Promise<number> {
     return typeof data === 'number' ? data : 0;
   } catch {
     return 0;
+  }
+}
+
+/**
+ * Fetches incoming share grants directly from Supabase (protected by own_or_received_share_grants RLS)
+ * after claiming any newly verified email invitations.
+ */
+export async function fetchIncomingShareGrants(currentUserId: string): Promise<ShareGrant[]> {
+  if (!isSupabaseConfigured() || !currentUserId) return [];
+  try {
+    await claimPendingInvitesCloud();
+    const { data, error } = await supabase
+      .from('share_grants')
+      .select('*')
+      .eq('shared_with_user_id', currentUserId)
+      .neq('invited_by_user_id', currentUserId)
+      .order('invited_at', { ascending: false });
+    if (error || !Array.isArray(data)) return [];
+    return data.map(row => ({
+      id: String(row.id),
+      invitedByUserId: String(row.invited_by_user_id),
+      sharedWithUserId: row.shared_with_user_id ? String(row.shared_with_user_id) : null,
+      invitedEmail: row.invited_email ? String(row.invited_email) : null,
+      userSpaceId: row.user_space_id ? String(row.user_space_id) : null,
+      taskId: row.task_id ? String(row.task_id) : null,
+      projectId: row.project_id ? String(row.project_id) : null,
+      goalPlanId: row.goal_plan_id ? String(row.goal_plan_id) : null,
+      sectionScope: (row.section_scope || 'all') as ShareSectionScope,
+      permission: (row.permission || 'view') as SharePermission,
+      status: (row.status || 'pending') as ShareStatus,
+      invitedAt: String(row.invited_at),
+      respondedAt: row.responded_at ? String(row.responded_at) : null,
+      revokedAt: row.revoked_at ? String(row.revoked_at) : null,
+      partnerDisplayName: row.partner_display_name ? String(row.partner_display_name) : null,
+    }));
+  } catch {
+    return [];
   }
 }
 

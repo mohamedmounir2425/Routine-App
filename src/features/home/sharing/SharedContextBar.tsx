@@ -9,7 +9,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { getShareScopeLabel, type ShareGrant } from './shareModel';
 import { respondToShareInvite } from './shareRepository';
 import {
-  claimPendingInvitesCloud,
+  fetchIncomingShareGrants,
   fetchShareParticipantProfiles,
   respondToShareGrantCloud,
   subscribeHomeCollaboration,
@@ -37,31 +37,51 @@ export const SharedContextBar: React.FC = () => {
   const { user, triggerSync } = useAuth();
 
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
-  const [grants, setGrants] = useState<ShareGrant[]>([]);
+  const [localGrants, setLocalGrants] = useState<ShareGrant[]>([]);
+  const [incomingCloudGrants, setIncomingCloudGrants] = useState<ShareGrant[]>([]);
   const [profiles, setProfiles] = useState<Record<string, string>>({});
   const [onlineUsers, setOnlineUsers] = useState<OnlineParticipant[]>([]);
   const [busyId, setBusyId] = useState('');
 
   useEffect(() => {
     const sub = liveQuery(() => db.shareGrants.toArray()).subscribe({
-      next: setGrants,
+      next: setLocalGrants,
     });
     return () => sub.unsubscribe();
   }, []);
 
+  const refreshCloudSharing = useMemo(
+    () => async () => {
+      if (!currentUserId || !user) return;
+      const [incoming, map] = await Promise.all([
+        fetchIncomingShareGrants(currentUserId),
+        fetchShareParticipantProfiles(),
+      ]);
+      setIncomingCloudGrants(incoming);
+      setProfiles(map);
+    },
+    [currentUserId, user]
+  );
+
   useEffect(() => {
-    if (!currentUserId || !user) return;
-    let active = true;
-    void (async () => {
-      const claimed = await claimPendingInvitesCloud();
-      if (claimed > 0) void triggerSync();
-      const map = await fetchShareParticipantProfiles();
-      if (active) setProfiles(map);
-    })();
-    return () => {
-      active = false;
+    if (!currentUserId || !user) {
+      setIncomingCloudGrants([]);
+      return;
+    }
+    void refreshCloudSharing();
+    const onFocus = () => {
+      void refreshCloudSharing();
     };
-  }, [currentUserId, user, triggerSync]);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [currentUserId, user, refreshCloudSharing]);
+
+  const grants = useMemo(() => {
+    const byId = new Map<string, ShareGrant>();
+    for (const g of localGrants) byId.set(g.id, g);
+    for (const g of incomingCloudGrants) byId.set(g.id, g);
+    return [...byId.values()];
+  }, [localGrants, incomingCloudGrants]);
 
   const { pendingIncoming, activeParticipants, roomOwnerId } = useMemo(() => {
     if (!currentUserId) {
@@ -101,12 +121,13 @@ export const SharedContextBar: React.FC = () => {
     };
   }, [grants, currentUserId, profiles]);
 
-  // Subscribe to Supabase Realtime only when there is an active share relationship
+  // Subscribe to Supabase Realtime for live presence + share_grants/home updates
   useEffect(() => {
-    if (!roomOwnerId || !currentUserId || !user) {
+    if (!currentUserId || !user) {
       setOnlineUsers([]);
       return;
     }
+    const targetRoom = roomOwnerId || currentUserId;
     const selfName =
       (user.user_metadata?.full_name as string | undefined) ||
       user.email?.split('@')[0] ||
@@ -114,15 +135,18 @@ export const SharedContextBar: React.FC = () => {
 
     let syncTimer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = subscribeHomeCollaboration(
-      roomOwnerId,
+      targetRoom,
       { userId: currentUserId, displayName: selfName, section: sectionFromPathname(pathname) },
       {
         onPresenceChange: setOnlineUsers,
-        onRemoteChange: () => {
+        onRemoteChange: table => {
           clearTimeout(syncTimer);
           syncTimer = setTimeout(() => {
+            if (table === 'share_grants') {
+              void refreshCloudSharing();
+            }
             void triggerSync();
-          }, 600);
+          }, 500);
         },
       }
     );
@@ -131,7 +155,7 @@ export const SharedContextBar: React.FC = () => {
       clearTimeout(syncTimer);
       unsubscribe();
     };
-  }, [roomOwnerId, currentUserId, user, pathname, triggerSync]);
+  }, [roomOwnerId, currentUserId, user, pathname, triggerSync, refreshCloudSharing]);
 
   if (pendingIncoming.length === 0 && activeParticipants.length === 0) {
     return null;
@@ -141,8 +165,11 @@ export const SharedContextBar: React.FC = () => {
     if (busyId) return;
     setBusyId(grant.id);
     try {
-      await respondToShareGrantCloud(grant.id, decision);
-      await respondToShareInvite(grant.id, decision, currentUserId ?? undefined);
+      const ok = await respondToShareGrantCloud(grant.id, decision);
+      if (!ok) {
+        await respondToShareInvite(grant.id, decision, currentUserId ?? undefined);
+      }
+      await refreshCloudSharing();
       message.success(decision === 'accepted' ? 'تم قبول المشاركة بنجاح!' : 'تم رفض الدعوة.');
       void triggerSync();
     } catch (err) {

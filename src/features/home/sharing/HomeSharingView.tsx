@@ -32,6 +32,7 @@ import {
   updateShareGrantPermission,
 } from './shareRepository';
 import {
+  fetchIncomingShareGrants,
   fetchShareParticipantProfiles,
   respondToShareGrantCloud,
 } from './homeRealtimeService';
@@ -55,7 +56,8 @@ export const HomeSharingView: React.FC = () => {
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : 'guest';
   const isGuest = CURRENT_WORKSPACE === 'guest';
 
-  const [grants, setGrants] = useState<ShareGrant[]>([]);
+  const [localGrants, setLocalGrants] = useState<ShareGrant[]>([]);
+  const [incomingCloudGrants, setIncomingCloudGrants] = useState<ShareGrant[]>([]);
   const [homeTasks, setHomeTasks] = useState<LifeTask[]>([]);
   const [profiles, setProfiles] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -74,7 +76,7 @@ export const HomeSharingView: React.FC = () => {
       tasks: await db.tasks.where('spaceId').equals('home').toArray(),
     })).subscribe({
       next: data => {
-        setGrants(data.grants);
+        setLocalGrants(data.grants);
         setHomeTasks(data.tasks.filter(t => !t.isCompleted));
         setLoading(false);
       },
@@ -86,16 +88,33 @@ export const HomeSharingView: React.FC = () => {
     return () => sub.unsubscribe();
   }, [message]);
 
+  const refreshCloud = useMemo(
+    () => async () => {
+      if (isGuest || !user) return;
+      const [incoming, map] = await Promise.all([
+        fetchIncomingShareGrants(currentUserId),
+        fetchShareParticipantProfiles(),
+      ]);
+      setIncomingCloudGrants(incoming);
+      setProfiles(map);
+    },
+    [isGuest, user, currentUserId]
+  );
+
   useEffect(() => {
-    if (isGuest || !user) return;
-    let active = true;
-    void fetchShareParticipantProfiles().then(map => {
-      if (active) setProfiles(map);
-    });
-    return () => {
-      active = false;
-    };
-  }, [isGuest, user, grants.length]);
+    if (isGuest || !user) {
+      setIncomingCloudGrants([]);
+      return;
+    }
+    void refreshCloud();
+  }, [isGuest, user, localGrants.length, refreshCloud]);
+
+  const grants = useMemo(() => {
+    const byId = new Map<string, ShareGrant>();
+    for (const g of localGrants) byId.set(g.id, g);
+    for (const g of incomingCloudGrants) byId.set(g.id, g);
+    return [...byId.values()].sort((a, b) => b.invitedAt.localeCompare(a.invitedAt));
+  }, [localGrants, incomingCloudGrants]);
 
   const taskTitleMap = useMemo(
     () => new Map(homeTasks.map(t => [t.id, t.title])),
@@ -180,8 +199,11 @@ export const HomeSharingView: React.FC = () => {
     if (busyId) return;
     setBusyId(grant.id);
     try {
-      if (!isGuest) await respondToShareGrantCloud(grant.id, decision);
-      await respondToShareInvite(grant.id, decision);
+      const ok = !isGuest ? await respondToShareGrantCloud(grant.id, decision) : false;
+      if (!ok) {
+        await respondToShareInvite(grant.id, decision);
+      }
+      await refreshCloud();
       message.success(decision === 'accepted' ? 'تم قبول المشاركة بنجاح.' : 'تم رفض الدعوة.');
       if (!isGuest) void triggerSync();
     } catch (err) {
