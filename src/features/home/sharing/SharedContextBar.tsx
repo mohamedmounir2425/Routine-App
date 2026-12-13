@@ -16,6 +16,8 @@ import {
   type OnlineParticipant,
 } from './homeRealtimeService';
 import { useSharedHome } from './SharedHomeContext';
+import { pushCollabNotification } from './notificationCenterStore';
+import { NotificationCenterPopover } from './NotificationCenterPopover';
 
 const AVATAR_COLORS = [
   'bg-emerald-600 text-white',
@@ -169,6 +171,8 @@ export const SharedContextBar: React.FC = () => {
         const first = seenEventIdsRef.current.values().next().value;
         if (first) seenEventIdsRef.current.delete(first);
       }
+
+      pushCollabNotification(ev);
 
       notification.open({
         message: (
@@ -415,6 +419,8 @@ export const SharedContextBar: React.FC = () => {
                 )}
               </div>
             )}
+
+            <NotificationCenterPopover />
 
             <Link
               to="/home/sharing"

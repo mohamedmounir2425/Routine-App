@@ -471,7 +471,43 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
                   checked={done}
                   aria-label={(done ? 'إعادة فتح: ' : shopping ? 'تم شراء: ' : 'إكمال: ') + task.title}
                   disabled={busy}
-                  onChange={() => void action(() => toggleTaskCompletion(task.id, today))}
+                  onChange={() =>
+                    void action(async () => {
+                      if (isViewingShared && sharedData) {
+                        await toggleSharedTask(sharedData.ownerUserId, task.id, !done);
+                        if (user?.id) {
+                          emitHomeCollabEvent(
+                            {
+                              actorUserId: user.id,
+                              actorName,
+                              kind: 'task_toggled',
+                              title: 'مهمة مشتركة',
+                              detail: !done
+                                ? `أنجز المهمة «${task.title}» ✓`
+                                : `أعاد فتح المهمة «${task.title}»`,
+                            },
+                            sharedData.ownerUserId
+                          );
+                        }
+                      } else {
+                        await toggleTaskCompletion(task.id, today);
+                        if (user?.id) {
+                          emitHomeCollabEvent(
+                            {
+                              actorUserId: user.id,
+                              actorName,
+                              kind: 'task_toggled',
+                              title: 'مهمة مشتركة',
+                              detail: !done
+                                ? `أنجز المهمة «${task.title}» ✓`
+                                : `أعاد فتح المهمة «${task.title}»`,
+                            },
+                            user.id
+                          );
+                        }
+                      }
+                    })
+                  }
                 />
                 <div className="home-task-content flex-1 min-w-0 [&_h3]:text-[14px] [&_h3]:font-bold [&_h3]:leading-[1.5] [&_h3]:m-0 [&_h3]:wrap-anywhere [&>p]:text-[12px] [&>p]:text-home-muted [&>p]:mt-[3px] [&>p]:whitespace-pre-wrap [&>p]:wrap-anywhere max-[600.01px]:[&_h3]:text-[14px] max-[600.01px]:[&>p]:text-[12px]">
                   <div className="home-task-title-row flex items-center gap-2 flex-wrap">
