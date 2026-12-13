@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { Popover } from 'antd';
 import { Flame, Home, LayoutGrid, BarChart3, Settings, Tv, Sun, Moon, Cloud, LogOut, RefreshCw, MoreHorizontal } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { useAuth } from '../../context/AuthContext';
@@ -215,9 +216,117 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Cloud Sync & User Profile */}
             <div className="relative">
               {user ? (
-                <div>
+                <Popover
+                  open={isUserMenuOpen}
+                  onOpenChange={setIsUserMenuOpen}
+                  trigger="click"
+                  placement="bottomLeft"
+                  arrow={false}
+                  zIndex={2000}
+                  styles={{
+                    container: {
+                      padding: 0,
+                      background: 'transparent',
+                      boxShadow: 'none',
+                    },
+                  }}
+                  content={
+                    <div
+                      dir="rtl"
+                      className={`w-64 rounded-2xl border p-3 shadow-2xl font-['Tajawal'] text-xs ${
+                        theme === 'light'
+                          ? 'border-slate-200 bg-white text-slate-800'
+                          : 'border-slate-700/80 bg-slate-900/95 text-slate-100 backdrop-blur-xl'
+                      }`}
+                    >
+                      <div
+                        className={`px-2 py-1.5 border-b mb-2 ${
+                          theme === 'light' ? 'border-slate-200' : 'border-white/10'
+                        }`}
+                      >
+                        <p className="font-bold truncate">
+                          {user.user_metadata?.full_name || 'بطل الروتين'}
+                        </p>
+                        <p
+                          className={`text-[11px] truncate ${
+                            theme === 'light' ? 'text-slate-500' : 'text-slate-400'
+                          }`}
+                          dir="ltr"
+                        >
+                          {user.email}
+                        </p>
+                      </div>
+
+                      <div
+                        role="status"
+                        className={`px-2 py-2 text-[11px] leading-relaxed break-words rounded-xl mb-1.5 ${
+                          syncError
+                            ? theme === 'light'
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-rose-500/10 text-rose-300'
+                            : theme === 'light'
+                              ? 'bg-slate-50 text-slate-600'
+                              : 'bg-white/5 text-slate-300'
+                        }`}
+                      >
+                        {syncError ||
+                          (pendingCount > 0
+                            ? `تعديلات لم تتزامن: ${pendingCount}`
+                            : syncStatus === 'synced'
+                              ? 'اكتملت آخر محاولة مزامنة'
+                              : 'المزامنة غير مؤكدة؛ بياناتك على الجهاز')}
+                        {lastSyncedAt && (
+                          <p
+                            className={`mt-1 text-[10.5px] ${
+                              theme === 'light' ? 'text-slate-400' : 'text-slate-400'
+                            }`}
+                          >
+                            آخر نجاح: {lastSyncedAt.toLocaleString('ar-EG')}
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={syncStatus === 'syncing'}
+                        onClick={() => {
+                          void triggerSync();
+                          setIsUserMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl transition-all text-right cursor-pointer disabled:opacity-50 ${
+                          theme === 'light'
+                            ? 'text-slate-700 hover:bg-slate-100'
+                            : 'text-slate-200 hover:text-white hover:bg-white/10'
+                        }`}
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 text-emerald-500 ${
+                            syncStatus === 'syncing' ? 'animate-spin' : ''
+                          }`}
+                        />
+                        <span className="font-semibold">مزامنة البيانات الآن</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void signOut();
+                          setIsUserMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl transition-all text-right mt-1 cursor-pointer ${
+                          theme === 'light'
+                            ? 'text-rose-600 hover:bg-rose-50'
+                            : 'text-rose-300 hover:text-rose-200 hover:bg-rose-500/15'
+                        }`}
+                      >
+                        <LogOut className="w-3.5 h-3.5 text-rose-500" />
+                        <span className="font-semibold">تسجيل الخروج</span>
+                      </button>
+                    </div>
+                  }
+                >
                   <button
-                    onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                    type="button"
                     title={user.email}
                     className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl liquid-glass-pill border border-emerald-500/30 hover:border-emerald-500/60 text-slate-200 hover:text-white transition-all cursor-pointer"
                   >
@@ -227,67 +336,28 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <span className="text-xs font-bold hidden lg:inline max-w-[80px] truncate">
                       {user.user_metadata?.full_name || user.email?.split('@')[0]}
                     </span>
-                    <span 
+                    <span
                       className={`w-2 h-2 rounded-full ${
-                        syncStatus === 'syncing' 
-                          ? 'bg-amber-400 animate-ping' 
+                        syncStatus === 'syncing'
+                          ? 'bg-amber-400 animate-ping'
                           : syncStatus === 'error'
-                          ? 'bg-rose-400'
-                          : syncStatus === 'synced' ? 'bg-emerald-400' : 'bg-slate-400'
+                            ? 'bg-rose-400'
+                            : syncStatus === 'synced'
+                              ? 'bg-emerald-400'
+                              : 'bg-slate-400'
                       }`}
                       title={
                         syncStatus === 'syncing'
                           ? 'جاري المزامنة...'
                           : syncStatus === 'error'
-                          ? (syncError || 'خطأ في المزامنة')
-                          : syncStatus === 'synced' ? 'اكتملت آخر محاولة مزامنة' : 'محفوظ على الجهاز؛ المزامنة غير مؤكدة'
+                            ? syncError || 'خطأ في المزامنة'
+                            : syncStatus === 'synced'
+                              ? 'اكتملت آخر محاولة مزامنة'
+                              : 'محفوظ على الجهاز؛ المزامنة غير مؤكدة'
                       }
                     />
                   </button>
-
-                  {/* Dropdown Menu */}
-                  {isUserMenuOpen && (
-                    <>
-                      <div 
-                        className="fixed inset-0 z-40" 
-                        onClick={() => setIsUserMenuOpen(false)} 
-                      />
-                      <div className="absolute left-0 mt-2 w-56 rounded-2xl liquid-glass-card p-3 shadow-2xl border border-white/15 z-50 animate-in fade-in zoom-in-95 font-['Tajawal'] text-xs">
-                        <div className="px-2 py-1.5 border-b border-white/10 mb-2">
-                          <p className="font-bold text-white truncate">{user.user_metadata?.full_name || 'بطل الروتين'}</p>
-                          <p className="text-[11px] text-slate-400 truncate" dir="ltr">{user.email}</p>
-                        </div>
-
-                        <div role="status" className="px-2 py-2 text-[11px] leading-relaxed text-slate-300 break-words">
-                          {syncError || (pendingCount > 0 ? `تعديلات لم تتزامن: ${pendingCount}` : syncStatus === 'synced' ? 'اكتملت آخر محاولة مزامنة' : 'المزامنة غير مؤكدة؛ بياناتك على الجهاز')}
-                          {lastSyncedAt && <p className="text-slate-400 mt-1">آخر نجاح: {lastSyncedAt.toLocaleString('ar-EG')}</p>}
-                        </div>
-                        <button
-                          disabled={syncStatus === 'syncing'}
-                          onClick={() => {
-                            triggerSync();
-                            setIsUserMenuOpen(false);
-                          }}
-                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-slate-200 hover:text-white hover:bg-white/5 transition-all text-right"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-                          <span>مزامنة البيانات الآن</span>
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            signOut();
-                            setIsUserMenuOpen(false);
-                          }}
-                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-rose-300 hover:text-rose-200 hover:bg-rose-500/10 transition-all text-right mt-1"
-                        >
-                          <LogOut className="w-3.5 h-3.5 text-rose-400" />
-                          <span>تسجيل الخروج</span>
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
+                </Popover>
               ) : (
                 <button
                   onClick={() => openAuthModal('signin')}
