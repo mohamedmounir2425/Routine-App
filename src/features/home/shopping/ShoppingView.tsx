@@ -39,6 +39,7 @@ import {
   toggleShoppingItemBought,
 } from './shoppingRepository';
 import { ShoppingReceiveModal } from './ShoppingReceiveModal';
+import { useSharedHome } from '../sharing/SharedHomeContext';
 
 type ShoppingTab = 'needed' | 'pending_stock' | 'stocked';
 
@@ -48,6 +49,13 @@ export const ShoppingView: React.FC = () => {
   const { message } = App.useApp();
   const today = getLocalDateString();
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
+  const {
+    isViewingShared,
+    sharedData,
+    loadingShared,
+    participantProfiles,
+    mutateSharedRow,
+  } = useSharedHome();
 
   // Quick composer state
   const [titleInput, setTitleInput] = useState('');
@@ -65,9 +73,9 @@ export const ShoppingView: React.FC = () => {
   const [busyId, setBusyId] = useState('');
 
   // Live data
-  const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>([]);
-  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [localShoppingItems, setLocalShoppingItems] = useState<ShoppingItem[]>([]);
+  const [localInventoryItems, setLocalInventoryItems] = useState<InventoryItem[]>([]);
+  const [localLoading, setLocalLoading] = useState(true);
 
   useEffect(() => {
     void migrateLegacyShoppingTasks();
@@ -84,17 +92,30 @@ export const ShoppingView: React.FC = () => {
       };
     }).subscribe({
       next: res => {
-        setShoppingItems(res.shoppingItems);
-        setInventoryItems(res.inventoryItems);
-        setLoading(false);
+        setLocalShoppingItems(res.shoppingItems);
+        setLocalInventoryItems(res.inventoryItems);
+        setLocalLoading(false);
       },
       error: () => {
         message.error('تعذر تحميل قائمة المشتريات.');
-        setLoading(false);
+        setLocalLoading(false);
       },
     });
     return () => sub.unsubscribe();
   }, [message]);
+
+  const shoppingItems = useMemo(
+    () =>
+      isViewingShared
+        ? (sharedData?.shoppingItems ?? [])
+            .filter(item => !item.archivedAt)
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        : localShoppingItems,
+    [isViewingShared, sharedData, localShoppingItems]
+  );
+  const inventoryItems = isViewingShared ? (sharedData?.inventoryItems ?? []) : localInventoryItems;
+  const loading = isViewingShared ? loadingShared && !sharedData : localLoading;
+  const canEditShopping = !isViewingShared || sharedData?.permissions.shopping === 'edit';
 
   const counts = useMemo(() => {
     let needed = 0;
@@ -148,10 +169,14 @@ export const ShoppingView: React.FC = () => {
     e.preventDefault();
     const raw = titleInput.trim();
     if (!raw || busyId) return;
+    if (!canEditShopping) {
+      message.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
+      return;
+    }
     setBusyId('add');
     try {
       const parsed = parseShoppingTitle(raw);
-      await saveShoppingItem({
+      const draft = {
         ...emptyShoppingDraft(),
         title: parsed.title,
         quantityText: qtyNum === null ? parsed.quantityText : '',
@@ -159,8 +184,24 @@ export const ShoppingView: React.FC = () => {
         unit: unitInput.trim(),
         storeContext: storeInput,
         priority: priorityInput,
-        sourceType: 'manual',
-      });
+        sourceType: 'manual' as const,
+      };
+      if (isViewingShared) {
+        const now = new Date().toISOString();
+        const id = crypto.randomUUID();
+        const row: ShoppingItem = {
+          ...draft,
+          id,
+          quantityStocked: 0,
+          boughtAt: null,
+          archivedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await mutateSharedRow('shopping_items', id, 'upsert', row as unknown as Record<string, unknown>);
+      } else {
+        await saveShoppingItem(draft);
+      }
       setTitleInput('');
       setQtyNum(null);
       setUnitInput('');
@@ -175,12 +216,33 @@ export const ShoppingView: React.FC = () => {
 
   const handleToggleBought = async (item: ShoppingItem) => {
     if (busyId) return;
+    if (!canEditShopping) {
+      message.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
+      return;
+    }
     setBusyId(item.id);
     try {
-      const updated = await toggleShoppingItemBought(item.id);
-      message.success(
-        updated.isBought ? `تم شراء «${item.title}» — يمكنك إدخاله للخزين` : `أُعيد «${item.title}» للمطلوب`
-      );
+      if (isViewingShared) {
+        const nextIsBought = !item.isBought;
+        const now = new Date().toISOString();
+        const updated: ShoppingItem = {
+          ...item,
+          isBought: nextIsBought,
+          quantityPurchased: nextIsBought ? item.quantityPurchased ?? item.quantityNeeded : null,
+          boughtAt: nextIsBought ? item.boughtAt ?? now : null,
+          boughtByUserId: nextIsBought ? currentUserId : null,
+          updatedAt: now,
+        };
+        await mutateSharedRow('shopping_items', item.id, 'upsert', updated as unknown as Record<string, unknown>);
+        message.success(
+          nextIsBought ? `تم شراء «${item.title}»` : `أُعيد «${item.title}» للمطلوب`
+        );
+      } else {
+        const updated = await toggleShoppingItemBought(item.id);
+        message.success(
+          updated.isBought ? `تم شراء «${item.title}» — يمكنك إدخاله للخزين` : `أُعيد «${item.title}» للمطلوب`
+        );
+      }
     } catch {
       message.error('تعذر تحديث الصنف.');
     } finally {
@@ -190,9 +252,17 @@ export const ShoppingView: React.FC = () => {
 
   const handleDelete = async (item: ShoppingItem) => {
     if (busyId) return;
+    if (!canEditShopping) {
+      message.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
+      return;
+    }
     setBusyId(item.id);
     try {
-      await deleteShoppingItem(item);
+      if (isViewingShared) {
+        await mutateSharedRow('shopping_items', item.id, 'delete', null);
+      } else {
+        await deleteShoppingItem(item);
+      }
       message.success(`تم حذف «${item.title}»`);
     } catch {
       message.error('تعذر حذف الصنف.');
@@ -501,7 +571,9 @@ export const ShoppingView: React.FC = () => {
                           )}
                           {checked && item.boughtByUserId && (
                             <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                              {currentUserId && item.boughtByUserId === currentUserId ? 'اشتريته' : 'اشتراه عضو مشارك'}
+                              {currentUserId && item.boughtByUserId === currentUserId
+                                ? 'اشتريته'
+                                : `اشتراه ${participantProfiles[item.boughtByUserId] || 'عضو مشارك'}`}
                             </span>
                           )}
                         </div>

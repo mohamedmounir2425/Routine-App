@@ -7,6 +7,7 @@ import {
   Archive,
   ChevronLeft,
   ClipboardList,
+  Download,
   Ellipsis,
   PackageX,
   Pencil,
@@ -41,6 +42,7 @@ import { InventoryStatus } from './InventoryItemUI';
 import { HybridQuantityStepper } from './HybridQuantityStepper';
 import { InventoryDialog } from './InventoryDialog';
 import { InventoryBulkDialog } from './InventoryBulkDialog';
+import { KitchenBackupModal } from './KitchenBackupModal';
 import { PantryReview } from './PantryReview';
 import {
   deriveShoppingState,
@@ -51,6 +53,7 @@ import {
   addShortagesFromInventoryToShopping,
   saveShoppingItem,
 } from '../shopping/shoppingRepository';
+import { useSharedHome } from '../sharing/SharedHomeContext';
 import './inventory.css';
 
 function parseQuickInventory(raw: string): { name: string; quantity: number | null; unit: string } {
@@ -86,10 +89,17 @@ function getEdgeColor(item: InventoryItem, today: string): string {
 export function InventoryLibrary() {
   const { message: antMessage } = App.useApp();
   const [params, setParams] = useSearchParams();
+  const {
+    isViewingShared,
+    sharedData,
+    loadingShared,
+    mutateSharedRow,
+    adjustSharedInventoryDelta,
+  } = useSharedHome();
 
-  const [items, setItems] = useState<InventoryItem[]>([]);
-  const [catalog, setCatalog] = useState<HouseholdItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [localItems, setLocalItems] = useState<InventoryItem[]>([]);
+  const [localCatalog, setLocalCatalog] = useState<HouseholdItem[]>([]);
+  const [localLoading, setLocalLoading] = useState(true);
   const [query, setQuery] = useState(() => params.get('q') ?? '');
   const [place, setPlace] = useState('all');
   const [onlyUrgent, setOnlyUrgent] = useState(() => Boolean(params.get('filter')));
@@ -100,6 +110,7 @@ export function InventoryLibrary() {
   );
   const [review, setReview] = useState(false);
   const [bulk, setBulk] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [quickDraft, setQuickDraft] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -129,17 +140,22 @@ export function InventoryLibrary() {
       catalog: await db.householdItems.toArray(),
     })).subscribe({
       next: data => {
-        setItems(data.items);
-        setCatalog(data.catalog);
-        setLoading(false);
+        setLocalItems(data.items);
+        setLocalCatalog(data.catalog);
+        setLocalLoading(false);
       },
       error: () => {
         antMessage.error('تعذر تحميل خزين البيت.');
-        setLoading(false);
+        setLocalLoading(false);
       },
     });
     return () => sub.unsubscribe();
   }, [antMessage]);
+
+  const items = isViewingShared ? (sharedData?.inventoryItems ?? []) : localItems;
+  const catalog = isViewingShared ? (sharedData?.householdItems ?? []) : localCatalog;
+  const loading = isViewingShared ? loadingShared && !sharedData : localLoading;
+  const canEditInventory = !isViewingShared || sharedData?.permissions.kitchen_inventory === 'edit';
 
   const catalogOverview = useMemo(
     () => summarizeHouseholdCatalog(catalog, items, today),
@@ -211,22 +227,56 @@ export function InventoryLibrary() {
     e.preventDefault();
     const raw = quickDraft.trim();
     if (!raw || busy) return;
+    if (!canEditInventory) {
+      antMessage.warning('صلاحيتك على هذا الخزين «مشاهدة فقط».');
+      return;
+    }
     await run(async () => {
       const parsed = parseQuickInventory(raw);
       const targetLocation = place !== 'all' ? place : 'التموين';
-      await saveInventoryBatch([
-        {
-          mode: 'count',
-          draft: {
-            ...emptyInventory(),
-            name: parsed.name,
-            quantity: parsed.quantity,
-            unit: parsed.unit,
-            location: targetLocation,
-            state: parsed.quantity === 0 ? 'out' : 'available',
+      if (isViewingShared) {
+        const now = new Date().toISOString();
+        const id = crypto.randomUUID();
+        const row: InventoryItem = {
+          ...emptyInventory(),
+          id,
+          name: parsed.name,
+          quantity: parsed.quantity,
+          unit: parsed.unit,
+          location: targetLocation,
+          state: parsed.quantity === 0 ? 'out' : 'available',
+          lastCountedAt: now,
+          history: [
+            {
+              id: crypto.randomUUID(),
+              at: now,
+              kind: 'count',
+              before: null,
+              after: parsed.quantity,
+              unit: parsed.unit,
+              delta: null,
+              note: '',
+            },
+          ],
+          createdAt: now,
+          updatedAt: now,
+        };
+        await mutateSharedRow('inventory_items', id, 'upsert', row as unknown as Record<string, unknown>);
+      } else {
+        await saveInventoryBatch([
+          {
+            mode: 'count',
+            draft: {
+              ...emptyInventory(),
+              name: parsed.name,
+              quantity: parsed.quantity,
+              unit: parsed.unit,
+              location: targetLocation,
+              state: parsed.quantity === 0 ? 'out' : 'available',
+            },
           },
-        },
-      ]);
+        ]);
+      }
       setQuickDraft('');
       antMessage.success(`أُضيف «${parsed.name}» إلى ${targetLocation}`);
     });
@@ -237,13 +287,18 @@ export function InventoryLibrary() {
     nextQty: number | null,
     nextUnit: string
   ) => {
+    if (!canEditInventory) {
+      antMessage.warning('صلاحيتك على هذا الخزين «مشاهدة فقط».');
+      return;
+    }
     await run(async () => {
       const unit = nextUnit || item.unit;
-      await saveInventoryBatch([
-        {
-          original: item,
-          mode: 'count',
-          draft: {
+      if (isViewingShared) {
+        if (item.quantity !== null && nextQty !== null && unit === item.unit && nextQty !== item.quantity) {
+          await adjustSharedInventoryDelta(item.id, Number((nextQty - item.quantity).toFixed(6)));
+        } else {
+          const now = new Date().toISOString();
+          const updated: InventoryItem = {
             ...item,
             quantity: nextQty,
             unit,
@@ -255,9 +310,32 @@ export function InventoryLibrary() {
                     ? 'available'
                     : item.state
                   : 'unknown',
+            lastCountedAt: now,
+            updatedAt: now,
+          };
+          await mutateSharedRow('inventory_items', item.id, 'upsert', updated as unknown as Record<string, unknown>);
+        }
+      } else {
+        await saveInventoryBatch([
+          {
+            original: item,
+            mode: 'count',
+            draft: {
+              ...item,
+              quantity: nextQty,
+              unit,
+              state:
+                nextQty === 0
+                  ? 'out'
+                  : nextQty !== null
+                    ? item.state === 'out' || item.state === 'unknown'
+                      ? 'available'
+                      : item.state
+                    : 'unknown',
+            },
           },
-        },
-      ]);
+        ]);
+      }
       antMessage.success(nextQty === 0 ? `تم تسجيل نفاد «${item.name}»` : `تم تحديث «${item.name}»`);
     });
   };
@@ -372,6 +450,13 @@ export function InventoryLibrary() {
                 label: `نقل النواقص للمشتريات (${shortagesCount})`,
                 disabled: busy || shortagesCount === 0,
                 onClick: () => void handleAddAllShortages(),
+              },
+              { type: 'divider' as const },
+              {
+                key: 'backup',
+                icon: <Download size={15} />,
+                label: 'تصدير / استيراد نسخة المطبخ',
+                onClick: () => setBackupOpen(true),
               },
             ],
           }}
@@ -796,6 +881,7 @@ export function InventoryLibrary() {
           onSaved={msg => antMessage.success(msg)}
         />
       )}
+      <KitchenBackupModal open={backupOpen} onClose={() => setBackupOpen(false)} />
     </section>
   );
 }

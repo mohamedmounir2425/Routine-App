@@ -50,6 +50,7 @@ import type { HouseholdItem } from '../inventory/householdItemModel';
 import { addRecipeIngredientsToShopping } from '../shopping/shoppingRepository';
 import { MEAL_SLOT_META, setMealForSlot, type MealSlotId } from '../homeMealPlan';
 import { KeyboardShortcutsModal } from '../components/KeyboardShortcutsModal';
+import { useSharedHome } from '../sharing/SharedHomeContext';
 import './recipes.css';
 
 const PAGE_SIZE = 12;
@@ -59,11 +60,12 @@ export function RecipeLibrary() {
   const { message: antMessage } = App.useApp();
   const [params, setParams] = useSearchParams();
   const today = getLocalDateString();
+  const { isViewingShared, sharedData, loadingShared } = useSharedHome();
 
-  const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [inventory, setInventory] = useState<InventoryItem[]>([]);
-  const [catalog, setCatalog] = useState<HouseholdItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [localRecipes, setLocalRecipes] = useState<Recipe[]>([]);
+  const [localInventory, setLocalInventory] = useState<InventoryItem[]>([]);
+  const [localCatalog, setLocalCatalog] = useState<HouseholdItem[]>([]);
+  const [localLoading, setLocalLoading] = useState(true);
 
   const [filters, setFilters] = useState<RecipeFilters>(() => ({
     ...defaultRecipeFilters,
@@ -87,18 +89,23 @@ export function RecipeLibrary() {
       catalog: await db.householdItems.toArray(),
     })).subscribe({
       next: data => {
-        setRecipes(data.recipes);
-        setInventory(data.inventory);
-        setCatalog(data.catalog);
-        setLoading(false);
+        setLocalRecipes(data.recipes);
+        setLocalInventory(data.inventory);
+        setLocalCatalog(data.catalog);
+        setLocalLoading(false);
       },
       error: () => {
         antMessage.error('تعذر تحميل الوصفات.');
-        setLoading(false);
+        setLocalLoading(false);
       },
     });
     return () => sub.unsubscribe();
   }, [antMessage]);
+
+  const recipes = isViewingShared ? (sharedData?.recipes ?? []) : localRecipes;
+  const inventory = isViewingShared ? (sharedData?.inventoryItems ?? []) : localInventory;
+  const catalog = isViewingShared ? (sharedData?.householdItems ?? []) : localCatalog;
+  const loading = isViewingShared ? loadingShared && !sharedData : localLoading;
 
   useEffect(() => {
     if (linkedOpened.current || loading) return;

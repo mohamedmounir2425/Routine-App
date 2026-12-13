@@ -2,19 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { Link, useLocation } from 'react-router-dom';
 import { App } from 'antd';
-import { Check, Users, X } from 'lucide-react';
+import { Check, Home, RefreshCw, Users, X } from 'lucide-react';
 import { db } from '../../../db/database';
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
 import { useAuth } from '../../../context/AuthContext';
 import { getShareScopeLabel, type ShareGrant } from './shareModel';
 import { respondToShareInvite } from './shareRepository';
 import {
-  fetchIncomingShareGrants,
-  fetchShareParticipantProfiles,
   respondToShareGrantCloud,
   subscribeHomeCollaboration,
   type OnlineParticipant,
 } from './homeRealtimeService';
+import { useSharedHome } from './SharedHomeContext';
 
 const AVATAR_COLORS = [
   'bg-emerald-500 text-white',
@@ -35,11 +34,19 @@ export const SharedContextBar: React.FC = () => {
   const { message } = App.useApp();
   const { pathname } = useLocation();
   const { user, triggerSync } = useAuth();
+  const {
+    activeSharedOwnerId,
+    setActiveSharedOwnerId,
+    availableSharedHomes,
+    incomingGrants,
+    participantProfiles: profiles,
+    loadingShared,
+    refreshSharedHome,
+    refreshIncomingGrants,
+  } = useSharedHome();
 
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
   const [localGrants, setLocalGrants] = useState<ShareGrant[]>([]);
-  const [incomingCloudGrants, setIncomingCloudGrants] = useState<ShareGrant[]>([]);
-  const [profiles, setProfiles] = useState<Record<string, string>>({});
   const [onlineUsers, setOnlineUsers] = useState<OnlineParticipant[]>([]);
   const [busyId, setBusyId] = useState('');
 
@@ -50,46 +57,33 @@ export const SharedContextBar: React.FC = () => {
     return () => sub.unsubscribe();
   }, []);
 
-  const refreshCloudSharing = useMemo(
-    () => async () => {
-      if (!currentUserId || !user) return;
-      const [incoming, map] = await Promise.all([
-        fetchIncomingShareGrants(currentUserId),
-        fetchShareParticipantProfiles(),
-      ]);
-      setIncomingCloudGrants(incoming);
-      setProfiles(map);
-    },
-    [currentUserId, user]
-  );
-
   useEffect(() => {
-    if (!currentUserId || !user) {
-      setIncomingCloudGrants([]);
-      return;
-    }
-    void refreshCloudSharing();
     const onFocus = () => {
-      void refreshCloudSharing();
+      void refreshIncomingGrants();
+      if (activeSharedOwnerId) void refreshSharedHome();
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [currentUserId, user, refreshCloudSharing]);
+  }, [refreshIncomingGrants, refreshSharedHome, activeSharedOwnerId]);
 
   const grants = useMemo(() => {
     const byId = new Map<string, ShareGrant>();
     for (const g of localGrants) byId.set(g.id, g);
-    for (const g of incomingCloudGrants) byId.set(g.id, g);
+    for (const g of incomingGrants) byId.set(g.id, g);
     return [...byId.values()];
-  }, [localGrants, incomingCloudGrants]);
+  }, [localGrants, incomingGrants]);
 
   const { pendingIncoming, activeParticipants, roomOwnerId } = useMemo(() => {
     if (!currentUserId) {
-      return { pendingIncoming: [] as ShareGrant[], activeParticipants: [] as Array<{ key: string; name: string; scope: string }>, roomOwnerId: null as string | null };
+      return {
+        pendingIncoming: [] as ShareGrant[],
+        activeParticipants: [] as Array<{ key: string; name: string; scope: string }>,
+        roomOwnerId: null as string | null,
+      };
     }
     const incoming: ShareGrant[] = [];
     const participantsMap = new Map<string, { key: string; name: string; scope: string }>();
-    let sharedOwner: string | null = null;
+    let sharedOwner: string | null = activeSharedOwnerId;
 
     for (const g of grants) {
       const isInviter = g.invitedByUserId === currentUserId;
@@ -100,7 +94,11 @@ export const SharedContextBar: React.FC = () => {
         const otherId = isInviter ? (g.sharedWithUserId ?? g.invitedEmail ?? g.id) : g.invitedByUserId;
         if (!isInviter && !sharedOwner) sharedOwner = g.invitedByUserId;
         const resolvedName =
-          (g.sharedWithUserId && isInviter ? profiles[g.sharedWithUserId] : !isInviter ? profiles[g.invitedByUserId] : undefined) ||
+          (g.sharedWithUserId && isInviter
+            ? profiles[g.sharedWithUserId]
+            : !isInviter
+              ? profiles[g.invitedByUserId]
+              : undefined) ||
           g.partnerDisplayName ||
           g.invitedEmail ||
           'عضو مشارك';
@@ -119,9 +117,9 @@ export const SharedContextBar: React.FC = () => {
       activeParticipants: [...participantsMap.values()],
       roomOwnerId: sharedOwner || (participantsMap.size > 0 ? currentUserId : null),
     };
-  }, [grants, currentUserId, profiles]);
+  }, [grants, currentUserId, profiles, activeSharedOwnerId]);
 
-  // Subscribe to Supabase Realtime for live presence + share_grants/home updates
+  // Subscribe to Supabase Realtime for live presence + instant shared updates
   useEffect(() => {
     if (!currentUserId || !user) {
       setOnlineUsers([]);
@@ -143,10 +141,14 @@ export const SharedContextBar: React.FC = () => {
           clearTimeout(syncTimer);
           syncTimer = setTimeout(() => {
             if (table === 'share_grants') {
-              void refreshCloudSharing();
+              void refreshIncomingGrants();
             }
-            void triggerSync();
-          }, 500);
+            if (activeSharedOwnerId) {
+              void refreshSharedHome();
+            } else {
+              void triggerSync();
+            }
+          }, 450);
         },
       }
     );
@@ -155,9 +157,22 @@ export const SharedContextBar: React.FC = () => {
       clearTimeout(syncTimer);
       unsubscribe();
     };
-  }, [roomOwnerId, currentUserId, user, pathname, triggerSync, refreshCloudSharing]);
+  }, [
+    roomOwnerId,
+    currentUserId,
+    user,
+    pathname,
+    activeSharedOwnerId,
+    triggerSync,
+    refreshIncomingGrants,
+    refreshSharedHome,
+  ]);
 
-  if (pendingIncoming.length === 0 && activeParticipants.length === 0) {
+  if (
+    pendingIncoming.length === 0 &&
+    activeParticipants.length === 0 &&
+    availableSharedHomes.length === 0
+  ) {
     return null;
   }
 
@@ -169,8 +184,11 @@ export const SharedContextBar: React.FC = () => {
       if (!ok) {
         await respondToShareInvite(grant.id, decision, currentUserId ?? undefined);
       }
-      await refreshCloudSharing();
-      message.success(decision === 'accepted' ? 'تم قبول المشاركة بنجاح!' : 'تم رفض الدعوة.');
+      await refreshIncomingGrants();
+      if (decision === 'accepted' && grant.userSpaceId === 'home') {
+        setActiveSharedOwnerId(grant.invitedByUserId);
+      }
+      message.success(decision === 'accepted' ? 'تم قبول المشاركة وفتح المساحة المشتركة!' : 'تم رفض الدعوة.');
       void triggerSync();
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'تعذر تحديث الدعوة.');
@@ -181,7 +199,7 @@ export const SharedContextBar: React.FC = () => {
 
   return (
     <div className="mb-3 flex flex-col gap-2" dir="rtl">
-      {/* Incoming invitations banner */}
+      {/* 1. Incoming invitations banner */}
       {pendingIncoming.map(grant => {
         const inviterName = profiles[grant.invitedByUserId] || grant.partnerDisplayName || 'مستخدم';
         return (
@@ -218,7 +236,57 @@ export const SharedContextBar: React.FC = () => {
         );
       })}
 
-      {/* Active shared participants & live presence bar */}
+      {/* 2. Shared Home Switcher (for recipients with accepted home shares) */}
+      {availableSharedHomes.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/8 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveSharedOwnerId(null)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-3 font-bold transition-all ${
+                activeSharedOwnerId === null
+                  ? 'bg-home-panel text-home-text shadow-2xs border border-home-border'
+                  : 'text-home-muted hover:text-home-text'
+              }`}
+            >
+              <Home size={13} />
+              <span>مساحتي الخاصة</span>
+            </button>
+            {availableSharedHomes.map(home => {
+              const active = activeSharedOwnerId === home.ownerUserId;
+              return (
+                <button
+                  key={home.ownerUserId}
+                  type="button"
+                  onClick={() => setActiveSharedOwnerId(home.ownerUserId)}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-3 font-bold transition-all ${
+                    active
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'border border-emerald-500/30 bg-home-panel/80 text-emerald-700 hover:border-emerald-500 dark:text-emerald-300'
+                  }`}
+                >
+                  <Users size={13} />
+                  <span>منزل {home.ownerDisplayName} (مشترك)</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeSharedOwnerId && (
+            <button
+              type="button"
+              disabled={loadingShared}
+              onClick={() => void refreshSharedHome()}
+              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+            >
+              <RefreshCw size={12} className={loadingShared ? 'animate-spin' : ''} />
+              <span>تحديث</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 3. Active shared participants & live presence pill */}
       {activeParticipants.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-home-border bg-home-panel/90 px-3.5 py-2 text-xs shadow-2xs">
           <div className="flex flex-wrap items-center gap-2">

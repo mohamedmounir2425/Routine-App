@@ -31,6 +31,7 @@ import { HomeMaintenanceView } from './maintenance/HomeMaintenanceView';
 import { HomeUIProvider, useHomePalette } from './HomeUIProvider';
 import { HomeCommandPalette } from './HomeCommandPalette';
 import { SharedContextBar } from './sharing/SharedContextBar';
+import { SharedHomeProvider } from './sharing/SharedHomeContext';
 import './home.css';
 
 const RecipeLibrary = lazy(() => import('./recipes/RecipeLibrary').then(m => ({ default: m.RecipeLibrary })));
@@ -603,7 +604,9 @@ function HomeSpaceShell() {
 export function HomeSpace() {
   return (
     <HomeUIProvider>
-      <HomeSpaceShell />
+      <SharedHomeProvider>
+        <HomeSpaceShell />
+      </SharedHomeProvider>
     </HomeUIProvider>
   );
 }
