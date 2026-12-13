@@ -8,6 +8,8 @@ import { db } from '../../../db/database';
 import type { LifeTask, HomeProject, DayPlan } from '../../../types';
 import { saveTask, deleteTask, toggleTaskCompletion } from '../../../db/taskQueries';
 import { useSharedHome } from '../sharing/SharedHomeContext';
+import { emitHomeCollabEvent } from '../sharing/homeRealtimeService';
+import { useAuth } from '../../../context/AuthContext';
 import {
   getDayPlan,
   addItemToDayPlan,
@@ -33,6 +35,7 @@ export function parseShoppingTitle(rawTitle: string) {
 type HomeTaskFilter = 'pending' | 'quick' | 'later' | 'completed' | 'all';
 
 export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
+  const { user } = useAuth();
   const {
     isViewingShared,
     sharedData,
@@ -40,6 +43,10 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
     sharedWithMeTasks,
     toggleSharedTask,
   } = useSharedHome();
+  const actorName =
+    (user?.user_metadata?.full_name as string | undefined) ||
+    user?.email?.split('@')[0] ||
+    'عضو';
   const [localTasks, setLocalTasks] = useState<LifeTask[]>([]);
   const [projects, setProjects] = useState<HomeProject[]>([]);
   const [dayPlan, setDayPlan] = useState<DayPlan | undefined>(undefined);
@@ -307,9 +314,23 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
                       type="button"
                       disabled={busy || !canEdit}
                       onClick={() =>
-                        void action(() =>
-                          toggleSharedTask(item.ownerUserId, item.task.id, !done)
-                        )
+                        void action(async () => {
+                          await toggleSharedTask(item.ownerUserId, item.task.id, !done);
+                          if (user?.id) {
+                            emitHomeCollabEvent(
+                              {
+                                actorUserId: user.id,
+                                actorName,
+                                kind: 'task_toggled',
+                                title: 'مهمة مشتركة',
+                                detail: !done
+                                  ? `أنجز المهمة «${item.task.title}» ✓`
+                                  : `أعاد فتح المهمة «${item.task.title}»`,
+                              },
+                              item.ownerUserId
+                            );
+                          }
+                        })
                       }
                       aria-label={item.task.title}
                       title={canEdit ? 'تبديل حالة الإنجاز' : 'مشاهدة فقط'}

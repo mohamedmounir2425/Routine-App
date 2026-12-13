@@ -54,6 +54,8 @@ import {
   saveShoppingItem,
 } from '../shopping/shoppingRepository';
 import { useSharedHome } from '../sharing/SharedHomeContext';
+import { emitHomeCollabEvent } from '../sharing/homeRealtimeService';
+import { useAuth } from '../../../context/AuthContext';
 import './inventory.css';
 
 function parseQuickInventory(raw: string): { name: string; quantity: number | null; unit: string } {
@@ -89,13 +91,19 @@ function getEdgeColor(item: InventoryItem, today: string): string {
 export function InventoryLibrary() {
   const { message: antMessage } = App.useApp();
   const [params, setParams] = useSearchParams();
+  const { user } = useAuth();
   const {
+    activeSharedOwnerId,
     isViewingShared,
     sharedData,
     loadingShared,
     mutateSharedRow,
     adjustSharedInventoryDelta,
   } = useSharedHome();
+  const actorName =
+    (user?.user_metadata?.full_name as string | undefined) ||
+    user?.email?.split('@')[0] ||
+    'عضو';
 
   const [localItems, setLocalItems] = useState<InventoryItem[]>([]);
   const [localCatalog, setLocalCatalog] = useState<HouseholdItem[]>([]);
@@ -278,6 +286,18 @@ export function InventoryLibrary() {
         ]);
       }
       setQuickDraft('');
+      if (user?.id) {
+        emitHomeCollabEvent(
+          {
+            actorUserId: user.id,
+            actorName,
+            kind: 'inventory_added',
+            title: 'تحديث الخزين',
+            detail: `أضاف «${parsed.name}»${parsed.quantity !== null ? ` (${parsed.quantity} ${parsed.unit})` : ''} إلى ${targetLocation}`,
+          },
+          activeSharedOwnerId ?? user.id
+        );
+      }
       antMessage.success(`أُضيف «${parsed.name}» إلى ${targetLocation}`);
     });
   };
@@ -335,6 +355,21 @@ export function InventoryLibrary() {
             },
           },
         ]);
+      }
+      if (user?.id) {
+        emitHomeCollabEvent(
+          {
+            actorUserId: user.id,
+            actorName,
+            kind: 'inventory_updated',
+            title: 'تعديل كمية في الخزين',
+            detail:
+              nextQty === 0
+                ? `سجّل نفاد «${item.name}»`
+                : `حدّث كمية «${item.name}» إلى ${nextQty ?? 'غير محدد'} ${unit}`.trim(),
+          },
+          activeSharedOwnerId ?? user.id
+        );
       }
       antMessage.success(nextQty === 0 ? `تم تسجيل نفاد «${item.name}»` : `تم تحديث «${item.name}»`);
     });

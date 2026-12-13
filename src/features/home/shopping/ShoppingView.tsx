@@ -40,6 +40,8 @@ import {
 } from './shoppingRepository';
 import { ShoppingReceiveModal } from './ShoppingReceiveModal';
 import { useSharedHome } from '../sharing/SharedHomeContext';
+import { emitHomeCollabEvent } from '../sharing/homeRealtimeService';
+import { useAuth } from '../../../context/AuthContext';
 
 type ShoppingTab = 'needed' | 'pending_stock' | 'stocked';
 
@@ -49,13 +51,19 @@ export const ShoppingView: React.FC = () => {
   const { message } = App.useApp();
   const today = getLocalDateString();
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
+  const { user } = useAuth();
   const {
+    activeSharedOwnerId,
     isViewingShared,
     sharedData,
     loadingShared,
     participantProfiles,
     mutateSharedRow,
   } = useSharedHome();
+  const actorName =
+    (user?.user_metadata?.full_name as string | undefined) ||
+    user?.email?.split('@')[0] ||
+    'عضو';
 
   // Quick composer state
   const [titleInput, setTitleInput] = useState('');
@@ -202,6 +210,18 @@ export const ShoppingView: React.FC = () => {
       } else {
         await saveShoppingItem(draft);
       }
+      if (user?.id) {
+        emitHomeCollabEvent(
+          {
+            actorUserId: user.id,
+            actorName,
+            kind: 'shopping_added',
+            title: 'قائمة المشتريات',
+            detail: `أضاف «${parsed.title}» إلى المشتريات`,
+          },
+          activeSharedOwnerId ?? user.id
+        );
+      }
       setTitleInput('');
       setQtyNum(null);
       setUnitInput('');
@@ -234,11 +254,35 @@ export const ShoppingView: React.FC = () => {
           updatedAt: now,
         };
         await mutateSharedRow('shopping_items', item.id, 'upsert', updated as unknown as Record<string, unknown>);
+        if (user?.id) {
+          emitHomeCollabEvent(
+            {
+              actorUserId: user.id,
+              actorName,
+              kind: 'shopping_bought',
+              title: 'قائمة المشتريات',
+              detail: nextIsBought ? `اشترى «${item.title}» ✓` : `أعاد «${item.title}» إلى المطلوب`,
+            },
+            activeSharedOwnerId ?? user.id
+          );
+        }
         message.success(
           nextIsBought ? `تم شراء «${item.title}»` : `أُعيد «${item.title}» للمطلوب`
         );
       } else {
         const updated = await toggleShoppingItemBought(item.id);
+        if (user?.id) {
+          emitHomeCollabEvent(
+            {
+              actorUserId: user.id,
+              actorName,
+              kind: 'shopping_bought',
+              title: 'قائمة المشتريات',
+              detail: updated.isBought ? `اشترى «${item.title}» ✓` : `أعاد «${item.title}» إلى المطلوب`,
+            },
+            user.id
+          );
+        }
         message.success(
           updated.isBought ? `تم شراء «${item.title}» — يمكنك إدخاله للخزين` : `أُعيد «${item.title}» للمطلوب`
         );
@@ -262,6 +306,18 @@ export const ShoppingView: React.FC = () => {
         await mutateSharedRow('shopping_items', item.id, 'delete', null);
       } else {
         await deleteShoppingItem(item);
+      }
+      if (user?.id) {
+        emitHomeCollabEvent(
+          {
+            actorUserId: user.id,
+            actorName,
+            kind: 'shopping_deleted',
+            title: 'قائمة المشتريات',
+            detail: `حذف «${item.title}» من القائمة`,
+          },
+          activeSharedOwnerId ?? user.id
+        );
       }
       message.success(`تم حذف «${item.title}»`);
     } catch {

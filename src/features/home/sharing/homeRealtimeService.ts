@@ -1,3 +1,4 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import type { ShareGrant, SharePermission, ShareSectionScope, ShareStatus } from './shareModel';
 
@@ -11,6 +12,61 @@ export interface OnlineParticipant {
   displayName: string;
   section: string;
   onlineAt: string;
+}
+
+export type HomeCollabEventKind =
+  | 'inventory_added'
+  | 'inventory_updated'
+  | 'shopping_added'
+  | 'shopping_bought'
+  | 'shopping_deleted'
+  | 'task_toggled'
+  | 'recipe_saved'
+  | 'share_invited'
+  | 'share_responded';
+
+export interface HomeCollabEvent {
+  id: string;
+  actorUserId: string;
+  actorName: string;
+  kind: HomeCollabEventKind;
+  title: string;
+  detail: string;
+  at: string;
+}
+
+// Active subscribed channels multiplexed over Supabase's single WebSocket
+const activeChannels = new Map<string, RealtimeChannel>();
+
+/**
+ * Broadcasts a live collaboration event to all active subscribed rooms
+ * so connected family/friends see an instant notification + UI refresh (< 150ms).
+ */
+export function emitHomeCollabEvent(
+  event: Omit<HomeCollabEvent, 'id' | 'at'>,
+  targetRoomOwnerId?: string | null
+): void {
+  if (!isSupabaseConfigured() || activeChannels.size === 0) return;
+  const payload: HomeCollabEvent = {
+    ...event,
+    id:
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    at: new Date().toISOString(),
+  };
+
+  if (targetRoomOwnerId) {
+    const ch = activeChannels.get(targetRoomOwnerId);
+    if (ch) {
+      void ch.send({ type: 'broadcast', event: 'home_action', payload });
+      return;
+    }
+  }
+
+  for (const ch of activeChannels.values()) {
+    void ch.send({ type: 'broadcast', event: 'home_action', payload });
+  }
 }
 
 /**
@@ -129,11 +185,12 @@ export async function adjustInventoryDeltaCloud(
 export interface HomeRealtimeCallbacks {
   onPresenceChange: (online: OnlineParticipant[]) => void;
   onRemoteChange: (table: string) => void;
+  onCollabEvent?: (event: HomeCollabEvent) => void;
 }
 
 /**
- * Subscribes to Supabase Realtime (Presence + Postgres Changes) ONLY while /home is open.
- * Free-tier friendly: 1 channel per active user, cleaned up immediately on unmount.
+ * Subscribes to Supabase Realtime (Presence + Broadcast Action Events + Postgres Changes)
+ * ONLY while /home is open. Free-tier friendly (multiplexed over 1 WebSocket).
  */
 export function subscribeHomeCollaboration(
   roomOwnerId: string,
@@ -146,8 +203,13 @@ export function subscribeHomeCollaboration(
 
   let disposed = false;
   const channel = supabase.channel(`home-collab:${roomOwnerId}`, {
-    config: { presence: { key: self.userId } },
+    config: {
+      presence: { key: self.userId },
+      broadcast: { self: false },
+    },
   });
+
+  activeChannels.set(roomOwnerId, channel);
 
   channel.on('presence', { event: 'sync' }, () => {
     if (disposed) return;
@@ -172,11 +234,19 @@ export function subscribeHomeCollaboration(
     callbacks.onPresenceChange(list);
   });
 
+  channel.on('broadcast', { event: 'home_action' }, ({ payload }) => {
+    if (disposed || !payload) return;
+    const ev = payload as HomeCollabEvent;
+    if (ev.actorUserId === self.userId) return;
+    callbacks.onCollabEvent?.(ev);
+  });
+
   const watchedTables = [
     'shopping_items',
     'inventory_items',
     'household_items',
     'recipes',
+    'life_tasks',
     'share_grants',
   ] as const;
 
@@ -207,6 +277,9 @@ export function subscribeHomeCollaboration(
 
   return () => {
     disposed = true;
+    if (activeChannels.get(roomOwnerId) === channel) {
+      activeChannels.delete(roomOwnerId);
+    }
     void supabase.removeChannel(channel);
   };
 }

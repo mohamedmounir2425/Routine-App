@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { App, Tooltip } from 'antd';
-import { Check, Home, ListChecks, RefreshCw, Share2, Users, X } from 'lucide-react';
+import { Bell, Check, Home, ListChecks, RefreshCw, Share2, Users, X } from 'lucide-react';
 import { db } from '../../../db/database';
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
 import { useAuth } from '../../../context/AuthContext';
 import { getShareScopeLabel, type ShareGrant } from './shareModel';
 import { respondToShareInvite } from './shareRepository';
 import {
+  emitHomeCollabEvent,
   respondToShareGrantCloud,
   subscribeHomeCollaboration,
+  type HomeCollabEvent,
   type OnlineParticipant,
 } from './homeRealtimeService';
 import { useSharedHome } from './SharedHomeContext';
@@ -31,10 +33,11 @@ function sectionFromPathname(pathname: string): string {
 }
 
 export const SharedContextBar: React.FC = () => {
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user, triggerSync } = useAuth();
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
   const {
     activeSharedOwnerId,
     setActiveSharedOwnerId,
@@ -119,49 +122,99 @@ export const SharedContextBar: React.FC = () => {
     };
   }, [grants, currentUserId, profiles, activeSharedOwnerId]);
 
+  const connectedRoomIds = useMemo(() => {
+    if (!currentUserId) return [] as string[];
+    const set = new Set<string>([currentUserId]);
+    if (roomOwnerId) set.add(roomOwnerId);
+    for (const h of availableSharedHomes) set.add(h.ownerUserId);
+    for (const t of sharedWithMeTasks) set.add(t.ownerUserId);
+    return [...set];
+  }, [currentUserId, roomOwnerId, availableSharedHomes, sharedWithMeTasks]);
+
+  const roomIdsKey = connectedRoomIds.join('|');
+
   useEffect(() => {
-    if (!currentUserId || !user) {
+    if (!currentUserId || !user || connectedRoomIds.length === 0) {
       setOnlineUsers([]);
       return;
     }
-    const targetRoom = roomOwnerId || currentUserId;
     const selfName =
       (user.user_metadata?.full_name as string | undefined) ||
       user.email?.split('@')[0] ||
       'عضو';
 
-    let syncTimer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = subscribeHomeCollaboration(
-      targetRoom,
-      { userId: currentUserId, displayName: selfName, section: sectionFromPathname(pathname) },
-      {
-        onPresenceChange: setOnlineUsers,
-        onRemoteChange: table => {
-          clearTimeout(syncTimer);
-          syncTimer = setTimeout(() => {
-            if (table === 'share_grants' || table === 'life_tasks') {
-              void refreshIncomingGrants();
-            }
-            if (activeSharedOwnerId) {
-              void refreshSharedHome();
-            } else {
-              void triggerSync();
-            }
-          }, 450);
-        },
+    const presenceByRoom = new Map<string, OnlineParticipant[]>();
+    const syncMergedPresence = () => {
+      const merged = new Map<string, OnlineParticipant>();
+      for (const list of presenceByRoom.values()) {
+        for (const p of list) merged.set(p.userId, p);
       }
+      setOnlineUsers([...merged.values()]);
+    };
+
+    let syncTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = (refreshGrants = false) => {
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        if (refreshGrants) void refreshIncomingGrants();
+        if (activeSharedOwnerId) void refreshSharedHome();
+        else void triggerSync();
+      }, 250);
+    };
+
+    const handleCollabEvent = (ev: HomeCollabEvent) => {
+      if (seenEventIdsRef.current.has(ev.id)) return;
+      seenEventIdsRef.current.add(ev.id);
+      if (seenEventIdsRef.current.size > 100) {
+        const first = seenEventIdsRef.current.values().next().value;
+        if (first) seenEventIdsRef.current.delete(first);
+      }
+
+      notification.open({
+        message: (
+          <span className="font-['Tajawal'] text-xs font-extrabold">
+            {ev.actorName} · {ev.title}
+          </span>
+        ),
+        description: (
+          <span className="font-['Tajawal'] text-xs text-home-muted">{ev.detail}</span>
+        ),
+        icon: <Bell size={16} className="text-emerald-500" />,
+        placement: 'topLeft',
+        duration: 4.5,
+      });
+
+      scheduleRefresh(ev.kind === 'share_invited' || ev.kind === 'share_responded' || ev.kind === 'task_toggled');
+    };
+
+    const unsubscribers = connectedRoomIds.map(roomId =>
+      subscribeHomeCollaboration(
+        roomId,
+        { userId: currentUserId, displayName: selfName, section: sectionFromPathname(pathname) },
+        {
+          onPresenceChange: list => {
+            presenceByRoom.set(roomId, list);
+            syncMergedPresence();
+          },
+          onRemoteChange: table => {
+            scheduleRefresh(table === 'share_grants' || table === 'life_tasks');
+          },
+          onCollabEvent: handleCollabEvent,
+        }
+      )
     );
 
     return () => {
       clearTimeout(syncTimer);
-      unsubscribe();
+      unsubscribers.forEach(unsub => unsub());
     };
   }, [
-    roomOwnerId,
+    roomIdsKey,
     currentUserId,
     user,
     pathname,
     activeSharedOwnerId,
+    notification,
     triggerSync,
     refreshIncomingGrants,
     refreshSharedHome,
@@ -188,6 +241,23 @@ export const SharedContextBar: React.FC = () => {
       }
       await refreshIncomingGrants();
       if (decision === 'accepted') {
+        if (currentUserId && user) {
+          emitHomeCollabEvent(
+            {
+              actorUserId: currentUserId,
+              actorName:
+                (user.user_metadata?.full_name as string | undefined) ||
+                user.email?.split('@')[0] ||
+                'عضو',
+              kind: 'share_responded',
+              title: 'قبول المشاركة',
+              detail: grant.taskId
+                ? 'قبل دعوة المهمة المشتركة'
+                : `قبل دعوة مشاركة ${getShareScopeLabel(grant.sectionScope)}`,
+            },
+            grant.invitedByUserId
+          );
+        }
         if (grant.userSpaceId === 'home') {
           setActiveSharedOwnerId(grant.invitedByUserId);
         } else if (grant.taskId) {

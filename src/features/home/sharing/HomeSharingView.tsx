@@ -35,7 +35,7 @@ import {
   revokeShareGrant,
   updateShareGrantPermission,
 } from './shareRepository';
-import { respondToShareGrantCloud } from './homeRealtimeService';
+import { emitHomeCollabEvent, respondToShareGrantCloud } from './homeRealtimeService';
 import { useSharedHome } from './SharedHomeContext';
 
 type SharingTab = 'members' | 'incoming' | 'shared_with_me';
@@ -151,7 +151,22 @@ export const HomeSharingView: React.FC = () => {
       setSelectedTaskId('');
       setInviteOpen(false);
       message.success('تم إرسال الدعوة بنجاح.');
-      if (!isGuest) void triggerSync();
+      if (!isGuest && user?.id) {
+        void triggerSync();
+        emitHomeCollabEvent({
+          actorUserId: user.id,
+          actorName:
+            (user.user_metadata?.full_name as string | undefined) ||
+            user.email?.split('@')[0] ||
+            'عضو',
+          kind: 'share_invited',
+          title: 'دعوة مشاركة جديدة',
+          detail:
+            targetMode === 'task'
+              ? `شارك معك مهمة: ${taskTitleMap.get(selectedTaskId) ?? 'مهمة منزلية'}`
+              : `شارك معك ${getShareScopeLabel(scope)}`,
+        });
+      }
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'تعذر إرسال الدعوة.');
     } finally {
