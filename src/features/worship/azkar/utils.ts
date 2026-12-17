@@ -35,22 +35,100 @@ function parseParagraphs(text: string): string[] {
     .filter((p) => p.length > 0);
 }
 
-export const ALL_DHIKR: Dhikr[] = (rawAzkarData as RawDhikr[]).map((raw, idx) => {
-  const categoryKey = mapCategoryToKey(raw.category);
-  const text = raw.zekr ? raw.zekr.trim() : '';
-  const paragraphs = parseParagraphs(text);
-  const count = parseCount(raw.count);
+const SURAH_IKHLAS_TEXT =
+  'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\nقُلْ هُوَ اللَّهُ أَحَدٌ ۝ اللَّهُ الصَّمَدُ ۝ لَمْ يَلِدْ وَلَمْ يُولَدْ ۝ وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ';
+const SURAH_FALAQ_TEXT =
+  'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\nقُلْ أَعُوذُ بِرَبِّ الْفَلَقِ ۝ مِنْ شَرِّ مَا خَلَقَ ۝ وَمِنْ شَرِّ غَاسِقٍ إِذَا وَقَبَ ۝ وَمِنْ شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ ۝ وَمِنْ شَرِّ حَاسِدٍ إِذَا حَسَدَ';
+const SURAH_NAS_TEXT =
+  'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\nقُلْ أَعُوذُ بِرَبِّ النَّاسِ ۝ مَلِكِ النَّاسِ ۝ إِلَٰهِ النَّاسِ ۝ مِنْ شَرِّ الْوَسْوَاسِ الْخَنَّاسِ ۝ الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ ۝ مِنَ الْجِنَّةِ وَالنَّاسِ';
 
-  return {
-    id: `dhikr_${idx + 1}`,
+function expandCombinedDhikr(raw: RawDhikr, baseId: string, categoryKey: AzkarCategoryKey): Dhikr[] {
+  const text = raw.zekr ? raw.zekr.trim() : '';
+  const description = raw.description?.trim() || undefined;
+  const reference = raw.reference?.trim() || undefined;
+
+  const makeEntry = (suffix: string, entryText: string, count: number, ref?: string, desc?: string): Dhikr => ({
+    id: `${baseId}${suffix}`,
     categoryKey,
     categoryArabic: raw.category,
-    text,
-    paragraphs,
+    text: entryText,
+    paragraphs: parseParagraphs(entryText),
     count,
-    description: raw.description?.trim() || undefined,
-    reference: raw.reference?.trim() || undefined,
-  };
+    description: desc ?? description,
+    reference: ref ?? reference,
+  });
+
+  // 1. After-prayer: split combined Istighfar (3x) + Allahumma Anta As-Salam (1x)
+  if (categoryKey === 'after_prayer' && text.includes('أَسْتَغْفِرُ اللَّهَ') && text.includes('أَنْتَ السَّلاَمُ')) {
+    return [
+      makeEntry('_a', 'أَسْتَغْفِرُ اللَّهَ', 3, 'ثلاث مرات بعد السلام من الصلاة'),
+      makeEntry(
+        '_b',
+        'اللَّهُمَّ أَنْتَ السَّلَامُ، وَمِنْكَ السَّلَامُ، تَبَارَكْتَ يَا ذَا الْجَلَالِ وَالْإِكْرَامِ',
+        1
+      ),
+    ];
+  }
+
+  // 2. After-prayer: split combined 33x Tasbeeh (SubhanAllah, Alhamdulillah, Allahu Akbar) + Tamam Al-Mi'ah
+  if (
+    categoryKey === 'after_prayer' &&
+    text.includes('سُبْحَانَ اللَّهِ') &&
+    text.includes('وَالْحَمْدُ لِلَّهِ') &&
+    text.includes('وَاللَّهُ أَكْبَرُ')
+  ) {
+    return [
+      makeEntry('_subhan', 'سُبْحَانَ اللَّهِ', 33, 'ثلاثاً وثلاثين مرة بعد الصلاة'),
+      makeEntry('_hamd', 'الْحَمْدُ لِلَّهِ', 33, 'ثلاثاً وثلاثين مرة بعد الصلاة'),
+      makeEntry('_akbar', 'اللَّهُ أَكْبَرُ', 33, 'ثلاثاً وثلاثين مرة بعد الصلاة'),
+      makeEntry(
+        '_tamam',
+        'لَا إِلَٰهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ',
+        1,
+        'تمام المائة — غُفرت خطاياه وإن كانت مثل زبد البحر'
+      ),
+    ];
+  }
+
+  // 3. Sleeping: split combined 33/33/34 Tasbeeh
+  if (
+    categoryKey === 'sleeping' &&
+    text.includes('سُبْحَانَ اللَّهِ') &&
+    text.includes('وَالْحَمْدُ لِلَّهِ') &&
+    text.includes('وَاللَّهُ أَكْبَرُ')
+  ) {
+    return [
+      makeEntry('_subhan', 'سُبْحَانَ اللَّهِ', 33, 'ثلاثاً وثلاثين مرة عند النوم'),
+      makeEntry('_hamd', 'الْحَمْدُ لِلَّهِ', 33, 'ثلاثاً وثلاثين مرة عند النوم'),
+      makeEntry('_akbar', 'اللَّهُ أَكْبَرُ', 34, 'أربعاً وثلاثين مرة عند النوم'),
+    ];
+  }
+
+  // 4. Split combined Al-Ikhlas + Al-Falaq + Al-Nas (in After-Prayer & Sleeping) into 3 separate entries
+  if (
+    (categoryKey === 'after_prayer' || categoryKey === 'sleeping') &&
+    text.includes('قُلْ هُوَ اللَّهُ أَحَدٌ') &&
+    text.includes('الْفَلَقِ') &&
+    text.includes('النَّاسِ')
+  ) {
+    const surahCount = 3;
+    const note =
+      categoryKey === 'sleeping'
+        ? 'يجمع كفيه وينفث فيهما ويقرأها ثلاث مرات ويمسح بها جسده'
+        : 'ثلاث مرات بعد الفجر والمغرب، ومرة بعد سائر الصلوات';
+    return [
+      makeEntry('_ikhlas', SURAH_IKHLAS_TEXT, surahCount, 'سورة الإخلاص', note),
+      makeEntry('_falaq', SURAH_FALAQ_TEXT, surahCount, 'سورة الفلق', note),
+      makeEntry('_nas', SURAH_NAS_TEXT, surahCount, 'سورة الناس', note),
+    ];
+  }
+
+  return [makeEntry('', text, parseCount(raw.count))];
+}
+
+export const ALL_DHIKR: Dhikr[] = (rawAzkarData as RawDhikr[]).flatMap((raw, idx) => {
+  const categoryKey = mapCategoryToKey(raw.category);
+  return expandCombinedDhikr(raw, `dhikr_${idx + 1}`, categoryKey);
 });
 
 export const MORNING_DHIKR = ALL_DHIKR.filter((d) => d.categoryKey === 'morning');

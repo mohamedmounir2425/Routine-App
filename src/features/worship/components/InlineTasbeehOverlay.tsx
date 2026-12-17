@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Segmented } from 'antd';
-import { Hand, Hash, Minus, RotateCcw, X } from 'lucide-react';
+import { Hand, Hash, Minus, Moon, RotateCcw, X } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { sounds } from '../../../utils/audio';
+import { tasbeehAudio } from '../tasbeeh/tasbeehAudio';
 import { IslamicPatternBg, TasbeehIcon } from './WorshipIcons';
+import { OledBatterySaverOverlay } from './OledBatterySaverOverlay';
 
 interface InlineTasbeehOverlayProps {
   open: boolean;
@@ -45,18 +45,25 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
   onClose,
 }) => {
   const [mode, setMode] = useState<'beads' | 'digital'>('beads');
+  const [batterySaver, setBatterySaver] = useState(false);
   const [count, setCount] = useState(initialCount);
   const countRef = useRef(initialCount);
   const [tapPulse, setTapPulse] = useState(false);
   const [animProgress, setAnimProgress] = useState(0);
   const rafRef = useRef<number | null>(null);
+  const [sparks, setSparks] = useState<
+    Array<{ id: number; x: number; y: number; text: string; isMilestone: boolean }>
+  >([]);
+  const sparkIdRef = useRef(0);
+  const advancingRef = useRef(false);
 
   useEffect(() => {
     if (open) {
       setCount(initialCount);
       countRef.current = initialCount;
+      advancingRef.current = false;
     }
-  }, [open, initialCount]);
+  }, [open, initialCount, dhikrText]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,43 +98,98 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
     rafRef.current = requestAnimationFrame(step);
   }, []);
 
-  const handleTap = useCallback(() => {
-    const safeTarget = Math.max(1, targetCount);
-    if (countRef.current >= safeTarget) return;
+  const spawnSpark = useCallback(
+    (e: React.MouseEvent | undefined, nextVal: number, safeTarget: number) => {
+      const x =
+        e && e.clientX > 0
+          ? e.clientX
+          : typeof window !== 'undefined'
+            ? window.innerWidth / 2
+            : 180;
+      const y =
+        e && e.clientY > 0
+          ? e.clientY
+          : typeof window !== 'undefined'
+            ? window.innerHeight * 0.56
+            : 320;
+      const isDoneNow = nextVal >= safeTarget;
+      const clean = dhikrText.replace(/[()﴿﴾«»]/g, '').trim();
+      const words = clean.split(/\s+/).filter(Boolean);
+      const isShort = words.length > 0 && words.length <= 4 && clean.length <= 32;
+      const text = isShort
+        ? isDoneNow && safeTarget > 1
+          ? `${clean} ✦`
+          : clean
+        : isDoneNow
+          ? safeTarget === 1
+            ? 'تقبّل الله ✦'
+            : `${safeTarget}/${safeTarget} ✦`
+          : `${nextVal}/${safeTarget} ✦`;
 
-    const next = countRef.current + 1;
-    countRef.current = next;
-    setCount(next);
-    onSyncCount(next);
+      const id = ++sparkIdRef.current;
+      setSparks((prev) => [...prev.slice(-8), { id, x, y, text, isMilestone: isDoneNow }]);
+      window.setTimeout(() => {
+        setSparks((prev) => prev.filter((sp) => sp.id !== id));
+      }, 880);
+    },
+    [dhikrText]
+  );
 
-    setTapPulse(true);
-    window.setTimeout(() => setTapPulse(false), 120);
-    if (mode === 'beads') triggerBeadAnimation();
+  const handleTap = useCallback(
+    (e?: React.MouseEvent) => {
+      const safeTarget = Math.max(1, targetCount);
+      // If dhikr was ALREADY completed when entering inline Tasbeeh, tapping advances to the next dhikr!
+      if (countRef.current >= safeTarget) {
+        if (!advancingRef.current) {
+          advancingRef.current = true;
+          onComplete();
+        }
+        return;
+      }
 
-    if ('vibrate' in navigator) {
-      if (next >= safeTarget) navigator.vibrate([55, 40, 75]);
-      else if (next % 33 === 0) navigator.vibrate(30);
-      else navigator.vibrate(10);
-    }
+      const next = countRef.current + 1;
+      countRef.current = next;
+      setCount(next);
+      onSyncCount(next);
+      if (!batterySaver) {
+        spawnSpark(e, next, safeTarget);
+      }
 
-    if (next >= safeTarget) {
-      if (soundEnabled) {
-        try {
-          sounds.playGoChime();
-        } catch {
-          // ignore
+      setTapPulse(true);
+      window.setTimeout(() => setTapPulse(false), 120);
+      if (mode === 'beads' && !batterySaver) triggerBeadAnimation();
+
+      if ('vibrate' in navigator) {
+        if (next >= safeTarget) navigator.vibrate([55, 45, 85]);
+        else if (next % 33 === 0) navigator.vibrate([24, 30, 24]);
+        else navigator.vibrate(10);
+      }
+
+      if (next >= safeTarget) {
+        advancingRef.current = true;
+        if (soundEnabled) {
+          tasbeehAudio.playCompletionHarmony();
+        }
+        if (!batterySaver) {
+          try {
+            confetti({ particleCount: 40, spread: 50, origin: { y: 0.65 } });
+          } catch {
+            // ignore
+          }
+        }
+        window.setTimeout(() => {
+          onComplete();
+        }, batterySaver ? 240 : 420);
+      } else if (soundEnabled) {
+        if (next % 33 === 0) {
+          tasbeehAudio.playWitnessMilestone();
+        } else {
+          tasbeehAudio.playBeadTap();
         }
       }
-      try {
-        confetti({ particleCount: 40, spread: 50, origin: { y: 0.65 } });
-      } catch {
-        // ignore
-      }
-      window.setTimeout(() => {
-        onComplete();
-      }, 450);
-    }
-  }, [targetCount, onSyncCount, mode, triggerBeadAnimation, soundEnabled, onComplete]);
+    },
+    [targetCount, onSyncCount, batterySaver, spawnSpark, mode, triggerBeadAnimation, soundEnabled, onComplete]
+  );
 
   if (!open) return null;
 
@@ -142,35 +204,74 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
     >
       <IslamicPatternBg />
 
-      {/* Top Bar */}
-      <div className="relative z-20 flex items-center justify-between gap-2 px-4 pt-2 shrink-0">
-        <Segmented
-          size="small"
-          value={mode}
-          onChange={(v) => setMode(v as 'beads' | 'digital')}
-          options={[
-            {
-              value: 'beads',
-              label: (
-                <span className="inline-flex items-center gap-1">
-                  <TasbeehIcon size={13} />
-                  <span>خرز</span>
-                </span>
-              ),
-            },
-            {
-              value: 'digital',
-              label: (
-                <span className="inline-flex items-center gap-1">
-                  <Hash size={13} />
-                  <span>رقمية</span>
-                </span>
-              ),
-            },
-          ]}
-        />
+      {/* Clean Harmonious Single-Row Glass Header */}
+      <div className="relative z-20 flex items-center justify-between gap-2 px-4 pt-2.5 shrink-0">
+        <div
+          className="flex items-center p-0.5 rounded-xl"
+          style={{
+            backgroundColor: 'rgba(0, 0, 0, 0.28)',
+            border: '1px solid rgba(255, 255, 255, 0.13)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setMode('beads')}
+            className="h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all"
+            style={
+              mode === 'beads'
+                ? {
+                    backgroundColor: 'rgba(124, 160, 79, 0.32)',
+                    border: '1px solid rgba(124, 160, 79, 0.55)',
+                    color: '#f8fafc',
+                  }
+                : {
+                    backgroundColor: 'transparent',
+                    border: '1px solid transparent',
+                    color: 'rgba(248, 250, 252, 0.65)',
+                  }
+            }
+          >
+            <TasbeehIcon size={13} />
+            <span>خرز</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('digital')}
+            className="h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all"
+            style={
+              mode === 'digital'
+                ? {
+                    backgroundColor: 'rgba(124, 160, 79, 0.32)',
+                    border: '1px solid rgba(124, 160, 79, 0.55)',
+                    color: '#f8fafc',
+                  }
+                : {
+                    backgroundColor: 'transparent',
+                    border: '1px solid transparent',
+                    color: 'rgba(248, 250, 252, 0.65)',
+                  }
+            }
+          >
+            <Hash size={13} />
+            <span>رقمية</span>
+          </button>
+        </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setBatterySaver(true)}
+            className="h-9 px-2.5 rounded-xl flex items-center gap-1 text-xs font-bold cursor-pointer"
+            style={{
+              backgroundColor: 'rgba(212, 173, 84, 0.16)',
+              border: '1px solid rgba(212, 173, 84, 0.38)',
+              color: '#ecd086',
+            }}
+            title="وضع توفير البطارية"
+          >
+            <Moon size={14} strokeWidth={1.85} />
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -200,31 +301,27 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 flex items-center gap-1 text-amber-200 text-xs font-bold cursor-pointer"
+            className="h-9 px-3 rounded-xl bg-black/30 hover:bg-black/45 border border-white/15 flex items-center gap-1 text-white/90 text-xs font-bold cursor-pointer"
             aria-label="العودة للأذكار"
           >
             <X size={15} />
-            <span>العودة للأذكار</span>
+            <span>رجوع</span>
           </button>
         </div>
       </div>
 
-      {/* Dhikr Text */}
-      <div className="relative z-20 px-5 pt-3 text-center max-w-xl mx-auto shrink-0">
+      {/* Dhikr Text + Subtle Counter Line */}
+      <div className="relative z-20 px-5 pt-3 text-center max-w-xl mx-auto shrink-0 space-y-1.5">
         <p className="dhikr-text text-lg sm:text-2xl font-black text-white leading-relaxed line-clamp-3 m-0">
           {dhikrText}
         </p>
-      </div>
-
-      {/* Count / Remaining Box */}
-      <div className="relative z-20 flex justify-center px-4 pt-2 pb-1 shrink-0">
-        <div className="w-full max-w-sm flex items-center justify-around px-5 py-1.5 rounded-full bg-white/10 border border-white/10 text-xs font-bold text-white">
+        <div className="text-xs font-bold text-white/70 flex items-center justify-center gap-2.5">
           <span>
-            العدد: <strong className="font-mono text-amber-300">{count}/{safeTarget}</strong>
+            العدد: <strong className="font-mono text-amber-300">{count} / {safeTarget}</strong>
           </span>
-          <span className="opacity-30">|</span>
+          <span className="opacity-30">·</span>
           <span>
-            المتبقي: <strong className="font-mono">{remaining}</strong>
+            المتبقي: <strong className="font-mono text-white/90">{remaining}</strong>
           </span>
         </div>
       </div>
@@ -287,6 +384,8 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
                 );
               })}
               {UPPER_STACK_BASE.map((baseT, idx) => {
+                // No beads on the right before the first tap; show up to `count` beads
+                if (idx >= count) return null;
                 const pt = bezierPoint(baseT + UPPER_STEP * animProgress);
                 return <circle key={`u-${idx}`} cx={pt.x} cy={pt.y} r={21.5} fill="url(#inlineGoldBead)" />;
               })}
@@ -295,12 +394,12 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
 
           <div className="px-6 pb-4 flex items-center gap-2 text-xs text-white/80 font-bold pointer-events-none">
             <Hand size={18} />
-            <span>اضغط في أي مكان للعدّ</span>
+            <span>{remaining === 0 ? 'اكتمل الذكر — اضغط للانتقال للتالي' : 'اضغط في أي مكان للعدّ'}</span>
           </div>
         </div>
       ) : (
         <div
-          onClick={handleTap}
+          onClick={(e) => handleTap(e)}
           className="relative z-10 flex-1 w-full flex items-end justify-center pb-6 cursor-pointer"
         >
           <div className="relative w-[258px] h-[328px] flex items-center justify-center">
@@ -340,6 +439,34 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
           </div>
         </div>
       )}
+      {/* Floating Dhikr Sparks inside Inline Tasbeeh */}
+      {sparks.length > 0 && (
+        <div className="fixed inset-0 z-[2700] pointer-events-none overflow-hidden" dir="rtl">
+          {sparks.map((sp) => (
+            <span
+              key={sp.id}
+              className="worship-dhikr-spark fixed font-['Tajawal'] font-black whitespace-nowrap select-none"
+              style={{
+                left: `${sp.x}px`,
+                top: `${sp.y - 16}px`,
+                fontSize: sp.isMilestone ? '1.2rem' : '0.98rem',
+                color: sp.isMilestone ? '#fde68a' : '#ecd086',
+              }}
+            >
+              {sp.text}
+            </span>
+          ))}
+        </div>
+      )}
+      <OledBatterySaverOverlay
+        open={batterySaver}
+        dhikrText={dhikrText}
+        subtitleLabel="سبحة الأذكار · وضع توفير البطارية"
+        currentCount={count}
+        targetCount={safeTarget}
+        onTap={(e) => handleTap(e)}
+        onExit={() => setBatterySaver(false)}
+      />
     </div>
   );
 

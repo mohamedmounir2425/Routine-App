@@ -1,10 +1,12 @@
 /* ============================================================
    WORSHIP SPACE V2 — AUTHENTIC ISLAMIC DESIGN TOKENS
-   Palette 1 (Default): Warm Mushaf Parchment & Olive (آية / ترتيل)
+   Palette 1 (Default): Warm Parchment & Emerald Sanctuary
    Palette 2 (Alternate): Deep Islamic Teal & Gold (السكينة الزمردية)
+   NOTE: Tasbeeh backgrounds (--w-tap-bg, --w-fullscreen-bg) are
+   intentionally preserved unchanged.
    ============================================================ */
 
-/* DARK MODE — DEFAULT (Warm Sanctuary Olive) */
+/* DARK MODE — DEFAULT (Warm Sanctuary Olive with Crisp Light Titles) */
 :root {
   --w-bg: #0c120e;
   --w-panel: #121b15;
@@ -15,19 +17,27 @@
   --w-border: rgba(235, 226, 204, 0.1);
   --w-border-strong: rgba(235, 226, 204, 0.18);
 
-  --w-text: #f5f2ea;
-  --w-text-secondary: #cbc5b5;
-  --w-text-muted: #938e7f;
+  --w-text: #f8fafc;
+  --w-text-secondary: #e2e4e0;
+  --w-text-muted: #a6aba4;
 
   --w-emerald: #7ca04f;
+  --w-on-primary: #ffffff;
   --w-emerald-soft: rgba(124, 160, 79, 0.16);
   --w-emerald-border: rgba(124, 160, 79, 0.38);
-  --w-emerald-ink: #b8d68d;
+  --w-emerald-ink: #c8e0a4;
 
   --w-gold: #d4ad54;
+  --w-on-accent: #121b15;
   --w-gold-soft: rgba(212, 173, 84, 0.15);
   --w-gold-border: rgba(212, 173, 84, 0.36);
   --w-gold-ink: #ecd086;
+
+  --w-hero-bg: radial-gradient(circle at 50% 35%, #203424 0%, #0d1610 82%);
+  --w-hero-text: #f8fafc;
+  --w-hero-muted: rgba(248, 250, 252, 0.78);
+  --w-hero-pill-bg: rgba(255, 255, 255, 0.09);
+  --w-hero-pill-border: rgba(255, 255, 255, 0.16);
 
   --w-indigo: #7c9cc4;
   --w-indigo-soft: rgba(124, 156, 196, 0.15);
@@ -42,7 +52,7 @@
   --w-sheet-bg: #152019;
 }
 
-/* LIGHT MODE — DEFAULT (Warm Mushaf Parchment — like Ayah & Azkar Al-Muslim) */
+/* LIGHT MODE — DEFAULT (Warm Mushaf Parchment) */
 html.light {
   --w-bg: #f5f1e8;
   --w-panel: #fbf8f1;
@@ -58,14 +68,22 @@ html.light {
   --w-text-muted: #767465;
 
   --w-emerald: #567330;
+  --w-on-primary: #ffffff;
   --w-emerald-soft: rgba(86, 115, 48, 0.11);
   --w-emerald-border: rgba(86, 115, 48, 0.34);
   --w-emerald-ink: #3f5721;
 
   --w-gold: #a67c2e;
+  --w-on-accent: #ffffff;
   --w-gold-soft: rgba(166, 124, 46, 0.11);
   --w-gold-border: rgba(166, 124, 46, 0.34);
   --w-gold-ink: #85611e;
+
+  --w-hero-bg: radial-gradient(circle at 50% 35%, #273e28 0%, #132016 82%);
+  --w-hero-text: #f8fafc;
+  --w-hero-muted: rgba(248, 250, 252, 0.82);
+  --w-hero-pill-bg: rgba(255, 255, 255, 0.12);
+  --w-hero-pill-border: rgba(255, 255, 255, 0.22);
 
   --w-indigo: #3e647a;
   --w-indigo-soft: rgba(62, 100, 122, 0.11);
@@ -96,14 +114,22 @@ html[data-worship-palette='teal'] {
   --w-text-muted: #849e9f;
 
   --w-emerald: #17a88e;
+  --w-on-primary: #071316;
   --w-emerald-soft: rgba(23, 168, 142, 0.15);
   --w-emerald-border: rgba(23, 168, 142, 0.38);
   --w-emerald-ink: #6ce5cd;
 
   --w-gold: #f5b727;
+  --w-on-accent: #071316;
   --w-gold-soft: rgba(245, 183, 39, 0.14);
   --w-gold-border: rgba(245, 183, 39, 0.38);
   --w-gold-ink: #fcd34d;
+
+  --w-hero-bg: linear-gradient(135deg, #113a3d 0%, #0b2428 100%);
+  --w-hero-text: #f4f8f8;
+  --w-hero-muted: rgba(244, 248, 248, 0.78);
+  --w-hero-pill-bg: rgba(255, 255, 255, 0.09);
+  --w-hero-pill-border: rgba(255, 255, 255, 0.18);
 
   --w-indigo: #5ea6c8;
   --w-indigo-soft: rgba(94, 166, 200, 0.15);
@@ -132,14 +158,22 @@ html.light[data-worship-palette='teal'] {
   --w-text-muted: #617c7a;
 
   --w-emerald: #136f63;
+  --w-on-primary: #ffffff;
   --w-emerald-soft: rgba(19, 111, 99, 0.1);
   --w-emerald-border: rgba(19, 111, 99, 0.32);
   --w-emerald-ink: #0d574d;
 
   --w-gold: #b8841e;
+  --w-on-accent: #ffffff;
   --w-gold-soft: rgba(184, 132, 30, 0.11);
   --w-gold-border: rgba(184, 132, 30, 0.34);
   --w-gold-ink: #916512;
+
+  --w-hero-bg: linear-gradient(135deg, #136f63 0%, #0d534a 100%);
+  --w-hero-text: #ffffff;
+  --w-hero-muted: rgba(255, 255, 255, 0.82);
+  --w-hero-pill-bg: rgba(255, 255, 255, 0.14);
+  --w-hero-pill-border: rgba(255, 255, 255, 0.24);
 
   --w-indigo: #2c6e8f;
   --w-indigo-soft: rgba(44, 110, 143, 0.1);

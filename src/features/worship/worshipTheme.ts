@@ -48,7 +48,7 @@ export function createWorshipTheme(light: boolean, palette: WorshipPalette): The
   const text = isOlive
     ? light
       ? '#1f241b'
-      : '#f5f2ea'
+      : '#f8fafc'
     : light
       ? '#112423'
       : '#f4f8f8';
@@ -56,7 +56,7 @@ export function createWorshipTheme(light: boolean, palette: WorshipPalette): The
   const textSecondary = isOlive
     ? light
       ? '#767465'
-      : '#938e7f'
+      : '#a6aba4'
     : light
       ? '#617c7a'
       : '#849e9f';
@@ -114,7 +114,7 @@ export function createWorshipTheme(light: boolean, palette: WorshipPalette): The
         borderRadius: 12,
       },
       Select: {
-        optionSelectedBg: light ? 'rgba(86, 115, 48, 0.12)' : 'rgba(124, 160, 79, 0.18)',
+        optionSelectedBg: light ? 'rgba(34, 100, 81, 0.12)' : 'rgba(67, 154, 126, 0.18)',
         optionSelectedFontWeight: 700,
       },
       Drawer: {

@@ -1,16 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Input, InputNumber, Segmented, Slider, Tooltip, message } from 'antd';
+import { Button, Input, InputNumber, Slider, Switch, Tooltip, message } from 'antd';
 import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
-  Hand,
   Hash,
   ListMusic,
   Maximize2,
   Minimize2,
   Minus,
+  Moon,
+  MoreHorizontal,
   Move,
   Pause,
   Pencil,
@@ -19,15 +20,23 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
+  Timer,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { sounds } from '../../../utils/audio';
+import {
+  TASBEEH_SOUND_PROFILES,
+  getTasbeehSoundProfile,
+  setTasbeehSoundProfile,
+  tasbeehAudio,
+  type TasbeehSoundProfile,
+} from '../tasbeeh/tasbeehAudio';
 import { saveTodayTasbeehCount } from '../tasbeeh/tasbeehQueries';
 import type { WirdLog, WirdTarget, WorshipSettings } from '../types';
 import { IslamicPatternBg, TasbeehIcon } from './WorshipIcons';
 import { WorshipBottomSheet } from './WorshipBottomSheet';
+import { OledBatterySaverOverlay } from './OledBatterySaverOverlay';
 
 interface ZenTasbeehTabProps {
   todayStr: string;
@@ -47,7 +56,24 @@ interface ZenTasbeehTabProps {
   onOpenStats?: () => void;
 }
 
+const PRAYER_COMPOUND_ID = 'wird_tasbeeh_prayer_33x3';
+
+const PRAYER_COMPOUND_WIRD: WirdTarget = {
+  id: PRAYER_COMPOUND_ID,
+  seasonId: null,
+  kind: 'tasbeeh',
+  codeOrKey: 'prayer_33x3',
+  title: 'تسبيح الصلاة (33×3 + تمام المائة)',
+  timeSlot: 'anytime',
+  scheduleScope: 'daily',
+  targetCount: 100,
+  minTarget: 33,
+  sortOrder: 0,
+  isActive: true,
+};
+
 const FALLBACK_PLAYLIST: WirdTarget[] = [
+  PRAYER_COMPOUND_WIRD,
   {
     id: 'wird_tasbeeh_subhanallah',
     seasonId: null,
@@ -62,6 +88,64 @@ const FALLBACK_PLAYLIST: WirdTarget[] = [
     isActive: true,
   },
 ];
+
+interface FloatingSpark {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  isMilestone: boolean;
+}
+
+function getPrayerCompoundStage(count: number): {
+  phrase: string;
+  shortPhrase: string;
+  stageLabel: string;
+  stageCount: number;
+  stageTarget: number;
+} {
+  const pos = count % 100;
+  if (pos < 33) {
+    return {
+      phrase: 'سُبْحَانَ اللَّهِ',
+      shortPhrase: 'سبحان الله',
+      stageLabel: '1 / 3 · التسبيح',
+      stageCount: pos,
+      stageTarget: 33,
+    };
+  }
+  if (pos < 66) {
+    return {
+      phrase: 'الْحَمْدُ لِلَّهِ',
+      shortPhrase: 'الحمد لله',
+      stageLabel: '2 / 3 · التحميد',
+      stageCount: pos - 33,
+      stageTarget: 33,
+    };
+  }
+  if (pos < 99) {
+    return {
+      phrase: 'اللَّهُ أَكْبَرُ',
+      shortPhrase: 'الله أكبر',
+      stageLabel: '3 / 3 · التكبير',
+      stageCount: pos - 66,
+      stageTarget: 33,
+    };
+  }
+  return {
+    phrase: 'لَا إِلَٰهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ',
+    shortPhrase: 'لا إله إلا الله',
+    stageLabel: 'تمام المائة',
+    stageCount: 0,
+    stageTarget: 1,
+  };
+}
+
+function shortenDhikrForSpark(title: string): string {
+  const words = title.trim().split(/\s+/);
+  if (words.length <= 3) return title.trim();
+  return words.slice(0, 3).join(' ');
+}
 
 type TasbeehVisualMode = 'beads' | 'digital';
 
@@ -108,16 +192,23 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   onToggleFullscreenPreference,
   onOpenStats,
 }) => {
-  const playlist = useMemo(
-    () => (tasbeehTargets.length > 0 ? tasbeehTargets : FALLBACK_PLAYLIST),
-    [tasbeehTargets]
-  );
+  const playlist = useMemo(() => {
+    if (tasbeehTargets.length === 0) return FALLBACK_PLAYLIST;
+    const hasCompound = tasbeehTargets.some((w) => w.id === PRAYER_COMPOUND_ID);
+    return hasCompound ? tasbeehTargets : [PRAYER_COMPOUND_WIRD, ...tasbeehTargets];
+  }, [tasbeehTargets]);
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [visualMode, setVisualMode] = useState<TasbeehVisualMode>('beads');
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundProfile, setSoundProfileState] = useState<TasbeehSoundProfile>(() =>
+    getTasbeehSoundProfile()
+  );
   const [vibrateEnabled, setVibrateEnabled] = useState(true);
+  const [batterySaverMode, setBatterySaverMode] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [showTimerPill, setShowTimerPill] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [tapPulse, setTapPulse] = useState(false);
@@ -139,8 +230,23 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   const [showTransformBar, setShowTransformBar] = useState(false);
   const dragStartRef = useRef<{ px: number; py: number; ox: number; oy: number } | null>(null);
 
-  // Bottom Sheets
+  // Bottom Sheets, Completion Modal, Free Tasbeeh Mode, Floating Sparks & Gesture-Driven Drawer
   const [playlistOpen, setPlaylistOpen] = useState(false);
+  const [drawerDragOffset, setDrawerDragOffset] = useState<number | null>(null);
+  const [drawerDragMode, setDrawerDragMode] = useState<'opening' | 'closing' | null>(null);
+  const swipeUpRef = useRef<{ x: number; y: number; startTime: number; active: boolean } | null>(null);
+  const suppressTapAfterSwipeRef = useRef(false);
+
+  const [freeMode, setFreeMode] = useState(false);
+  const [freeTarget, setFreeTarget] = useState<number>(33); // 0 = unlimited
+  const [freeRoundsGoal, setFreeRoundsGoal] = useState<number>(1); // 0 = unlimited
+  const [freeCount, setFreeCount] = useState(0);
+  const freeCountRef = useRef(0);
+
+  const [sparks, setSparks] = useState<FloatingSpark[]>([]);
+  const sparkIdRef = useRef(0);
+
+  const [completionModalOpen, setCompletionModalOpen] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [editSheetOpen, setEditSheetOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -158,6 +264,8 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
     if (!initialWirdId) return;
     const idx = playlist.findIndex((p) => p.id === initialWirdId);
     if (idx >= 0) setCurrentIdx(idx);
+    // Automatically open in immersive fullscreen when entering from a specific dhikr
+    setIsFullscreen(true);
   }, [initialWirdId, playlist]);
 
   useEffect(() => {
@@ -249,100 +357,214 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
     rafRef.current = requestAnimationFrame(step);
   }, []);
 
-  const target = Math.max(1, activeDhikr.targetCount);
-  const roundsCompleted = Math.floor(localCount / target);
-  const currentRoundCount = localCount % target === 0 && localCount > 0 ? target : localCount % target;
+  const isCompoundPrayer = !freeMode && activeDhikr.id === PRAYER_COMPOUND_ID;
+  const effectiveCount = freeMode ? freeCount : localCount;
+  const target = freeMode
+    ? freeTarget > 0
+      ? freeTarget
+      : 33
+    : Math.max(1, activeDhikr.targetCount);
+  const totalFreeGoal = freeMode && freeTarget > 0 && freeRoundsGoal > 0 ? freeTarget * freeRoundsGoal : 0;
+  const roundsCompleted = freeMode && freeTarget === 0 ? 0 : Math.floor(effectiveCount / target);
+  const currentRoundCount =
+    freeMode && freeTarget === 0
+      ? effectiveCount
+      : effectiveCount % target === 0 && effectiveCount > 0
+        ? target
+        : effectiveCount % target;
+  const compoundStage = isCompoundPrayer ? getPrayerCompoundStage(localCount) : null;
 
-  const handleTap = useCallback(() => {
-    if (!timerRunning) setTimerRunning(true);
-    const next = localCountRef.current + 1;
-    localCountRef.current = next;
-    setLocalCount(next);
+  const spawnFloatingSpark = useCallback(
+    (x: number, y: number, text: string, isMilestone: boolean) => {
+      const id = ++sparkIdRef.current;
+      setSparks((prev) => [...prev.slice(-10), { id, x, y, text, isMilestone }]);
+      window.setTimeout(() => {
+        setSparks((prev) => prev.filter((sp) => sp.id !== id));
+      }, 900);
+    },
+    []
+  );
 
-    setTapPulse(true);
-    window.setTimeout(() => setTapPulse(false), 120);
-    if (visualMode === 'beads') {
-      triggerBeadAnimation();
-    }
-
-    saveTodayTasbeehCount(totalTodayAll + 1);
-
-    const vibrateEvery = Math.max(1, settings.tasbeehVibrateEvery || 33);
-    if (vibrateEnabled && 'vibrate' in navigator) {
-      if (next % target === 0) {
-        navigator.vibrate([55, 45, 75]);
-      } else if (next % vibrateEvery === 0) {
-        navigator.vibrate(32);
-      } else {
-        navigator.vibrate(10);
+  const handleTap = useCallback(
+    (e?: React.MouseEvent | React.KeyboardEvent) => {
+      if (suppressTapAfterSwipeRef.current) {
+        suppressTapAfterSwipeRef.current = false;
+        return;
       }
-    }
+      if (!timerRunning) setTimerRunning(true);
 
-    if (next % target === 0) {
-      if (soundEnabled) {
-        try {
-          sounds.playGoChime();
-        } catch {
-          // ignore
+      let tapX = typeof window !== 'undefined' ? window.innerWidth / 2 : 180;
+      let tapY = typeof window !== 'undefined' ? window.innerHeight * 0.56 : 320;
+      if (e && 'clientX' in e && e.clientX > 0 && e.clientY > 0) {
+        tapX = e.clientX;
+        tapY = e.clientY;
+      }
+
+      if (freeMode) {
+        const next = freeCountRef.current + 1;
+        freeCountRef.current = next;
+        setFreeCount(next);
+
+        setTapPulse(true);
+        window.setTimeout(() => setTapPulse(false), 120);
+        if (visualMode === 'beads' && !batterySaverMode) triggerBeadAnimation();
+
+        const isMilestone = freeTarget > 0 && next % freeTarget === 0;
+        const isThirtyThree = next % 33 === 0;
+        if (!batterySaverMode) {
+          spawnFloatingSpark(tapX, tapY, isMilestone ? `${next} ✦` : '+1', isMilestone);
+        }
+
+        if (vibrateEnabled && 'vibrate' in navigator) {
+          if (isMilestone) navigator.vibrate([55, 45, 85]);
+          else if (isThirtyThree) navigator.vibrate([24, 30, 24]);
+          else navigator.vibrate(10);
+        }
+
+        if (totalFreeGoal > 0 && next === totalFreeGoal) {
+          if (soundEnabled) tasbeehAudio.playCompletionHarmony();
+          if (!batterySaverMode) {
+            try {
+              confetti({ particleCount: 45, spread: 55, origin: { y: 0.65 } });
+            } catch {}
+            setCompletionModalOpen(true);
+          }
+        } else if (isMilestone && soundEnabled) {
+          tasbeehAudio.playWitnessMilestone();
+        } else if (soundEnabled) {
+          tasbeehAudio.playBeadTap(soundProfile);
+        }
+        return;
+      }
+
+      const prevCount = localCountRef.current;
+      const next = prevCount + 1;
+      localCountRef.current = next;
+      setLocalCount(next);
+
+      setTapPulse(true);
+      window.setTimeout(() => setTapPulse(false), 120);
+      if (visualMode === 'beads' && !batterySaverMode) {
+        triggerBeadAnimation();
+      }
+
+      const stageBeforeTap = isCompoundPrayer ? getPrayerCompoundStage(prevCount) : null;
+      const isMilestone =
+        next % target === 0 || (isCompoundPrayer && (next === 33 || next === 66 || next === 99));
+      const sparkText = isMilestone
+        ? `${next} ✦`
+        : stageBeforeTap
+          ? stageBeforeTap.shortPhrase
+          : shortenDhikrForSpark(activeDhikr.title);
+      if (!batterySaverMode) {
+        spawnFloatingSpark(tapX, tapY, sparkText, isMilestone);
+      }
+
+      saveTodayTasbeehCount(totalTodayAll + 1);
+
+      const vibrateEvery = Math.max(1, settings.tasbeehVibrateEvery || 33);
+      if (vibrateEnabled && 'vibrate' in navigator) {
+        if (next % target === 0) {
+          navigator.vibrate([55, 45, 85]);
+        } else if (next % vibrateEvery === 0) {
+          navigator.vibrate([24, 30, 24]);
+        } else {
+          navigator.vibrate(10);
         }
       }
-      try {
-        confetti({ particleCount: 45, spread: 55, origin: { y: 0.65 } });
-      } catch {
-        // ignore
-      }
-      void onLogTasbeeh({
-        wirdId: activeDhikr.id,
-        completedCount: next,
-        durationSeconds: timerSeconds,
-        operationId: `tasbeeh_${activeDhikr.id}_${todayStr}`,
-      });
 
-      if (next === target && safeIdx < playlist.length - 1) {
-        message.success(`أتممت «${activeDhikr.title}» (${target}) — انتقال تلقائي للذكر التالي`);
-        window.setTimeout(() => {
-          setCurrentIdx((idx) => Math.min(playlist.length - 1, idx + 1));
-        }, 700);
+      if (next % target === 0) {
+        if (soundEnabled) {
+          tasbeehAudio.playCompletionHarmony();
+        }
+        if (!batterySaverMode) {
+          try {
+            confetti({ particleCount: 45, spread: 55, origin: { y: 0.65 } });
+          } catch {
+            // ignore
+          }
+        }
+        if (activeDhikr.id !== PRAYER_COMPOUND_ID) {
+          void onLogTasbeeh({
+            wirdId: activeDhikr.id,
+            completedCount: next,
+            durationSeconds: timerSeconds,
+            operationId: `tasbeeh_${activeDhikr.id}_${todayStr}`,
+          });
+        }
+
+        if (next === target && !batterySaverMode) {
+          setCompletionModalOpen(true);
+        }
+      } else {
+        if (isCompoundPrayer && (next === 33 || next === 66 || next === 99) && soundEnabled) {
+          tasbeehAudio.playWitnessMilestone();
+        } else if (soundEnabled) {
+          tasbeehAudio.playBeadTap(soundProfile);
+        }
+        if (activeDhikr.id !== PRAYER_COMPOUND_ID) {
+          persistCount(activeDhikr.id, next, timerSeconds);
+        }
       }
-    } else {
-      persistCount(activeDhikr.id, next, timerSeconds);
-    }
-  }, [
-    timerRunning,
-    visualMode,
-    triggerBeadAnimation,
-    totalTodayAll,
-    settings.tasbeehVibrateEvery,
-    vibrateEnabled,
-    target,
-    soundEnabled,
-    onLogTasbeeh,
-    activeDhikr.id,
-    activeDhikr.title,
-    timerSeconds,
-    todayStr,
-    safeIdx,
-    playlist.length,
-    persistCount,
-  ]);
+    },
+    [
+      freeMode,
+      freeTarget,
+      totalFreeGoal,
+      isCompoundPrayer,
+      timerRunning,
+      visualMode,
+      batterySaverMode,
+      soundProfile,
+      triggerBeadAnimation,
+      spawnFloatingSpark,
+      totalTodayAll,
+      settings.tasbeehVibrateEvery,
+      vibrateEnabled,
+      target,
+      soundEnabled,
+      onLogTasbeeh,
+      activeDhikr.id,
+      activeDhikr.title,
+      timerSeconds,
+      todayStr,
+      persistCount,
+    ]
+  );
 
   const handleUndo = () => {
+    if (freeMode) {
+      if (freeCountRef.current <= 0) return;
+      const next = freeCountRef.current - 1;
+      freeCountRef.current = next;
+      setFreeCount(next);
+      return;
+    }
     if (localCountRef.current <= 0) return;
     const next = localCountRef.current - 1;
     localCountRef.current = next;
     setLocalCount(next);
-    persistCount(activeDhikr.id, next, timerSeconds);
+    if (activeDhikr.id !== PRAYER_COMPOUND_ID) {
+      persistCount(activeDhikr.id, next, timerSeconds);
+    }
   };
 
   const handleResetCount = () => {
+    if (freeMode) {
+      freeCountRef.current = 0;
+      setFreeCount(0);
+      return;
+    }
     localCountRef.current = 0;
     setLocalCount(0);
-    void onLogTasbeeh({
-      wirdId: activeDhikr.id,
-      completedCount: 0,
-      durationSeconds: timerSeconds,
-      operationId: `tasbeeh_${activeDhikr.id}_${todayStr}`,
-    });
+    if (activeDhikr.id !== PRAYER_COMPOUND_ID) {
+      void onLogTasbeeh({
+        wirdId: activeDhikr.id,
+        completedCount: 0,
+        durationSeconds: timerSeconds,
+        operationId: `tasbeeh_${activeDhikr.id}_${todayStr}`,
+      });
+    }
   };
 
   const handleResetTimer = () => {
@@ -418,102 +640,151 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   const minutes = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
   const seconds = String(timerSeconds % 60).padStart(2, '0');
 
-  // Shared 4 Action Buttons Bar (placed ABOVE the Count/Rounds box and ABOVE the Digital Tasbeeh!)
-  const topActionButtons = (
-    <div className="relative z-20 flex items-center justify-center gap-2.5 px-3 py-1 flex-wrap">
-      <div className="flex items-center gap-1 px-1.5 py-1 rounded-full bg-black/25 border border-white/10">
-        <Tooltip title="تصفير العداد">
-          <button
-            type="button"
-            onClick={handleResetCount}
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
-          >
-            <RotateCcw size={15} />
-          </button>
-        </Tooltip>
-        <Tooltip title="تراجع -1">
-          <button
-            type="button"
-            onClick={handleUndo}
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
-          >
-            <Minus size={15} />
-          </button>
-        </Tooltip>
-        <Tooltip title="تعديل الذكر والهدف">
-          <button
-            type="button"
-            onClick={handleOpenEdit}
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
-          >
-            <Pencil size={14} />
-          </button>
-        </Tooltip>
-      </div>
+  const handleSelectSoundProfile = (profile: TasbeehSoundProfile) => {
+    setSoundProfileState(profile);
+    setTasbeehSoundProfile(profile);
+    setSoundEnabled(true);
+    tasbeehAudio.playBeadTap(profile);
+  };
 
-      <Tooltip title="إضافة ذكر جديد">
+  // Minimal Bottom Floating Glass Dock (4 essential controls + center swipe handle + More ⋯)
+  const bottomFloatingDock = (
+    <div
+      className="relative z-20 px-4 pb-2.5 pt-1 flex justify-center shrink-0"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div
+        className="w-full max-w-sm flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-2xl backdrop-blur-md"
+        style={{
+          backgroundColor: 'rgba(6, 12, 8, 0.42)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+        }}
+      >
+        {/* Left Pair: Undo -1 & Reset */}
+        <div className="flex items-center gap-1">
+          <Tooltip title="تراجع -1">
+            <button
+              type="button"
+              onClick={handleUndo}
+              aria-label="تراجع -1"
+              className="w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center text-white/85 cursor-pointer transition-colors active:scale-90"
+            >
+              <Minus size={16} strokeWidth={1.85} />
+            </button>
+          </Tooltip>
+
+          <Tooltip title="تصفير العداد">
+            <button
+              type="button"
+              onClick={handleResetCount}
+              aria-label="تصفير العداد"
+              className="w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center text-white/80 cursor-pointer transition-colors active:scale-90"
+            >
+              <RotateCcw size={15} strokeWidth={1.85} />
+            </button>
+          </Tooltip>
+        </div>
+
+        {/* Center Swipe-Up / Playlist Pill */}
         <button
           type="button"
-          onClick={handleOpenAdd}
-          className="w-9 h-9 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+          onClick={() => setPlaylistOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 px-3.5 py-1 rounded-xl hover:bg-white/10 transition-colors cursor-pointer"
         >
-          <Plus size={18} strokeWidth={2.5} />
+          <span className="w-6 h-1 rounded-full bg-white/40" />
+          <span className="text-[11px] font-bold text-white/85">الأذكار</span>
         </button>
-      </Tooltip>
 
-      <div className="flex items-center gap-1 px-1.5 py-1 rounded-full bg-black/25 border border-white/10">
-        <Tooltip title={soundEnabled ? 'كتم الصوت' : 'تفعيل الصوت'}>
-          <button
-            type="button"
-            onClick={() => setSoundEnabled((v) => !v)}
-            className={`w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer ${
-              soundEnabled ? 'text-amber-300' : 'text-white/40'
-            }`}
-          >
-            {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-          </button>
-        </Tooltip>
-        <Tooltip title={vibrateEnabled ? 'إيقاف الاهتزاز' : 'تفعيل الاهتزاز'}>
-          <button
-            type="button"
-            onClick={() => setVibrateEnabled((v) => !v)}
-            className={`w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer ${
-              vibrateEnabled ? 'text-amber-300' : 'text-white/40'
-            }`}
-          >
-            <Smartphone size={15} />
-          </button>
-        </Tooltip>
-        <Tooltip title="قائمة الأذكار">
-          <button
-            type="button"
-            onClick={() => setPlaylistOpen(true)}
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
-          >
-            <ListMusic size={15} />
-          </button>
-        </Tooltip>
-        {onOpenStats && (
-          <Tooltip title="إحصائيات وتقويم التسبيح">
+        {/* Right Pair: Sound Quick Toggle & More ⋯ */}
+        <div className="flex items-center gap-1">
+          <Tooltip title={soundEnabled ? 'كتم صوت النقرة' : 'تفعيل صوت النقرة'}>
             <button
               type="button"
               onClick={() => {
-                setIsFullscreen(false);
-                onOpenStats();
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) tasbeehAudio.playBeadTap(soundProfile);
               }}
-              className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
+              aria-label={soundEnabled ? 'كتم الصوت' : 'تفعيل الصوت'}
+              className="w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors active:scale-90"
+              style={{ color: soundEnabled ? '#ecd086' : 'rgba(255,255,255,0.4)' }}
             >
-              <BarChart3 size={15} />
+              {soundEnabled ? (
+                <Volume2 size={16} strokeWidth={1.85} />
+              ) : (
+                <VolumeX size={16} strokeWidth={1.85} />
+              )}
             </button>
           </Tooltip>
-        )}
+
+          <Tooltip title="المزيد من الأدوات والنغمات">
+            <button
+              type="button"
+              onClick={() => setMoreSheetOpen(true)}
+              aria-label="المزيد من الأدوات"
+              className="w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center text-white/85 cursor-pointer transition-colors active:scale-90"
+            >
+              <MoreHorizontal size={17} strokeWidth={1.85} />
+            </button>
+          </Tooltip>
+        </div>
       </div>
     </div>
   );
 
+  const drawerHeight = 440;
+
   const tasbeehSurface = (
     <div
       dir="rtl"
+      onTouchStart={(e) => {
+        if (e.touches.length !== 1 || completionModalOpen || playlistOpen) return;
+        swipeUpRef.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+          startTime: Date.now(),
+          active: false,
+        };
+      }}
+      onTouchMove={(e) => {
+        if (!swipeUpRef.current || e.touches.length !== 1 || completionModalOpen || playlistOpen) return;
+        const dx = Math.abs(e.touches[0].clientX - swipeUpRef.current.x);
+        const dy = swipeUpRef.current.y - e.touches[0].clientY;
+        if (!swipeUpRef.current.active) {
+          if (dy > 16 && dy > dx * 1.25) {
+            swipeUpRef.current.active = true;
+            setDrawerDragMode('opening');
+          } else if (dx > 20) {
+            swipeUpRef.current = null;
+            return;
+          }
+        }
+        if (swipeUpRef.current?.active) {
+          const clamped = Math.max(0, Math.min(drawerHeight, dy));
+          setDrawerDragOffset(drawerHeight - clamped);
+        }
+      }}
+      onTouchEnd={() => {
+        if (!swipeUpRef.current) return;
+        const wasActive = swipeUpRef.current.active;
+        const elapsed = Math.max(1, Date.now() - swipeUpRef.current.startTime);
+        swipeUpRef.current = null;
+        if (wasActive) {
+          suppressTapAfterSwipeRef.current = true;
+          const pulled = drawerHeight - (drawerDragOffset ?? drawerHeight);
+          const velocity = pulled / elapsed;
+          if (pulled > drawerHeight * 0.22 || velocity > 0.45) {
+            setPlaylistOpen(true);
+          }
+          setDrawerDragOffset(null);
+          setDrawerDragMode(null);
+        }
+      }}
+      onTouchCancel={() => {
+        swipeUpRef.current = null;
+        setDrawerDragOffset(null);
+        setDrawerDragMode(null);
+      }}
       className={
         isFullscreen
           ? 'fixed inset-0 z-[2000] worship-zen-fullscreen h-[100dvh] w-screen flex flex-col overflow-hidden select-none pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]'
@@ -523,137 +794,294 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
     >
       <IslamicPatternBg />
 
-      {/* 1. TOP CONTROL BAR */}
-      <div className="relative z-20 flex items-center justify-between gap-2 px-3.5 pt-3 sm:px-5 sm:pt-4 shrink-0">
-        <Segmented
-          size="small"
-          value={visualMode}
-          onChange={(val) => {
-            setVisualMode(val as TasbeehVisualMode);
-            setShowTransformBar(false);
-          }}
-          options={[
-            {
-              value: 'beads',
-              label: (
-                <span className="inline-flex items-center gap-1">
-                  <TasbeehIcon size={13} />
-                  <span>خرز</span>
-                </span>
-              ),
-            },
-            {
-              value: 'digital',
-              label: (
-                <span className="inline-flex items-center gap-1">
-                  <Hash size={13} />
-                  <span>رقمية</span>
-                </span>
-              ),
-            },
-          ]}
-        />
-
-        {/* Timer Pill */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/35 border border-white/10 text-white">
-          <button
-            type="button"
-            onClick={() => setTimerRunning((r) => !r)}
-            className="p-1 rounded-full hover:bg-white/10 cursor-pointer flex items-center justify-center"
-            aria-label={timerRunning ? 'إيقاف المؤقت' : 'تشغيل المؤقت'}
-          >
-            {timerRunning ? <Pause size={13} /> : <Play size={13} className="fill-current" />}
-          </button>
-          <span className="font-mono text-xs font-bold tracking-wider">
-            {minutes}:{seconds}
-          </span>
-          <button
-            type="button"
-            onClick={handleResetTimer}
-            className="p-1 rounded-full hover:bg-white/10 cursor-pointer flex items-center justify-center opacity-80"
-            aria-label="تصفير المؤقت"
-          >
-            <RotateCcw size={13} />
-          </button>
-        </div>
-
-        {/* Right: Digital Position/Size/Rotate Toggle + Fullscreen */}
+      {/* 1. CLEAN SINGLE-ROW SANCTUARY GLASS HEADER (Zero visual clutter) */}
+      <div className="relative z-20 flex items-center justify-between gap-2 px-3.5 pt-2.5 sm:px-5 sm:pt-3.5 shrink-0">
+        {/* Right: Minimize/Maximize + Harmonious Dark-Glass Beads/Digital Switch */}
         <div className="flex items-center gap-1.5">
-          {visualMode === 'digital' && (
-            <Tooltip title="تخصيص مكان وحجم وميل السبحة">
-              <button
-                type="button"
-                onClick={() => setShowTransformBar((v) => !v)}
-                className={`h-8 px-2 rounded-xl border flex items-center gap-1 text-xs font-bold cursor-pointer ${
-                  showTransformBar
-                    ? 'bg-emerald-400/25 border-emerald-400/50 text-emerald-200'
-                    : 'bg-black/30 border-white/15 text-white/85'
-                }`}
-                aria-label="تخصيص موضع السبحة"
-              >
-                <SlidersHorizontal size={13} />
-              </button>
-            </Tooltip>
-          )}
+          <Tooltip title={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}>
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-white/85 cursor-pointer transition-colors hover:bg-white/15"
+              style={{
+                backgroundColor: 'rgba(0, 0, 0, 0.28)',
+                border: '1px solid rgba(255, 255, 255, 0.13)',
+              }}
+            >
+              {isFullscreen ? <Minimize2 size={15} strokeWidth={1.8} /> : <Maximize2 size={15} strokeWidth={1.8} />}
+            </button>
+          </Tooltip>
 
+          <div
+            className="flex items-center p-0.5 rounded-xl"
+            style={{
+              backgroundColor: 'rgba(0, 0, 0, 0.28)',
+              border: '1px solid rgba(255, 255, 255, 0.13)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setVisualMode('beads');
+                setShowTransformBar(false);
+              }}
+              className="h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all"
+              style={
+                visualMode === 'beads'
+                  ? {
+                      backgroundColor: 'rgba(124, 160, 79, 0.32)',
+                      border: '1px solid rgba(124, 160, 79, 0.55)',
+                      color: '#f8fafc',
+                    }
+                  : {
+                      backgroundColor: 'transparent',
+                      border: '1px solid transparent',
+                      color: 'rgba(248, 250, 252, 0.65)',
+                    }
+              }
+            >
+              <TasbeehIcon size={13} />
+              <span>خرز</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setVisualMode('digital');
+                setShowTransformBar(false);
+              }}
+              className="h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all"
+              style={
+                visualMode === 'digital'
+                  ? {
+                      backgroundColor: 'rgba(124, 160, 79, 0.32)',
+                      border: '1px solid rgba(124, 160, 79, 0.55)',
+                      color: '#f8fafc',
+                    }
+                  : {
+                      backgroundColor: 'transparent',
+                      border: '1px solid transparent',
+                      color: 'rgba(248, 250, 252, 0.65)',
+                    }
+              }
+            >
+              <Hash size={13} />
+              <span>رقمية</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Center: Quick Free Tasbeeh Pill (plus optional subtle timer only if shown) */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={handleToggleFullscreen}
-            className="h-8 px-2.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 flex items-center gap-1 text-amber-200 text-xs font-bold cursor-pointer"
-            aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}
+            onClick={() => setFreeMode((v) => !v)}
+            className="h-9 px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all"
+            style={
+              freeMode
+                ? {
+                    backgroundColor: 'rgba(212, 173, 84, 0.24)',
+                    border: '1px solid rgba(212, 173, 84, 0.52)',
+                    color: '#ecd086',
+                  }
+                : {
+                    backgroundColor: 'rgba(0, 0, 0, 0.28)',
+                    border: '1px solid rgba(255, 255, 255, 0.13)',
+                    color: 'rgba(248, 250, 252, 0.85)',
+                  }
+            }
           >
-            {isFullscreen ? (
-              <>
-                <Minimize2 size={14} />
-                <span>تصغير</span>
-              </>
-            ) : (
-              <Maximize2 size={14} />
-            )}
+            <span>سبحة حرة</span>
           </button>
+
+          {showTimerPill && (
+            <button
+              type="button"
+              onClick={() => setTimerRunning((r) => !r)}
+              className="h-9 px-2.5 rounded-xl font-mono text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+              style={{
+                backgroundColor: 'rgba(0, 0, 0, 0.28)',
+                border: '1px solid rgba(255, 255, 255, 0.13)',
+                color: '#ecd086',
+              }}
+            >
+              {timerRunning ? <Pause size={12} /> : <Play size={12} />}
+              <span>
+                {minutes}:{seconds}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Left: OLED Battery Saver Mode (🌙) + Playlist Button */}
+        <div className="flex items-center gap-1.5">
+          <Tooltip title="وضع توفير البطارية (شاشة سوداء للتسبيح بدون نظر)">
+            <button
+              type="button"
+              onClick={() => setBatterySaverMode(true)}
+              aria-label="وضع توفير البطارية"
+              className="h-9 px-2.5 rounded-xl flex items-center gap-1 text-xs font-bold cursor-pointer transition-all hover:bg-white/15"
+              style={{
+                backgroundColor: 'rgba(212, 173, 84, 0.16)',
+                border: '1px solid rgba(212, 173, 84, 0.38)',
+                color: '#ecd086',
+              }}
+            >
+              <Moon size={14} strokeWidth={1.85} />
+              <span className="hidden sm:inline">توفير البطارية</span>
+            </button>
+          </Tooltip>
+
+          <Tooltip title="قائمة الأذكار">
+            <button
+              type="button"
+              onClick={() => setPlaylistOpen(true)}
+              aria-label="قائمة الأذكار"
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-white/85 cursor-pointer transition-colors hover:bg-white/15"
+              style={{
+                backgroundColor: 'rgba(0, 0, 0, 0.28)',
+                border: '1px solid rgba(255, 255, 255, 0.13)',
+              }}
+            >
+              <ListMusic size={16} strokeWidth={1.8} />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
-      {/* 2. DHIKR TITLE + SIDE ARROWS */}
-      <div className="relative z-20 flex items-center justify-between px-3 sm:px-6 pt-2 shrink-0">
-        <button
-          type="button"
-          onClick={() => setCurrentIdx((i) => (i > 0 ? i - 1 : playlist.length - 1))}
-          className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white/85 cursor-pointer shrink-0"
-          aria-label="الذكر السابق"
-        >
-          <ChevronRight size={19} />
-        </button>
+      {/* 2. DHIKR TITLE OR FREE TASBEEH SELECTOR + SUBTLE INTEGRATED COUNTER LINE */}
+      {freeMode ? (
+        <div className="relative z-20 px-4 pt-3 flex flex-col items-center gap-2 shrink-0">
+          <div
+            className="w-full max-w-sm flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl backdrop-blur-md"
+            style={{
+              backgroundColor: 'rgba(0, 0, 0, 0.26)',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+            }}
+          >
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] font-bold text-white/60 ml-0.5">العدد</span>
+              {[33, 99, 100, 0].map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => {
+                    setFreeTarget(opt);
+                    freeCountRef.current = 0;
+                    setFreeCount(0);
+                  }}
+                  className="h-7 px-2 rounded-lg text-xs font-mono font-bold cursor-pointer transition-all"
+                  style={
+                    freeTarget === opt
+                      ? {
+                          backgroundColor: 'rgba(212, 173, 84, 0.24)',
+                          border: '1px solid rgba(212, 173, 84, 0.5)',
+                          color: '#ecd086',
+                        }
+                      : {
+                          backgroundColor: 'transparent',
+                          border: '1px solid transparent',
+                          color: 'rgba(255,255,255,0.72)',
+                        }
+                  }
+                >
+                  {opt === 0 ? '∞' : opt}
+                </button>
+              ))}
+            </div>
 
-        <h2 className="dhikr-text text-lg sm:text-2xl font-black text-white leading-snug text-center px-2 line-clamp-2 m-0">
-          {activeDhikr.title}
-        </h2>
-
-        <button
-          type="button"
-          onClick={() => setCurrentIdx((i) => (i + 1) % playlist.length)}
-          className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white/85 cursor-pointer shrink-0"
-          aria-label="الذكر التالي"
-        >
-          <ChevronLeft size={19} />
-        </button>
-      </div>
-
-      {/* 3. TOP 4 ACTION BUTTONS (ABOVE Count/Rounds box & ABOVE Digital Tasbeeh!) */}
-      <div className="relative z-20 pt-1.5 shrink-0">{topActionButtons}</div>
-
-      {/* 4. COUNT / ROUNDS BOX (For Beads Mode) */}
-      {visualMode === 'beads' && (
-        <div className="relative z-20 flex justify-center px-4 pt-1.5 pb-1 shrink-0">
-          <div className="w-full max-w-sm flex items-center justify-around px-5 py-1.5 rounded-full bg-white/10 border border-white/10 text-xs font-bold text-white">
-            <span>
-              عد: <strong className="font-mono text-amber-300">{currentRoundCount}/{target}</strong>
-            </span>
-            <span className="opacity-30">|</span>
-            <span>
-              جولات: <strong className="font-mono">{roundsCompleted}</strong>
-            </span>
+            {freeTarget > 0 && (
+              <div className="flex items-center gap-1 pr-2 border-r border-white/10">
+                <span className="text-[11px] font-bold text-white/60 ml-0.5">جولات</span>
+                {[1, 3, 0].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => {
+                      setFreeRoundsGoal(r);
+                      freeCountRef.current = 0;
+                      setFreeCount(0);
+                    }}
+                    className="h-7 px-2 rounded-lg text-xs font-mono font-bold cursor-pointer transition-all"
+                    style={
+                      freeRoundsGoal === r
+                        ? {
+                            backgroundColor: 'rgba(124, 160, 79, 0.28)',
+                            border: '1px solid rgba(124, 160, 79, 0.55)',
+                            color: '#d4e8b8',
+                          }
+                        : {
+                            backgroundColor: 'transparent',
+                            border: '1px solid transparent',
+                            color: 'rgba(255,255,255,0.72)',
+                          }
+                    }
+                  >
+                    {r === 0 ? '∞' : r}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
+
+          {visualMode === 'beads' && (
+            <div className="text-xs font-bold text-white/70 flex items-center gap-2.5">
+              <span>
+                العد: <strong className="font-mono text-amber-300">{freeTarget === 0 ? effectiveCount : `${currentRoundCount}/${target}`}</strong>
+              </span>
+              {freeTarget > 0 && (
+                <>
+                  <span className="opacity-30">·</span>
+                  <span>
+                    الجولات: <strong className="font-mono text-white/90">{roundsCompleted}</strong>
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="relative z-20 flex flex-col items-center px-3.5 sm:px-6 pt-3 shrink-0 gap-1.5">
+          {compoundStage && (
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-400/15 border border-amber-400/35 text-amber-200">
+              {compoundStage.stageLabel} ({compoundStage.stageCount}/{compoundStage.stageTarget})
+            </span>
+          )}
+          <div className="w-full max-w-lg flex items-center justify-between gap-1">
+            <button
+              type="button"
+              onClick={() => setCurrentIdx((i) => (i > 0 ? i - 1 : playlist.length - 1))}
+              className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white/75 cursor-pointer shrink-0"
+              aria-label="الذكر السابق"
+            >
+              <ChevronRight size={18} />
+            </button>
+
+            <h2 className="dhikr-text text-lg sm:text-2xl font-black text-white leading-snug text-center px-2 line-clamp-2 m-0">
+              {compoundStage ? compoundStage.phrase : activeDhikr.title}
+            </h2>
+
+            <button
+              type="button"
+              onClick={() => setCurrentIdx((i) => (i + 1) % playlist.length)}
+              className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white/75 cursor-pointer shrink-0"
+              aria-label="الذكر التالي"
+            >
+              <ChevronLeft size={18} />
+            </button>
+          </div>
+
+          {visualMode === 'beads' && (
+            <div className="text-xs font-bold text-white/70 flex items-center gap-2.5">
+              <span>
+                العد: <strong className="font-mono text-amber-300">{currentRoundCount} / {target}</strong>
+              </span>
+              <span className="opacity-30">·</span>
+              <span>
+                الجولات: <strong className="font-mono text-white/90">{roundsCompleted}</strong>
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -704,16 +1132,16 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
       {visualMode === 'beads' ? (
         /* ================= MODE 1: CURVED BEZIER BEADS (Bottom-Left -> Top-Right) ================= */
         <div
-          onClick={handleTap}
+          onClick={(e) => handleTap(e)}
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
             if (e.key === ' ' || e.key === 'Enter') {
               e.preventDefault();
-              handleTap();
+              handleTap(e);
             }
           }}
-          aria-label={`اضغط للعدّ: ${localCount} من ${target}`}
+          aria-label={`اضغط للعدّ: ${effectiveCount} من ${target}`}
           className="relative z-10 flex-1 w-full cursor-pointer overflow-hidden flex flex-col justify-between"
         >
           {/* Large Digital Counter (top-right like reference screenshot) */}
@@ -723,7 +1151,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
                 tapPulse ? 'scale-110 text-amber-200' : 'scale-100'
               }`}
             >
-              {localCount}
+              {effectiveCount}
             </span>
           </div>
 
@@ -741,6 +1169,12 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
                   <stop offset="82%" stopColor="#c9850c" />
                   <stop offset="100%" stopColor="#8f5804" />
                 </radialGradient>
+                <radialGradient id="witnessBeadGrad" cx="34%" cy="28%" r="68%">
+                  <stop offset="0%" stopColor="#d1fae5" />
+                  <stop offset="40%" stopColor="#7ca04f" />
+                  <stop offset="82%" stopColor="#3f5721" />
+                  <stop offset="100%" stopColor="#1e2d10" />
+                </radialGradient>
                 <filter id="beadDrop" x="-25%" y="-25%" width="150%" height="150%">
                   <feDropShadow dx="0" dy="5" stdDeviation="4" floodColor="#000000" floodOpacity="0.42" />
                 </filter>
@@ -755,27 +1189,39 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
                 strokeLinecap="round"
               />
 
-              {/* Lower-Left Stack (moves UP-RIGHT by 1 bead step on every tap to replace the gliding bead!) */}
+              {/* Lower-Left Stack: exact remaining beads for small targets (<=11) OR witness divider every 33rd bead */}
               {LOWER_STACK_BASE.map((baseT, idx) => {
+                const rankFromTop = LOWER_STACK_BASE.length - 1 - idx;
+                const remaining = Math.max(0, target - effectiveCount);
+                if (!freeMode && target <= 11 && rankFromTop >= remaining) return null;
+
                 const isGlidingTopBead = idx === LOWER_STACK_BASE.length - 1;
+                const beadNumber = effectiveCount + rankFromTop + 1;
+                const isWitnessBead =
+                  target > 11 && (beadNumber % 33 === 0 || (!freeMode && beadNumber === target));
+
                 const t = isGlidingTopBead
                   ? baseT + (UPPER_STACK_BASE[0] - baseT) * animProgress
                   : baseT + LOWER_STEP * animProgress;
                 const pt = bezierPoint(t);
                 return (
-                  <circle
-                    key={`lower-${idx}`}
-                    cx={pt.x}
-                    cy={pt.y}
-                    r={isGlidingTopBead && animProgress > 0 ? 22.5 : 21.5}
-                    fill="url(#goldBeadGrad)"
-                    filter="url(#beadDrop)"
-                  />
+                  <g key={`lower-${idx}`}>
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isGlidingTopBead && animProgress > 0 ? 22.5 : isWitnessBead ? 23 : 21.5}
+                      fill={isWitnessBead ? 'url(#witnessBeadGrad)' : 'url(#goldBeadGrad)'}
+                      stroke={isWitnessBead ? '#fcd34d' : 'none'}
+                      strokeWidth={isWitnessBead ? 2 : 0}
+                      filter="url(#beadDrop)"
+                    />
+                  </g>
                 );
               })}
 
-              {/* Upper-Right Stack (moves UP-RIGHT by 1 bead step simultaneously as the gliding bead arrives!) */}
+              {/* Upper-Right Stack: ZERO beads at count 0, grows 1 -> 2 -> 3 as beads cross over! */}
               {UPPER_STACK_BASE.map((baseT, idx) => {
+                if (idx >= effectiveCount) return null;
                 const t = baseT + UPPER_STEP * animProgress;
                 const pt = bezierPoint(t);
                 return (
@@ -792,11 +1238,8 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
             </svg>
           </div>
 
-          {/* Bottom-Left Hand Hint (like reference screenshot) */}
-          <div className="px-6 pb-4 flex items-center justify-start gap-2 text-xs text-white/80 font-bold pointer-events-none">
-            <Hand size={18} />
-            <span>اضغط للعد</span>
-          </div>
+          {/* Clean Unified Bottom Glass Dock */}
+          {bottomFloatingDock}
         </div>
       ) : (
         /* ================= MODE 2: SCULPTED DIGITAL TASBEEH (Move + Resize + Rotate!) ================= */
@@ -804,7 +1247,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           onClick={() => {
             if (!showTransformBar) handleTap();
           }}
-          className="relative z-10 flex-1 w-full flex items-end justify-center pb-3 sm:pb-5 overflow-hidden cursor-pointer"
+          className="relative z-10 flex-1 w-full flex flex-col items-center justify-end pb-1 overflow-hidden cursor-pointer"
         >
           <div
             onPointerDown={handleDragPointerDown}
@@ -912,6 +1355,9 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
               />
             </div>
           </div>
+
+          {/* Clean Unified Bottom Glass Dock in Digital Mode too */}
+          <div className="w-full mt-2">{bottomFloatingDock}</div>
         </div>
       )}
     </div>
@@ -923,65 +1369,196 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
         ? createPortal(tasbeehSurface, document.body)
         : tasbeehSurface}
 
-      {/* Samsung-Style Half-Screen Bottom Sheet for Dhikr Playlist */}
-      <WorshipBottomSheet
-        open={playlistOpen}
-        onClose={() => setPlaylistOpen(false)}
-        title="قائمة أذكار السبحة"
-        footer={
-          <Button
-            type="primary"
-            block
-            size="large"
-            icon={<Plus size={16} />}
-            onClick={() => {
-              setPlaylistOpen(false);
-              handleOpenAdd();
-            }}
-          >
-            إضافة ذكر جديد للقائمة
-          </Button>
-        }
-      >
-        <div className="space-y-2 pt-2">
-          {playlist.map((item, idx) => {
-            const doneToday = wirdLogs
-              .filter((l) => l.logDate === todayStr && l.wirdId === item.id)
-              .reduce((s, l) => s + l.completedCount, 0);
-            const isSelected = idx === safeIdx;
-            const isDone = doneToday >= item.targetCount;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setCurrentIdx(idx);
-                  setPlaylistOpen(false);
-                }}
-                className="w-full text-start rounded-2xl p-3.5 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+      {/* Floating Dhikr Sparks (rises smoothly from exact tap coordinates) */}
+      {sparks.length > 0 &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[2400] pointer-events-none overflow-hidden" dir="rtl">
+            {sparks.map((sp) => (
+              <span
+                key={sp.id}
+                className="worship-dhikr-spark fixed font-['Tajawal'] font-black whitespace-nowrap select-none"
                 style={{
-                  background: isSelected ? 'var(--w-emerald-soft)' : 'var(--w-surface-inset)',
-                  border: `1px solid ${isSelected ? 'var(--w-emerald-border)' : 'var(--w-border)'}`,
+                  left: `${sp.x}px`,
+                  top: `${sp.y - 16}px`,
+                  fontSize: sp.isMilestone ? '1.25rem' : '0.98rem',
+                  color: sp.isMilestone ? '#fde68a' : '#ecd086',
                 }}
               >
-                <div className="min-w-0">
-                  <div className="text-sm font-bold truncate" style={{ color: 'var(--w-text)' }}>
-                    {item.title}
+                {sp.text}
+              </span>
+            ))}
+          </div>,
+          document.body
+        )}
+
+      {/* Interactive Gesture-Driven Half-Screen Dhikr Playlist Drawer (60fps finger-tracking like Gemini) */}
+      {(playlistOpen || drawerDragMode !== null) &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          (() => {
+            const currentTranslateY =
+              drawerDragOffset !== null ? drawerDragOffset : playlistOpen ? 0 : drawerHeight;
+            const openRatio = Math.max(0, Math.min(1, 1 - currentTranslateY / drawerHeight));
+            const isDragging = drawerDragOffset !== null;
+
+            return (
+              <div
+                dir="rtl"
+                className="fixed inset-0 z-[2500] flex items-end justify-center font-['Tajawal']"
+                style={{
+                  backgroundColor: `rgba(0, 0, 0, ${0.58 * openRatio})`,
+                  backdropFilter: openRatio > 0.05 ? `blur(${Math.round(8 * openRatio)}px)` : 'none',
+                  transition: isDragging ? 'none' : 'background-color 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                onClick={() => {
+                  setPlaylistOpen(false);
+                  setDrawerDragOffset(null);
+                  setDrawerDragMode(null);
+                }}
+              >
+                <div
+                  className="w-full max-w-lg rounded-t-[28px] shadow-2xl border-t flex flex-col overflow-hidden"
+                  style={{
+                    maxHeight: `${drawerHeight}px`,
+                    backgroundColor: 'var(--w-sheet-bg)',
+                    borderColor: 'var(--w-border-strong)',
+                    color: 'var(--w-text)',
+                    transform: `translateY(${currentTranslateY}px)`,
+                    transition: isDragging ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => {
+                    if (e.touches.length !== 1) return;
+                    swipeUpRef.current = {
+                      x: e.touches[0].clientX,
+                      y: e.touches[0].clientY,
+                      startTime: Date.now(),
+                      active: false,
+                    };
+                  }}
+                  onTouchMove={(e) => {
+                    if (!swipeUpRef.current || e.touches.length !== 1) return;
+                    const dyDown = e.touches[0].clientY - swipeUpRef.current.y;
+                    if (dyDown > 10) {
+                      swipeUpRef.current.active = true;
+                      setDrawerDragMode('closing');
+                      setDrawerDragOffset(Math.min(drawerHeight, dyDown));
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (!swipeUpRef.current) return;
+                    const wasActive = swipeUpRef.current.active;
+                    const elapsed = Math.max(1, Date.now() - swipeUpRef.current.startTime);
+                    swipeUpRef.current = null;
+                    if (wasActive) {
+                      const offset = drawerDragOffset ?? 0;
+                      const velocity = offset / elapsed;
+                      if (offset > drawerHeight * 0.22 || velocity > 0.45) {
+                        setPlaylistOpen(false);
+                      }
+                      setDrawerDragOffset(null);
+                      setDrawerDragMode(null);
+                    }
+                  }}
+                >
+                  {/* Drag Handle + Header */}
+                  <div className="pt-2.5 pb-2 px-5 flex flex-col items-center gap-2 border-b" style={{ borderColor: 'var(--w-border)' }}>
+                    <span className="w-10 h-1.5 rounded-full opacity-35" style={{ backgroundColor: 'var(--w-text)' }} />
+                    <div className="w-full flex items-center justify-between">
+                      <h3 className="text-sm font-black m-0" style={{ color: 'var(--w-text)' }}>
+                        قائمة أذكار السبحة
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlaylistOpen(false);
+                          setFreeMode((v) => !v);
+                        }}
+                        className="px-2.5 py-1 rounded-xl text-[11px] font-bold cursor-pointer"
+                        style={{
+                          background: freeMode ? 'var(--w-emerald-soft)' : 'var(--w-surface-inset)',
+                          border: `1px solid ${freeMode ? 'var(--w-emerald-border)' : 'var(--w-border)'}`,
+                          color: freeMode ? 'var(--w-emerald-ink)' : 'var(--w-text-secondary)',
+                        }}
+                      >
+                        {freeMode ? 'إلغاء السبحة الحرة' : 'سبحة حرة سريعة'}
+                      </button>
+                    </div>
                   </div>
-                  <div className="text-xs font-mono mt-0.5" style={{ color: 'var(--w-text-muted)' }}>
-                    اليوم: {doneToday} / {item.targetCount} {isDone ? '(مكتمل)' : ''}
+
+                  {/* Scrollable Dhikr List */}
+                  <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2 no-scrollbar">
+                    {playlist.map((item, idx) => {
+                      const doneToday = wirdLogs
+                        .filter((l) => l.logDate === todayStr && l.wirdId === item.id)
+                        .reduce((s, l) => s + l.completedCount, 0);
+                      const isSelected = !freeMode && idx === safeIdx;
+                      const isDone = doneToday >= item.targetCount;
+                      const isCompound = item.id === PRAYER_COMPOUND_ID;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setFreeMode(false);
+                            setCurrentIdx(idx);
+                            setPlaylistOpen(false);
+                          }}
+                          className="w-full text-start rounded-2xl p-3 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                          style={{
+                            background: isSelected ? 'var(--w-emerald-soft)' : 'var(--w-surface-inset)',
+                            border: `1px solid ${
+                              isSelected
+                                ? 'var(--w-emerald-border)'
+                                : isCompound
+                                  ? 'var(--w-gold-border)'
+                                  : 'var(--w-border)'
+                            }`,
+                          }}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold truncate" style={{ color: 'var(--w-text)' }}>
+                              {item.title}
+                            </div>
+                            <div className="text-xs font-mono mt-0.5" style={{ color: 'var(--w-text-muted)' }}>
+                              {isCompound
+                                ? 'سبحان الله 33 · الحمد لله 33 · الله أكبر 33 · تمام المائة'
+                                : `اليوم: ${doneToday} / ${item.targetCount} ${isDone ? '(مكتمل)' : ''}`}
+                            </div>
+                          </div>
+                          {isSelected && (
+                            <span className="text-xs font-bold shrink-0" style={{ color: 'var(--w-emerald-ink)' }}>
+                              نشط
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Footer Add Button */}
+                  <div className="px-4 pt-2 border-t" style={{ borderColor: 'var(--w-border)' }}>
+                    <Button
+                      type="primary"
+                      block
+                      size="large"
+                      icon={<Plus size={16} />}
+                      onClick={() => {
+                        setPlaylistOpen(false);
+                        handleOpenAdd();
+                      }}
+                    >
+                      إضافة ذكر جديد للقائمة
+                    </Button>
                   </div>
                 </div>
-                {isSelected && (
-                  <span className="text-xs font-bold shrink-0" style={{ color: 'var(--w-emerald-ink)' }}>
-                    نشط
-                  </span>
-                )}
-              </button>
+              </div>
             );
-          })}
-        </div>
-      </WorshipBottomSheet>
+          })(),
+          document.body
+        )}
 
       {/* Add Dhikr Bottom Sheet */}
       <WorshipBottomSheet
@@ -1022,6 +1599,265 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
               onChange={(v) => setDraftTarget(v || 100)}
               onPressEnter={handleSaveAdd}
             />
+          </div>
+        </div>
+      </WorshipBottomSheet>
+
+      {/* Serene Completion Celebration Overlay */}
+      {completionModalOpen &&
+        createPortal(
+          <div
+            dir="rtl"
+            className="fixed inset-0 z-[2600] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200 font-['Tajawal']"
+            onClick={() => setCompletionModalOpen(false)}
+          >
+            <div
+              className="w-full max-w-sm rounded-3xl p-6 text-center space-y-4 shadow-2xl border"
+              style={{
+                background: 'radial-gradient(circle at 50% 20%, #203424 0%, #0d1610 88%)',
+                borderColor: 'rgba(212, 173, 84, 0.38)',
+                color: '#f8fafc',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                className="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center shadow-lg"
+                style={{
+                  background: 'linear-gradient(135deg, #d4ad54 0%, #f5c869 100%)',
+                  color: '#121b15',
+                }}
+              >
+                <TasbeehIcon size={26} />
+              </div>
+
+              <div className="space-y-1">
+                <h3 className="text-xl font-black m-0" style={{ color: '#f8fafc' }}>
+                  تقبّل الله طاعتك
+                </h3>
+                <p className="text-xs m-0 leading-relaxed" style={{ color: 'rgba(248,250,252,0.78)' }}>
+                  أتممت <strong style={{ color: '#ecd086' }}>{target}</strong> مرة من «{activeDhikr.title}»
+                </p>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                {safeIdx < playlist.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletionModalOpen(false);
+                      setCurrentIdx((idx) => Math.min(playlist.length - 1, idx + 1));
+                    }}
+                    className="w-full h-11 rounded-2xl text-sm font-black cursor-pointer transition-all active:scale-95"
+                    style={{
+                      background: 'linear-gradient(135deg, #7ca04f 0%, #98b86d 100%)',
+                      color: '#0c120e',
+                    }}
+                  >
+                    الانتقال للذكر التالي
+                  </button>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletionModalOpen(false);
+                      handleResetCount();
+                    }}
+                    className="h-10 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-1.5"
+                    style={{
+                      background: 'rgba(255,255,255,0.09)',
+                      border: '1px solid rgba(255,255,255,0.16)',
+                      color: '#f8fafc',
+                    }}
+                  >
+                    <RotateCcw size={14} />
+                    <span>البدء من جديد</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletionModalOpen(false);
+                      setPlaylistOpen(true);
+                    }}
+                    className="h-10 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-1.5"
+                    style={{
+                      background: 'rgba(212, 173, 84, 0.16)',
+                      border: '1px solid rgba(212, 173, 84, 0.38)',
+                      color: '#ecd086',
+                    }}
+                  >
+                    <ListMusic size={14} />
+                    <span>مجموعة أخرى</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setCompletionModalOpen(false)}
+                  className="w-full py-2 text-xs font-semibold opacity-70 hover:opacity-100 cursor-pointer"
+                  style={{ color: '#f8fafc' }}
+                >
+                  متابعة العدّ
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* OLED Battery Saver / Eyes-Free Blind-Tap Overlay (#000000 Pure Black) */}
+      <OledBatterySaverOverlay
+        open={batterySaverMode}
+        dhikrText={
+          freeMode
+            ? ''
+            : compoundStage
+              ? compoundStage.phrase
+              : activeDhikr.title
+        }
+        subtitleLabel={
+          freeMode
+            ? 'سبحة حرة · وضع توفير البطارية'
+            : compoundStage
+              ? `${compoundStage.stageLabel} · توفير البطارية`
+              : `الجولة ${roundsCompleted + 1} · توفير البطارية`
+        }
+        currentCount={freeMode && freeTarget === 0 ? effectiveCount : currentRoundCount}
+        targetCount={freeMode && freeTarget === 0 ? 0 : target}
+        onTap={(e) => handleTap(e)}
+        onExit={() => setBatterySaverMode(false)}
+      />
+
+      {/* Clean "More Tools & Sound Tone" Bottom Sheet */}
+      <WorshipBottomSheet
+        open={moreSheetOpen}
+        onClose={() => setMoreSheetOpen(false)}
+        title="أدوات ونغمات السبحة"
+      >
+        <div className="space-y-4">
+          {/* 1. Acoustic Bead Tap Sound Tone Picker */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black" style={{ color: 'var(--w-text)' }}>
+                نغمة النقرة (اضغط للتجربة)
+              </span>
+              <Switch
+                size="small"
+                checked={soundEnabled}
+                onChange={(v) => {
+                  setSoundEnabled(v);
+                  if (v) tasbeehAudio.playBeadTap(soundProfile);
+                }}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {TASBEEH_SOUND_PROFILES.map((p) => {
+                const active = soundEnabled && soundProfile === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleSelectSoundProfile(p.id)}
+                    className="h-9 px-2 rounded-xl text-xs font-bold cursor-pointer transition-all"
+                    style={{
+                      background: active ? 'var(--w-emerald)' : 'var(--w-surface-inset)',
+                      color: active ? '#ffffff' : 'var(--w-text-secondary)',
+                      border: `1px solid ${active ? 'var(--w-emerald)' : 'var(--w-border)'}`,
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Haptics & Timer Toggles */}
+          <div className="worship-inset rounded-2xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold flex items-center gap-2" style={{ color: 'var(--w-text)' }}>
+                <Smartphone size={15} style={{ color: 'var(--w-emerald)' }} />
+                <span>الاهتزاز مع كل نقرة وعند الـ 33</span>
+              </span>
+              <Switch size="small" checked={vibrateEnabled} onChange={setVibrateEnabled} />
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--w-border)' }}>
+              <span className="text-xs font-bold flex items-center gap-2" style={{ color: 'var(--w-text)' }}>
+                <Timer size={15} style={{ color: 'var(--w-gold)' }} />
+                <span>إظهار المؤقت في الأعلى ({minutes}:{seconds})</span>
+              </span>
+              <div className="flex items-center gap-2">
+                {timerSeconds > 0 && (
+                  <Button size="small" onClick={handleResetTimer}>
+                    تصفير
+                  </Button>
+                )}
+                <Switch size="small" checked={showTimerPill} onChange={setShowTimerPill} />
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Secondary Actions Grid */}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              icon={<Plus size={15} />}
+              onClick={() => {
+                setMoreSheetOpen(false);
+                handleOpenAdd();
+              }}
+            >
+              إضافة ذكر جديد
+            </Button>
+
+            {!freeMode && activeDhikr.id !== PRAYER_COMPOUND_ID && (
+              <Button
+                icon={<Pencil size={14} />}
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  handleOpenEdit();
+                }}
+              >
+                تعديل الذكر الحالي
+              </Button>
+            )}
+
+            {visualMode === 'digital' && (
+              <Button
+                icon={<SlidersHorizontal size={14} />}
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  setShowTransformBar((v) => !v);
+                }}
+              >
+                تحريك السبحة الرقمية
+              </Button>
+            )}
+
+            {onOpenStats && (
+              <Button
+                icon={<BarChart3 size={14} />}
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  setIsFullscreen(false);
+                  onOpenStats();
+                }}
+              >
+                إحصائيات التسبيح
+              </Button>
+            )}
+
+            <Button
+              icon={<Moon size={14} />}
+              onClick={() => {
+                setMoreSheetOpen(false);
+                setBatterySaverMode(true);
+              }}
+            >
+              وضع توفير البطارية
+            </Button>
           </div>
         </div>
       </WorshipBottomSheet>

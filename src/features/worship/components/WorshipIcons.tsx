@@ -77,14 +77,17 @@ export const IslamicCornerOrnament: React.FC<{ className?: string }> = ({ classN
   </svg>
 );
 
-/** Subtle Geometric Lattice Watermark for Tasbeeh background */
-export const IslamicPatternBg: React.FC = () => (
+/** Subtle Geometric Lattice Watermark (unique pattern ID per instance) */
+export const IslamicPatternBg: React.FC<{ className?: string; patternId?: string }> = ({
+  className = 'opacity-[0.055]',
+  patternId = 'worship-geo',
+}) => (
   <svg
-    className="absolute inset-0 w-full h-full pointer-events-none opacity-[0.045]"
+    className={`absolute inset-0 w-full h-full pointer-events-none ${className}`}
     aria-hidden="true"
   >
     <defs>
-      <pattern id="worship-geo" width="48" height="48" patternUnits="userSpaceOnUse">
+      <pattern id={patternId} width="48" height="48" patternUnits="userSpaceOnUse">
         <path
           d="M24 2L30 18L46 24L30 30L24 46L18 30L2 24L18 18Z"
           fill="none"
@@ -94,6 +97,34 @@ export const IslamicPatternBg: React.FC = () => (
         <circle cx="24" cy="24" r="3.5" fill="none" stroke="currentColor" strokeWidth="0.9" />
       </pattern>
     </defs>
-    <rect width="100%" height="100%" fill="url(#worship-geo)" />
+    <rect width="100%" height="100%" fill={`url(#${patternId})`} />
+  </svg>
+);
+
+/** Subtle Pointed Islamic Arch Ornament for Hero / Header accents */
+export const IslamicArchOrnament: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    viewBox="0 0 120 140"
+    fill="none"
+    className={className}
+    aria-hidden="true"
+  >
+    <path
+      d="M12 138V58C12 34 34 16 60 6C86 16 108 34 108 58V138"
+      stroke="currentColor"
+      strokeWidth="1.25"
+    />
+    <path
+      d="M22 138V62C22 42 40 26 60 18C80 26 98 42 98 62V138"
+      stroke="currentColor"
+      strokeWidth="1"
+      opacity="0.7"
+    />
+    <path
+      d="M60 32L66 46L80 52L66 58L60 72L54 58L40 52L54 46Z"
+      stroke="currentColor"
+      strokeWidth="1.1"
+      opacity="0.85"
+    />
   </svg>
 );

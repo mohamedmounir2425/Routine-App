@@ -565,6 +565,12 @@ html.light header {
   box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.03) !important;
 }
 
+html.light header.azkar-player-header {
+  background-color: var(--azkar-header-bg) !important;
+  border-bottom: 1px solid var(--azkar-header-border) !important;
+  box-shadow: none !important;
+}
+
 html.light .liquid-glass {
   background-color: rgba(245, 245, 247, 0.65) !important;
   backdrop-filter: blur(28px) saturate(180%) !important;
@@ -709,9 +715,35 @@ body.azkar-session-active .liquid-glass-dock {
 
 .worship-zen-fullscreen {
   background: var(--w-fullscreen-bg);
-  color: var(--w-text);
+  color: #f6f3ec;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+html.light .worship-tap-surface .text-white,
+html.light .worship-zen-fullscreen .text-white {
+  color: #f6f3ec !important;
+}
+
+@keyframes worship-dhikr-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0px) scale(0.86);
+  }
+  18% {
+    opacity: 0.96;
+    transform: translate(-50%, -14px) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -82px) scale(1.06);
+  }
+}
+
+.worship-dhikr-spark {
+  animation: worship-dhikr-float 860ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+  text-shadow: 0 2px 14px rgba(212, 173, 84, 0.45);
 }
 
 body.worship-space-active,
@@ -722,9 +754,190 @@ html.light body.worship-space-active .bg-\[\#070b14\] {
   color: var(--w-text) !important;
 }
 
+@media (max-width: 767px) {
+  body.worship-space-active main:not(.azkar-player-main) {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    max-width: 100% !important;
+  }
+}
+
 header.worship-navbar,
 html.light header.worship-navbar {
   background-color: var(--w-panel) !important;
   border-bottom: 1px solid var(--w-border) !important;
   backdrop-filter: blur(20px) !important;
+  color: var(--w-text) !important;
+}
+
+header.worship-navbar .home-brand-mark,
+html.light header.worship-navbar .home-brand-mark {
+  background: var(--w-emerald) !important;
+  box-shadow: 0 4px 12px rgba(34, 100, 81, 0.22) !important;
+}
+
+header.worship-navbar .home-brand-mark > div,
+html.light header.worship-navbar .home-brand-mark > div {
+  background-color: var(--w-bg) !important;
+}
+
+header.worship-navbar .home-brand-title,
+html.light header.worship-navbar .home-brand-title {
+  color: var(--w-text) !important;
+}
+
+header.worship-navbar .home-brand-badge,
+html.light header.worship-navbar .home-brand-badge {
+  background-color: var(--w-emerald-soft) !important;
+  border: 1px solid var(--w-emerald-border) !important;
+  color: var(--w-emerald-ink) !important;
+}
+
+header.worship-navbar .home-brand-slogan,
+html.light header.worship-navbar .home-brand-slogan {
+  color: var(--w-text-muted) !important;
+}
+
+header.worship-navbar .liquid-glass-dock,
+html.light header.worship-navbar .liquid-glass-dock {
+  background-color: var(--w-surface) !important;
+  border: 1px solid var(--w-border) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06) !important;
+}
+
+header.worship-navbar .liquid-glass-dock::before,
+header.worship-navbar .liquid-glass-dock::after,
+html.light header.worship-navbar .liquid-glass-dock::before,
+html.light header.worship-navbar .liquid-glass-dock::after {
+  display: none !important;
+}
+
+header.worship-navbar .nav-active-indicator,
+html.light header.worship-navbar .nav-active-indicator {
+  background: var(--w-emerald) !important;
+  box-shadow: 0 2px 8px rgba(34, 100, 81, 0.25) !important;
+}
+
+header.worship-navbar nav button,
+html.light header.worship-navbar nav button {
+  color: var(--w-text-secondary) !important;
+}
+
+header.worship-navbar nav button:hover,
+html.light header.worship-navbar nav button:hover {
+  color: var(--w-text) !important;
+  background-color: var(--w-surface-hover) !important;
+}
+
+header.worship-navbar nav button[aria-current="page"],
+html.light header.worship-navbar nav button[aria-current="page"] {
+  color: var(--w-on-primary) !important;
+  background-color: transparent !important;
+}
+
+header.worship-navbar .liquid-glass-pill,
+html.light header.worship-navbar .liquid-glass-pill {
+  background-color: var(--w-surface) !important;
+  border: 1px solid var(--w-border) !important;
+  color: var(--w-text-secondary) !important;
+}
+
+header.worship-navbar .liquid-glass-pill:hover,
+html.light header.worship-navbar .liquid-glass-pill:hover {
+  background-color: var(--w-surface-hover) !important;
+  color: var(--w-text) !important;
+}
+
+header.worship-navbar .text-amber-400,
+html.light header.worship-navbar .text-amber-400 {
+  color: var(--w-gold) !important;
+}
+
+header.worship-navbar .text-emerald-300,
+header.worship-navbar .text-emerald-400,
+html.light header.worship-navbar .text-emerald-300,
+html.light header.worship-navbar .text-emerald-400 {
+  color: var(--w-emerald-ink) !important;
+}
+
+header.worship-navbar button[title*="تسجيل الدخول"],
+html.light header.worship-navbar button[title*="تسجيل الدخول"] {
+  background: var(--w-emerald-soft) !important;
+  border-color: var(--w-emerald-border) !important;
+  color: var(--w-emerald-ink) !important;
+}
+
+header.worship-navbar .bg-emerald-500\/20,
+header.worship-navbar .bg-emerald-500\/15,
+header.worship-navbar .bg-teal-500\/20,
+header.worship-navbar .bg-sky-500\/15,
+html.light header.worship-navbar .bg-emerald-500\/20,
+html.light header.worship-navbar .bg-emerald-500\/15,
+html.light header.worship-navbar .bg-teal-500\/20,
+html.light header.worship-navbar .bg-sky-500\/15 {
+  background-color: var(--w-emerald-soft) !important;
+  border-color: var(--w-emerald-border) !important;
+  color: var(--w-emerald-ink) !important;
+}
+
+/* Worship Theme: Protect primary/hero text & crisp AntD Select in Light Mode */
+.worship-btn-primary,
+html.light .worship-btn-primary {
+  background: var(--w-emerald) !important;
+  color: var(--w-on-primary) !important;
+  border: 1px solid var(--w-emerald) !important;
+}
+
+.worship-btn-primary:hover,
+html.light .worship-btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.worship-btn-accent,
+html.light .worship-btn-accent {
+  background: var(--w-gold) !important;
+  color: var(--w-on-accent) !important;
+  border: 1px solid var(--w-gold) !important;
+}
+
+.worship-hero-card,
+html.light .worship-hero-card {
+  background: var(--w-hero-bg) !important;
+  color: var(--w-hero-text) !important;
+  border: 1px solid var(--w-emerald-border) !important;
+  box-shadow: 0 8px 28px rgba(17, 24, 22, 0.12);
+}
+
+.worship-hero-cta {
+  background: var(--w-emerald) !important;
+  color: var(--w-on-primary) !important;
+  border: 1px solid var(--w-emerald) !important;
+}
+
+html.light .worship-hero-cta {
+  background: #f6f3ec !important;
+  color: #162420 !important;
+  border: 1px solid rgba(246, 243, 236, 0.85) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+
+.worship-hero-cta:hover,
+html.light .worship-hero-cta:hover {
+  filter: brightness(1.04);
+}
+
+.worship-theme .ant-select-selector,
+html.light .worship-theme .ant-select-selector {
+  background-color: var(--w-surface) !important;
+  border-color: var(--w-border-strong) !important;
+  color: var(--w-text) !important;
+}
+
+.worship-theme .ant-select-selection-item,
+.worship-theme .ant-select-arrow,
+html.light .worship-theme .ant-select-selection-item,
+html.light .worship-theme .ant-select-arrow {
+  color: var(--w-text) !important;
 }

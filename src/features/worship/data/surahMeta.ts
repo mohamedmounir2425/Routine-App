@@ -133,3 +133,9 @@ export function findSurahNumberByName(name: string): number {
   const match = SURAHS.find((s) => s.name === normalized || normalized.includes(s.name));
   return match?.number ?? 2;
 }
+
+export function getSurahForPage(page: number): SurahInfo {
+  const clamped = Math.max(1, Math.min(604, Math.round(page)));
+  const exact = SURAHS.find((s) => clamped >= s.startPage && clamped <= s.endPage);
+  return exact ?? SURAHS[0];
+}
