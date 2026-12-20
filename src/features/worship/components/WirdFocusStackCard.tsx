@@ -95,11 +95,6 @@ export const WirdFocusStackCard: React.FC<WirdFocusStackCardProps> = ({
 
   const activeItem = items[safeIndex];
   const prog = getProgress(activeItem);
-  const activeTemporal = getSlotTemporalState(activeItem.timeSlot, currentSlot);
-  const isActiveNow = activeTemporal === 'now';
-  const activeSlotMeta = getWirdTimeSlotMeta(activeItem.timeSlot);
-  const isCustomActive =
-    !activeItem.id.startsWith('wird_morning') && !activeItem.id.startsWith('wird_evening');
 
   const nextItem = items.length > 1 ? items[(safeIndex + 1) % items.length] : null;
   const prevItem = items.length > 1 ? items[(safeIndex - 1 + items.length) % items.length] : null;

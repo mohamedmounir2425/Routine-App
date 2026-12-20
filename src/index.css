@@ -941,3 +941,93 @@ html.light .worship-theme .ant-select-selection-item,
 html.light .worship-theme .ant-select-arrow {
   color: var(--w-text) !important;
 }
+
+/* ==================== SAMSUNG NOW BAR FOCUS STACK ==================== */
+@keyframes nowbar-peel-left {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-44%, -8px, 0) rotate(-4.5deg) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes nowbar-peel-right {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(44%, -8px, 0) rotate(4.5deg) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes nowbar-complete-lift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  35% {
+    transform: translate3d(0, -6px, 0) scale(1.015);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -28px, 0) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes nowbar-rise-front {
+  0% {
+    transform: translate3d(0, 13px, 0) scale(0.95);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes nowbar-layer-promote {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.95);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.nowbar-exit-left {
+  animation: nowbar-peel-left 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.nowbar-exit-right {
+  animation: nowbar-peel-right 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.nowbar-exit-complete {
+  animation: nowbar-complete-lift 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.nowbar-enter-front {
+  animation: nowbar-rise-front 340ms cubic-bezier(0.32, 1.26, 0.52, 1) both;
+}
+
+.nowbar-promote {
+  animation: nowbar-layer-promote 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nowbar-exit-left,
+  .nowbar-exit-right,
+  .nowbar-exit-complete,
+  .nowbar-enter-front,
+  .nowbar-promote {
+    animation-duration: 1ms !important;
+  }
+}

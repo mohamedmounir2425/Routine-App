@@ -1450,7 +1450,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setVibrateEnabled((v) => !v)}
+                  onClick={() => setVibrateEnabled(!vibrateEnabled)}
                   className={`w-10 h-6 rounded-full flex items-center justify-center shadow-sm cursor-pointer ${
                     vibrateEnabled ? 'bg-white text-orange-600' : 'bg-white/40 text-slate-600'
                   }`}
