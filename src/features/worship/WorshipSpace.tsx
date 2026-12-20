@@ -14,7 +14,10 @@ import {
   Plus,
   Sparkles,
   Sun,
+  Vibrate,
+  VibrateOff,
 } from 'lucide-react';
+import { triggerHaptic, useHapticsEnabled } from '../../utils/haptics';
 import { IslamicPatternBg, MihrabIcon, TasbeehIcon } from './components/WorshipIcons';
 import { WorshipUIProvider, useWorshipData } from './WorshipUIProvider';
 import { AzkarHubView } from './azkar/AzkarHubView';
@@ -290,6 +293,7 @@ function WorshipTasbeehRoute() {
         await refresh();
       }}
       onOpenStats={() => navigate('/worship/progress?filter=tasbeeh')}
+      onExitToToday={() => navigate('/worship')}
     />
   );
 }
@@ -412,6 +416,13 @@ function WorshipSpaceShell() {
   });
   const [prayerDrawerOpen, setPrayerDrawerOpen] = useState(false);
   const [demoAlertsPreview, setDemoAlertsPreview] = useState(false);
+  const [hapticsEnabled, setHapticsEnabled] = useHapticsEnabled();
+
+  const toggleHaptics = () => {
+    const next = !hapticsEnabled;
+    setHapticsEnabled(next);
+    if (next) triggerHaptic(18);
+  };
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -590,8 +601,34 @@ function WorshipSpaceShell() {
             {SECONDARY_NAV.map(renderSideLink)}
           </nav>
 
-          {/* Palette Switcher Footer */}
-          <div className="mt-auto pt-3 border-t" style={{ borderColor: 'var(--w-border)' }}>
+          {/* Palette & Haptics Footer */}
+          <div className="mt-auto pt-3 border-t space-y-1" style={{ borderColor: 'var(--w-border)' }}>
+            <Tooltip
+              title={hapticsEnabled ? 'الاهتزاز مُفعّل — اضغط للإيقاف' : 'الاهتزاز مُغلق — اضغط للتفعيل'}
+              placement="left"
+            >
+              <button
+                type="button"
+                onClick={toggleHaptics}
+                aria-label={hapticsEnabled ? 'إيقاف الاهتزاز' : 'تفعيل الاهتزاز'}
+                className={`flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-xs font-bold cursor-pointer transition-colors ${
+                  collapsed ? 'justify-center px-0' : ''
+                }`}
+                style={{ color: hapticsEnabled ? 'var(--w-emerald-ink)' : 'var(--w-text-muted)' }}
+              >
+                {hapticsEnabled ? (
+                  <Vibrate size={16} style={{ color: 'var(--w-emerald)' }} className="shrink-0" />
+                ) : (
+                  <VibrateOff size={16} style={{ color: 'var(--w-text-muted)' }} className="shrink-0" />
+                )}
+                {!collapsed && (
+                  <span className="truncate">
+                    {hapticsEnabled ? 'الاهتزاز: مُفعّل' : 'الاهتزاز: مُغلق'}
+                  </span>
+                )}
+              </button>
+            </Tooltip>
+
             <Tooltip
               title={palette === 'olive' ? 'التبديل لثيم السكينة الزمردية' : 'التبديل لثيم ورق المصحف الدافئ'}
               placement="left"
@@ -711,6 +748,23 @@ function WorshipSpaceShell() {
                   </span>
                 </button>
               )}
+
+              {/* Global Haptics / Vibration Quick Toggle */}
+              <Tooltip title={hapticsEnabled ? 'الاهتزاز مُفعّل — اضغط للإيقاف' : 'الاهتزاز مُغلق — اضغط للتفعيل'}>
+                <button
+                  type="button"
+                  onClick={toggleHaptics}
+                  aria-label={hapticsEnabled ? 'إيقاف الاهتزاز' : 'تفعيل الاهتزاز'}
+                  className="grid size-9 place-items-center rounded-xl cursor-pointer transition-colors"
+                  style={{
+                    background: hapticsEnabled ? 'var(--w-emerald-soft)' : 'var(--w-surface-inset)',
+                    border: `1px solid ${hapticsEnabled ? 'var(--w-emerald-border)' : 'var(--w-border)'}`,
+                    color: hapticsEnabled ? 'var(--w-emerald-ink)' : 'var(--w-text-muted)',
+                  }}
+                >
+                  {hapticsEnabled ? <Vibrate size={16} /> : <VibrateOff size={16} />}
+                </button>
+              </Tooltip>
 
               {/* Mobile Palette Switcher */}
               <Tooltip title="تبديل ألوان المساحة">

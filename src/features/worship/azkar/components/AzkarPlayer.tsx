@@ -28,6 +28,7 @@ import {
   Moon
 } from 'lucide-react';
 import { useSwipeGesture } from '../../../../hooks/useSwipeGesture';
+import { triggerHaptic } from '../../../../utils/haptics';
 import { DHIKR_THEMES, DhikrThemeId, getDefaultThemeForCategory } from '../../../../theme/dhikrThemes';
 import {
   IslamicArchOrnament,
@@ -289,6 +290,26 @@ export const AzkarPlayer: React.FC<Props> = ({
       setCurrentIndex(effectiveDhikrList.length - 1);
     }
   }, [effectiveDhikrList.length, currentIndex]);
+
+  const afterPrayerStripRef = useRef<HTMLDivElement | null>(null);
+  const afterPrayerBadgeRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    if (categoryKey !== 'after_prayer') return;
+    const rafId = requestAnimationFrame(() => {
+      const container = afterPrayerStripRef.current;
+      const badge = afterPrayerBadgeRefs.current[currentIndex];
+      if (!container || !badge) return;
+      const containerRect = container.getBoundingClientRect();
+      const badgeRect = badge.getBoundingClientRect();
+      const rightPadding = parseFloat(window.getComputedStyle(container).paddingRight) || 12;
+      const delta = badgeRect.right - (containerRect.right - rightPadding);
+      if (Math.abs(delta) > 1) {
+        container.scrollBy({ left: delta, behavior: 'smooth' });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [categoryKey, currentIndex, effectiveDhikrList.length]);
 
   // Persist live progress whenever user taps or navigates (only when not awaiting Resume prompt)
   useEffect(() => {
@@ -609,9 +630,7 @@ export const AzkarPlayer: React.FC<Props> = ({
       }
 
       // Haptic vibration
-      if ('vibrate' in navigator) {
-        navigator.vibrate(35);
-      }
+      triggerHaptic(35);
 
       const nextCount = Math.min(maxRounds, count + 1);
       const updatedCounts = { ...dhikrCounts, [currentIndex]: nextCount };
@@ -623,7 +642,7 @@ export const AzkarPlayer: React.FC<Props> = ({
 
       if (nowAllDone) {
         if (soundEnabled) tasbeehAudio.playCompletionHarmony();
-        if ('vibrate' in navigator) navigator.vibrate([55, 45, 85]);
+        triggerHaptic([55, 45, 85]);
 
         setAdvancedIndices((prev) => ({ 
           ...prev, 
@@ -687,9 +706,7 @@ export const AzkarPlayer: React.FC<Props> = ({
     }
 
     // Haptic vibration
-    if ('vibrate' in navigator) {
-      navigator.vibrate(35);
-    }
+    triggerHaptic(35);
 
     const nextCount = count + 1;
     setDhikrCounts((prev) => ({ ...prev, [currentIndex]: nextCount }));
@@ -698,9 +715,7 @@ export const AzkarPlayer: React.FC<Props> = ({
       if (soundEnabled) {
         tasbeehAudio.playCompletionHarmony();
       }
-      if ('vibrate' in navigator) {
-        navigator.vibrate([55, 45, 85]);
-      }
+      triggerHaptic([55, 45, 85]);
 
       if (autoAdvance || batterySaverMode) {
         // Mode 1 (or Eyes-Free OLED Battery Saver): Auto-advance directly without requiring extra tap
@@ -781,9 +796,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         return;
       }
 
-      if ('vibrate' in navigator) {
-        navigator.vibrate(35);
-      }
+      triggerHaptic(35);
 
       const next = Math.min(maxRounds, count + 1);
       const updatedCounts = { ...dhikrCounts, [index]: next };
@@ -795,7 +808,7 @@ export const AzkarPlayer: React.FC<Props> = ({
 
       if (nowAllDone) {
         if (soundEnabled) tasbeehAudio.playCompletionHarmony();
-        if ('vibrate' in navigator) navigator.vibrate([55, 45, 85]);
+        triggerHaptic([55, 45, 85]);
 
         setAdvancedIndices((prev) => ({ 
           ...prev, 
@@ -862,16 +875,14 @@ export const AzkarPlayer: React.FC<Props> = ({
       return;
     }
 
-    if ('vibrate' in navigator) {
-      navigator.vibrate(35);
-    }
+    triggerHaptic(35);
 
     const next = count + 1;
     setDhikrCounts((prev) => ({ ...prev, [index]: next }));
 
     if (next >= target) {
       if (soundEnabled) tasbeehAudio.playCompletionHarmony();
-      if ('vibrate' in navigator) navigator.vibrate([55, 45, 85]);
+      triggerHaptic([55, 45, 85]);
 
       // Check if all items completed
       const allDone = effectiveDhikrList.every((d, i) => {
@@ -1166,6 +1177,7 @@ export const AzkarPlayer: React.FC<Props> = ({
       {/* Dedicated After-Prayer Counter Sequence Strip (helpful for 33/33/33 + Ayah al-Kursi flow) */}
       {categoryKey === 'after_prayer' && (
         <div
+          ref={afterPrayerStripRef}
           className="relative z-20 px-3 sm:px-6 py-2 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
           style={{
             borderColor: theme.isLight ? 'rgba(22,36,32,0.1)' : 'rgba(239,236,228,0.08)',
@@ -1180,6 +1192,9 @@ export const AzkarPlayer: React.FC<Props> = ({
             return (
               <button
                 key={idx}
+                ref={(el) => {
+                  afterPrayerBadgeRefs.current[idx] = el;
+                }}
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();

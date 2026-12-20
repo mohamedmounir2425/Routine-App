@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Dhikr } from '../../types';
 import { Copy, Check, Headphones, RotateCcw } from 'lucide-react';
+import { triggerHaptic } from '../../../../utils/haptics';
 
 interface Props {
   dhikr: Dhikr;
@@ -22,9 +23,7 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
   const handleCountClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (countLeft > 0) {
-      if ('vibrate' in navigator) {
-        navigator.vibrate(40);
-      }
+      triggerHaptic(40);
       setCountLeft((prev) => prev - 1);
     }
   };

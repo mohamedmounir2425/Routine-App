@@ -71,6 +71,15 @@ import {
 } from './WorshipIcons';
 import { WorshipBottomSheet } from './WorshipBottomSheet';
 import { WorshipSmartNudgeBanner } from './WorshipSmartNudgeBanner';
+import { WirdFocusStackCard } from './WirdFocusStackCard';
+
+const KIND_STACK_TITLES: Record<WirdKind, string> = {
+  tasbeeh: 'أوراد الذكر والتسبيح',
+  azkar_pack: 'أذكار اليوم',
+  charity: 'أعمال الخير والصدقة',
+  fasting: 'صيام التطوع',
+  good_deed: 'أعمال صالحة',
+};
 
 interface TodayWirdTimelineTabProps {
   todayStr: string;
@@ -357,20 +366,55 @@ export const TodayWirdTimelineTab: React.FC<TodayWirdTimelineTabProps> = ({
     ]
   );
 
-  // Split into time-sorted PENDING groups (open, no accordions) + COMPLETED items at bottom
-  const { pendingSlotGroups, completedWirds } = useMemo(() => {
+  // Split into:
+  // 1) Unified Smart Focus Stack for tasbeeh/dhikr when total tasbeeh >= 3 (sorted by current time window)
+  // 2) Remaining time-sorted PENDING groups (any kind >= 3 within a slot also stacks cleanly)
+  // 3) COMPLETED items at bottom
+  const {
+    pendingSlotGroups,
+    completedWirds,
+    pendingTasbeehStack,
+    doneTasbeehCount,
+    totalTasbeehCount,
+    useUnifiedTasbeehStack,
+  } = useMemo(() => {
     const groups = new Map<WirdTimeSlot, WirdTarget[]>();
     const doneList: WirdTarget[] = [];
+    const allTasbeeh: WirdTarget[] = [];
+    const pendingTasbeeh: WirdTarget[] = [];
 
     for (const w of visibleWirds) {
+      if (w.kind === 'tasbeeh') {
+        allTasbeeh.push(w);
+      }
       const prog = progressByWirdId.get(w.id);
       if (prog?.done) {
         doneList.push(w);
         continue;
       }
-      const list = groups.get(w.timeSlot) ?? [];
-      list.push(w);
-      groups.set(w.timeSlot, list);
+      if (w.kind === 'tasbeeh') {
+        pendingTasbeeh.push(w);
+      } else {
+        const list = groups.get(w.timeSlot) ?? [];
+        list.push(w);
+        groups.set(w.timeSlot, list);
+      }
+    }
+
+    const unifiedTasbeeh = allTasbeeh.length >= 3 && pendingTasbeeh.length >= 1;
+
+    if (unifiedTasbeeh) {
+      pendingTasbeeh.sort(
+        (a, b) =>
+          getTimeSlotDisplayPriority(a.timeSlot, currentSlot) -
+          getTimeSlotDisplayPriority(b.timeSlot, currentSlot)
+      );
+    } else {
+      for (const w of pendingTasbeeh) {
+        const list = groups.get(w.timeSlot) ?? [];
+        list.push(w);
+        groups.set(w.timeSlot, list);
+      }
     }
 
     const sortedGroups = Array.from(groups.entries()).sort(
@@ -379,7 +423,14 @@ export const TodayWirdTimelineTab: React.FC<TodayWirdTimelineTabProps> = ({
         getTimeSlotDisplayPriority(slotB, currentSlot)
     );
 
-    return { pendingSlotGroups: sortedGroups, completedWirds: doneList };
+    return {
+      pendingSlotGroups: sortedGroups,
+      completedWirds: doneList,
+      pendingTasbeehStack: pendingTasbeeh,
+      doneTasbeehCount: allTasbeeh.length - pendingTasbeeh.length,
+      totalTasbeehCount: allTasbeeh.length,
+      useUnifiedTasbeehStack: unifiedTasbeeh,
+    };
   }, [visibleWirds, progressByWirdId, currentSlot]);
 
   const quickAzkarCategory =
@@ -1334,11 +1385,37 @@ export const TodayWirdTimelineTab: React.FC<TodayWirdTimelineTabProps> = ({
         </div>
 
         <div className="space-y-4">
+          {useUnifiedTasbeehStack && (
+            <WirdFocusStackCard
+              title="أوراد الذكر والتسبيح"
+              subtitle="مرتّبة تلقائياً حسب وقتك الحالي — اسحب للتبديل"
+              items={pendingTasbeehStack}
+              completedCount={doneTasbeehCount}
+              totalCount={totalTasbeehCount}
+              currentSlot={currentSlot}
+              getProgress={getWirdTodayProgress}
+              onOpenTasbeeh={onOpenTasbeehForWird}
+              onOpenAzkar={onOpenAzkarSession}
+              onToggleWird={(target) => onToggleWird(target)}
+              onRequestCharity={(target) => setCharitySheetWird(target)}
+              onDeleteWird={onDeleteWird}
+            />
+          )}
+
           {pendingSlotGroups.map(([slot, items]) => {
             const slotMeta = getWirdTimeSlotMeta(slot);
             const temporal = getSlotTemporalState(slot, currentSlot);
             const isNow = temporal === 'now';
             const isPast = temporal === 'past';
+
+            // Group 3+ pending items of the same kind within a slot into a Smart Focus Stack
+            const byKind = new Map<WirdKind, WirdTarget[]>();
+            for (const item of items) {
+              const bucket = byKind.get(item.kind) ?? [];
+              bucket.push(item);
+              byKind.set(item.kind, bucket);
+            }
+            const renderedKinds = new Set<WirdKind>();
 
             return (
               <div key={slot} className="space-y-2">
@@ -1372,13 +1449,34 @@ export const TodayWirdTimelineTab: React.FC<TodayWirdTimelineTabProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  {items.map((w) =>
-                    renderWirdRow(w, {
+                  {items.map((w) => {
+                    const kindItems = byKind.get(w.kind) ?? [];
+                    if (kindItems.length >= 3) {
+                      if (renderedKinds.has(w.kind)) return null;
+                      renderedKinds.add(w.kind);
+                      return (
+                        <WirdFocusStackCard
+                          key={`stack-${slot}-${w.kind}`}
+                          title={KIND_STACK_TITLES[w.kind]}
+                          items={kindItems}
+                          completedCount={0}
+                          totalCount={kindItems.length}
+                          currentSlot={currentSlot}
+                          getProgress={getWirdTodayProgress}
+                          onOpenTasbeeh={onOpenTasbeehForWird}
+                          onOpenAzkar={onOpenAzkarSession}
+                          onToggleWird={(target) => onToggleWird(target)}
+                          onRequestCharity={(target) => setCharitySheetWird(target)}
+                          onDeleteWird={onDeleteWird}
+                        />
+                      );
+                    }
+                    return renderWirdRow(w, {
                       isCurrentWindow: isNow,
                       isPastWindow: isPast,
                       isCompletedSection: false,
-                    })
-                  )}
+                    });
+                  })}
                 </div>
               </div>
             );

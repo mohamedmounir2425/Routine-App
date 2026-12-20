@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { Button, Input, InputNumber, Slider, Switch, Tooltip, message } from 'antd';
 import {
+  ArrowRight,
   BarChart3,
   ChevronLeft,
   ChevronRight,
@@ -37,6 +38,7 @@ import type { WirdLog, WirdTarget, WorshipSettings } from '../types';
 import { IslamicPatternBg, TasbeehIcon } from './WorshipIcons';
 import { WorshipBottomSheet } from './WorshipBottomSheet';
 import { OledBatterySaverOverlay } from './OledBatterySaverOverlay';
+import { triggerHaptic, useHapticsEnabled } from '../../../utils/haptics';
 
 interface ZenTasbeehTabProps {
   todayStr: string;
@@ -54,6 +56,7 @@ interface ZenTasbeehTabProps {
   onUpdateTasbeehWird?: (wird: WirdTarget, title: string, targetCount: number) => Promise<void>;
   onToggleFullscreenPreference: (enabled: boolean) => Promise<void>;
   onOpenStats?: () => void;
+  onExitToToday?: () => void;
 }
 
 const PRAYER_COMPOUND_ID = 'wird_tasbeeh_prayer_33x3';
@@ -191,6 +194,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   onUpdateTasbeehWird,
   onToggleFullscreenPreference,
   onOpenStats,
+  onExitToToday,
 }) => {
   const playlist = useMemo(() => {
     if (tasbeehTargets.length === 0) return FALLBACK_PLAYLIST;
@@ -205,7 +209,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   const [soundProfile, setSoundProfileState] = useState<TasbeehSoundProfile>(() =>
     getTasbeehSoundProfile()
   );
-  const [vibrateEnabled, setVibrateEnabled] = useState(true);
+  const [vibrateEnabled, setVibrateEnabled] = useHapticsEnabled();
   const [batterySaverMode, setBatterySaverMode] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [showTimerPill, setShowTimerPill] = useState(false);
@@ -297,6 +301,11 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   const localCountRef = useRef(localCount);
   localCountRef.current = localCount;
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{
+    wirdId: string;
+    nextCount: number;
+    durationSec: number;
+  } | null>(null);
   const lastSyncedOpIdRef = useRef<string>(activeOpId);
 
   // Only resync localCount from DB when switching to a different dhikr or day (never mid-tap!)
@@ -326,17 +335,38 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   const persistCount = useCallback(
     (wirdId: string, nextCount: number, durationSec: number) => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      pendingSaveRef.current = { wirdId, nextCount, durationSec };
       saveTimerRef.current = window.setTimeout(() => {
+        const payload = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        if (!payload) return;
         void onLogTasbeeh({
-          wirdId,
-          completedCount: nextCount,
-          durationSeconds: durationSec,
-          operationId: `tasbeeh_${wirdId}_${todayStr}`,
+          wirdId: payload.wirdId,
+          completedCount: payload.nextCount,
+          durationSeconds: payload.durationSec,
+          operationId: `tasbeeh_${payload.wirdId}_${todayStr}`,
         });
       }, 180);
     },
     [onLogTasbeeh, todayStr]
   );
+
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const payload = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (payload) {
+      void onLogTasbeeh({
+        wirdId: payload.wirdId,
+        completedCount: payload.nextCount,
+        durationSeconds: payload.durationSec,
+        operationId: `tasbeeh_${payload.wirdId}_${todayStr}`,
+      });
+    }
+  }, [onLogTasbeeh, todayStr]);
 
   const triggerBeadAnimation = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -415,10 +445,10 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           spawnFloatingSpark(tapX, tapY, isMilestone ? `${next} ✦` : '+1', isMilestone);
         }
 
-        if (vibrateEnabled && 'vibrate' in navigator) {
-          if (isMilestone) navigator.vibrate([55, 45, 85]);
-          else if (isThirtyThree) navigator.vibrate([24, 30, 24]);
-          else navigator.vibrate(10);
+        if (vibrateEnabled) {
+          if (isMilestone) triggerHaptic([55, 45, 85]);
+          else if (isThirtyThree) triggerHaptic([24, 30, 24]);
+          else triggerHaptic(10);
         }
 
         if (totalFreeGoal > 0 && next === totalFreeGoal) {
@@ -463,13 +493,13 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
       saveTodayTasbeehCount(totalTodayAll + 1);
 
       const vibrateEvery = Math.max(1, settings.tasbeehVibrateEvery || 33);
-      if (vibrateEnabled && 'vibrate' in navigator) {
+      if (vibrateEnabled) {
         if (next % target === 0) {
-          navigator.vibrate([55, 45, 85]);
+          triggerHaptic([55, 45, 85]);
         } else if (next % vibrateEvery === 0) {
-          navigator.vibrate([24, 30, 24]);
+          triggerHaptic([24, 30, 24]);
         } else {
-          navigator.vibrate(10);
+          triggerHaptic(10);
         }
       }
 
@@ -606,6 +636,81 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
     setIsFullscreen(next);
     if (next !== settings.tasbeehFullscreenTap) {
       await onToggleFullscreenPreference(next);
+    }
+  };
+
+  // Pull-down sheet exit state (fullscreen -> Today)
+  const [exitPullY, setExitPullY] = useState(0);
+  const [isExitPulling, setIsExitPulling] = useState(false);
+  const [isExiting, setIsExiting] = useState(false);
+  const exitPullRef = useRef<{ x: number; y: number; locked: boolean | null } | null>(null);
+  const exitPullYRef = useRef(0);
+
+  const handleExitToToday = useCallback(() => {
+    flushPendingSave();
+    triggerHaptic(12);
+    if (onExitToToday) {
+      onExitToToday();
+    } else {
+      void handleToggleFullscreen();
+    }
+  }, [flushPendingSave, onExitToToday]);
+
+  const handleTopPullTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!isFullscreen || !onExitToToday || e.touches.length !== 1) return;
+    e.stopPropagation();
+    exitPullRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      locked: null,
+    };
+  };
+
+  const handleTopPullTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = exitPullRef.current;
+    if (!start || e.touches.length !== 1) return;
+    e.stopPropagation();
+    const dx = e.touches[0].clientX - start.x;
+    const dy = e.touches[0].clientY - start.y;
+
+    if (start.locked === null) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      start.locked = dy > 8 && dy > Math.abs(dx) * 1.2;
+      if (start.locked) {
+        setIsExitPulling(true);
+      } else {
+        exitPullRef.current = null;
+        return;
+      }
+    }
+
+    if (start.locked) {
+      const pull = Math.max(0, Math.min(220, dy));
+      exitPullYRef.current = pull;
+      setExitPullY(pull);
+    }
+  };
+
+  const handleTopPullTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!exitPullRef.current) return;
+    e.stopPropagation();
+    const wasLocked = exitPullRef.current.locked === true;
+    const pulled = exitPullYRef.current;
+    exitPullRef.current = null;
+    exitPullYRef.current = 0;
+    setIsExitPulling(false);
+
+    if (wasLocked) {
+      suppressTapAfterSwipeRef.current = true;
+      if (pulled >= 78) {
+        setIsExiting(true);
+        triggerHaptic(14);
+        window.setTimeout(() => {
+          handleExitToToday();
+        }, 180);
+      } else {
+        setExitPullY(0);
+      }
     }
   };
 
@@ -790,26 +895,78 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           ? 'fixed inset-0 z-[2000] worship-zen-fullscreen h-[100dvh] w-screen flex flex-col overflow-hidden select-none pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]'
           : 'relative rounded-[24px] overflow-hidden worship-tap-surface border border-white/10 h-[calc(100dvh-148px)] sm:h-[calc(100dvh-155px)] min-h-[500px] max-h-[780px] flex flex-col select-none shadow-lg'
       }
-      style={{ color: '#f8fafc' }}
+      style={{
+        color: '#f8fafc',
+        transform: isExiting
+          ? 'translate3d(0, 100%, 0)'
+          : exitPullY > 0
+            ? `translate3d(0, ${exitPullY}px, 0) scale(${1 - Math.min(0.035, exitPullY / 3200)})`
+            : undefined,
+        borderRadius:
+          isExiting || exitPullY > 0
+            ? `${Math.min(28, Math.round(exitPullY * 0.35))}px`
+            : undefined,
+        transition: isExitPulling
+          ? 'none'
+          : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 200ms ease',
+      }}
     >
       <IslamicPatternBg />
 
+      {/* Top Pull-Down Handle + Clean Single-Row Sanctuary Header (Zero Clutter) */}
+      <div
+        onTouchStart={handleTopPullTouchStart}
+        onTouchMove={handleTopPullTouchMove}
+        onTouchEnd={handleTopPullTouchEnd}
+        onTouchCancel={handleTopPullTouchEnd}
+        className="relative z-20 shrink-0"
+      >
+        {isFullscreen && onExitToToday && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex justify-center pt-1 pb-0.5 cursor-grab active:cursor-grabbing"
+            title="اسحب للأسفل للعودة لـ يومي"
+          >
+            <span className="w-11 h-1 rounded-full bg-white/30" />
+          </div>
+        )}
+
       {/* 1. CLEAN SINGLE-ROW SANCTUARY GLASS HEADER (Zero visual clutter) */}
-      <div className="relative z-20 flex items-center justify-between gap-2 px-3.5 pt-2.5 sm:px-5 sm:pt-3.5 shrink-0">
-        {/* Right: Minimize/Maximize + Harmonious Dark-Glass Beads/Digital Switch */}
+      <div className="flex items-center justify-between gap-2 px-3.5 pt-2 sm:px-5 sm:pt-3">
+        {/* Right: Direct Exit to Today (in Fullscreen) + Harmonious Dark-Glass Beads/Digital Switch */}
         <div className="flex items-center gap-1.5">
-          <Tooltip title={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}>
+          <Tooltip
+            title={
+              isFullscreen && onExitToToday
+                ? 'العودة لـ يومي'
+                : isFullscreen
+                  ? 'تصغير الشاشة'
+                  : 'ملء الشاشة'
+            }
+          >
             <button
               type="button"
-              onClick={handleToggleFullscreen}
-              aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}
+              onClick={isFullscreen && onExitToToday ? handleExitToToday : handleToggleFullscreen}
+              aria-label={
+                isFullscreen && onExitToToday
+                  ? 'العودة لـ يومي'
+                  : isFullscreen
+                    ? 'تصغير الشاشة'
+                    : 'ملء الشاشة'
+              }
               className="w-9 h-9 rounded-xl flex items-center justify-center text-white/85 cursor-pointer transition-colors hover:bg-white/15"
               style={{
                 backgroundColor: 'rgba(0, 0, 0, 0.28)',
                 border: '1px solid rgba(255, 255, 255, 0.13)',
               }}
             >
-              {isFullscreen ? <Minimize2 size={15} strokeWidth={1.8} /> : <Maximize2 size={15} strokeWidth={1.8} />}
+              {isFullscreen && onExitToToday ? (
+                <ArrowRight size={16} strokeWidth={1.9} />
+              ) : isFullscreen ? (
+                <Minimize2 size={15} strokeWidth={1.8} />
+              ) : (
+                <Maximize2 size={15} strokeWidth={1.8} />
+              )}
             </button>
           </Tooltip>
 
@@ -947,6 +1104,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
             </button>
           </Tooltip>
         </div>
+      </div>
       </div>
 
       {/* 2. DHIKR TITLE OR FREE TASBEEH SELECTOR + SUBTLE INTEGRATED COUNTER LINE */}

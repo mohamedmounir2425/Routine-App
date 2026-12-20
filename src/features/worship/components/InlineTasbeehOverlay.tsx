@@ -5,6 +5,7 @@ import confetti from 'canvas-confetti';
 import { tasbeehAudio } from '../tasbeeh/tasbeehAudio';
 import { IslamicPatternBg, TasbeehIcon } from './WorshipIcons';
 import { OledBatterySaverOverlay } from './OledBatterySaverOverlay';
+import { triggerHaptic } from '../../../utils/haptics';
 
 interface InlineTasbeehOverlayProps {
   open: boolean;
@@ -159,11 +160,9 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
       window.setTimeout(() => setTapPulse(false), 120);
       if (mode === 'beads' && !batterySaver) triggerBeadAnimation();
 
-      if ('vibrate' in navigator) {
-        if (next >= safeTarget) navigator.vibrate([55, 45, 85]);
-        else if (next % 33 === 0) navigator.vibrate([24, 30, 24]);
-        else navigator.vibrate(10);
-      }
+      if (next >= safeTarget) triggerHaptic([55, 45, 85]);
+      else if (next % 33 === 0) triggerHaptic([24, 30, 24]);
+      else triggerHaptic(10);
 
       if (next >= safeTarget) {
         advancingRef.current = true;
