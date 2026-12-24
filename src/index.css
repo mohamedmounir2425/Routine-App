@@ -1,19 +1,171 @@
 @layer theme, base, antd, components, utilities;
 @import "tailwindcss";
+@import "tw-animate-css";
 @custom-variant dark (&:where(.dark, .dark *));
 @import "./features/home/home.tokens.css";
 @import "./features/worship/worship.tokens.css";
 
-@theme {
+@theme inline {
   --font-tajawal: 'Tajawal', sans-serif;
   --font-inter: 'Inter', sans-serif;
   --font-amiri: 'Amiri', serif;
   --font-ruqaa: 'Aref Ruqaa', serif;
+
+  /* Semantic Consumer-App Design Tokens (shadcn/ui + Tailwind v4) */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary-accent: var(--secondary-accent);
+  --color-secondary-accent-foreground: var(--secondary-accent-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
 }
 
-:root {
+/* ============================================================
+   CONSUMER-APP COLOR PALETTE & SURFACE TOKENS
+   - Subtle tinted off-white/slate canvas vs crisp elevated cards
+   - High-contrast ink typography (WCAG AA+)
+   - Strong Primary Accent (Vibrant Emerald)
+   - Soft Secondary Accent (Refined Indigo-Iris)
+   ============================================================ */
+:root,
+html.light {
   font-family: 'Tajawal', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+  --radius: 0.875rem;
+
+  /* Subtle cool-porcelain tinted canvas so pure white cards pop crisply */
+  --background: #f5f7fb;
+  --foreground: #0f172a;
+
+  /* Crisp elevated white card & overlay surfaces */
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+
+  /* Strong Primary Accent: Vibrant Emerald */
+  --primary: #059669;
+  --primary-foreground: #ffffff;
+
+  /* Soft Secondary Accent: Refined Indigo-Iris */
+  --secondary: #eef2ff;
+  --secondary-foreground: #312e81;
+  --secondary-accent: #6366f1;
+  --secondary-accent-foreground: #ffffff;
+
+  /* Muted containers & readable secondary ink */
+  --muted: #eef2f6;
+  --muted-foreground: #526075;
+
+  /* Tactile hover / active emerald wash */
+  --accent: #ecfdf5;
+  --accent-foreground: #065f46;
+
+  /* Semantic feedback */
+  --destructive: #e11d48;
+  --destructive-foreground: #ffffff;
+  --warning: #d97706;
+  --warning-foreground: #ffffff;
+  --success: #059669;
+
+  /* Delicate 1px hairline borders & soft layered shadows */
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: #10b981;
+
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.06);
+  --shadow-elevated: 0 4px 12px -2px rgba(15, 23, 42, 0.07), 0 20px 42px -12px rgba(15, 23, 42, 0.14);
+}
+
+html.dark,
+.dark {
   color-scheme: dark;
+
+  /* Deep obsidian-midnight canvas */
+  --background: #070b14;
+  --foreground: #f1f5f9;
+
+  /* Elevated midnight-slate card & overlay surfaces */
+  --card: #0f172a;
+  --card-foreground: #f8fafc;
+  --popover: #111827;
+  --popover-foreground: #f8fafc;
+
+  /* Strong Primary Accent: Luminous Emerald */
+  --primary: #10b981;
+  --primary-foreground: #022c22;
+
+  /* Soft Secondary Accent: Luminous Soft Indigo */
+  --secondary: #192136;
+  --secondary-foreground: #e0e7ff;
+  --secondary-accent: #818cf8;
+  --secondary-accent-foreground: #0f172a;
+
+  /* Muted containers & readable secondary copy */
+  --muted: #131c2e;
+  --muted-foreground: #94a3b8;
+
+  /* Tactile hover / active slate-emerald wash */
+  --accent: #142235;
+  --accent-foreground: #6ee7b7;
+
+  /* Semantic feedback */
+  --destructive: #f43f5e;
+  --destructive-foreground: #ffffff;
+  --warning: #f59e0b;
+  --warning-foreground: #0f172a;
+  --success: #10b981;
+
+  /* Crisp translucent hairline borders & layered dark depth */
+  --border: rgba(148, 163, 184, 0.16);
+  --input: rgba(148, 163, 184, 0.22);
+  --ring: #34d399;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 12px 28px -8px rgba(0, 0, 0, 0.48);
+  --shadow-elevated: 0 8px 20px -4px rgba(0, 0, 0, 0.48), 0 24px 48px -12px rgba(0, 0, 0, 0.68);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    border-color: var(--border);
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--background);
+    color: var(--foreground);
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
 }
 
 /* Islamic Quranic & Dhikr Typography */
@@ -26,20 +178,25 @@
   font-feature-settings: "cv01", "cv02", "calt", "liga";
 }
 
-body {
-  margin: 0;
-  padding: 0;
-  background-color: #070b14;
-  color: #f1f5f9;
-  overflow-x: hidden;
-}
-
 /* Hide scrollbar visually but preserve scroll functionality */
 .no-scrollbar {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;     /* Firefox */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 .no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Native-feeling horizontal snap strip helper (Noon / Airbnb mobile strips) */
+.snap-strip {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.snap-strip::-webkit-scrollbar {
   display: none;
 }
 
@@ -50,7 +207,7 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b1120;
+  background: var(--background);
 }
 
 ::-webkit-scrollbar-thumb {
@@ -63,49 +220,40 @@ body {
 }
 
 /* ============================================================
-   APPLE LIQUID GLASS UI SYSTEM (VisionOS / iOS Fluid Glass)
+   APPLE LIQUID GLASS UI SYSTEM (Legacy Page Compatibility)
    ============================================================ */
 
-/* Liquid Mesh Fluid Background Animations */
 @keyframes liquid-blob-1 {
-
   0%,
   100% {
     transform: translate(0px, 0px) scale(1) rotate(0deg);
   }
-
   33% {
     transform: translate(50px, -45px) scale(1.12) rotate(12deg);
   }
-
   66% {
     transform: translate(-35px, 25px) scale(0.92) rotate(-8deg);
   }
 }
 
 @keyframes liquid-blob-2 {
-
   0%,
   100% {
     transform: translate(0px, 0px) scale(1) rotate(0deg);
   }
-
   33% {
     transform: translate(-60px, 50px) scale(1.15) rotate(-16deg);
   }
-
   66% {
     transform: translate(45px, -35px) scale(0.88) rotate(12deg);
   }
 }
 
 @keyframes liquid-blob-3 {
-
   0%,
   100% {
     transform: translate(0px, 0px) scale(1);
   }
-
   50% {
     transform: translate(35px, 35px) scale(1.15);
   }
@@ -118,10 +266,6 @@ body {
   will-change: auto;
 }
 
-/* ============================================================
-   APPLE LIQUID GLASS UI SYSTEM (VisionOS / iOS Fluid Glass)
-   ============================================================ */
-
 /* Base Liquid Glass Material */
 .liquid-glass {
   position: relative;
@@ -129,14 +273,14 @@ body {
   backdrop-filter: blur(28px) saturate(190%) contrast(105%);
   -webkit-backdrop-filter: blur(28px) saturate(190%) contrast(105%);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 
+  box-shadow:
     inset -2px 2px 3px -1px rgba(255, 255, 255, 0.22),
     inset 2px 2px 3px -1px rgba(255, 255, 255, 0.12),
     inset 0 -1px 2px 0 rgba(0, 0, 0, 0.25),
     0 16px 36px -10px rgba(0, 0, 0, 0.45);
 }
 
-/* Liquid Glass Elevated Cards (Translucent, with specular box-shadow corner shine) */
+/* Liquid Glass Elevated Cards */
 .liquid-glass-card {
   position: relative;
   overflow: hidden;
@@ -144,7 +288,7 @@ body {
   backdrop-filter: blur(28px) saturate(185%);
   -webkit-backdrop-filter: blur(28px) saturate(185%);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 
+  box-shadow:
     inset -2px 2px 3px -1px rgba(255, 255, 255, 0.24),
     inset 2px 2px 3px -1px rgba(255, 255, 255, 0.14),
     inset 0 -1px 2px 0 rgba(0, 0, 0, 0.25),
@@ -155,7 +299,7 @@ body {
 .liquid-glass-card:hover {
   transform: translateY(-1px);
   border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: 
+  box-shadow:
     inset -2px 2px 3px -1px rgba(255, 255, 255, 0.35),
     inset 2px 2px 3px -1px rgba(255, 255, 255, 0.20),
     inset 0 -1px 2px 0 rgba(0, 0, 0, 0.25),
@@ -163,13 +307,13 @@ body {
     0 0 20px -4px rgba(255, 255, 255, 0.06);
 }
 
-/* Liquid Floating Dock (VisionOS Floating Island) */
+/* Liquid Floating Dock */
 .liquid-glass-dock {
   background: rgba(15, 23, 42, 0.58);
   backdrop-filter: blur(32px) saturate(210%);
   -webkit-backdrop-filter: blur(32px) saturate(210%);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 
+  box-shadow:
     inset -2px 2px 2px -1px rgba(255, 255, 255, 0.26),
     inset 2px 2px 2px -1px rgba(255, 255, 255, 0.16),
     inset 0 -1px 1px 0 rgba(0, 0, 0, 0.35),
@@ -183,16 +327,13 @@ body {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 
+  box-shadow:
     inset -1px 1px 1.5px -0.5px rgba(255, 255, 255, 0.20),
     inset 1px 1px 1.5px -0.5px rgba(255, 255, 255, 0.10),
     inset 0 -1px 1px 0 rgba(0, 0, 0, 0.12);
 }
 
-/* ============================================================
-   FIGMA LIQUID GLASS MATERIAL (Dedicated to Navbar Tabs)
-   - 1% white bg + blur 4 + texture size 100 + top-right/bottom-left stroke
-   ============================================================ */
+/* Dedicated Navbar Tabs Glass */
 .navbar-liquid-glass {
   position: relative;
   border-radius: 20px;
@@ -279,12 +420,10 @@ body {
     transform: scale(0.95);
     box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
   }
-
   70% {
     transform: scale(1);
     box-shadow: 0 0 0 14px rgba(16, 185, 129, 0);
   }
-
   100% {
     transform: scale(0.95);
     box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
@@ -301,11 +440,9 @@ body {
     transform: rotate(0deg) scale(0.7);
     opacity: 0;
   }
-
   50% {
     transform: rotate(180deg) scale(1.15);
   }
-
   100% {
     transform: rotate(360deg) scale(1);
     opacity: 1;
@@ -331,13 +468,9 @@ html.theme-transition *::after {
 }
 
 /* ============================================================
-   LIGHT MODE STYLING SYSTEM
-   Apple-grade, serene porcelain background (#f5f5f7),
-   translucent glass cards with specular corner box-shadow shine,
-   high-contrast readable accent colors, and calm contrast.
+   LIGHT MODE STYLING SYSTEM (Upgraded Crisp Palette + Legacy Support)
 ============================================================ */
 html.light {
-  color-scheme: light;
   /* High-contrast accessible color variables for Light Mode */
   --color-teal-200: #0f766e;
   --color-teal-300: #0f766e;
@@ -356,28 +489,28 @@ html.light {
 }
 
 html.light body {
-  background-color: #f5f5f7;
-  color: #1d1d1f;
+  background-color: var(--background);
+  color: var(--foreground);
 }
 
 html.light ::-webkit-scrollbar-track {
-  background: #f5f5f7;
+  background: var(--background);
 }
 
 html.light ::-webkit-scrollbar-thumb {
-  background: #d2d2d7;
+  background: #cbd5e1;
 }
 
 html.light ::-webkit-scrollbar-thumb:hover {
-  background: #86868b;
+  background: #94a3b8;
 }
 
 /* Main background in Light Mode */
 html.light .bg-\[\#070b14\] {
-  background-color: #f5f5f7 !important;
+  background-color: var(--background) !important;
 }
 
-/* Translucent Cards & Surfaces in Light Mode with Corner Box-Shadow Shine */
+/* Crisp Elevated Cards & Legacy Surfaces in Light Mode */
 html.light .bg-slate-900,
 html.light .bg-slate-900\/90,
 html.light .bg-slate-900\/80,
@@ -386,29 +519,22 @@ html.light .bg-slate-900\/60,
 html.light .bg-slate-900\/50,
 html.light .liquid-glass-card,
 html.light .glass-card {
-  background-color: rgba(255, 255, 255, 0.58) !important;
+  background-color: rgba(255, 255, 255, 0.92) !important;
   background-image: none !important;
-  backdrop-filter: blur(28px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
-  border-color: rgba(0, 0, 0, 0.06) !important;
-  box-shadow: 
-    inset -2px 2px 3px -1px rgba(255, 255, 255, 0.95),
-    inset 2px 2px 3px -1px rgba(255, 255, 255, 0.70),
-    0 10px 30px -6px rgba(0, 0, 0, 0.04),
-    0 2px 6px -1px rgba(0, 0, 0, 0.02) !important;
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  border-color: var(--border) !important;
+  box-shadow: var(--shadow-card) !important;
 }
 
 html.light .liquid-glass-card:hover {
   transform: translateY(-1px);
-  border-color: rgba(16, 185, 129, 0.35) !important;
-  box-shadow: 
-    inset -2px 2px 3px -1px rgba(255, 255, 255, 1),
-    inset 2px 2px 3px -1px rgba(255, 255, 255, 0.85),
-    0 14px 32px -6px rgba(0, 0, 0, 0.06),
-    0 0 16px rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(5, 150, 105, 0.35) !important;
+  box-shadow:
+    0 12px 28px -8px rgba(15, 23, 42, 0.09),
+    0 0 0 1px rgba(5, 150, 105, 0.12) !important;
 }
 
-/* Ensure no pseudo-element radial gradients conflict with box-shadow corner shine */
 html.light .liquid-glass-card::before,
 html.light .liquid-glass-card::after,
 html.light .liquid-glass::before,
@@ -418,14 +544,14 @@ html.light .liquid-glass::after {
 }
 
 html.light .navbar-liquid-glass {
-  background-color: rgba(255, 255, 255, 0.6) !important;
-  box-shadow: 0 4px 15px -2px rgba(0, 0, 0, 0.06) !important;
+  background-color: rgba(255, 255, 255, 0.78) !important;
+  box-shadow: 0 4px 15px -2px rgba(15, 23, 42, 0.06) !important;
 }
 html.light .navbar-liquid-glass::before {
   display: block !important;
 }
 
-/* Secondary / Inset Surfaces (Soft translucent tint) */
+/* Secondary / Inset Surfaces */
 html.light .bg-slate-950,
 html.light .bg-slate-950\/95,
 html.light .bg-slate-950\/85,
@@ -433,7 +559,7 @@ html.light .bg-slate-950\/70,
 html.light .bg-slate-950\/60,
 html.light .bg-slate-950\/50,
 html.light .bg-slate-950\/40 {
-  background-color: rgba(0, 0, 0, 0.035) !important;
+  background-color: var(--muted) !important;
 }
 
 /* Hover & Tertiary surfaces */
@@ -442,7 +568,7 @@ html.light .bg-slate-800\/90,
 html.light .bg-slate-800\/80,
 html.light .bg-slate-800\/70,
 html.light .bg-slate-800\/60 {
-  background-color: rgba(0, 0, 0, 0.05) !important;
+  background-color: rgba(15, 23, 42, 0.05) !important;
 }
 
 /* Borders in Light Mode */
@@ -451,36 +577,32 @@ html.light .border-slate-800\/80,
 html.light .border-slate-800\/60,
 html.light .border-slate-700,
 html.light .border-slate-700\/60 {
-  border-color: rgba(0, 0, 0, 0.06) !important;
+  border-color: var(--border) !important;
 }
 
-/* Apple Typography in Light Mode (Gentle on the eyes, harmonious) */
-html.light .text-white {
-  color: #1d1d1f !important;
-}
-
+/* High-Contrast Typography in Light Mode */
+html.light .text-white,
 html.light .text-slate-100,
 html.light .text-slate-200 {
-  color: #1d1d1f !important;
+  color: var(--foreground) !important;
 }
 
 html.light .text-slate-300 {
-  color: #424245 !important;
+  color: #334155 !important;
 }
 
 html.light .text-slate-400 {
-  color: #6e6e73 !important;
+  color: var(--muted-foreground) !important;
 }
 
 html.light .text-slate-500 {
-  color: #86868b !important;
+  color: #64748b !important;
 }
 
-/* High Contrast Accent Colors in Light Mode (Solves hard-to-see var(--color-teal-300) etc.) */
+/* High Contrast Accent Colors in Light Mode */
 html.light .text-teal-300,
 html.light .text-teal-200 {
   color: #0f766e !important;
-  /* rich dark teal */
 }
 
 html.light .text-teal-400 {
@@ -490,7 +612,6 @@ html.light .text-teal-400 {
 html.light .text-emerald-300,
 html.light .text-emerald-200 {
   color: #047857 !important;
-  /* rich dark emerald */
 }
 
 html.light .text-emerald-400 {
@@ -525,27 +646,27 @@ html.light .text-amber-400 {
 
 /* Badges with light backgrounds */
 html.light .bg-emerald-500\/20 {
-  background-color: rgba(16, 185, 129, 0.12) !important;
+  background-color: rgba(5, 150, 105, 0.11) !important;
 }
 
 html.light .border-emerald-500\/40,
 html.light .border-emerald-500\/30 {
-  border-color: rgba(5, 150, 105, 0.3) !important;
+  border-color: rgba(5, 150, 105, 0.28) !important;
 }
 
 html.light .bg-teal-500\/25,
 html.light .bg-teal-500\/20,
 html.light .bg-teal-500\/15 {
-  background-color: rgba(20, 184, 166, 0.12) !important;
+  background-color: rgba(20, 184, 166, 0.11) !important;
 }
 
 html.light .border-teal-500\/40,
 html.light .border-teal-500\/30,
 html.light .border-teal-500\/25 {
-  border-color: rgba(13, 148, 136, 0.3) !important;
+  border-color: rgba(13, 148, 136, 0.28) !important;
 }
 
-/* Edge-to-edge Top Header (Strictly no border-radius and no around stroke) */
+/* Edge-to-edge Top Header */
 header {
   border-radius: 0 !important;
 }
@@ -558,37 +679,33 @@ header::after {
 
 /* Translucent Sticky Header and Floating Dock in Light Mode */
 html.light header {
-  background-color: rgba(245, 245, 247, 0.82) !important;
+  background-color: rgba(245, 247, 251, 0.86) !important;
   backdrop-filter: blur(20px) saturate(180%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+  border-bottom: 1px solid var(--border) !important;
   border-radius: 0 !important;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.03) !important;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04) !important;
 }
 
 html.light .liquid-glass {
-  background-color: rgba(245, 245, 247, 0.65) !important;
-  backdrop-filter: blur(28px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
-  border-bottom-color: rgba(0, 0, 0, 0.06) !important;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.03) !important;
+  background-color: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border-bottom-color: var(--border) !important;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04) !important;
 }
 
 html.light .liquid-glass-dock {
-  background-color: rgba(255, 255, 255, 0.68) !important;
+  background-color: rgba(255, 255, 255, 0.86) !important;
   backdrop-filter: blur(32px) saturate(200%) !important;
   -webkit-backdrop-filter: blur(32px) saturate(200%) !important;
-  border-color: rgba(255, 255, 255, 0.85) !important;
-  box-shadow:
-    inset -2px 2px 2px -1px rgba(255, 255, 255, 1),
-    inset 2px 2px 2px -1px rgba(255, 255, 255, 0.8),
-    0 20px 45px -10px rgba(0, 0, 0, 0.08),
-    0 6px 16px -4px rgba(0, 0, 0, 0.03) !important;
+  border-color: var(--border) !important;
+  box-shadow: var(--shadow-elevated) !important;
 }
 
 html.light .liquid-glass-pill {
-  background-color: rgba(0, 0, 0, 0.04) !important;
-  border-color: rgba(0, 0, 0, 0.06) !important;
+  background-color: rgba(15, 23, 42, 0.04) !important;
+  border-color: var(--border) !important;
   box-shadow:
     inset -1px 1px 1.5px -0.5px rgba(255, 255, 255, 0.8),
     inset 1px 1px 1.5px -0.5px rgba(255, 255, 255, 0.6) !important;
@@ -601,33 +718,33 @@ html.light input[type="url"],
 html.light input[type="time"],
 html.light select,
 html.light textarea {
-  background-color: rgba(255, 255, 255, 0.75) !important;
-  color: #1d1d1f !important;
-  border-color: rgba(0, 0, 0, 0.1) !important;
+  background-color: #ffffff !important;
+  color: var(--foreground) !important;
+  border-color: var(--input) !important;
 }
 
 html.light input::placeholder,
 html.light textarea::placeholder {
-  color: #86868b !important;
+  color: #94a3b8 !important;
 }
 
 /* Modals Overlay Backdrop in Light Mode */
 html.light .bg-black\/80 {
-  background-color: rgba(0, 0, 0, 0.35) !important;
-  backdrop-filter: blur(16px) !important;
+  background-color: rgba(15, 23, 42, 0.4) !important;
+  backdrop-filter: blur(12px) !important;
 }
 
-/* Special Gradients in Light Mode (Soft pastels) */
+/* Special Gradients in Light Mode */
 html.light .bg-gradient-to-br.from-slate-900.via-slate-900.to-emerald-950\/40 {
-  background-image: linear-gradient(to bottom right, rgba(255, 255, 255, 0.75), rgba(245, 245, 247, 0.6), rgba(236, 253, 245, 0.6)) !important;
+  background-image: linear-gradient(to bottom right, #ffffff, #f8fafc, rgba(236, 253, 245, 0.75)) !important;
 }
 
 html.light .bg-gradient-to-r.from-slate-900.via-slate-900.to-teal-950\/30 {
-  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.75), rgba(245, 245, 247, 0.6), rgba(240, 253, 250, 0.6)) !important;
+  background-image: linear-gradient(to right, #ffffff, #f8fafc, rgba(240, 253, 250, 0.75)) !important;
 }
 
 html.light .bg-gradient-to-r.from-slate-900.to-emerald-950\/40 {
-  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.75), rgba(240, 253, 244, 0.6)) !important;
+  background-image: linear-gradient(to right, #ffffff, rgba(240, 253, 244, 0.75)) !important;
 }
 
 /* ============================================================
@@ -660,7 +777,7 @@ html.light .bg-gradient-to-r.from-slate-900.to-emerald-950\/40 {
    ACCESSIBILITY: FOCUS-VISIBLE INDICATORS (Keyboard Users)
    ============================================================ */
 :focus-visible {
-  outline: 2px solid rgba(52, 211, 153, 0.75) !important;
+  outline: 2px solid var(--ring) !important;
   outline-offset: 2px !important;
 }
 
@@ -669,12 +786,7 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid rgba(52, 211, 153, 0.75) !important;
-  outline-offset: 2px !important;
-}
-
-html.light :focus-visible {
-  outline: 2px solid rgba(5, 150, 105, 0.85) !important;
+  outline: 2px solid var(--ring) !important;
   outline-offset: 2px !important;
 }
 

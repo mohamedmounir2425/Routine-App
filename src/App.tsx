@@ -4,6 +4,7 @@ import { useAppController } from './app/useAppController';
 import { Navbar } from './components/common/Navbar';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
 import { AuthModal } from './components/auth/AuthModal';
+import { Toaster } from './components/ui/sonner';
 import { useHealthIntegration } from './features/health/public';
 import { HealthProvider } from './features/health/ui';
 import { SpacesPage, SpacesOnboardingModal } from './features/spaces';
@@ -190,6 +191,9 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
       {/* Cloud Authentication Modal */}
       <AuthModal />
+
+      {/* Global Consumer-App Toast Notifications */}
+      <Toaster />
 
     </div>
   );
