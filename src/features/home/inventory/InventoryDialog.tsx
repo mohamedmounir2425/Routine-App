@@ -70,7 +70,7 @@ export function InventoryDialog({
   const [targetQuantityText, setTargetQuantityText] = useState('');
   const [unitPriceText, setUnitPriceText] = useState('');
   const [mode, setMode] = useState<InventoryMode>('count');
-  const [showExtra, setShowExtra] = useState(Boolean(original));
+  const [showExtra, setShowExtra] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -102,6 +102,24 @@ export function InventoryDialog({
       active = false;
     };
   }, [original]);
+
+  useEffect(() => {
+    setShowExtra(false);
+  }, [original?.id]);
+
+  const optionalFilledCount = [
+    draft.brand?.trim(),
+    draft.category?.trim(),
+    draft.expiresOn,
+    draft.lowThreshold !== null ? String(draft.lowThreshold) : '',
+    targetQuantityText.trim(),
+    unitPriceText.trim(),
+    draft.packageSize !== null ? String(draft.packageSize) : '',
+    draft.packageUnit?.trim(),
+    draft.notes?.trim(),
+    draft.useFirst ? '1' : '',
+    draft.approximate ? '1' : '',
+  ].filter(Boolean).length;
 
   const update = <K extends keyof InventoryDraft>(
     key: K,
@@ -289,46 +307,39 @@ export function InventoryDialog({
             </div>
           )}
 
-          {/* Primary Name + Brand */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-              <span>اسم الصنف *</span>
-              <Input
-                autoFocus
-                required
-                maxLength={160}
-                value={draft.name}
-                onChange={e => update('name', e.target.value)}
-                placeholder="مثال: لبن، أرز، زيت زيتون…"
-              />
-            </label>
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-              <span>الماركة (اختياري)</span>
-              <Input
-                maxLength={120}
-                value={draft.brand ?? ''}
-                onChange={e => update('brand', e.target.value)}
-                placeholder="مثال: جهينة، المراعي…"
-              />
-            </label>
-          </div>
+          {/* Primary Item Name */}
+          <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+            <span className="inline-flex items-center gap-1.5">
+              <span>اسم الصنف</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
+            </span>
+            <Input
+              autoFocus
+              required
+              maxLength={160}
+              value={draft.name}
+              onChange={e => update('name', e.target.value)}
+              placeholder="مثال: لبن، أرز، زيت زيتون…"
+            />
+          </label>
 
-          {/* Quantity + Unit with quick unit chips */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-              <span>{mode === 'purchase' ? 'الكمية المشتراة' : 'الكمية الموجودة'}</span>
-              <Input
-                inputMode="decimal"
-                value={quantity}
-                onChange={e => {
-                  setQuantity(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder="اتركها فارغة إذا كانت غير معروفة"
-              />
-            </label>
-            <div className="flex flex-col gap-1.5">
-              <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+          {/* Compact 2-Column Quantity + Unit (even on mobile) */}
+          <div className="flex flex-col gap-1.5">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                <span>{mode === 'purchase' ? 'الكمية المشتراة' : 'الكمية الموجودة'}</span>
+                <Input
+                  inputMode="decimal"
+                  value={quantity}
+                  onChange={e => {
+                    setQuantity(e.target.value);
+                    setDirty(true);
+                  }}
+                  placeholder="اتركها فارغة إن لم تُعرف"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
                 <span>الوحدة</span>
                 <Input
                   aria-label="وحدة الصنف"
@@ -337,34 +348,34 @@ export function InventoryDialog({
                   placeholder="كيلو، لتر، علبة…"
                 />
               </label>
-              <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
-                {UNIT_SUGGESTIONS.map(u => {
-                  const active = draft.unit.trim() === u;
-                  return (
-                    <button
-                      key={u}
-                      type="button"
-                      onClick={() => update('unit', u)}
-                      className={cn(
-                        'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
-                        active
-                          ? 'border-primary/40 bg-primary/12 text-primary'
-                          : 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      {u}
-                    </button>
-                  );
-                })}
-              </div>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
+              {UNIT_SUGGESTIONS.map(u => {
+                const active = draft.unit.trim() === u;
+                return (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => update('unit', u)}
+                    className={cn(
+                      'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                      active
+                        ? 'border-space-border bg-space-soft text-space-text'
+                        : 'border-border-default bg-bg-subtle text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    {u}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* State selector when quantity is left empty */}
+          {/* Compact Single-Row Segmented State Selector when quantity is empty */}
           {!quantity.trim() && mode !== 'purchase' && (
             <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-bold text-foreground">حالة التوفر</span>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <span className="text-xs font-bold text-text-primary">حالة التوفر</span>
+              <div className="grid grid-cols-4 gap-1 rounded-xl border border-border-default bg-bg-subtle p-1">
                 {STATE_OPTIONS.map(opt => {
                   const active = draft.state === opt.value;
                   return (
@@ -373,10 +384,10 @@ export function InventoryDialog({
                       type="button"
                       onClick={() => update('state', opt.value)}
                       className={cn(
-                        'min-h-11 rounded-xl border px-3 text-xs font-bold transition-all active:scale-[0.98] cursor-pointer',
+                        'min-h-[40px] rounded-lg px-1.5 text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all active:scale-[0.98] cursor-pointer',
                         active
-                          ? 'border-primary bg-primary/12 text-primary shadow-2xs'
-                          : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+                          ? 'bg-bg-surface text-space-text shadow-2xs ring-1 ring-space-border'
+                          : 'text-text-muted hover:text-text-primary'
                       )}
                     >
                       {opt.label}
@@ -387,9 +398,9 @@ export function InventoryDialog({
             </div>
           )}
 
-          {/* Storage Location Snap Strip + Custom Location Input */}
+          {/* Storage Location Snap Strip */}
           <div className="flex flex-col gap-2">
-            <span className="text-xs font-bold text-foreground">مكان التخزين</span>
+            <span className="text-xs font-bold text-text-primary">مكان التخزين</span>
             <div className="flex items-center gap-2 overflow-x-auto snap-x no-scrollbar pb-0.5">
               {locationChoices.map(loc => {
                 const active = draft.location === loc;
@@ -401,8 +412,8 @@ export function InventoryDialog({
                     className={cn(
                       'snap-start min-h-10 shrink-0 rounded-full border px-3.5 text-xs font-bold transition-all active:scale-[0.97] cursor-pointer',
                       active
-                        ? 'border-primary bg-primary/12 text-primary shadow-2xs'
-                        : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+                        ? 'border-space-border bg-space-soft text-space-text shadow-2xs'
+                        : 'border-border-default bg-bg-subtle text-text-muted hover:text-text-primary'
                     )}
                   >
                     {loc}
@@ -412,35 +423,53 @@ export function InventoryDialog({
             </div>
           </div>
 
-          {/* Collapsible Optional Details: Expiry, Par Level, Price, Notes */}
-          <div className="overflow-hidden rounded-2xl border border-border bg-muted/25">
+          {/* Collapsible Optional Details: Brand, Category, Expiry, Par Level, Package, Price, Notes */}
+          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
             <button
               type="button"
               onClick={() => setShowExtra(v => !v)}
               aria-expanded={showExtra}
-              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-foreground transition-colors hover:bg-muted/50 cursor-pointer"
+              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
             >
-              <span>الصلاحية وحد الكفاية والتنبيهات (اختياري)</span>
+              <span className="inline-flex items-center gap-2">
+                <span>تفاصيل إضافية (اختياري)</span>
+                {optionalFilledCount > 0 && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {optionalFilledCount}
+                  </span>
+                )}
+              </span>
               <ChevronDown
                 className={cn(
-                  'size-4 text-muted-foreground transition-transform duration-200',
+                  'size-4 text-text-muted transition-transform duration-200',
                   showExtra && 'rotate-180'
                 )}
               />
             </button>
 
             {showExtra && (
-              <div className="flex flex-col gap-3.5 border-t border-border/70 p-4">
+              <div className="flex flex-col gap-3.5 border-t border-border-default p-4">
                 <div className="flex flex-col gap-1.5">
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-                    <span>التصنيف</span>
-                    <Input
-                      maxLength={120}
-                      value={draft.category}
-                      onChange={e => update('category', e.target.value)}
-                      placeholder="ألبان، بقالة ومؤن، مجمدات…"
-                    />
-                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                      <span>الماركة</span>
+                      <Input
+                        maxLength={120}
+                        value={draft.brand ?? ''}
+                        onChange={e => update('brand', e.target.value)}
+                        placeholder="جهينة، المراعي…"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                      <span>التصنيف</span>
+                      <Input
+                        maxLength={120}
+                        value={draft.category}
+                        onChange={e => update('category', e.target.value)}
+                        placeholder="ألبان، بقالة…"
+                      />
+                    </label>
+                  </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
                     {CATEGORY_SUGGESTIONS.map(cat => {
                       const vis = getCategoryVisual(cat);
@@ -455,7 +484,7 @@ export function InventoryDialog({
                             'snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
                             active
                               ? vis.chipActiveClass
-                              : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                              : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
                           )}
                         >
                           <CatIcon className={cn('size-3 shrink-0', !active && vis.iconClass)} />
@@ -466,20 +495,21 @@ export function InventoryDialog({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Calendar className="size-3.5 text-muted-foreground" />
-                      تاريخ الصلاحية
-                    </span>
-                    <DatePicker
-                      ariaLabel="تاريخ الصلاحية"
-                      value={draft.expiresOn}
-                      onChange={val => update('expiresOn', val)}
-                      placeholder="اختر تاريخ الصلاحية…"
-                    />
-                  </div>
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+                <div className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="size-3.5 text-text-muted" />
+                    تاريخ الصلاحية
+                  </span>
+                  <DatePicker
+                    ariaLabel="تاريخ الصلاحية"
+                    value={draft.expiresOn}
+                    onChange={val => update('expiresOn', val)}
+                    placeholder="اختر تاريخ الصلاحية…"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
                     <span>التنبيه عند كمية</span>
                     <Input
                       inputMode="decimal"
@@ -493,14 +523,11 @@ export function InventoryDialog({
                         const num = Number(raw);
                         if (!Number.isNaN(num) && num >= 0) update('lowThreshold', num);
                       }}
-                      placeholder="بنفس وحدة الصنف"
+                      placeholder="بنفس الوحدة"
                     />
                   </label>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-                    <span>حد الكفاية في البيت (Par Level)</span>
+                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                    <span>حد الكفاية (Par Level)</span>
                     <Input
                       inputMode="decimal"
                       value={targetQuantityText}
@@ -508,58 +535,14 @@ export function InventoryDialog({
                         setTargetQuantityText(e.target.value);
                         setDirty(true);
                       }}
-                      placeholder="المفروض توافره دائمًا"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-                    <span>السعر التقديري للوحدة (ج.م)</span>
-                    <Input
-                      inputMode="decimal"
-                      value={unitPriceText}
-                      onChange={e => {
-                        setUnitPriceText(e.target.value);
-                        setDirty(true);
-                      }}
-                      placeholder="لتقدير تكلفة النواقص"
+                      placeholder="المتوافر دائمًا"
                     />
                   </label>
                 </div>
 
-                {/* Tactile Boolean Toggles */}
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={draft.useFirst}
-                    onClick={() => update('useFirst', !draft.useFirst)}
-                    className={cn(
-                      'inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-all cursor-pointer',
-                      draft.useFirst
-                        ? 'border-warning/50 bg-warning/14 text-warning'
-                        : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    <Flame className="size-3.5" />
-                    <span>استخدم أولًا</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={draft.approximate}
-                    onClick={() => update('approximate', !draft.approximate)}
-                    className={cn(
-                      'inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-all cursor-pointer',
-                      draft.approximate
-                        ? 'border-primary/45 bg-primary/12 text-primary'
-                        : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    <Check className="size-3.5" />
-                    <span>الكمية تقريبية</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-                    <span>حجم العبوة (اختياري)</span>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                    <span>حجم العبوة</span>
                     <Input
                       type="number"
                       min={0.001}
@@ -574,8 +557,8 @@ export function InventoryDialog({
                       placeholder="مثال: 0.5"
                     />
                   </label>
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-                    <span>وحدة حجم العبوة</span>
+                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                    <span>وحدة العبوة</span>
                     <Input
                       maxLength={120}
                       value={draft.packageUnit}
@@ -585,7 +568,52 @@ export function InventoryDialog({
                   </label>
                 </div>
 
-                <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                  <span>السعر التقديري للوحدة (ج.م)</span>
+                  <Input
+                    inputMode="decimal"
+                    value={unitPriceText}
+                    onChange={e => {
+                      setUnitPriceText(e.target.value);
+                      setDirty(true);
+                    }}
+                    placeholder="لتقدير تكلفة النواقص"
+                  />
+                </label>
+
+                {/* Tactile Boolean Toggles */}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={draft.useFirst}
+                    onClick={() => update('useFirst', !draft.useFirst)}
+                    className={cn(
+                      'inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-all cursor-pointer',
+                      draft.useFirst
+                        ? 'border-warning-border bg-warning-soft text-warning-text'
+                        : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    <Flame className="size-3.5" />
+                    <span>استخدم أولًا</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={draft.approximate}
+                    onClick={() => update('approximate', !draft.approximate)}
+                    className={cn(
+                      'inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-all cursor-pointer',
+                      draft.approximate
+                        ? 'border-space-border bg-space-soft text-space-text'
+                        : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    <Check className="size-3.5" />
+                    <span>الكمية تقريبية</span>
+                  </button>
+                </div>
+
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
                   <span>ملاحظات</span>
                   <Textarea
                     rows={2}

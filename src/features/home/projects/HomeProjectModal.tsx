@@ -1,10 +1,11 @@
-import { HomePanel, HomeFieldGrid } from '../components/HomeLayouts';
+import { HomePanel } from '../components/HomeLayouts';
 import { HomeButton } from '../components/HomeButton';
 import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
 import { HomeSelect } from '../HomeSelect';
 import { HomeWorkflowDialog } from '../HomeWorkflowDialog';
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, Calendar, Folder } from 'lucide-react';
+import { X, Plus, Trash2, Calendar, ChevronDown, Folder } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { HomeProject, ProjectStep } from '../../../types';
 import { createHomeProject, updateProject } from '../../../db/projectQueries';
 
@@ -28,8 +29,10 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
   const [reviewDate, setReviewDate] = useState('');
   const [steps, setSteps] = useState<Array<{ id: string; title: string; isCompleted: boolean; order: number }>>([]);
   const [newStepText, setNewStepText] = useState('');
+  const [showExtra, setShowExtra] = useState(false);
 
   useEffect(() => {
+    setShowExtra(false);
     if (initialProject) {
       setTitle(initialProject.title);
       setDescription(initialProject.description || '');
@@ -72,6 +75,13 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
     next[idx].title = val;
     setSteps(next);
   };
+
+  const optionalFilledCount = [
+    description.trim(),
+    targetDate,
+    reviewDate,
+    status !== 'in_progress' ? status : '',
+  ].filter(Boolean).length;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,8 +138,10 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5">
-              اسم المشروع المنزلي *
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5">
+              <span>اسم المشروع المنزلي</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
             <HomeTextField
               type="text"
@@ -141,73 +153,14 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
             />
           </div>
 
-          {/* Description */}
-          <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5">
-              وصف المشروع وهدفه (اختياري)
-            </label>
-            <HomeTextArea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="ما هي النتيجة المرجوة من هذا المشروع المنزلي؟"
-              rows={2}
-              className="w-full"
-            />
-          </div>
-
-          {/* Status & Target Date Grid */}
-          <HomeFieldGrid>
-            <div>
-              <label className="block text-xs font-bold text-home-text mb-1.5">
-                حالة المشروع
-              </label>
-              <HomeSelect
-                value={status}
-                onChange={(e) => setStatus(e.target.value as 'backlog' | 'in_progress' | 'waiting' | 'completed')}
-                className="w-full"
-              >
-                <option value="in_progress">قيد التنفيذ (نشط)</option>
-                <option value="backlog">لاحقًا / مؤجل (لا يدخل اليوم تلقائيًا)</option>
-                <option value="waiting">معلق (بانتظار طرف أو مورد)</option>
-                <option value="completed">مكتمل بالكامل</option>
-              </HomeSelect>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-home-text mb-1.5 flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-home-accent" />
-                <span>الموعد المستهدف (اختياري)</span>
-              </label>
-              <HomeTextField
-                type="date"
-                value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)}
-                className="w-full"
-              />
-            </div>
-          </HomeFieldGrid>
-
-          <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5 flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-home-accent" />
-              <span>تاريخ المراجعة الدورية (اختياري — مثالي للمشاريع المؤجلة)</span>
-            </label>
-            <HomeTextField
-              type="date"
-              value={reviewDate}
-              onChange={(e) => setReviewDate(e.target.value)}
-              className="w-full"
-            />
-          </div>
-
           {/* Sequential Steps Builder */}
-          <div className="space-y-2.5 pt-2">
+          <div className="space-y-2.5 pt-1">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-home-text flex items-center gap-1.5">
-                <Folder className="w-4 h-4 text-home-accent" />
-                <span>خطوات المشروع المتسلسلة (تحدد الخطوة القادمة تلقائياً)</span>
+              <span className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                <Folder className="w-4 h-4 text-space-text" />
+                <span>خطوات المشروع المتسلسلة</span>
               </span>
-              <span className="text-[10px] text-home-muted">
+              <span className="text-[10px] text-text-muted tabular-nums">
                 {steps.filter((s) => s.title.trim()).length} خطوات
               </span>
             </div>
@@ -216,7 +169,7 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
             <div className="space-y-2 max-h-48 overflow-y-auto pr-1 no-scrollbar">
               {steps.map((step, idx) => (
                 <div key={step.id || idx} className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-amber-500/20 text-home-accent text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="w-6 h-6 rounded-lg bg-space-soft text-space-text border border-space-border text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
                     {idx + 1}
                   </span>
                   <HomeTextField
@@ -230,7 +183,7 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
                     <HomeButton icon={<Trash2 className="w-3.5 h-3.5" />}
                       type="button"
                       onClick={() => handleRemoveStep(idx)}
-                      className="p-1.5 rounded-lg text-home-muted hover:text-rose-400 hover:bg-home-raised transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-text-muted hover:text-danger-text hover:bg-danger-soft transition-colors cursor-pointer"
                     >
                     </HomeButton>
                   )}
@@ -256,12 +209,100 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
               <HomeButton
                 type="button"
                 onClick={handleAddStep}
-                className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-home-accent border border-amber-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer transition-all shrink-0"
+                className="px-3.5 py-2 rounded-xl bg-space-soft hover:opacity-90 text-space-text border border-space-border text-xs font-bold flex items-center gap-1 cursor-pointer transition-all shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>إضافة</span>
               </HomeButton>
             </div>
+          </div>
+
+          {/* Collapsible Optional Details */}
+          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
+            <button
+              type="button"
+              onClick={() => setShowExtra(v => !v)}
+              aria-expanded={showExtra}
+              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span>تفاصيل إضافية (اختياري)</span>
+                {optionalFilledCount > 0 && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {optionalFilledCount}
+                  </span>
+                )}
+              </span>
+              <ChevronDown
+                className={cn(
+                  'size-4 text-text-muted transition-transform duration-200',
+                  showExtra && 'rotate-180'
+                )}
+              />
+            </button>
+
+            {showExtra && (
+              <div className="space-y-3.5 border-t border-border-default p-4">
+                {/* Description */}
+                <div>
+                  <label className="block text-xs font-bold text-text-primary mb-1.5">
+                    وصف المشروع وهدفه
+                  </label>
+                  <HomeTextArea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="ما هي النتيجة المرجوة من هذا المشروع المنزلي؟"
+                    rows={2}
+                    className="w-full"
+                  />
+                </div>
+
+                {/* Compact 2-Column Status & Target Date */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-text-primary mb-1.5">
+                      حالة المشروع
+                    </label>
+                    <HomeSelect
+                      value={status}
+                      onChange={(e) => setStatus(e.target.value as 'backlog' | 'in_progress' | 'waiting' | 'completed')}
+                      className="w-full"
+                    >
+                      <option value="in_progress">قيد التنفيذ</option>
+                      <option value="backlog">لاحقًا / مؤجل</option>
+                      <option value="waiting">معلق</option>
+                      <option value="completed">مكتمل</option>
+                    </HomeSelect>
+                  </div>
+
+                  <div>
+                    <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-space-text" />
+                      <span>الموعد المستهدف</span>
+                    </label>
+                    <HomeTextField
+                      type="date"
+                      value={targetDate}
+                      onChange={(e) => setTargetDate(e.target.value)}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-space-text" />
+                    <span>تاريخ المراجعة الدورية</span>
+                  </label>
+                  <HomeTextField
+                    type="date"
+                    value={reviewDate}
+                    onChange={(e) => setReviewDate(e.target.value)}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Action Buttons */}

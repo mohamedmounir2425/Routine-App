@@ -77,7 +77,11 @@ export function AddExerciseModal({
         {error && <Alert title={error} type="error" showIcon />}
 
         <label className="block space-y-1.5">
-          <span className="font-bold">اسم التمرين</span>
+          <span className="inline-flex items-center gap-1.5 font-bold">
+            <span>اسم التمرين</span>
+            <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+            <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
+          </span>
           <Input
             required
             autoFocus
@@ -99,27 +103,29 @@ export function AddExerciseModal({
               label: 'تفاصيل إضافية (اختياري)',
               children: (
                 <div className="space-y-4">
-                  <label className="block">
-                    اسم بالإنجليزية
-                    <Input value={english} onChange={e => setEnglish(e.target.value)} />
-                  </label>
-                  <label className="block">
-                    التصنيف
-                    <Select
-                      className="w-full"
-                      value={category}
-                      onChange={setCategory}
-                      options={[
-                        { value: 'back', label: 'ظهر' },
-                        { value: 'core', label: 'جذع' },
-                        { value: 'mobility', label: 'مرونة وحركة' },
-                        { value: 'neck', label: 'رقبة' },
-                        { value: 'legs', label: 'أرجل' },
-                      ]}
-                    />
-                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block space-y-1 text-xs font-bold">
+                      <span>الاسم بالإنجليزية</span>
+                      <Input value={english} onChange={e => setEnglish(e.target.value)} />
+                    </label>
+                    <label className="block space-y-1 text-xs font-bold">
+                      <span>التصنيف</span>
+                      <Select
+                        className="w-full"
+                        value={category}
+                        onChange={setCategory}
+                        options={[
+                          { value: 'back', label: 'ظهر' },
+                          { value: 'core', label: 'جذع' },
+                          { value: 'mobility', label: 'مرونة وحركة' },
+                          { value: 'neck', label: 'رقبة' },
+                          { value: 'legs', label: 'أرجل' },
+                        ]}
+                      />
+                    </label>
+                  </div>
                   <div className="space-y-2">
-                    <span className="block text-sm">طريقة العد الافتراضية</span>
+                    <span className="block text-xs font-bold">طريقة العد الافتراضية</span>
                     <Radio.Group
                       value={mode}
                       onChange={e => setMode(e.target.value)}
@@ -130,49 +136,51 @@ export function AddExerciseModal({
                       optionType="button"
                     />
                   </div>
-                  {mode === 'time' ? (
-                    <label className="block">
-                      المدة الافتراضية بالثواني
+                  <div className="grid grid-cols-2 gap-3">
+                    {mode === 'time' ? (
+                      <label className="block space-y-1 text-xs font-bold">
+                        <span>المدة (ث)</span>
+                        <InputNumber
+                          className="!w-full"
+                          min={1}
+                          max={3600}
+                          value={duration}
+                          onChange={n => setDuration(n ?? 60)}
+                        />
+                      </label>
+                    ) : (
+                      <label className="block space-y-1 text-xs font-bold">
+                        <span>التكرارات</span>
+                        <InputNumber
+                          className="!w-full"
+                          min={1}
+                          max={500}
+                          value={reps}
+                          onChange={n => setReps(n ?? 10)}
+                        />
+                      </label>
+                    )}
+                    <label className="block space-y-1 text-xs font-bold">
+                      <span>الراحة (ث)</span>
                       <InputNumber
                         className="!w-full"
-                        min={1}
-                        max={3600}
-                        value={duration}
-                        onChange={n => setDuration(n ?? 60)}
+                        min={0}
+                        max={600}
+                        value={rest}
+                        onChange={n => setRest(n ?? 0)}
                       />
                     </label>
-                  ) : (
-                    <label className="block">
-                      عدد التكرارات الافتراضي
-                      <InputNumber
-                        className="!w-full"
-                        min={1}
-                        max={500}
-                        value={reps}
-                        onChange={n => setReps(n ?? 10)}
-                      />
-                    </label>
-                  )}
-                  <label className="block">
-                    الراحة بالثواني (0 بدون راحة)
-                    <InputNumber
-                      className="!w-full"
-                      min={0}
-                      max={600}
-                      value={rest}
-                      onChange={n => setRest(n ?? 0)}
-                    />
-                  </label>
-                  <label className="block">
-                    الوصف
+                  </div>
+                  <label className="block space-y-1 text-xs font-bold">
+                    <span>الوصف</span>
                     <Input.TextArea value={description} onChange={e => setDescription(e.target.value)} />
                   </label>
-                  <label className="block">
-                    خطوات التنفيذ (كل خطوة في سطر)
+                  <label className="block space-y-1 text-xs font-bold">
+                    <span>خطوات التنفيذ (كل خطوة في سطر)</span>
                     <Input.TextArea value={instructions} onChange={e => setInstructions(e.target.value)} />
                   </label>
-                  <label className="block">
-                    رابط الفيديو
+                  <label className="block space-y-1 text-xs font-bold">
+                    <span>رابط الفيديو</span>
                     <Input type="url" value={video} onChange={e => setVideo(e.target.value)} />
                   </label>
                 </div>

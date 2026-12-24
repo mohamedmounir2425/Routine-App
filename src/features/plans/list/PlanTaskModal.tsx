@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Calendar, Sparkles } from 'lucide-react';
+import { X, Calendar, ChevronDown, Sparkles } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { LifeTask, TaskPriority, LifeSpaceId, GoalPlan, PlanMilestone } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
 import { getPlanMilestones } from '../../../db/goalPlanQueries';
@@ -36,9 +37,11 @@ export const PlanTaskModal: React.FC<PlanTaskModalProps> = ({
   const [priority, setPriority] = useState<TaskPriority>('high');
   const [dueDate, setDueDate] = useState('');
   const [milestones, setMilestones] = useState<PlanMilestone[]>([]);
+  const [showExtra, setShowExtra] = useState(false);
 
   useEffect(() => {
     if (isOpen && plan) {
+      setShowExtra(false);
       getPlanMilestones(plan.id).then((list) => {
         setMilestones(list);
         if (defaultMilestoneId) {
@@ -80,6 +83,8 @@ export const PlanTaskModal: React.FC<PlanTaskModalProps> = ({
     onClose();
   };
 
+  const optionalFilledCount = [milestoneId, description.trim()].filter(Boolean).length;
+
   return createPortal(
     <div
       className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-200"
@@ -111,55 +116,12 @@ export const PlanTaskModal: React.FC<PlanTaskModalProps> = ({
 
         {/* Form */}
         <form id="plan-task-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-          {/* Primary Space selector (Critical Life OS Semantic Rule) */}
-          <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1.5">
-              مساحة الحياة التي ينتمي إليها التنفيذ (Space) <span className="text-danger-text">*</span>
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {SPACE_OPTIONS.map((sp) => (
-                <button
-                  key={sp.key}
-                  type="button"
-                  onClick={() => setSpaceId(sp.key)}
-                  className={`min-h-11 py-2 px-3 rounded-xl text-xs font-bold border flex items-center gap-2 transition-all cursor-pointer ${
-                    spaceId === sp.key
-                      ? 'bg-space-soft border-space-border text-space-text'
-                      : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
-                  }`}
-                >
-                  <span className="shrink-0">{sp.icon}</span>
-                  <span className="truncate">{sp.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Milestone selector */}
-          {milestones.length > 0 && (
-            <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1.5">
-                المرحلة المستهدفة في الخطة (Milestone)
-              </label>
-              <select
-                value={milestoneId}
-                onChange={(e) => setMilestoneId(e.target.value)}
-                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary cursor-pointer"
-              >
-                <option value="">-- بدون مرحلة محددة (مهمة عامة في الخطة) --</option>
-                {milestones.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    المرحلة {m.order}: {m.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
           {/* Title */}
           <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1.5">
-              عنوان المهمة التنفيذية <span className="text-danger-text">*</span>
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5">
+              <span>عنوان المهمة التنفيذية</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
             <input
               type="text"
@@ -171,32 +133,44 @@ export const PlanTaskModal: React.FC<PlanTaskModalProps> = ({
             />
           </div>
 
-          {/* Description */}
+          {/* Primary Space selector (Compact 2-Column) */}
           <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1.5">
-              تفاصيل إضافية (اختياري)
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5">
+              <span>مساحة الحياة (Space)</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
             </label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="روابط المراجع أو تفاصيل التنفيذ..."
-              rows={2}
-              className="w-full px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-text-primary placeholder:text-text-muted text-xs focus:outline-none focus:border-space-primary resize-none"
-            />
+            <div className="grid grid-cols-2 gap-2">
+              {SPACE_OPTIONS.map((sp) => (
+                <button
+                  key={sp.key}
+                  type="button"
+                  onClick={() => setSpaceId(sp.key)}
+                  className={cn(
+                    'min-h-11 py-2 px-3 rounded-xl text-xs font-bold border flex items-center gap-2 transition-all cursor-pointer',
+                    spaceId === sp.key
+                      ? 'bg-space-soft border-space-border text-space-text shadow-2xs'
+                      : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  <span className="shrink-0">{sp.icon}</span>
+                  <span className="truncate">{sp.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Priority & Due Date */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Compact 2-Column Priority & Due Date */}
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-text-secondary mb-1.5">
-                درجة الأولوية
+                الأولوية
               </label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
                 className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary cursor-pointer"
               >
-                <option value="high">عالية (أولوية اليوم)</option>
+                <option value="high">عالية</option>
                 <option value="medium">متوسطة</option>
                 <option value="low">مرنة</option>
               </select>
@@ -214,6 +188,70 @@ export const PlanTaskModal: React.FC<PlanTaskModalProps> = ({
                 className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary"
               />
             </div>
+          </div>
+
+          {/* Collapsible Optional Details */}
+          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
+            <button
+              type="button"
+              onClick={() => setShowExtra(v => !v)}
+              aria-expanded={showExtra}
+              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span>تفاصيل إضافية (اختياري)</span>
+                {optionalFilledCount > 0 && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {optionalFilledCount}
+                  </span>
+                )}
+              </span>
+              <ChevronDown
+                className={cn(
+                  'size-4 text-text-muted transition-transform duration-200',
+                  showExtra && 'rotate-180'
+                )}
+              />
+            </button>
+
+            {showExtra && (
+              <div className="space-y-3.5 border-t border-border-default p-4">
+                {/* Milestone selector */}
+                {milestones.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-bold text-text-secondary mb-1.5">
+                      المرحلة المستهدفة (Milestone)
+                    </label>
+                    <select
+                      value={milestoneId}
+                      onChange={(e) => setMilestoneId(e.target.value)}
+                      className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-surface border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary cursor-pointer"
+                    >
+                      <option value="">-- بدون مرحلة محددة --</option>
+                      {milestones.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          المرحلة {m.order}: {m.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Description */}
+                <div>
+                  <label className="block text-xs font-bold text-text-secondary mb-1.5">
+                    تفاصيل إضافية
+                  </label>
+                  <textarea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="روابط المراجع أو تفاصيل التنفيذ..."
+                    rows={2}
+                    className="w-full px-4 py-2.5 rounded-xl bg-bg-surface border border-border-default text-text-primary placeholder:text-text-muted text-xs focus:outline-none focus:border-space-primary resize-none"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </form>
 

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { cn } from '../../lib/utils';
@@ -241,8 +242,9 @@ function CalendarPanel({ value, onSelect, showExpiryPresets }: CalendarPanelProp
 
 /**
  * Reusable Arabic RTL Date Picker.
- * Renders in a `shadcn Popover` on desktop (`>= 768px`) and expands **inline**
- * inside a `data-vaul-no-drag` panel on mobile (`< 768px`) so it works safely inside `vaul` Drawers.
+ * Keeps quick expiry preset chips visible directly below the trigger.
+ * Opens the calendar in a `shadcn Popover` on desktop (`>= 768px`) and a
+ * portaled bottom sheet on mobile (`< 768px`) so it never expands inline inside forms.
  */
 export function DatePicker({
   value,
@@ -256,6 +258,18 @@ export function DatePicker({
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
 
+  useEffect(() => {
+    if (!isMobile || !open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobile, open]);
+
   const parsed = parseIsoDate(value);
   const labelText = parsed ? displayFormatter.format(parsed) : placeholder;
 
@@ -263,6 +277,40 @@ export function DatePicker({
     onChange(next);
     setOpen(false);
   };
+
+  const presetStrip = showExpiryPresets ? (
+    <div className="mt-2 flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+      {EXPIRY_PRESETS.map(preset => {
+        const presetIso = addOffsetToToday(preset);
+        const active = value === presetIso;
+        return (
+          <button
+            key={preset.label}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(presetIso)}
+            className={cn(
+              'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
+              active
+                ? 'border-space-border bg-space-soft text-space-text'
+                : 'border-border-default bg-bg-subtle text-text-muted hover:border-space-border hover:text-text-primary'
+            )}
+          >
+            {preset.label}
+          </button>
+        );
+      })}
+      {value && !disabled && (
+        <button
+          type="button"
+          onClick={() => onChange(null)}
+          className="snap-start shrink-0 rounded-full border border-danger-border bg-danger-soft px-2.5 py-1 text-[11px] font-bold text-danger-text hover:opacity-90 cursor-pointer"
+        >
+          مسح
+        </button>
+      )}
+    </div>
+  ) : null;
 
   const triggerButton = (
     <button
@@ -308,31 +356,68 @@ export function DatePicker({
 
   if (isMobile) {
     return (
-      <div className="flex flex-col gap-2" data-vaul-no-drag>
+      <div className="flex flex-col" data-vaul-no-drag>
         {triggerButton}
-        {open && (
-          <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
-            <CalendarPanel
-              value={value}
-              onSelect={handleSelect}
-              showExpiryPresets={showExpiryPresets}
-            />
-          </div>
-        )}
+        {presetStrip}
+        {open &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              dir="rtl"
+              data-vaul-no-drag
+              onPointerDown={e => e.stopPropagation()}
+              onClick={() => setOpen(false)}
+              className="fixed inset-0 z-[var(--z-popover)] flex items-end justify-center bg-[var(--bg-overlay)] backdrop-blur-[2px]"
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={ariaLabel || 'اختر التاريخ'}
+                data-vaul-no-drag
+                onPointerDown={e => e.stopPropagation()}
+                onClick={e => e.stopPropagation()}
+                className="w-full max-w-md rounded-t-3xl border-t border-border-default bg-popover p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-popover-foreground shadow-[var(--shadow-elevated)] animate-in slide-in-from-bottom-4 duration-200"
+              >
+                <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-border-default" />
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="text-sm font-extrabold text-text-primary">
+                    {ariaLabel || 'اختر التاريخ'}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="إغلاق التقويم"
+                    onClick={() => setOpen(false)}
+                    className="grid min-h-[40px] min-w-[40px] place-items-center rounded-xl border border-border-default bg-bg-subtle text-text-secondary transition-colors hover:text-text-primary cursor-pointer"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <CalendarPanel
+                  value={value}
+                  onSelect={handleSelect}
+                  showExpiryPresets={false}
+                />
+              </div>
+            </div>,
+            document.body
+          )}
       </div>
     );
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
-      <PopoverContent align="start" className="w-[18.5rem] p-3.5">
-        <CalendarPanel
-          value={value}
-          onSelect={handleSelect}
-          showExpiryPresets={showExpiryPresets}
-        />
-      </PopoverContent>
-    </Popover>
+    <div className="flex flex-col">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
+        <PopoverContent align="start" className="w-[18.5rem] p-3.5">
+          <CalendarPanel
+            value={value}
+            onSelect={handleSelect}
+            showExpiryPresets={false}
+          />
+        </PopoverContent>
+      </Popover>
+      {presetStrip}
+    </div>
   );
 }

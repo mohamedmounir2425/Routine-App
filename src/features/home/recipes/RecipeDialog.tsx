@@ -1,4 +1,3 @@
-import { HomeFieldGrid } from '../components/HomeLayouts';
 import { HomeButton } from '../components/HomeButton';
 import { AutoComplete, Checkbox as HomeCheckbox } from 'antd';
 import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
@@ -7,7 +6,8 @@ import { liveQuery } from 'dexie';
 import { db } from '../../../db/database';
 import type { HouseholdItem } from '../inventory/householdItemModel';
 import { HomeModal } from '../components/HomeModal';
-import { Clock3, ExternalLink, Plus, Trash2, Users, X } from 'lucide-react';
+import { ChevronDown, Clock3, ExternalLink, Plus, Trash2, Users, X } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { MEAL_TYPES, emptyRecipe, normalizeFoodText, safeMediaUrl, type Recipe, type RecipeDraft } from './recipeModel';
 import { deleteRecipe, saveRecipe } from './recipeRepository';
 
@@ -20,6 +20,22 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
   const [failedImage, setFailedImage] = useState(false);
   const [catalog, setCatalog] = useState<HouseholdItem[]>([]);
+  const [showExtra, setShowExtra] = useState(false);
+
+  useEffect(() => {
+    setShowExtra(false);
+  }, [recipe?.id, creating]);
+
+  const optionalFilledCount = [
+    stepsText.trim(),
+    draft.durationMinutes !== null ? String(draft.durationMinutes) : '',
+    draft.servings !== null ? String(draft.servings) : '',
+    draft.imageUrl?.trim(),
+    draft.videoUrl?.trim(),
+    draft.notes?.trim(),
+    draft.isFavorite ? '1' : '',
+    draft.isLight ? '1' : '',
+  ].filter(Boolean).length;
 
   useEffect(() => {
     const sub = liveQuery(() => db.householdItems.toArray()).subscribe({ next: setCatalog });
@@ -54,7 +70,7 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
           <HomeButton icon={<X size={20} />} type="button" onClick={close} disabled={busy} className="recipe-icon-button size-10 min-h-10 min-w-10 inline-flex items-center justify-center border border-solid border-border-default rounded-[10px] bg-home-input text-[var(--recipe-ink)] [transition:all_.15s_ease] hover:border-home-accent hover:text-home-accent" aria-label="إغلاق"></HomeButton>
         </header>
         {editing ? <form id="recipe-form" className="recipe-dialog-body min-h-0 overflow-y-auto overscroll-contain p-[18px_20px] flex flex-col gap-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]" onSubmit={event => { event.preventDefault(); void submit(); }}>
-          <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">اسم الوصفة <span aria-hidden="true">*</span><HomeTextField autoFocus required maxLength={160} value={draft.title} onChange={event => update('title', event.target.value)} placeholder="مثلاً: سندوتش فراخ بالفلفل" /></label>
+          <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]"><span className="inline-flex items-center gap-1.5"><span>اسم الوصفة</span><span className="font-bold text-danger-base" aria-hidden="true">*</span><span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span></span><HomeTextField autoFocus required maxLength={160} value={draft.title} onChange={event => update('title', event.target.value)} placeholder="مثلاً: سندوتش فراخ بالفلفل" /></label>
           <fieldset><legend>نوع الوجبة <small>يمكن اختيار أكثر من وجبة أو تركها دون تصنيف</small></legend><div className="recipe-chips flex items-center gap-[5px] flex-wrap mb-1.5">{MEAL_TYPES.map(type => <HomeButton key={type.id} type="button" className="recipe-chip" aria-pressed={draft.mealTypes.includes(type.id)} onClick={() => update('mealTypes', draft.mealTypes.includes(type.id) ? draft.mealTypes.filter(item => item !== type.id) : [...draft.mealTypes, type.id])}>{type.icon} {type.label}</HomeButton>)}</div></fieldset>
           <fieldset><legend>المكونات <small>يمكن ربطها بكتالوج الخزين وتحديد الأساسي/الاختياري — Enter يضيف سطر جديد</small></legend>
             <div className="recipe-ingredient-labels grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_0.9fr)_auto_34px] gap-2 text-[11.5px] font-bold text-[var(--recipe-muted)] mb-1"><span>المكون</span><span>الكمية / الوحدة</span><span>أساسي</span></div>
@@ -85,49 +101,92 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
             </div>)}
             <HomeButton type="button" className="recipe-text-button inline-flex items-center gap-1 text-[12px] font-bold text-[var(--recipe-accent)] [background:none] [border:0] p-[4px_6px] rounded-[6px] hover:bg-home-raised" disabled={draft.ingredients.length >= 100} onClick={() => { update('ingredients', [...draft.ingredients, { name: '', quantity: '', isEssential: true }]); requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus()); }}><Plus size={16} /> إضافة مكون</HomeButton>
           </fieldset>
-          <details className="recipe-extra border border-solid border-home-border rounded-home-control p-[10px_14px] bg-home-raised [&_summary]:cursor-pointer [&_summary]:font-bold [&_summary]:text-[13px] [&_summary]:text-[var(--recipe-accent)]" open={!!recipe}><summary>طريقة التحضير وتفاصيل إضافية</summary><div className="recipe-extra-body flex flex-col gap-3.5 pt-3">
-          <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">طريقة التحضير <small>كل خطوة في سطر منفصل</small><HomeTextArea rows={4} maxLength={400000} value={stepsText} onChange={event => setStepsText(event.target.value)} placeholder={'نتبل الفراخ.\nنشوح الفلفل ونضيف الفراخ.\nنجهز السندوتشات.'} /></label>
-          <HomeFieldGrid className="recipe-two-columns grid grid-cols-2 gap-3 max-[600.01px]:grid-cols-1"><label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">المدة بالدقائق<HomeTextField inputMode="numeric" type="number" min={1} max={1440} step={1} value={draft.durationMinutes ?? ''} onChange={event => update('durationMinutes', event.target.value === '' ? null : Number(event.target.value))} placeholder="اختياري" /></label><label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">عدد الأفراد<HomeTextField inputMode="numeric" type="number" min={1} max={100} step={1} value={draft.servings ?? ''} onChange={event => update('servings', event.target.value === '' ? null : Number(event.target.value))} placeholder="اختياري" /></label></HomeFieldGrid>
-          <HomeFieldGrid className="recipe-two-columns grid grid-cols-2 gap-3 max-[600.01px]:grid-cols-1">
-            <div className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">
-              <span>رابط الصورة</span>
-              <HomeTextField
-                dir="ltr"
-                type="url"
-                inputMode="url"
-                maxLength={2048}
-                value={draft.imageUrl}
-                onChange={event => update('imageUrl', event.target.value)}
-                placeholder="https://…"
+          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
+            <button
+              type="button"
+              onClick={() => setShowExtra(v => !v)}
+              aria-expanded={showExtra}
+              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span>تفاصيل إضافية (اختياري)</span>
+                {optionalFilledCount > 0 && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {optionalFilledCount}
+                  </span>
+                )}
+              </span>
+              <ChevronDown
+                className={cn(
+                  'size-4 text-text-muted transition-transform duration-200',
+                  showExtra && 'rotate-180'
+                )}
               />
-              {draftImage && (
-                <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <img
-                    src={draftImage}
-                    alt="معاينة"
-                    style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--home-border)' }}
-                    onError={e => { (e.target as HTMLElement).style.display = 'none'; }}
-                  />
-                  <small style={{ color: 'var(--home-green-text)', fontSize: 11 }}>معاينة الرابط ✓</small>
+            </button>
+            {showExtra && (
+              <div className="flex flex-col gap-3.5 border-t border-border-default p-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px]">
+                    <span>المدة بالدقائق</span>
+                    <HomeTextField inputMode="numeric" type="number" min={1} max={1440} step={1} value={draft.durationMinutes ?? ''} onChange={event => update('durationMinutes', event.target.value === '' ? null : Number(event.target.value))} placeholder="مثال: 30" />
+                  </label>
+                  <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px]">
+                    <span>عدد الأفراد</span>
+                    <HomeTextField inputMode="numeric" type="number" min={1} max={100} step={1} value={draft.servings ?? ''} onChange={event => update('servings', event.target.value === '' ? null : Number(event.target.value))} placeholder="مثال: 4" />
+                  </label>
                 </div>
-              )}
-            </div>
-            <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">
-              <span>رابط فيديو YouTube</span>
-              <HomeTextField
-                dir="ltr"
-                type="url"
-                inputMode="url"
-                maxLength={2048}
-                value={draft.videoUrl}
-                onChange={event => update('videoUrl', event.target.value)}
-                placeholder="https://youtu.be/…"
-              />
-            </label>
-          </HomeFieldGrid>
-          <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">ملاحظات<HomeTextArea rows={2} maxLength={8000} value={draft.notes} onChange={event => update('notes', event.target.value)} placeholder="بدائل، تجهيز من بليل، أو تعديل جربتوه…" /></label>
-          </div></details>
-          <div className="recipe-checks flex flex-wrap gap-4 text-[13px] font-semibold [&_label]:inline-flex [&_label]:items-center [&_label]:gap-1.5 [&_label]:cursor-pointer"><label><HomeCheckbox  checked={draft.isFavorite} onChange={event => update('isFavorite', event.target.checked)} /> إضافة إلى المفضلة</label><label><HomeCheckbox  checked={draft.isLight} onChange={event => update('isLight', event.target.checked)} /> وصفة خفيفة حسب اختيارك</label></div>
+                <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">
+                  <span>طريقة التحضير <small>كل خطوة في سطر منفصل</small></span>
+                  <HomeTextArea rows={4} maxLength={400000} value={stepsText} onChange={event => setStepsText(event.target.value)} placeholder={'نتبل الفراخ.\nنشوح الفلفل ونضيف الفراخ.\nنجهز السندوتشات.'} />
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">
+                    <span>رابط الصورة</span>
+                    <HomeTextField
+                      dir="ltr"
+                      type="url"
+                      inputMode="url"
+                      maxLength={2048}
+                      value={draft.imageUrl}
+                      onChange={event => update('imageUrl', event.target.value)}
+                      placeholder="https://…"
+                    />
+                    {draftImage && (
+                      <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <img
+                          src={draftImage}
+                          alt="معاينة"
+                          style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--home-border)' }}
+                          onError={e => { (e.target as HTMLElement).style.display = 'none'; }}
+                        />
+                        <small style={{ color: 'var(--home-green-text)', fontSize: 11 }}>معاينة الرابط ✓</small>
+                      </div>
+                    )}
+                  </div>
+                  <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">
+                    <span>رابط فيديو YouTube</span>
+                    <HomeTextField
+                      dir="ltr"
+                      type="url"
+                      inputMode="url"
+                      maxLength={2048}
+                      value={draft.videoUrl}
+                      onChange={event => update('videoUrl', event.target.value)}
+                      placeholder="https://youtu.be/…"
+                    />
+                  </label>
+                </div>
+                <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px]">
+                  <span>ملاحظات</span>
+                  <HomeTextArea rows={2} maxLength={8000} value={draft.notes} onChange={event => update('notes', event.target.value)} placeholder="بدائل، تجهيز من بليل، أو تعديل جربتوه…" />
+                </label>
+                <div className="recipe-checks flex flex-wrap gap-4 text-[13px] font-semibold [&_label]:inline-flex [&_label]:items-center [&_label]:gap-1.5 [&_label]:cursor-pointer">
+                  <label><HomeCheckbox checked={draft.isFavorite} onChange={event => update('isFavorite', event.target.checked)} /> إضافة إلى المفضلة</label>
+                  <label><HomeCheckbox checked={draft.isLight} onChange={event => update('isLight', event.target.checked)} /> وصفة خفيفة حسب اختيارك</label>
+                </div>
+              </div>
+            )}
+          </div>
         </form> : <div className="recipe-dialog-body min-h-0 overflow-y-auto overscroll-contain p-[18px_20px] flex flex-col gap-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]">
           {image && !failedImage && <img className="recipe-detail-image w-full h-50 object-cover rounded-home-panel" src={image} alt={recipe?.title} referrerPolicy="no-referrer" onError={() => setFailedImage(true)} />}
           <div className="recipe-chips flex items-center gap-[5px] flex-wrap mb-1.5">{MEAL_TYPES.filter(type => recipe?.mealTypes.includes(type.id)).map(type => <span className="recipe-tag text-[10.5px] font-bold p-[2px_7px] rounded-[6px] bg-home-green-bg text-home-green-text border border-solid border-home-green-border" key={type.id}>{type.icon} {type.label}</span>)}{recipe?.isLight && <span className="recipe-tag text-[10.5px] font-bold p-[2px_7px] rounded-[6px] bg-home-green-bg text-home-green-text border border-solid border-home-green-border">🌿 خفيفة</span>}</div>

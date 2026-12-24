@@ -3,7 +3,8 @@ import { HomeButton } from '../components/HomeButton';
 import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
 import { HomeWorkflowDialog } from '../HomeWorkflowDialog';
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, Clock, Sun, Moon } from 'lucide-react';
+import { X, Sparkles, Clock, Sun, Moon, ChevronDown } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { LifeTask } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
 
@@ -25,8 +26,10 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
   const [timeOfDay, setTimeOfDay] = useState<'morning' | 'evening' | 'any'>('morning');
   const [scheduledTime, setScheduledTime] = useState('');
   const [recurrenceRule, setRecurrenceRule] = useState<'daily' | 'weekdays' | 'weekly'>('daily');
+  const [showExtra, setShowExtra] = useState(false);
 
   useEffect(() => {
+    setShowExtra(false);
     if (initialRoutine) {
       setTitle(initialRoutine.title);
       setDescription(initialRoutine.description || '');
@@ -49,6 +52,8 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
   }, [initialRoutine, isOpen]);
 
   if (!isOpen) return null;
+
+  const optionalFilledCount = [description.trim(), scheduledTime].filter(Boolean).length;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,8 +103,10 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5">
-              عنوان الروتين المنزلي *
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5">
+              <span>عنوان الروتين المنزلي</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
             <HomeTextField
               type="text"
@@ -111,119 +118,139 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
             />
           </div>
 
-          {/* Description */}
+          {/* Compact Single-Row Segmented Period Selector */}
           <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5">
-              تفاصيل أو إرشادات (اختياري)
+            <label className="block text-xs font-bold text-text-primary mb-1.5">
+              فترة الروتين
             </label>
-            <HomeTextArea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="أي تفاصيل خاصة بتنفيذ هذا الروتين..."
-              rows={2}
-              className="w-full"
-            />
-          </div>
-
-          {/* Period selector */}
-          <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5">
-              فترة الروتين المفضلة
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              <HomeButton
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-border-default bg-bg-subtle p-1">
+              <button
                 type="button"
                 onClick={() => setTimeOfDay('morning')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap',
                   timeOfDay === 'morning'
-                    ? 'bg-amber-500/20 border-amber-500/40 text-home-accent'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
+                    ? 'bg-warning-soft border border-warning-border text-warning-text shadow-2xs'
+                    : 'text-text-muted hover:text-text-primary border border-transparent'
+                )}
               >
-                <Sun className="w-3.5 h-3.5 text-home-accent" />
+                <Sun className="w-3.5 h-3.5" />
                 <span>صباحي</span>
-              </HomeButton>
-              <HomeButton
+              </button>
+              <button
                 type="button"
                 onClick={() => setTimeOfDay('evening')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap',
                   timeOfDay === 'evening'
-                    ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
+                    ? 'bg-info-soft border border-info-border text-info-text shadow-2xs'
+                    : 'text-text-muted hover:text-text-primary border border-transparent'
+                )}
               >
-                <Moon className="w-3.5 h-3.5 text-indigo-400" />
+                <Moon className="w-3.5 h-3.5" />
                 <span>مسائي</span>
-              </HomeButton>
-              <HomeButton
+              </button>
+              <button
                 type="button"
                 onClick={() => setTimeOfDay('any')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap',
                   timeOfDay === 'any'
-                    ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
+                    ? 'bg-success-soft border border-success-border text-success-text shadow-2xs'
+                    : 'text-text-muted hover:text-text-primary border border-transparent'
+                )}
               >
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <Sparkles className="w-3.5 h-3.5" />
                 <span>مرن</span>
-              </HomeButton>
+              </button>
             </div>
           </div>
 
-          {/* Recurrence Rule */}
+          {/* Compact Single-Row Segmented Recurrence Rule */}
           <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5">
+            <label className="block text-xs font-bold text-text-primary mb-1.5">
               تكرار الروتين
             </label>
-            <div className="grid grid-cols-3 gap-2">
-              <HomeButton
-                type="button"
-                onClick={() => setRecurrenceRule('daily')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                  recurrenceRule === 'daily'
-                    ? 'bg-amber-500/20 border-amber-500/40 text-home-accent'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
-              >
-                يومياً
-              </HomeButton>
-              <HomeButton
-                type="button"
-                onClick={() => setRecurrenceRule('weekdays')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                  recurrenceRule === 'weekdays'
-                    ? 'bg-amber-500/20 border-amber-500/40 text-home-accent'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
-              >
-                أيام العمل
-              </HomeButton>
-              <HomeButton
-                type="button"
-                onClick={() => setRecurrenceRule('weekly')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                  recurrenceRule === 'weekly'
-                    ? 'bg-amber-500/20 border-amber-500/40 text-home-accent'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
-              >
-                أسبوعياً
-              </HomeButton>
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-border-default bg-bg-subtle p-1">
+              {(
+                [
+                  { id: 'daily', label: 'يومياً' },
+                  { id: 'weekdays', label: 'أيام العمل' },
+                  { id: 'weekly', label: 'أسبوعياً' },
+                ] as const
+              ).map(rule => (
+                <button
+                  key={rule.id}
+                  type="button"
+                  onClick={() => setRecurrenceRule(rule.id)}
+                  className={cn(
+                    'min-h-[40px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
+                    recurrenceRule === rule.id
+                      ? 'bg-space-soft border border-space-border text-space-text shadow-2xs'
+                      : 'text-text-muted hover:text-text-primary border border-transparent'
+                  )}
+                >
+                  {rule.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Time input */}
-          <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5 flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-home-accent" />
-              <span>وقت التذكير المفضل (اختياري)</span>
-            </label>
-            <HomeTextField
-              type="time"
-              value={scheduledTime}
-              onChange={(e) => setScheduledTime(e.target.value)}
-              className="w-full"
-            />
+          {/* Collapsible Optional Details */}
+          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
+            <button
+              type="button"
+              onClick={() => setShowExtra(v => !v)}
+              aria-expanded={showExtra}
+              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span>تفاصيل إضافية (اختياري)</span>
+                {optionalFilledCount > 0 && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {optionalFilledCount}
+                  </span>
+                )}
+              </span>
+              <ChevronDown
+                className={cn(
+                  'size-4 text-text-muted transition-transform duration-200',
+                  showExtra && 'rotate-180'
+                )}
+              />
+            </button>
+
+            {showExtra && (
+              <div className="space-y-3.5 border-t border-border-default p-4">
+                {/* Time input */}
+                <div>
+                  <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5">
+                    <Clock className="w-3.5 h-3.5 text-space-text" />
+                    <span>وقت التذكير</span>
+                  </label>
+                  <HomeTextField
+                    type="time"
+                    value={scheduledTime}
+                    onChange={(e) => setScheduledTime(e.target.value)}
+                    className="w-full"
+                  />
+                </div>
+
+                {/* Description */}
+                <div>
+                  <label className="block text-xs font-bold text-text-primary mb-1.5">
+                    تفاصيل أو إرشادات
+                  </label>
+                  <HomeTextArea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="أي تفاصيل خاصة بتنفيذ هذا الروتين..."
+                    rows={2}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Action Buttons */}

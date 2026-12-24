@@ -1,10 +1,11 @@
-import { HomePanel, HomeFieldGrid } from '../components/HomeLayouts';
+import { HomePanel } from '../components/HomeLayouts';
 import { HomeButton } from '../components/HomeButton';
 import { Checkbox as HomeCheckbox } from 'antd';
 import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
 import { HomeSelect } from '../HomeSelect';
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, Sparkles, Folder, ShoppingCart, Bookmark } from 'lucide-react';
+import { Calendar, ChevronDown, Clock, Sparkles, Folder, ShoppingCart, Bookmark } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { LifeTask, TaskPriority, HomeProject } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
 import { parseShoppingTitle } from './HomeTasksView';
@@ -43,9 +44,11 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
   const [taskCategory, setTaskCategory] = useState<'general' | 'maintenance'>('general');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [showExtra, setShowExtra] = useState(false);
 
   useEffect(() => {
     setError('');
+    setShowExtra(false);
     if (initialTask) {
       if (initialTask.title.startsWith('🛒') || (initialTask.description || '').includes('مشتريات') || defaultCategory === 'shopping') {
         const parsed = parseShoppingTitle(initialTask.title);
@@ -126,6 +129,15 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
     finally { setSaving(false); }
   };
 
+  const optionalFilledCount = [
+    description.trim(),
+    projectId,
+    reviewDate,
+    isSomeday ? '1' : '',
+    isRecurring ? '1' : '',
+    !isShopping && taskCategory === 'maintenance' ? '1' : '',
+  ].filter(Boolean).length;
+
   const modalTitle = (
     <div className="flex items-center gap-2">
       <span className="text-xl">🏠</span>
@@ -144,156 +156,107 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
         </header>
         {error && <p className="home-error p-[12px_16px] border border-solid border-home-border rounded-home-control bg-home-error-bg text-home-error-text text-[14px]" role="alert">{error}</p>}
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Title */}
-          <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5 font-home">
-              {isShopping ? 'اسم الصنف أو الغرض المطلوب *' : 'عنوان المهمة / الغرض *'}
-            </label>
-            <HomeTextField
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={isShopping ? 'مثال: حليب، بيض، أرز، مسحوق غسيل...' : 'مثال: كي القميص، تنظيف فلاتر التكييف...'}
-              required
-              className="w-full"
-            />
-          </div>
-
-          {isShopping && (
+          {/* Essential Top: Title (+ Qty when shopping) */}
+          {isShopping ? (
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5 font-home">
+                  <span>اسم الصنف</span>
+                  <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+                  <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
+                </label>
+                <HomeTextField
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="حليب، بيض، أرز…"
+                  required
+                  className="w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-text-primary mb-1.5 font-home">
+                  الكمية
+                </label>
+                <HomeTextField
+                  type="text"
+                  value={shoppingQty}
+                  onChange={(e) => setShoppingQty(e.target.value)}
+                  placeholder="٢ كيلو"
+                  className="w-full"
+                />
+              </div>
+            </div>
+          ) : (
             <div>
-              <label className="block text-xs font-bold text-home-text mb-1.5 font-home">
-                الكمية أو العدد المطلوب (اختياري)
+              <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5 font-home">
+                <span>عنوان المهمة</span>
+                <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+                <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
               </label>
               <HomeTextField
                 type="text"
-                value={shoppingQty}
-                onChange={(e) => setShoppingQty(e.target.value)}
-                placeholder="مثال: ٢ كيلو، ٣ لتر، كرتونة، ٤ علب..."
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="مثال: كي القميص، تنظيف فلاتر التكييف..."
+                required
                 className="w-full"
               />
             </div>
           )}
 
-          {/* Description */}
+          {/* Compact Single-Row Segmented Priority Selection */}
           <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5 font-home">
-              ملاحظات أو تفاصيل إضافية (اختياري)
-            </label>
-            <HomeTextArea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="أضف تفاصيل الماركة، الحجم، أو خطوات إضافية..."
-              rows={2}
-              className="w-full"
-            />
-          </div>
-
-          {/* Quick Tag: Shopping */}
-          <div className="flex items-center justify-between p-3 rounded-2xl bg-home-raised border border-home-border">
-            <div className="flex items-center gap-2 text-xs text-home-text font-bold">
-              <ShoppingCart className="w-4 h-4 text-home-accent" />
-              <span>تصنيف كمشتريات / مقاضي منزلية</span>
-            </div>
-            <HomeCheckbox
-              aria-label="تصنيف كمشتريات"
-              checked={isShopping}
-              onChange={(e) => setIsShopping(e.target.checked)}
-            />
-          </div>
-
-          {!isShopping && (
-            <div className="p-3.5 rounded-2xl bg-home-raised border border-home-border space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs text-home-text font-bold">
-                  <Bookmark className="w-4 h-4 text-home-accent" />
-                  <span>فكرة مؤجلة / لاحقًا (لا تدخل أجندة اليوم تلقائيًا)</span>
-                </div>
-                <HomeCheckbox
-                  aria-label="فكرة مؤجلة / لاحقًا"
-                  checked={isSomeday}
-                  onChange={(e) => setIsSomeday(e.target.checked)}
-                />
-              </div>
-
-              <HomeFieldGrid>
-                <div>
-                  <label className="block text-xs font-bold text-home-text mb-1.5 font-home">
-                    تصنيف المهمة
-                  </label>
-                  <HomeSelect
-                    value={taskCategory}
-                    onChange={(e) => setTaskCategory(e.target.value as 'general' | 'maintenance')}
-                    className="w-full"
-                  >
-                    <option value="general">مهمة منزلية عامة</option>
-                    <option value="maintenance">صيانة وفحص منزلي</option>
-                  </HomeSelect>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-home-text mb-1.5 font-home">
-                    تاريخ المراجعة (اختياري)
-                  </label>
-                  <HomeTextField
-                    type="date"
-                    value={reviewDate}
-                    onChange={(e) => setReviewDate(e.target.value)}
-                    className="w-full"
-                  />
-                </div>
-              </HomeFieldGrid>
-            </div>
-          )}
-
-          {/* Priority Selection */}
-          <div>
-            <label className="block text-xs font-bold text-home-text mb-1.5 font-home">
+            <label className="block text-xs font-bold text-text-primary mb-1.5 font-home">
               درجة الأهمية
             </label>
-            <div className="grid grid-cols-3 gap-2">
-              <HomeButton
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-border-default bg-bg-subtle p-1">
+              <button
                 type="button"
                 onClick={() => setPriority('high')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
                   priority === 'high'
-                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
+                    ? 'bg-danger-soft text-danger-text border border-danger-border shadow-2xs'
+                    : 'text-text-muted hover:text-text-primary border border-transparent'
+                )}
               >
-                🔴 عاجلة / أساسية
-              </HomeButton>
-              <HomeButton
+                🔴 عاجلة
+              </button>
+              <button
                 type="button"
                 onClick={() => setPriority('medium')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
                   priority === 'medium'
-                    ? 'bg-amber-500/20 border-amber-500/50 text-home-accent'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
+                    ? 'bg-warning-soft text-warning-text border border-warning-border shadow-2xs'
+                    : 'text-text-muted hover:text-text-primary border border-transparent'
+                )}
               >
                 🟡 متوسطة
-              </HomeButton>
-              <HomeButton
+              </button>
+              <button
                 type="button"
                 onClick={() => setPriority('low')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
                   priority === 'low'
-                    ? 'bg-bg-subtle border-border-strong text-text-primary'
-                    : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
-                }`}
+                    ? 'bg-space-soft text-space-text border border-space-border shadow-2xs'
+                    : 'text-text-muted hover:text-text-primary border border-transparent'
+                )}
               >
-                🟢 مرنة / مؤجلة
-              </HomeButton>
+                🟢 مرنة
+              </button>
             </div>
           </div>
 
-          {/* Due Date, Time & Duration */}
+          {/* Compact 2-Column Due Date & Duration */}
           {!isSomeday && (
-            <HomeFieldGrid>
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-home-text mb-1.5 font-home flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-home-accent" />
-                  <span>تاريخ مخطط (اختياري)</span>
+                <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5 font-home">
+                  <Calendar className="w-3.5 h-3.5 text-space-text" />
+                  <span>تاريخ التنفيذ</span>
                 </label>
                 <HomeTextField
                   type="date"
@@ -304,9 +267,9 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-home-text mb-1.5 font-home flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-home-accent" />
-                  <span>المدة المقدرة (بالدقائق)</span>
+                <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5 font-home">
+                  <Clock className="w-3.5 h-3.5 text-space-text" />
+                  <span>المدة (د)</span>
                 </label>
                 <HomeTextField
                   type="number"
@@ -318,85 +281,173 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
                   className="w-full"
                 />
               </div>
-            </HomeFieldGrid>
-          )}
-
-          {/* Project Association */}
-          {homeProjects.length > 0 && !isShopping && (
-            <div>
-              <label className="block text-xs font-bold text-home-text mb-1.5 font-home flex items-center gap-1">
-                <Folder className="w-3.5 h-3.5 text-home-accent" />
-                <span>ربط بمشروع منزلي (اختياري)</span>
-              </label>
-              <HomeSelect
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="w-full"
-              >
-                <option value="">-- بدون مشروع مستقل --</option>
-                {homeProjects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </HomeSelect>
             </div>
           )}
 
-          {/* Recurring Routine Toggle */}
-          {!isShopping && !isSomeday && (
-            <div className="p-3.5 rounded-2xl bg-home-raised border border-home-border space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-home-text flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-home-accent" />
-                  <span>روتين منزلي متكرر؟</span>
-                </span>
-                <HomeCheckbox
-                  aria-label="روتين منزلي متكرر"
-                  checked={isRecurring}
-                  onChange={(e) => setIsRecurring(e.target.checked)}
-                />
-              </div>
+          {/* Collapsible Optional Details */}
+          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
+            <button
+              type="button"
+              onClick={() => setShowExtra(v => !v)}
+              aria-expanded={showExtra}
+              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span>تفاصيل إضافية (اختياري)</span>
+                {optionalFilledCount > 0 && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {optionalFilledCount}
+                  </span>
+                )}
+              </span>
+              <ChevronDown
+                className={cn(
+                  'size-4 text-text-muted transition-transform duration-200',
+                  showExtra && 'rotate-180'
+                )}
+              />
+            </button>
 
-              {isRecurring && (
-                <div className="flex gap-2 pt-1">
-                  <HomeButton
-                    type="button"
-                    onClick={() => setRecurrenceRule('daily')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      recurrenceRule === 'daily'
-                        ? 'bg-amber-500/30 text-amber-200 border border-amber-500/40'
-                        : 'bg-home-raised text-home-muted border border-home-border'
-                    }`}
-                  >
-                    يومياً
-                  </HomeButton>
-                  <HomeButton
-                    type="button"
-                    onClick={() => setRecurrenceRule('weekdays')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      recurrenceRule === 'weekdays'
-                        ? 'bg-amber-500/30 text-amber-200 border border-amber-500/40'
-                        : 'bg-home-raised text-home-muted border border-home-border'
-                    }`}
-                  >
-                    أيام العمل
-                  </HomeButton>
-                  <HomeButton
-                    type="button"
-                    onClick={() => setRecurrenceRule('weekly')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      recurrenceRule === 'weekly'
-                        ? 'bg-amber-500/30 text-amber-200 border border-amber-500/40'
-                        : 'bg-home-raised text-home-muted border border-home-border'
-                    }`}
-                  >
-                    أسبوعياً
-                  </HomeButton>
+            {showExtra && (
+              <div className="space-y-3.5 border-t border-border-default p-4">
+                {/* Description */}
+                <div>
+                  <label className="block text-xs font-bold text-text-primary mb-1.5 font-home">
+                    ملاحظات
+                  </label>
+                  <HomeTextArea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="أضف تفاصيل الماركة، الحجم، أو خطوات إضافية..."
+                    rows={2}
+                    className="w-full"
+                  />
                 </div>
-              )}
-            </div>
-          )}
+
+                {/* Quick Tag: Shopping */}
+                <div className="flex items-center justify-between p-3 rounded-xl bg-bg-surface border border-border-default">
+                  <div className="flex items-center gap-2 text-xs text-text-primary font-bold">
+                    <ShoppingCart className="w-4 h-4 text-space-text" />
+                    <span>تصنيف كمشتريات / مقاضي منزلية</span>
+                  </div>
+                  <HomeCheckbox
+                    aria-label="تصنيف كمشتريات"
+                    checked={isShopping}
+                    onChange={(e) => setIsShopping(e.target.checked)}
+                  />
+                </div>
+
+                {!isShopping && (
+                  <div className="p-3.5 rounded-xl bg-bg-surface border border-border-default space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs text-text-primary font-bold">
+                        <Bookmark className="w-4 h-4 text-space-text" />
+                        <span>فكرة مؤجلة / لاحقًا</span>
+                      </div>
+                      <HomeCheckbox
+                        aria-label="فكرة مؤجلة / لاحقًا"
+                        checked={isSomeday}
+                        onChange={(e) => setIsSomeday(e.target.checked)}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-text-primary mb-1.5 font-home">
+                          تصنيف المهمة
+                        </label>
+                        <HomeSelect
+                          value={taskCategory}
+                          onChange={(e) => setTaskCategory(e.target.value as 'general' | 'maintenance')}
+                          className="w-full"
+                        >
+                          <option value="general">مهمة عامة</option>
+                          <option value="maintenance">صيانة وفحص</option>
+                        </HomeSelect>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-text-primary mb-1.5 font-home">
+                          تاريخ المراجعة
+                        </label>
+                        <HomeTextField
+                          type="date"
+                          value={reviewDate}
+                          onChange={(e) => setReviewDate(e.target.value)}
+                          className="w-full"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Project Association */}
+                {homeProjects.length > 0 && !isShopping && (
+                  <div>
+                    <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5 font-home">
+                      <Folder className="w-3.5 h-3.5 text-space-text" />
+                      <span>ربط بمشروع منزلي</span>
+                    </label>
+                    <HomeSelect
+                      value={projectId}
+                      onChange={(e) => setProjectId(e.target.value)}
+                      className="w-full"
+                    >
+                      <option value="">-- بدون مشروع مستقل --</option>
+                      {homeProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title}
+                        </option>
+                      ))}
+                    </HomeSelect>
+                  </div>
+                )}
+
+                {/* Recurring Routine Toggle */}
+                {!isShopping && !isSomeday && (
+                  <div className="p-3.5 rounded-xl bg-bg-surface border border-border-default space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 text-space-text" />
+                        <span>روتين منزلي متكرر؟</span>
+                      </span>
+                      <HomeCheckbox
+                        aria-label="روتين منزلي متكرر"
+                        checked={isRecurring}
+                        onChange={(e) => setIsRecurring(e.target.checked)}
+                      />
+                    </div>
+
+                    {isRecurring && (
+                      <div className="grid grid-cols-3 gap-1 rounded-xl border border-border-default bg-bg-subtle p-1">
+                        {(
+                          [
+                            { id: 'daily', label: 'يومياً' },
+                            { id: 'weekdays', label: 'أيام العمل' },
+                            { id: 'weekly', label: 'أسبوعياً' },
+                          ] as const
+                        ).map(rule => (
+                          <button
+                            key={rule.id}
+                            type="button"
+                            onClick={() => setRecurrenceRule(rule.id)}
+                            className={cn(
+                              'min-h-[36px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
+                              recurrenceRule === rule.id
+                                ? 'bg-space-soft text-space-text border border-space-border shadow-2xs'
+                                : 'text-text-muted hover:text-text-primary border border-transparent'
+                            )}
+                          >
+                            {rule.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">

@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
   Check,
+  ChevronDown,
   Layers,
   PackageCheck,
 } from 'lucide-react';
@@ -79,8 +80,20 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
     !linkedBatch || linkedBatch.quantity === null
   );
   const [note, setNote] = useState('');
+  const [showExtra, setShowExtra] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setShowExtra(false);
+  }, [item.id]);
+
+  const optionalFilledCount = [
+    expiresOn,
+    brand.trim(),
+    totalCostInput.trim(),
+    note.trim(),
+  ].filter(Boolean).length;
 
   const locationChoices = useMemo(
     () => [...new Set([...INVENTORY_LOCATIONS, location].filter(Boolean))],
@@ -368,53 +381,60 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
           </div>
         )}
 
-        {/* Quantity & Unit */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-            <span>الكمية المشتراة للمخزون *</span>
-            <Input
-              inputMode="decimal"
-              value={quantityInput}
-              onChange={e => setQuantityInput(e.target.value)}
-              placeholder="مثال: 2"
-              required
-            />
-          </label>
-          <div className="flex flex-col gap-1.5">
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-              <span>الوحدة *</span>
+        {/* Compact 2-Column Quantity & Unit (even on mobile) */}
+        <div className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+              <span className="inline-flex items-center gap-1">
+                <span>الكمية</span>
+                <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+                <span className="rounded-full bg-danger-soft px-1.5 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
+              </span>
+              <Input
+                inputMode="decimal"
+                value={quantityInput}
+                onChange={e => setQuantityInput(e.target.value)}
+                placeholder="مثال: 2"
+                required
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+              <span className="inline-flex items-center gap-1">
+                <span>الوحدة</span>
+                <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+              </span>
               <Input
                 value={unit}
                 onChange={e => setUnit(e.target.value)}
                 placeholder="كيلو / لتر / علبة"
               />
             </label>
-            <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
-              {COMMON_UNITS.map(u => {
-                const active = unit.trim() === u;
-                return (
-                  <button
-                    key={u}
-                    type="button"
-                    onClick={() => setUnit(u)}
-                    className={cn(
-                      'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
-                      active
-                        ? 'border-primary/40 bg-primary/12 text-primary'
-                        : 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {u}
-                  </button>
-                );
-              })}
-            </div>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
+            {COMMON_UNITS.map(u => {
+              const active = unit.trim() === u;
+              return (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={() => setUnit(u)}
+                  className={cn(
+                    'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                    active
+                      ? 'border-space-border bg-space-soft text-space-text'
+                      : 'border-border-default bg-bg-subtle text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  {u}
+                </button>
+              );
+            })}
           </div>
         </div>
 
         {/* Storage Location Chips */}
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-bold text-foreground">مكان التخزين</span>
+          <span className="text-xs font-bold text-text-primary">مكان التخزين</span>
           <div className="flex items-center gap-2 overflow-x-auto snap-x no-scrollbar pb-0.5">
             {locationChoices.map(loc => {
               const active = location === loc;
@@ -426,8 +446,8 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
                   className={cn(
                     'snap-start min-h-10 shrink-0 rounded-full border px-3.5 text-xs font-bold transition-all active:scale-[0.97] cursor-pointer',
                     active
-                      ? 'border-primary bg-primary/12 text-primary shadow-2xs'
-                      : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+                      ? 'border-space-border bg-space-soft text-space-text shadow-2xs'
+                      : 'border-border-default bg-bg-subtle text-text-muted hover:text-text-primary'
                   )}
                 >
                   {loc}
@@ -437,70 +457,99 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
           </div>
         </div>
 
-        {/* Expiry Arabic DatePicker */}
-        <div className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <Calendar className="size-3.5 text-muted-foreground" />
-            تاريخ الصلاحية (اختياري)
-          </span>
-          <DatePicker
-            ariaLabel="تاريخ الصلاحية"
-            value={expiresOn}
-            onChange={setExpiresOn}
-            placeholder="اختر تاريخ الصلاحية…"
-          />
-        </div>
-
-        {/* Brand & Cost */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-            <span>الماركة (اختياري)</span>
-            <Input
-              value={brand}
-              onChange={e => setBrand(e.target.value)}
-              placeholder="مثال: جهينة، المراعي…"
-              maxLength={120}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-            <span>التكلفة الإجمالية (ج.م — اختياري)</span>
-            <Input
-              inputMode="decimal"
-              value={totalCostInput}
-              onChange={e => setTotalCostInput(e.target.value)}
-              placeholder="مثال: 85"
-            />
-          </label>
-        </div>
-
-        {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
+        {/* Collapsible Optional Details */}
+        <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
           <button
             type="button"
-            onClick={() => setCreateNewBatch(v => !v)}
-            className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-muted/30 px-3.5 py-2.5 text-start text-xs font-semibold text-foreground transition-colors hover:border-primary/35 cursor-pointer"
+            onClick={() => setShowExtra(v => !v)}
+            aria-expanded={showExtra}
+            className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
           >
-            <span
-              className={cn(
-                'grid size-6 shrink-0 place-items-center rounded-lg border transition-colors',
-                createNewBatch
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border bg-card text-transparent'
+            <span className="inline-flex items-center gap-2">
+              <span>تفاصيل إضافية (اختياري)</span>
+              {optionalFilledCount > 0 && (
+                <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                  {optionalFilledCount}
+                </span>
               )}
-            >
-              <Check className="size-3.5" />
             </span>
-            <span>إنشاء دفعة منفصلة في الخزين بدلاً من الإضافة للدفعة الحالية</span>
+            <ChevronDown
+              className={cn(
+                'size-4 text-text-muted transition-transform duration-200',
+                showExtra && 'rotate-180'
+              )}
+            />
           </button>
-        )}
 
-        <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-          <span>ملاحظة الجرد (اختياري)</span>
-          <Input
-            value={note}
-            onChange={e => setNote(e.target.value)}
-            placeholder="مثال: عبوة عرض العيلة"
-          />
-        </label>
+          {showExtra && (
+            <div className="flex flex-col gap-3.5 border-t border-border-default p-4">
+              {/* Expiry Arabic DatePicker */}
+              <div className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar className="size-3.5 text-text-muted" />
+                  تاريخ الصلاحية
+                </span>
+                <DatePicker
+                  ariaLabel="تاريخ الصلاحية"
+                  value={expiresOn}
+                  onChange={setExpiresOn}
+                  placeholder="اختر تاريخ الصلاحية…"
+                />
+              </div>
+
+              {/* Brand & Cost */}
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                  <span>الماركة</span>
+                  <Input
+                    value={brand}
+                    onChange={e => setBrand(e.target.value)}
+                    placeholder="جهينة، المراعي…"
+                    maxLength={120}
+                  />
+                </label>
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                  <span>التكلفة الإجمالية (ج.م)</span>
+                  <Input
+                    inputMode="decimal"
+                    value={totalCostInput}
+                    onChange={e => setTotalCostInput(e.target.value)}
+                    placeholder="مثال: 85"
+                  />
+                </label>
+              </div>
+
+              {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
+                <button
+                  type="button"
+                  onClick={() => setCreateNewBatch(v => !v)}
+                  className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border-default bg-bg-surface px-3.5 py-2.5 text-start text-xs font-semibold text-text-primary transition-colors hover:border-space-border cursor-pointer"
+                >
+                  <span
+                    className={cn(
+                      'grid size-6 shrink-0 place-items-center rounded-lg border transition-colors',
+                      createNewBatch
+                        ? 'border-space-primary bg-space-primary text-space-primary-fg'
+                        : 'border-border-default bg-bg-surface text-transparent'
+                    )}
+                  >
+                    <Check className="size-3.5" />
+                  </span>
+                  <span>إنشاء دفعة منفصلة في الخزين بدلاً من الإضافة للدفعة الحالية</span>
+                </button>
+              )}
+
+              <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                <span>ملاحظة الجرد</span>
+                <Input
+                  value={note}
+                  onChange={e => setNote(e.target.value)}
+                  placeholder="مثال: عبوة عرض العيلة"
+                />
+              </label>
+            </div>
+          )}
+        </div>
       </form>
     </ResponsiveOverlay>
   );

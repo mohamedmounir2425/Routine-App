@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, Sparkles, Folder } from 'lucide-react';
+import { Calendar, ChevronDown, Clock, Sparkles, Folder } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { LifeTask, TaskPriority, HomeProject } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
 import { Modal } from '../../../components/common/Modal';
@@ -28,8 +29,10 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
   const [projectId, setProjectId] = useState<string>('');
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceRule, setRecurrenceRule] = useState<'daily' | 'weekdays' | 'weekly'>('daily');
+  const [showExtra, setShowExtra] = useState(false);
 
   useEffect(() => {
+    setShowExtra(false);
     if (initialTask) {
       setTitle(initialTask.title);
       setDescription(initialTask.description || '');
@@ -81,6 +84,13 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
     onClose();
   };
 
+  const optionalFilledCount = [
+    description.trim(),
+    scheduledTime,
+    projectId,
+    isRecurring ? '1' : '',
+  ].filter(Boolean).length;
+
   const modalTitle = (
     <div className="flex items-center gap-2">
       <span className="text-xl">💼</span>
@@ -96,8 +106,10 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
       <form onSubmit={handleSubmit} className="space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
-              عنوان المهمة <span className="text-danger-text">*</span>
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+              <span>عنوان المهمة</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
             <input
               type="text"
@@ -109,87 +121,53 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
             />
           </div>
 
-          {/* Description */}
+          {/* Compact Single-Row Segmented Priority */}
           <div>
             <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
-              تفاصيل أو ملاحظات إضافية (اختياري)
+              الأولوية
             </label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="نقاط إضافية للمهمة..."
-              className="w-full px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary resize-none"
-            />
-          </div>
-
-          {/* Priority & Project Link */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Priority */}
-            <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
-                الأولوية
-              </label>
-              <div className="flex rounded-xl overflow-hidden border border-border-default p-1 bg-bg-subtle text-xs font-bold gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPriority('high')}
-                  className={`flex-1 min-h-11 py-1.5 rounded-lg transition-all cursor-pointer border ${
-                    priority === 'high'
-                      ? 'bg-danger-soft text-danger-text border-danger-border'
-                      : 'border-transparent text-text-muted hover:text-text-primary'
-                  }`}
-                >
-                  عالية 🔴
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPriority('medium')}
-                  className={`flex-1 min-h-11 py-1.5 rounded-lg transition-all cursor-pointer border ${
-                    priority === 'medium'
-                      ? 'bg-warning-soft text-warning-text border-warning-border'
-                      : 'border-transparent text-text-muted hover:text-text-primary'
-                  }`}
-                >
-                  متوسطة 🟡
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPriority('low')}
-                  className={`flex-1 min-h-11 py-1.5 rounded-lg transition-all cursor-pointer border ${
-                    priority === 'low'
-                      ? 'bg-bg-surface text-text-primary border-border-strong'
-                      : 'border-transparent text-text-muted hover:text-text-primary'
-                  }`}
-                >
-                  منخفضة ⚪
-                </button>
-              </div>
-            </div>
-
-            {/* Project Link */}
-            <div>
-              <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1.5">
-                <Folder className="w-3.5 h-3.5 text-space-text" />
-                <span>ربط بمشروع عمل</span>
-              </label>
-              <select
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-border-default p-1 bg-bg-subtle text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setPriority('high')}
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 transition-all cursor-pointer border whitespace-nowrap',
+                  priority === 'high'
+                    ? 'bg-danger-soft text-danger-text border-danger-border shadow-2xs'
+                    : 'border-transparent text-text-muted hover:text-text-primary'
+                )}
               >
-                <option value="">(بدون مشروع - مهمة مستقلة)</option>
-                {workProjects.map((proj) => (
-                  <option key={proj.id} value={proj.id}>
-                    {proj.title}
-                  </option>
-                ))}
-              </select>
+                عالية 🔴
+              </button>
+              <button
+                type="button"
+                onClick={() => setPriority('medium')}
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 transition-all cursor-pointer border whitespace-nowrap',
+                  priority === 'medium'
+                    ? 'bg-warning-soft text-warning-text border-warning-border shadow-2xs'
+                    : 'border-transparent text-text-muted hover:text-text-primary'
+                )}
+              >
+                متوسطة 🟡
+              </button>
+              <button
+                type="button"
+                onClick={() => setPriority('low')}
+                className={cn(
+                  'min-h-[40px] rounded-lg px-2 transition-all cursor-pointer border whitespace-nowrap',
+                  priority === 'low'
+                    ? 'bg-bg-surface text-text-primary border-border-strong shadow-2xs'
+                    : 'border-transparent text-text-muted hover:text-text-primary'
+                )}
+              >
+                منخفضة ⚪
+              </button>
             </div>
           </div>
 
-          {/* Due Date & Scheduled Time */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Compact 2-Column Due Date & Duration */}
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-space-text" />
@@ -204,22 +182,8 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-space-text" />
-                <span>وقت التنفيذ المحدد</span>
-              </label>
-              <input
-                type="time"
-                value={scheduledTime}
-                onChange={(e) => setScheduledTime(e.target.value)}
-                placeholder="10:00"
-                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
-              />
-            </div>
-
-            <div>
               <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
-                المدة التقديرية (د)
+                المدة (د)
               </label>
               <input
                 type="number"
@@ -227,38 +191,118 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
                 step="5"
                 value={estimatedMinutes}
                 onChange={(e) => setEstimatedMinutes(Number(e.target.value) || '')}
+                placeholder="25"
                 className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
               />
             </div>
           </div>
 
-          {/* Recurring Option */}
-          <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-text-primary font-['Tajawal'] flex items-center gap-1.5 cursor-pointer">
-                <Sparkles className="w-3.5 h-3.5 text-warning-text" />
-                <span>مهمة عمل متكررة دورياً</span>
-              </label>
-              <input
-                type="checkbox"
-                checked={isRecurring}
-                onChange={(e) => setIsRecurring(e.target.checked)}
-                className="w-5 h-5 rounded accent-space-primary cursor-pointer"
+          {/* Collapsible Optional Details */}
+          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
+            <button
+              type="button"
+              onClick={() => setShowExtra(v => !v)}
+              aria-expanded={showExtra}
+              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span>تفاصيل إضافية (اختياري)</span>
+                {optionalFilledCount > 0 && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {optionalFilledCount}
+                  </span>
+                )}
+              </span>
+              <ChevronDown
+                className={cn(
+                  'size-4 text-text-muted transition-transform duration-200',
+                  showExtra && 'rotate-180'
+                )}
               />
-            </div>
+            </button>
 
-            {isRecurring && (
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border-subtle text-xs">
-                <span className="text-text-muted font-medium">نمط التكرار:</span>
-                <select
-                  value={recurrenceRule}
-                  onChange={(e) => setRecurrenceRule(e.target.value as any)}
-                  className="min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-space-text focus:outline-none focus:border-space-primary"
-                >
-                  <option value="daily">يومياً</option>
-                  <option value="weekdays">أيام العمل (الأحد - الخميس)</option>
-                  <option value="weekly">أسبوعياً</option>
-                </select>
+            {showExtra && (
+              <div className="space-y-3.5 border-t border-border-default p-4">
+                {/* Description */}
+                <div>
+                  <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                    تفاصيل أو ملاحظات
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="نقاط إضافية للمهمة..."
+                    className="w-full px-4 py-2.5 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary resize-none"
+                  />
+                </div>
+
+                {/* Scheduled Time & Project Link */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-space-text" />
+                      <span>وقت التنفيذ</span>
+                    </label>
+                    <input
+                      type="time"
+                      value={scheduledTime}
+                      onChange={(e) => setScheduledTime(e.target.value)}
+                      placeholder="10:00"
+                      className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1.5">
+                      <Folder className="w-3.5 h-3.5 text-space-text" />
+                      <span>ربط بمشروع</span>
+                    </label>
+                    <select
+                      value={projectId}
+                      onChange={(e) => setProjectId(e.target.value)}
+                      className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
+                    >
+                      <option value="">بدون مشروع</option>
+                      {workProjects.map((proj) => (
+                        <option key={proj.id} value={proj.id}>
+                          {proj.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Recurring Option */}
+                <div className="p-3.5 rounded-xl bg-bg-surface border border-border-default space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-text-primary font-['Tajawal'] flex items-center gap-1.5 cursor-pointer">
+                      <Sparkles className="w-3.5 h-3.5 text-warning-text" />
+                      <span>مهمة عمل متكررة دورياً</span>
+                    </label>
+                    <input
+                      type="checkbox"
+                      checked={isRecurring}
+                      onChange={(e) => setIsRecurring(e.target.checked)}
+                      className="w-5 h-5 rounded accent-space-primary cursor-pointer"
+                    />
+                  </div>
+
+                  {isRecurring && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border-subtle text-xs">
+                      <span className="text-text-muted font-medium">نمط التكرار:</span>
+                      <select
+                        value={recurrenceRule}
+                        onChange={(e) => setRecurrenceRule(e.target.value as any)}
+                        className="min-h-11 px-3 py-1.5 rounded-lg bg-bg-subtle border border-border-default text-xs text-space-text focus:outline-none focus:border-space-primary"
+                      >
+                        <option value="daily">يومياً</option>
+                        <option value="weekdays">أيام العمل (الأحد - الخميس)</option>
+                        <option value="weekly">أسبوعياً</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
