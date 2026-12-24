@@ -36,14 +36,80 @@ export const emptyRecipe = (): RecipeDraft => ({ title: '', mealTypes: [], ingre
 export function normalizeFoodText(value: string) {
   return value.normalize('NFKC').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
 }
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
+const FACEBOOK_HOSTS = new Set(['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'fb.watch', 'www.fb.watch']);
+const INSTAGRAM_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'm.instagram.com']);
+const TIKTOK_HOSTS = new Set(['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com']);
+const ALLOWED_VIDEO_HOSTS = new Set([
+  ...YOUTUBE_HOSTS,
+  ...FACEBOOK_HOSTS,
+  ...INSTAGRAM_HOSTS,
+  ...TIKTOK_HOSTS,
+]);
+
 export function safeMediaUrl(value: string, video = false): string {
   if (!value.trim()) return '';
   try {
     const url = new URL(value.trim());
     if (value.trim().length > 2048 || url.protocol !== 'https:' || url.username || url.password) throw new Error();
-    if (video && !['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'].includes(url.hostname.toLowerCase())) throw new Error();
+    if (video && !ALLOWED_VIDEO_HOSTS.has(url.hostname.toLowerCase())) throw new Error();
     return url.href;
-  } catch { throw new Error(video ? 'اكتب رابط فيديو YouTube صحيح يبدأ بـ https://' : 'اكتب رابط صورة صحيح يبدأ بـ https://'); }
+  } catch { throw new Error(video ? 'اكتب رابط فيديو صحيح من YouTube أو Facebook أو Instagram أو TikTok يبدأ بـ https://' : 'اكتب رابط صورة صحيح يبدأ بـ https://'); }
+}
+
+export function extractYouTubeVideoId(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl.trim());
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    const host = url.hostname.toLowerCase();
+    if (!YOUTUBE_HOSTS.has(host)) return null;
+    let id = '';
+    if (host === 'youtu.be') {
+      id = url.pathname.replace(/^\/+/, '').split('/')[0] ?? '';
+    } else if (url.pathname === '/watch') {
+      id = url.searchParams.get('v') ?? '';
+    } else {
+      const match = url.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/);
+      id = match?.[1] ?? '';
+    }
+    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getYouTubeThumbnailUrl(videoId: string): string {
+  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+}
+
+export function isExpiringSocialImageUrl(rawUrl: string): boolean {
+  if (!rawUrl.trim()) return false;
+  try {
+    const host = new URL(rawUrl.trim()).hostname.toLowerCase();
+    return (
+      host === 'fbcdn.net' ||
+      host.endsWith('.fbcdn.net') ||
+      host === 'cdninstagram.com' ||
+      host.endsWith('.cdninstagram.com') ||
+      host === 'fbsbx.com' ||
+      host.endsWith('.fbsbx.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getVideoSourceLabel(rawUrl: string): string {
+  try {
+    const host = new URL(rawUrl.trim()).hostname.toLowerCase();
+    if (YOUTUBE_HOSTS.has(host)) return 'YouTube';
+    if (FACEBOOK_HOSTS.has(host)) return 'Facebook';
+    if (INSTAGRAM_HOSTS.has(host)) return 'Instagram';
+    if (TIKTOK_HOSTS.has(host)) return 'TikTok';
+  } catch {
+    // Fallback below
+  }
+  return 'المصدر';
 }
 export function cleanRecipeDraft(draft: RecipeDraft): RecipeDraft {
   const title = draft.title.trim();

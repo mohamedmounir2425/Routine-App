@@ -1,17 +1,46 @@
 import { HomeButton } from '../components/HomeButton';
 import { AutoComplete, Checkbox as HomeCheckbox } from 'antd';
 import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent } from 'react';
 import { liveQuery } from 'dexie';
 import { db } from '../../../db/database';
+import { useAuth } from '../../../context/AuthContext';
 import type { HouseholdItem } from '../inventory/householdItemModel';
 import { HomeModal } from '../components/HomeModal';
-import { AlertCircle, ChevronDown, Clock3, ExternalLink, Plus, Trash2, Users, X } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  Clock3,
+  ExternalLink,
+  ImagePlus,
+  Loader2,
+  Plus,
+  Trash2,
+  Upload,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { MEAL_TYPES, emptyRecipe, normalizeFoodText, safeMediaUrl, type Recipe, type RecipeDraft } from './recipeModel';
+import {
+  MEAL_TYPES,
+  emptyRecipe,
+  extractYouTubeVideoId,
+  getVideoSourceLabel,
+  getYouTubeThumbnailUrl,
+  isExpiringSocialImageUrl,
+  normalizeFoodText,
+  safeMediaUrl,
+  type Recipe,
+  type RecipeDraft,
+} from './recipeModel';
+import { fetchYouTubeTitle, uploadRecipeImage } from './recipeMediaService';
 import { deleteRecipe, saveRecipe } from './recipeRepository';
 
 export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSaved }: { recipe?: Recipe; creating: boolean; initialEditing?: boolean; onClose: () => void; onSaved: (message: string) => void }) {
+  const { user } = useAuth();
   const [editing, setEditing] = useState(initialEditing ?? creating);
   const [draft, setDraft] = useState<RecipeDraft>(() => recipe ? { ...recipe, ingredients: recipe.ingredients.map(item => ({ ...item })), steps: [...recipe.steps] } : emptyRecipe());
   const [stepsText, setStepsText] = useState(recipe?.steps.join('\n') ?? '');
@@ -21,9 +50,22 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
   const [failedImage, setFailedImage] = useState(false);
   const [catalog, setCatalog] = useState<HouseholdItem[]>([]);
   const [showExtra, setShowExtra] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [fetchingVideoMeta, setFetchingVideoMeta] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState('');
+  const [mediaError, setMediaError] = useState('');
+  const autoThumbFromYoutubeRef = useRef<string>('');
+  const latestVideoUrlRef = useRef<string>(recipe?.videoUrl ?? '');
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setShowExtra(false);
+    setMediaNotice('');
+    setMediaError('');
+    setUploadingImage(false);
+    setFetchingVideoMeta(false);
+    autoThumbFromYoutubeRef.current = '';
+    latestVideoUrlRef.current = recipe?.videoUrl ?? '';
   }, [recipe?.id, creating]);
 
   const optionalFilledCount = [
@@ -45,6 +87,81 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
   const dirty = editing && (JSON.stringify({ ...draft, steps: stepsText.split('\n') }) !== JSON.stringify({ ...initial, steps: initial.steps.length ? initial.steps : [''] }));
   const close = () => { if (busy) return; if (dirty) setConfirm('discard'); else onClose(); };
   const update = <K extends keyof RecipeDraft>(key: K, value: RecipeDraft[K]) => setDraft(current => ({ ...current, [key]: value }));
+
+  const handleVideoUrlChange = (nextUrl: string) => {
+    latestVideoUrlRef.current = nextUrl;
+    setMediaError('');
+    const videoId = extractYouTubeVideoId(nextUrl);
+    if (videoId) {
+      const thumb = getYouTubeThumbnailUrl(videoId);
+      setDraft(current => {
+        const shouldFillThumb =
+          !current.imageUrl.trim() || current.imageUrl === autoThumbFromYoutubeRef.current;
+        if (shouldFillThumb) {
+          autoThumbFromYoutubeRef.current = thumb;
+          return { ...current, videoUrl: nextUrl, imageUrl: thumb };
+        }
+        return { ...current, videoUrl: nextUrl };
+      });
+      setMediaNotice('تم جلب صورة الفيديو من YouTube تلقائياً ✓');
+
+      if (!draft.title.trim()) {
+        setFetchingVideoMeta(true);
+        void fetchYouTubeTitle(nextUrl)
+          .then(ytTitle => {
+            if (!ytTitle || latestVideoUrlRef.current !== nextUrl) return;
+            setDraft(current =>
+              current.title.trim() ? current : { ...current, title: ytTitle }
+            );
+            setMediaNotice('تم جلب الصورة والعنوان من YouTube تلقائياً ✓');
+          })
+          .finally(() => {
+            if (latestVideoUrlRef.current === nextUrl) {
+              setFetchingVideoMeta(false);
+            }
+          });
+      }
+    } else {
+      setFetchingVideoMeta(false);
+      update('videoUrl', nextUrl);
+    }
+  };
+
+  const handleImageFile = async (file: Blob) => {
+    if (uploadingImage) return;
+    setUploadingImage(true);
+    setMediaError('');
+    setMediaNotice('');
+    try {
+      const { publicUrl, sizeKb } = await uploadRecipeImage(file, user?.id);
+      autoThumbFromYoutubeRef.current = '';
+      setDraft(current => ({ ...current, imageUrl: publicUrl }));
+      setMediaNotice(`تم ضغط الصورة (${sizeKb} KB) ورفعها بنجاح ✓`);
+    } catch (reason) {
+      setMediaError(reason instanceof Error ? reason.message : 'تعذر رفع الصورة.');
+    } finally {
+      setUploadingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleFormPaste = (event: ClipboardEvent<HTMLFormElement>) => {
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          event.preventDefault();
+          void handleImageFile(file);
+        }
+        return;
+      }
+    }
+  };
+
+  const isExpiringImage = isExpiringSocialImageUrl(draft.imageUrl);
   const submit = async () => {
     if (busy) return;
     setBusy(true); setError('');
@@ -69,8 +186,57 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
           <div><h2>{creating ? 'إضافة وصفة' : editing ? 'تعديل الوصفة' : recipe?.title}</h2><p>{editing ? 'الاسم يكفي للحفظ. باقي التفاصيل اختيارية.' : 'المكونات وطريقة التحضير والتفاصيل المحفوظة.'}</p></div>
           <HomeButton icon={<X size={20} />} type="button" onClick={close} disabled={busy} className="recipe-icon-button size-10 min-h-10 min-w-10 inline-flex items-center justify-center border border-solid border-border-default rounded-[10px] bg-home-input text-[var(--recipe-ink)] [transition:all_.15s_ease] hover:border-home-accent hover:text-home-accent" aria-label="إغلاق"></HomeButton>
         </header>
-        {editing ? <form id="recipe-form" className="recipe-dialog-body min-h-0 overflow-y-auto overscroll-contain p-[18px_20px] flex flex-col gap-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]" onSubmit={event => { event.preventDefault(); void submit(); }}>
+        {editing ? <form id="recipe-form" onPaste={handleFormPaste} className="recipe-dialog-body min-h-0 overflow-y-auto overscroll-contain p-[18px_20px] flex flex-col gap-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]" onSubmit={event => { event.preventDefault(); void submit(); }}>
           <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]"><span className="inline-flex items-center gap-1.5"><span>اسم الوصفة</span><span className="font-bold text-danger-base" aria-hidden="true">*</span><span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span></span><HomeTextField autoFocus required maxLength={160} value={draft.title} onChange={event => update('title', event.target.value)} placeholder="مثلاً: سندوتش فراخ بالفلفل" /></label>
+          {!showExtra && (uploadingImage || draftImage || mediaNotice || mediaError || isExpiringImage) && (
+            <div className="flex flex-col gap-2">
+              {uploadingImage && (
+                <div className="flex items-center gap-2 rounded-xl border border-space-border bg-space-soft px-3 py-2 text-xs font-semibold text-space-text">
+                  <Loader2 className="size-4 animate-spin shrink-0" />
+                  <span>جارٍ ضغط الصورة (WebP) ورفعها…</span>
+                </div>
+              )}
+              {draftImage && !uploadingImage && (
+                <div className="flex items-center justify-between gap-2.5 rounded-xl border border-border-default bg-bg-subtle px-3 py-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={draftImage}
+                      alt="معاينة"
+                      className="h-11 w-14 rounded-lg object-cover border border-border-default shrink-0"
+                      onError={e => { (e.target as HTMLElement).style.display = 'none'; }}
+                    />
+                    <span className="truncate text-xs font-semibold text-text-secondary">
+                      {mediaNotice || 'صورة الوصفة مرفقة'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="إزالة الصورة"
+                    onClick={() => {
+                      autoThumbFromYoutubeRef.current = '';
+                      update('imageUrl', '');
+                      setMediaNotice('');
+                    }}
+                    className="grid size-8 shrink-0 place-items-center rounded-lg text-text-muted hover:bg-danger-soft hover:text-danger-text cursor-pointer"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              )}
+              {isExpiringImage && (
+                <div className="flex items-start gap-2 rounded-xl border border-warning-border bg-warning-soft px-3 py-2 text-xs font-semibold text-warning-text">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span>تنبيه: روابط صور فيسبوك وإنستجرام المباشرة بتنتهي صلاحيتها بعد أيام. الأفضل ترفع الصورة أو تلصقها (Ctrl+V).</span>
+                </div>
+              )}
+              {mediaError && (
+                <div className="flex items-center gap-2 rounded-xl border border-danger-border bg-danger-soft px-3 py-2 text-xs font-semibold text-danger-text">
+                  <AlertCircle className="size-4 shrink-0" />
+                  <span>{mediaError}</span>
+                </div>
+              )}
+            </div>
+          )}
           <fieldset><legend>نوع الوجبة <small>يمكن اختيار أكثر من وجبة أو تركها دون تصنيف</small></legend><div className="recipe-chips flex items-center gap-[5px] flex-wrap mb-1.5">{MEAL_TYPES.map(type => <HomeButton key={type.id} type="button" className="recipe-chip" aria-pressed={draft.mealTypes.includes(type.id)} onClick={() => update('mealTypes', draft.mealTypes.includes(type.id) ? draft.mealTypes.filter(item => item !== type.id) : [...draft.mealTypes, type.id])}>{type.icon} {type.label}</HomeButton>)}</div></fieldset>
           <fieldset><legend>المكونات <small>يمكن ربطها بكتالوج الخزين وتحديد الأساسي/الاختياري — Enter يضيف سطر جديد</small></legend>
             <div className="recipe-ingredient-labels grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_0.9fr)_auto_34px] gap-2 text-[11.5px] font-bold text-[var(--recipe-muted)] mb-1"><span>المكون</span><span>الكمية / الوحدة</span><span>أساسي</span></div>
@@ -139,42 +305,139 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
                   <span>طريقة التحضير <small>كل خطوة في سطر منفصل</small></span>
                   <HomeTextArea rows={4} maxLength={400000} value={stepsText} onChange={event => setStepsText(event.target.value)} placeholder={'نتبل الفراخ.\nنشوح الفلفل ونضيف الفراخ.\nنجهز السندوتشات.'} />
                 </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">
-                    <span>رابط الصورة</span>
-                    <HomeTextField
-                      dir="ltr"
-                      type="url"
-                      inputMode="url"
-                      maxLength={2048}
-                      value={draft.imageUrl}
-                      onChange={event => update('imageUrl', event.target.value)}
-                      placeholder="https://…"
-                    />
-                    {draftImage && (
-                      <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <img
-                          src={draftImage}
-                          alt="معاينة"
-                          style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--home-border)' }}
-                          onError={e => { (e.target as HTMLElement).style.display = 'none'; }}
-                        />
-                        <small style={{ color: 'var(--home-green-text)', fontSize: 11 }}>معاينة الرابط ✓</small>
-                      </div>
-                    )}
+                {/* Smart Media Section: Video Auto-Import + Compressed WebP Image Upload */}
+                <div className="flex flex-col gap-3 rounded-xl border border-border-default bg-bg-surface p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-text-primary">
+                      <ImagePlus className="size-4 text-space-text" />
+                      <span>صورة وفيديو الوصفة</span>
+                    </span>
+                    <span className="text-[10.5px] font-medium text-text-muted">
+                      Ctrl+V للصق صورة مباشرة
+                    </span>
                   </div>
-                  <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]">
-                    <span>رابط فيديو YouTube</span>
+
+                  {/* Video URL (YouTube / Facebook / Instagram / TikTok) */}
+                  <label className="recipe-field flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Video className="size-3.5 text-text-muted" />
+                      <span>رابط فيديو (YouTube / Facebook / Instagram / TikTok)</span>
+                      {fetchingVideoMeta && <Loader2 className="size-3.5 animate-spin text-space-text" />}
+                    </span>
                     <HomeTextField
                       dir="ltr"
                       type="url"
                       inputMode="url"
                       maxLength={2048}
                       value={draft.videoUrl}
-                      onChange={event => update('videoUrl', event.target.value)}
-                      placeholder="https://youtu.be/…"
+                      onChange={event => handleVideoUrlChange(event.target.value)}
+                      placeholder="https://youtu.be/… أو رابط Facebook / TikTok"
                     />
                   </label>
+
+                  {/* Upload Compressed WebP Button + Hidden File Input */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={event => {
+                        const file = event.target.files?.[0];
+                        if (file) void handleImageFile(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingImage}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-space-border bg-space-soft px-3.5 text-xs font-bold text-space-text transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                    >
+                      {uploadingImage ? (
+                        <Loader2 className="size-4 animate-spin shrink-0" />
+                      ) : (
+                        <Upload className="size-4 shrink-0" />
+                      )}
+                      <span>{uploadingImage ? 'جارٍ الضغط والرفع…' : 'رفع صورة (ضغط WebP تلقائي)'}</span>
+                    </button>
+                    {draftImage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          autoThumbFromYoutubeRef.current = '';
+                          update('imageUrl', '');
+                          setMediaNotice('');
+                        }}
+                        className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-danger-border bg-danger-soft px-3 text-xs font-bold text-danger-text hover:opacity-90 cursor-pointer"
+                      >
+                        <X className="size-3.5" />
+                        <span>إزالة</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {draftImage && (
+                    <div className="flex items-center gap-3 rounded-xl border border-border-default bg-bg-subtle p-2">
+                      <img
+                        src={draftImage}
+                        alt="معاينة"
+                        className="h-16 w-24 rounded-lg object-cover border border-border-default shrink-0"
+                        onError={e => { (e.target as HTMLElement).style.display = 'none'; }}
+                      />
+                      <div className="min-w-0 flex-1 text-[11px] text-text-secondary">
+                        <p className="m-0 font-bold text-text-primary">معاينة الصورة</p>
+                        <p className="m-0 mt-0.5 truncate" dir="ltr">{draftImage}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Optional Direct Image URL */}
+                  <label className="recipe-field flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                    <span>أو رابط صورة مباشر (HTTPS)</span>
+                    <HomeTextField
+                      dir="ltr"
+                      type="url"
+                      inputMode="url"
+                      maxLength={2048}
+                      value={draft.imageUrl}
+                      onChange={event => {
+                        autoThumbFromYoutubeRef.current = '';
+                        setMediaNotice('');
+                        setMediaError('');
+                        update('imageUrl', event.target.value);
+                      }}
+                      placeholder="https://…"
+                    />
+                  </label>
+
+                  {isExpiringImage && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-warning-border bg-warning-soft px-3 py-2 text-xs font-semibold text-warning-text"
+                    >
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                      <span>
+                        روابط صور فيسبوك وإنستجرام المباشرة بتنتهي صلاحيتها بعد أيام وتتكسر. استخدم «رفع صورة» أو Ctrl+V للاحتفاظ بها دائماً.
+                      </span>
+                    </div>
+                  )}
+
+                  {mediaNotice && !mediaError && (
+                    <div className="flex items-center gap-2 rounded-xl border border-success-border bg-success-soft px-3 py-2 text-xs font-semibold text-success-text">
+                      <CheckCircle2 className="size-4 shrink-0" />
+                      <span>{mediaNotice}</span>
+                    </div>
+                  )}
+
+                  {mediaError && (
+                    <div
+                      role="alert"
+                      className="flex items-center gap-2 rounded-xl border border-danger-border bg-danger-soft px-3 py-2 text-xs font-semibold text-danger-text"
+                    >
+                      <AlertCircle className="size-4 shrink-0" />
+                      <span>{mediaError}</span>
+                    </div>
+                  )}
                 </div>
                 <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px]">
                   <span>ملاحظات</span>
@@ -194,7 +457,7 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
           <section><h3>المكونات</h3>{recipe?.ingredients.length ? <ul className="recipe-detail-ingredients list-none p-0 m-0 grid grid-cols-[repeat(auto-fill,_minmax(200px,_1fr))] gap-1.5 [&_li]:flex [&_li]:justify-between [&_li]:gap-2 [&_li]:p-[6px_10px] [&_li]:bg-home-input [&_li]:border [&_li]:border-solid [&_li]:border-home-border [&_li]:rounded-[8px] [&_li]:text-[12.5px] [&_strong]:text-[var(--recipe-accent)] [&_strong]:font-bold">{recipe.ingredients.map((item, i) => <li key={i}><span>{item.name}</span><strong>{item.quantity || 'حسب الحاجة'}</strong></li>)}</ul> : <p className="recipe-muted text-[var(--recipe-muted)] text-[13px]">لم تُضف المكونات بعد.</p>}</section>
           <section><h3>طريقة التحضير</h3>{recipe?.steps.length ? <ol className="recipe-steps list-none p-0 m-0 flex flex-col gap-2.5 [&_li]:flex [&_li]:gap-2.5 [&_li]:items-start [&_li_>_span]:w-6 [&_li_>_span]:h-6 [&_li_>_span]:shrink-0 [&_li_>_span]:rounded-full [&_li_>_span]:bg-home-green-bg [&_li_>_span]:text-home-green-text [&_li_>_span]:border [&_li_>_span]:border-solid [&_li_>_span]:border-home-green-border [&_li_>_span]:grid [&_li_>_span]:place-items-center [&_li_>_span]:text-[11.5px] [&_li_>_span]:font-extrabold [&_p]:m-[2px_0_0] [&_p]:text-[13px] [&_p]:leading-[1.5]">{recipe.steps.map((step, i) => <li key={i}><span>{i + 1}</span><p>{step}</p></li>)}</ol> : <p className="recipe-muted text-[var(--recipe-muted)] text-[13px]">ممكن تضيف الطريقة من تعديل الوصفة.</p>}</section>
           {recipe?.notes && <section className="recipe-note bg-home-raised rounded-home-control p-[12px_14px] text-[12.5px]"><h3>ملاحظات</h3><p className="whitespace-pre-wrap">{recipe.notes}</p></section>}
-          {video && <a href={video} target="_blank" rel="noopener noreferrer" className="recipe-secondary rounded-home-control p-[8px_16px] min-h-10 inline-flex items-center justify-center gap-2 font-bold text-[13px] no-underline border border-solid whitespace-nowrap [transition:all_.15s_ease] border-[var(--recipe-border)] bg-home-panel text-[var(--recipe-ink)] [&:hover:not(:disabled)]:bg-home-raised [&:hover:not(:disabled)]:border-home-accent [&.is-active-filter]:bg-home-raised [&.is-active-filter]:border-home-accent"><ExternalLink size={16} /> مشاهدة الفيديو على YouTube</a>}
+          {video && <a href={video} target="_blank" rel="noopener noreferrer" className="recipe-secondary rounded-home-control p-[8px_16px] min-h-10 inline-flex items-center justify-center gap-2 font-bold text-[13px] no-underline border border-solid whitespace-nowrap [transition:all_.15s_ease] border-[var(--recipe-border)] bg-home-panel text-[var(--recipe-ink)] [&:hover:not(:disabled)]:bg-home-raised [&:hover:not(:disabled)]:border-home-accent [&.is-active-filter]:bg-home-raised [&.is-active-filter]:border-home-accent"><ExternalLink size={16} /> مشاهدة الفيديو على {getVideoSourceLabel(video)}</a>}
         </div>}
         <footer className="recipe-dialog-footer border-t border-solid border-t-home-border p-[12px_20px] bg-home-panel shrink-0">
           {error && (

@@ -2,7 +2,19 @@ import { db, RoutineDatabase } from '../../../db/database';
 import { exportCompleteBackup, importCompleteBackup } from '../../../db/backup';
 import { BACKUP_TABLES } from '../../../db/backup';
 import { SYNC_ENTITIES, syncFingerprint } from '../../../db/syncEntities';
-import { cleanRecipeDraft, defaultRecipeFilters, emptyRecipe, filterRecipes, safeMediaUrl, validateRecipeRecord, type Recipe } from './recipeModel';
+import {
+  cleanRecipeDraft,
+  defaultRecipeFilters,
+  emptyRecipe,
+  extractYouTubeVideoId,
+  filterRecipes,
+  getVideoSourceLabel,
+  getYouTubeThumbnailUrl,
+  isExpiringSocialImageUrl,
+  safeMediaUrl,
+  validateRecipeRecord,
+  type Recipe,
+} from './recipeModel';
 import { deleteRecipe, saveRecipe, toggleRecipeFavorite } from './recipeRepository';
 
 export async function runRecipeTests() {
@@ -30,7 +42,10 @@ export async function runRecipeTests() {
     const payload = entity.toCloud('owner', basic as unknown as Record<string, unknown>);
     const restored = entity.fromCloud(payload) as unknown as Recipe;
     check('Cloud round trip preserves null optional values and complete recipe fields', restored.durationMinutes === null && restored.servings === null && syncFingerprint(payload) === syncFingerprint(entity.toCloud('owner', restored as unknown as Record<string, unknown>)));
-    check('Unsafe protocols, credential URLs and disguised YouTube hosts are rejected', rejects(() => safeMediaUrl('javascript:alert(1)')) && rejects(() => safeMediaUrl('https://user:password@example.com/a.jpg')) && rejects(() => safeMediaUrl('https://youtube.com.evil.example/video', true)) && safeMediaUrl('https://www.youtube.com/watch?v=test', true).startsWith('https://'));
+    check('Unsafe protocols, credential URLs and disguised video hosts are rejected', rejects(() => safeMediaUrl('javascript:alert(1)')) && rejects(() => safeMediaUrl('https://user:password@example.com/a.jpg')) && rejects(() => safeMediaUrl('https://youtube.com.evil.example/video', true)) && rejects(() => safeMediaUrl('https://facebook.com.evil.example/reel/1', true)) && safeMediaUrl('https://www.youtube.com/watch?v=test', true).startsWith('https://'));
+    check('Social video hosts (Facebook, Instagram, TikTok) are accepted with exact hostname checks', safeMediaUrl('https://www.facebook.com/reel/123456', true).startsWith('https://') && safeMediaUrl('https://fb.watch/abc123/', true).startsWith('https://') && safeMediaUrl('https://www.instagram.com/reel/XYZ/', true).startsWith('https://') && safeMediaUrl('https://vt.tiktok.com/ZS1234/', true).startsWith('https://'));
+    check('YouTube ID extraction and thumbnail generation support watch, youtu.be, shorts and embed URLs', extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ') === 'dQw4w9WgXcQ' && extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ') === 'dQw4w9WgXcQ' && extractYouTubeVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ') === 'dQw4w9WgXcQ' && extractYouTubeVideoId('https://www.youtube.com/embed/dQw4w9WgXcQ') === 'dQw4w9WgXcQ' && extractYouTubeVideoId('https://www.youtube.com/watch?v=short') === null && getYouTubeThumbnailUrl('dQw4w9WgXcQ') === 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+    check('Expiring Meta CDN image detector and video source labels classify URLs accurately', isExpiringSocialImageUrl('https://scontent.fcai19-1.fna.fbcdn.net/v/t39.jpg?oe=123') && isExpiringSocialImageUrl('https://instagram.fcai19-1.fna.cdninstagram.com/v/img.jpg') && !isExpiringSocialImageUrl('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg') && !isExpiringSocialImageUrl('https://example.supabase.co/storage/v1/object/public/recipe-images/u/a.webp') && getVideoSourceLabel('https://fb.watch/abc/') === 'Facebook' && getVideoSourceLabel('https://www.instagram.com/reel/x/') === 'Instagram' && getVideoSourceLabel('https://www.tiktok.com/@u/video/1') === 'TikTok' && getVideoSourceLabel('https://youtu.be/dQw4w9WgXcQ') === 'YouTube');
     check('Invalid quantities, durations, missing titles and invalid meal tags are rejected', rejects(() => cleanRecipeDraft({ ...emptyRecipe(), title: '' })) && rejects(() => cleanRecipeDraft({ ...emptyRecipe(), title: 'Food', durationMinutes: 0 })) && rejects(() => cleanRecipeDraft({ ...emptyRecipe(), title: 'Food', ingredients: [{ name: '', quantity: '2' }] })) && rejects(() => validateRecipeRecord({ ...recipe, mealTypes: ['invalid'] })));
     check('Malformed recipe backups reject non-string ingredients and invalid dates', rejects(() => validateRecipeRecord({ ...recipe, ingredients: [{ name: 42, quantity: '' }] })) && rejects(() => validateRecipeRecord({ ...recipe, createdAt: 'invalid' })));
     const editedBasic = await saveRecipe({ ...basic, title: 'وصفة بعد التعديل' }, basic, database, 'owner');
