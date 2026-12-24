@@ -96,8 +96,8 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
       <form onSubmit={handleSubmit} className="space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal']">
-              عنوان المهمة <span className="text-rose-400">*</span>
+            <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+              عنوان المهمة <span className="text-danger-text">*</span>
             </label>
             <input
               type="text"
@@ -105,13 +105,13 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="مثال: مراجعة العرض التقديمي للعميل"
-              className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50"
+              className="w-full min-h-11 px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
             />
           </div>
 
           {/* Description */}
           <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal']">
+            <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
               تفاصيل أو ملاحظات إضافية (اختياري)
             </label>
             <textarea
@@ -119,7 +119,7 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="نقاط إضافية للمهمة..."
-              className="w-full px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50 resize-none"
+              className="w-full px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary resize-none"
             />
           </div>
 
@@ -127,28 +127,40 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Priority */}
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal']">
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                 الأولوية
               </label>
-              <div className="flex rounded-xl overflow-hidden border border-white/10 p-0.5 bg-white/5 text-xs font-bold">
+              <div className="flex rounded-xl overflow-hidden border border-border-default p-1 bg-bg-subtle text-xs font-bold gap-1">
                 <button
                   type="button"
                   onClick={() => setPriority('high')}
-                  className={`flex-1 py-1.5 rounded-lg transition-all ${priority === 'high' ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40' : 'text-slate-400'}`}
+                  className={`flex-1 min-h-11 py-1.5 rounded-lg transition-all cursor-pointer border ${
+                    priority === 'high'
+                      ? 'bg-danger-soft text-danger-text border-danger-border'
+                      : 'border-transparent text-text-muted hover:text-text-primary'
+                  }`}
                 >
                   عالية 🔴
                 </button>
                 <button
                   type="button"
                   onClick={() => setPriority('medium')}
-                  className={`flex-1 py-1.5 rounded-lg transition-all ${priority === 'medium' ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40' : 'text-slate-400'}`}
+                  className={`flex-1 min-h-11 py-1.5 rounded-lg transition-all cursor-pointer border ${
+                    priority === 'medium'
+                      ? 'bg-warning-soft text-warning-text border-warning-border'
+                      : 'border-transparent text-text-muted hover:text-text-primary'
+                  }`}
                 >
                   متوسطة 🟡
                 </button>
                 <button
                   type="button"
                   onClick={() => setPriority('low')}
-                  className={`flex-1 py-1.5 rounded-lg transition-all ${priority === 'low' ? 'bg-slate-500/25 text-slate-300 border border-slate-500/40' : 'text-slate-400'}`}
+                  className={`flex-1 min-h-11 py-1.5 rounded-lg transition-all cursor-pointer border ${
+                    priority === 'low'
+                      ? 'bg-bg-surface text-text-primary border-border-strong'
+                      : 'border-transparent text-text-muted hover:text-text-primary'
+                  }`}
                 >
                   منخفضة ⚪
                 </button>
@@ -157,14 +169,14 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
 
             {/* Project Link */}
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal'] flex items-center gap-1.5">
-                <Folder className="w-3.5 h-3.5 text-sky-400" />
+              <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1.5">
+                <Folder className="w-3.5 h-3.5 text-space-text" />
                 <span>ربط بمشروع عمل</span>
               </label>
               <select
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50 cursor-pointer"
+                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
               >
                 <option value="">(بدون مشروع - مهمة مستقلة)</option>
                 {workProjects.map((proj) => (
@@ -179,21 +191,21 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
           {/* Due Date & Scheduled Time */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal'] flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-sky-400" />
+              <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-space-text" />
                 <span>تاريخ الاستحقاق</span>
               </label>
               <input
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal'] flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-sky-400" />
+              <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-space-text" />
                 <span>وقت التنفيذ المحدد</span>
               </label>
               <input
@@ -201,12 +213,12 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
                 value={scheduledTime}
                 onChange={(e) => setScheduledTime(e.target.value)}
                 placeholder="10:00"
-                className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal']">
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                 المدة التقديرية (د)
               </label>
               <input
@@ -215,33 +227,33 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
                 step="5"
                 value={estimatedMinutes}
                 onChange={(e) => setEstimatedMinutes(Number(e.target.value) || '')}
-                className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
               />
             </div>
           </div>
 
           {/* Recurring Option */}
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-white font-['Tajawal'] flex items-center gap-1.5 cursor-pointer">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+          <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-text-primary font-['Tajawal'] flex items-center gap-1.5 cursor-pointer">
+                <Sparkles className="w-3.5 h-3.5 text-warning-text" />
                 <span>مهمة عمل متكررة دورياً</span>
               </label>
               <input
                 type="checkbox"
                 checked={isRecurring}
                 onChange={(e) => setIsRecurring(e.target.checked)}
-                className="w-4 h-4 rounded text-sky-500 accent-sky-500 cursor-pointer"
+                className="w-5 h-5 rounded accent-space-primary cursor-pointer"
               />
             </div>
 
             {isRecurring && (
-              <div className="flex items-center gap-2 pt-1 border-t border-white/10 text-xs">
-                <span className="text-slate-400 font-medium">نمط التكرار:</span>
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border-subtle text-xs">
+                <span className="text-text-muted font-medium">نمط التكرار:</span>
                 <select
                   value={recurrenceRule}
                   onChange={(e) => setRecurrenceRule(e.target.value as any)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 border border-white/10 text-xs text-sky-300"
+                  className="min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-space-text focus:outline-none focus:border-space-primary"
                 >
                   <option value="daily">يومياً</option>
                   <option value="weekdays">أيام العمل (الأحد - الخميس)</option>
@@ -252,17 +264,17 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
           </div>
 
           {/* Actions (Sticky Footer) */}
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/10 sticky bottom-0 bg-slate-950/90 backdrop-blur-md -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 p-4 sm:p-5 shrink-0 z-10">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border-default sticky bottom-0 bg-bg-surface-elevated/95 backdrop-blur-md -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 p-4 sm:p-5 shrink-0 z-[var(--z-sticky)]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+              className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
             >
               إلغاء
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-slate-950 text-xs font-black shadow-lg shadow-sky-500/25 hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
+              className="min-h-11 px-5 py-2.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black shadow-lg hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
             >
               {initialTask ? 'حفظ التعديلات' : 'إضافة المهمة'}
             </button>

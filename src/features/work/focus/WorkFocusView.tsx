@@ -73,8 +73,8 @@ export const WorkFocusView: React.FC = () => {
       title="جلسات التركيز العميق (بومودورو)"
       subtitle="ركّز على مهمة واحدة، قسّم عملك لجلسات عميقة، وتجنب إجهاد الجلوس المستمر"
       badge={
-        <div className="px-3.5 py-1.5 rounded-xl liquid-glass-pill text-xs font-bold text-sky-400 flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4" />
+        <div className="px-3.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5">
+          <Sparkles className="w-4 h-4 shrink-0" />
           <span>{stats.completedSessions} جلسات تركيز مكتملة</span>
         </div>
       }
@@ -83,25 +83,31 @@ export const WorkFocusView: React.FC = () => {
         {/* Main Grid: Pomodoro + Desk Mobility Banner */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
           {/* Pomodoro Focus Timer Card */}
-          <div className="liquid-glass-card rounded-3xl p-6 sm:p-7 border border-sky-500/25 flex flex-col items-center justify-center text-center relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-40 h-40 bg-sky-500/10 rounded-full blur-2xl pointer-events-none" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-7 border border-space-border flex flex-col items-center justify-center text-center relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-40 h-40 bg-space-soft rounded-full blur-2xl pointer-events-none" />
 
             {/* Top preset switcher */}
-            <div className="flex items-center justify-between w-full mb-5">
-              <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                isBreak ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full mb-5 relative">
+              <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                isBreak
+                  ? 'bg-warning-soft text-warning-text border-warning-border'
+                  : 'bg-space-soft text-space-text border-space-border'
               }`}>
                 {isBreak ? '☕ استراحة وتمدد خفيف' : '🎯 جلسة تركيز عميق'}
               </span>
 
-              <div className="flex items-center gap-1 text-xs text-slate-400">
+              <div className="flex items-center gap-1 text-xs text-text-muted">
                 <button
                   onClick={() => {
                     setPomodoroMinutes(25);
                     setSecondsLeft(25 * 60);
                     setIsTimerRunning(false);
                   }}
-                  className={`px-2.5 py-1 rounded-lg cursor-pointer ${pomodoroMinutes === 25 ? 'bg-sky-500/30 text-sky-200 font-bold' : 'hover:bg-white/5'}`}
+                  className={`min-h-11 px-3 py-1.5 rounded-xl cursor-pointer transition-colors ${
+                    pomodoroMinutes === 25
+                      ? 'bg-space-soft text-space-text border border-space-border font-bold'
+                      : 'hover:bg-bg-subtle text-text-muted'
+                  }`}
                 >
                   25 د
                 </button>
@@ -111,7 +117,11 @@ export const WorkFocusView: React.FC = () => {
                     setSecondsLeft(50 * 60);
                     setIsTimerRunning(false);
                   }}
-                  className={`px-2.5 py-1 rounded-lg cursor-pointer ${pomodoroMinutes === 50 ? 'bg-sky-500/30 text-sky-200 font-bold' : 'hover:bg-white/5'}`}
+                  className={`min-h-11 px-3 py-1.5 rounded-xl cursor-pointer transition-colors ${
+                    pomodoroMinutes === 50
+                      ? 'bg-space-soft text-space-text border border-space-border font-bold'
+                      : 'hover:bg-bg-subtle text-text-muted'
+                  }`}
                 >
                   50 د
                 </button>
@@ -120,15 +130,15 @@ export const WorkFocusView: React.FC = () => {
 
             {/* Task Focus Selection */}
             {!isBreak && tasks.length > 0 && (
-              <div className="w-full mb-3 text-right">
-                <label className="block text-[11px] text-slate-400 mb-1 flex items-center gap-1 font-bold">
-                  <CheckSquare className="w-3 h-3 text-sky-400" />
+              <div className="w-full mb-3 text-right relative">
+                <label className="text-[11px] text-text-muted mb-1 flex items-center gap-1 font-bold">
+                  <CheckSquare className="w-3 h-3 text-space-text shrink-0" />
                   <span>المهمة الحالية للتركيز:</span>
                 </label>
                 <select
                   value={selectedTaskId}
                   onChange={(e) => setSelectedTaskId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50 cursor-pointer"
+                  className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
                 >
                   <option value="">(تركيز عام - بدون مهمة محددة)</option>
                   {tasks.map((t) => (
@@ -141,30 +151,30 @@ export const WorkFocusView: React.FC = () => {
             )}
 
             {/* Time Display */}
-            <div className="my-4">
-              <span className="text-6xl sm:text-7xl font-black text-white font-mono tracking-tight">
+            <div className="my-4 relative">
+              <span className="text-5xl sm:text-7xl font-black text-text-primary font-mono tracking-tight">
                 {formatTime(secondsLeft)}
               </span>
             </div>
 
             {/* Controls */}
-            <div className="flex items-center gap-3 mt-4">
+            <div className="flex items-center gap-3 mt-4 relative">
               <button
                 onClick={handleToggleTimer}
-                className={`px-6 py-3 rounded-2xl font-black text-sm flex items-center gap-2 transition-all cursor-pointer shadow-lg ${
+                className={`min-h-11 px-6 py-3 rounded-2xl font-black text-sm flex items-center gap-2 transition-all cursor-pointer shadow-lg ${
                   isTimerRunning
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
-                    : 'bg-gradient-to-r from-sky-500 to-cyan-500 text-slate-950 shadow-sky-500/25 hover:scale-[1.02] active:scale-[0.98]'
+                    ? 'bg-warning-soft text-warning-text border border-warning-border hover:opacity-90'
+                    : 'bg-space-primary hover:bg-space-primary-hover text-space-primary-fg hover:scale-[1.02] active:scale-[0.98]'
                 }`}
               >
                 {isTimerRunning ? (
                   <>
-                    <Pause className="w-4 h-4" />
+                    <Pause className="w-4 h-4 fill-current" />
                     <span>إيقاف مؤقت</span>
                   </>
                 ) : (
                   <>
-                    <Play className="w-4 h-4 fill-slate-950" />
+                    <Play className="w-4 h-4 fill-current" />
                     <span>ابدأ التركيز</span>
                   </>
                 )}
@@ -172,7 +182,7 @@ export const WorkFocusView: React.FC = () => {
 
               <button
                 onClick={handleResetTimer}
-                className="p-3 rounded-2xl liquid-glass-pill text-slate-400 hover:text-white transition-all cursor-pointer"
+                className="min-w-11 min-h-11 p-3 rounded-2xl bg-bg-subtle border border-border-default text-text-muted hover:text-text-primary flex items-center justify-center transition-all cursor-pointer"
                 title="إعادة ضبط"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -181,28 +191,28 @@ export const WorkFocusView: React.FC = () => {
           </div>
 
           {/* Desk Ergonomics & Mini Rescue Integration */}
-          <div className="liquid-glass-card rounded-3xl p-6 sm:p-7 border border-white/10 flex flex-col justify-between">
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-7 border border-border-default flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 rounded-2xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-2xl">
+                <div className="w-12 h-12 rounded-2xl bg-success-soft border border-success-border flex items-center justify-center text-2xl shrink-0">
                   🧘‍♂️
                 </div>
-                <div>
-                  <h3 className="text-base font-black text-white font-['Tajawal']">استراحة مكتبية لفقرات الظهر</h3>
-                  <p className="text-xs text-slate-400">تجنب أضرار الجلوس المطول بتمدد 3 دقائق</p>
+                <div className="min-w-0">
+                  <h3 className="text-base font-black text-text-primary font-['Tajawal']">استراحة مكتبية لفقرات الظهر</h3>
+                  <p className="text-xs text-text-muted">تجنب أضرار الجلوس المطول بتمدد 3 دقائق</p>
                 </div>
               </div>
 
-              <p className="text-xs text-slate-300 leading-relaxed mb-4">
+              <p className="text-xs text-text-secondary leading-relaxed mb-4">
                 الجلوس لأكثر من 45 دقيقة يزيد الضغط على الفقرات القطنية بنسبة 40%. قف الآن وقم بإطالة عضلات الصدر والجذع لتجديد نشاطك الذهني.
               </p>
 
-              <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/20 text-xs text-teal-300 space-y-1.5 mb-4">
+              <div className="p-3.5 rounded-2xl bg-success-soft border border-success-border text-xs text-success-text space-y-1.5 mb-4">
                 <div className="font-bold flex items-center gap-1.5">
-                  <Dumbbell className="w-3.5 h-3.5" />
+                  <Dumbbell className="w-3.5 h-3.5 shrink-0" />
                   <span>بروتوكول فك التشنج السريع:</span>
                 </div>
-                <ul className="list-disc list-inside text-[11px] text-teal-200/90 space-y-1">
+                <ul className="list-disc list-inside text-[11px] text-success-text/90 space-y-1">
                   <li>إرجاع الكتفين للخلف ودوران الصدر 10 مرات</li>
                   <li>إطالة عضلات الفخذ الأمامية والخلفية أثناء الوقوف</li>
                   <li>شرب كوب ماء والتنفس بعمق</li>
@@ -212,10 +222,10 @@ export const WorkFocusView: React.FC = () => {
 
             <button
               onClick={() => navigate('/health')}
-              className="w-full py-2.5 px-4 rounded-xl liquid-glass-pill hover:border-teal-500/40 text-xs font-bold text-teal-300 flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="w-full min-h-11 py-2.5 px-4 rounded-xl bg-success-soft hover:opacity-90 border border-success-border text-xs font-bold text-success-text flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <span>الانتقال لتمارين العلاج الطبيعي</span>
-              <ArrowRight className="w-3.5 h-3.5 rtl:-scale-x-100" />
+              <ArrowRight className="w-3.5 h-3.5 rtl:-scale-x-100 shrink-0" />
             </button>
           </div>
         </div>

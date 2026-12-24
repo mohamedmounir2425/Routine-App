@@ -87,7 +87,7 @@ export const WorkTasksView: React.FC = () => {
             setEditingTask(null);
             setIsModalOpen(true);
           }}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs transition-all shadow-lg shadow-sky-500/20 active:scale-95 cursor-pointer"
+          className="min-h-11 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs transition-all shadow-lg active:scale-95 cursor-pointer"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           <span>إضافة مهمة عمل</span>
@@ -99,51 +99,75 @@ export const WorkTasksView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Search Box */}
           <div className="relative flex-1 max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
+            <Search className="w-4 h-4 text-text-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث في مهام العمل..."
-              className="w-full pl-3 pr-9 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50"
+              className="w-full min-h-11 pl-3 pr-9 py-2 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
             />
           </div>
 
           {/* Filter Tabs */}
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 no-scrollbar text-xs">
+          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 no-scrollbar text-xs">
             <button
               onClick={() => setFilter('all')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${filter === 'all' ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40' : 'text-slate-400 hover:bg-white/5'}`}
+              className={`min-h-11 px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                filter === 'all'
+                  ? 'bg-space-soft text-space-text border-space-border'
+                  : 'border-transparent text-text-muted hover:bg-bg-subtle hover:text-text-primary'
+              }`}
             >
               الكل ({tasks.length})
             </button>
             <button
               onClick={() => setFilter('pending')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${filter === 'pending' ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40' : 'text-slate-400 hover:bg-white/5'}`}
+              className={`min-h-11 px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                filter === 'pending'
+                  ? 'bg-space-soft text-space-text border-space-border'
+                  : 'border-transparent text-text-muted hover:bg-bg-subtle hover:text-text-primary'
+              }`}
             >
               قيد الانتظار ({tasks.length - completedCount})
             </button>
             <button
               onClick={() => setFilter('today')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${filter === 'today' ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40' : 'text-slate-400 hover:bg-white/5'}`}
+              className={`min-h-11 px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                filter === 'today'
+                  ? 'bg-space-soft text-space-text border-space-border'
+                  : 'border-transparent text-text-muted hover:bg-bg-subtle hover:text-text-primary'
+              }`}
             >
               اليوم 📅
             </button>
             <button
               onClick={() => setFilter('high')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${filter === 'high' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'text-slate-400 hover:bg-white/5'}`}
+              className={`min-h-11 px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                filter === 'high'
+                  ? 'bg-danger-soft text-danger-text border-danger-border'
+                  : 'border-transparent text-text-muted hover:bg-bg-subtle hover:text-text-primary'
+              }`}
             >
               أولوية عالية 🔴
             </button>
             <button
               onClick={() => setFilter('recurring')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${filter === 'recurring' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'text-slate-400 hover:bg-white/5'}`}
+              className={`min-h-11 px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                filter === 'recurring'
+                  ? 'bg-warning-soft text-warning-text border-warning-border'
+                  : 'border-transparent text-text-muted hover:bg-bg-subtle hover:text-text-primary'
+              }`}
             >
               المتكررة 🔄
             </button>
             <button
               onClick={() => setFilter('completed')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${filter === 'completed' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-slate-400 hover:bg-white/5'}`}
+              className={`min-h-11 px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                filter === 'completed'
+                  ? 'bg-success-soft text-success-text border-success-border'
+                  : 'border-transparent text-text-muted hover:bg-bg-subtle hover:text-text-primary'
+              }`}
             >
               المنجزة ({completedCount}) ✓
             </button>
@@ -154,7 +178,7 @@ export const WorkTasksView: React.FC = () => {
         <div className="space-y-2.5">
           {filteredTasks.length === 0 ? (
             <EmptyState
-              icon={<CheckSquare className="w-7 h-7 text-slate-400" />}
+              icon={<CheckSquare className="w-7 h-7 text-text-muted" />}
               title="لا توجد مهام تطابق هذا التصنيف"
               description="يمكنك إضافة مهمة جديدة أو تغيير فلاتر البحث الحالية"
               actionLabel="+ إضافة مهمة عمل"
@@ -174,10 +198,10 @@ export const WorkTasksView: React.FC = () => {
               return (
                 <div
                   key={task.id}
-                  className={`liquid-glass-card rounded-2xl p-4 flex items-center justify-between gap-3 border transition-all ${
+                  className={`shadow-[var(--shadow-card)] rounded-2xl p-4 flex items-center justify-between gap-3 border transition-all min-w-0 ${
                     isDone
-                      ? 'border-sky-500/20 bg-sky-950/10 text-slate-400'
-                      : 'border-white/10 hover:border-white/20 text-white'
+                      ? 'border-space-border bg-space-soft/40 text-text-muted'
+                      : 'bg-bg-surface border-border-default hover:border-border-strong text-text-primary'
                   }`}
                 >
                   <div className="flex items-center gap-3.5 flex-1 min-w-0">
@@ -186,8 +210,8 @@ export const WorkTasksView: React.FC = () => {
                       onClick={() => handleToggle(task.id)}
                       className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
                         isDone
-                          ? 'bg-sky-500 border-sky-400 text-slate-950 shadow-md shadow-sky-500/30'
-                          : 'border-white/20 hover:border-sky-400'
+                          ? 'bg-space-primary border-space-primary text-space-primary-fg shadow-md'
+                          : 'border-border-strong hover:border-space-primary'
                       }`}
                     >
                       {isDone && <Check className="w-4 h-4 stroke-[3]" />}
@@ -196,20 +220,20 @@ export const WorkTasksView: React.FC = () => {
                     {/* Content */}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`text-xs sm:text-sm font-bold truncate ${isDone ? 'line-through opacity-60 text-slate-400' : 'text-white'}`}>
+                        <span className={`text-xs sm:text-sm font-bold truncate ${isDone ? 'line-through opacity-70 text-text-muted' : 'text-text-primary'}`}>
                           {task.title}
                         </span>
 
                         {/* Priority Badge */}
                         {task.priority === 'high' && (
-                          <span className="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-md bg-danger-soft border border-danger-border text-danger-text text-[10px] font-bold">
                             عالية
                           </span>
                         )}
 
                         {/* Recurring Badge */}
                         {task.isRecurring && (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-md bg-warning-soft border border-warning-border text-warning-text text-[10px] font-bold flex items-center gap-1">
                             <Sparkles className="w-2.5 h-2.5" />
                             <span>متكررة</span>
                           </span>
@@ -217,7 +241,7 @@ export const WorkTasksView: React.FC = () => {
 
                         {/* Linked Project Badge */}
                         {project && (
-                          <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-md bg-space-soft border border-space-border text-space-text text-[10px] font-bold flex items-center gap-1">
                             <Folder className="w-2.5 h-2.5" />
                             <span>{project.title}</span>
                           </span>
@@ -225,22 +249,22 @@ export const WorkTasksView: React.FC = () => {
                       </div>
 
                       {task.description && (
-                        <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                        <p className="text-[11px] text-text-muted mt-0.5 truncate">
                           {task.description}
                         </p>
                       )}
 
                       {/* Meta: Due Date & Scheduled Time */}
-                      <div className="flex items-center gap-3 mt-1.5 text-[10px] text-slate-400">
+                      <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[10px] text-text-muted">
                         {task.dueDate && (
                           <span className="flex items-center gap-1">
-                            <Calendar className="w-3 h-3 text-sky-400" />
+                            <Calendar className="w-3 h-3 text-space-text" />
                             <span>{task.dueDate}</span>
                           </span>
                         )}
                         {task.scheduledTime && (
                           <span className="flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-sky-400" />
+                            <Clock className="w-3 h-3 text-space-text" />
                             <span className="font-mono">{task.scheduledTime}</span>
                           </span>
                         )}
@@ -258,17 +282,17 @@ export const WorkTasksView: React.FC = () => {
                         setEditingTask(task);
                         setIsModalOpen(true);
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                      className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer"
                       title="تعديل المهمة"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleDelete(task.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                      className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer"
                       title="حذف المهمة"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>

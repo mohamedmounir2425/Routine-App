@@ -48,8 +48,8 @@ export const WorkProgressView: React.FC = () => {
       title="سجل تقدم العمل والإنتاجية"
       subtitle="مؤشرات إنجاز المهام، تطور المشاريع، وتاريخ جلسات التركيز العميق"
       badge={
-        <div className="px-3 py-1.5 rounded-xl liquid-glass-pill text-xs font-bold text-sky-400 flex items-center gap-1.5">
-          <Award className="w-4 h-4" />
+        <div className="px-3 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5">
+          <Award className="w-4 h-4 shrink-0" />
           <span>معدل الإنجاز: {taskCompletionRate}%</span>
         </div>
       }
@@ -58,60 +58,60 @@ export const WorkProgressView: React.FC = () => {
         {/* KPI Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
           {/* 1. Tasks Done */}
-          <div className="liquid-glass-card rounded-2xl p-4 sm:p-5 border border-sky-500/20 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="font-bold font-['Tajawal']">المهام المنجزة</span>
-              <CheckCircle2 className="w-4 h-4 text-sky-400" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 sm:p-5 border border-space-border space-y-2 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
+              <span className="font-bold font-['Tajawal'] truncate">المهام المنجزة</span>
+              <CheckCircle2 className="w-4 h-4 text-space-text shrink-0" />
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-white font-mono">
-              {completedTasks} <span className="text-xs text-slate-400 font-sans">/ {totalTasks}</span>
+            <div className="text-2xl sm:text-3xl font-black text-text-primary font-mono">
+              {completedTasks} <span className="text-xs text-text-muted font-sans">/ {totalTasks}</span>
             </div>
-            <div className="w-full h-1.5 rounded-full bg-white/5 overflow-hidden">
+            <div className="w-full h-1.5 rounded-full bg-bg-subtle overflow-hidden">
               <div
-                className="h-full bg-sky-400 transition-all duration-500"
+                className="h-full bg-space-primary transition-all duration-500"
                 style={{ width: `${taskCompletionRate}%` }}
               />
             </div>
           </div>
 
           {/* 2. Focus Time */}
-          <div className="liquid-glass-card rounded-2xl p-4 sm:p-5 border border-amber-500/20 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="font-bold font-['Tajawal']">وقت التركيز العميق</span>
-              <Clock className="w-4 h-4 text-amber-400" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 sm:p-5 border border-warning-border space-y-2 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
+              <span className="font-bold font-['Tajawal'] truncate">وقت التركيز العميق</span>
+              <Clock className="w-4 h-4 text-warning-text shrink-0" />
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-amber-400 font-mono">
-              {focusStats.totalFocusMinutes} <span className="text-xs text-slate-400 font-sans">دقيقة</span>
+            <div className="text-2xl sm:text-3xl font-black text-warning-text font-mono">
+              {focusStats.totalFocusMinutes} <span className="text-xs text-text-muted font-sans">دقيقة</span>
             </div>
-            <p className="text-[10px] text-slate-400">
+            <p className="text-[10px] text-text-muted">
               {focusStats.completedSessions} جلسات مكتملة · اليوم: {focusStats.todayMinutes}د
             </p>
           </div>
 
           {/* 3. High Priority Focus */}
-          <div className="liquid-glass-card rounded-2xl p-4 sm:p-5 border border-rose-500/20 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="font-bold font-['Tajawal']">المهام الحرجة</span>
-              <Flame className="w-4 h-4 text-rose-400" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 sm:p-5 border border-danger-border space-y-2 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
+              <span className="font-bold font-['Tajawal'] truncate">المهام الحرجة</span>
+              <Flame className="w-4 h-4 text-danger-text shrink-0" />
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-rose-300 font-mono">
-              {completedHighTasks} <span className="text-xs text-slate-400 font-sans">/ {highPriorityTasks.length}</span>
+            <div className="text-2xl sm:text-3xl font-black text-danger-text font-mono">
+              {completedHighTasks} <span className="text-xs text-text-muted font-sans">/ {highPriorityTasks.length}</span>
             </div>
-            <p className="text-[10px] text-slate-400">
+            <p className="text-[10px] text-text-muted">
               أولويات اليوم والمهام عالية الأهمية
             </p>
           </div>
 
           {/* 4. Active Projects */}
-          <div className="liquid-glass-card rounded-2xl p-4 sm:p-5 border border-cyan-500/20 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="font-bold font-['Tajawal']">المشاريع النشطة</span>
-              <Folder className="w-4 h-4 text-cyan-400" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 sm:p-5 border border-info-border space-y-2 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
+              <span className="font-bold font-['Tajawal'] truncate">المشاريع النشطة</span>
+              <Folder className="w-4 h-4 text-info-text shrink-0" />
             </div>
-            <div className="text-2xl sm:text-3xl font-black text-cyan-300 font-mono">
-              {activeProjects} <span className="text-xs text-slate-400 font-sans">نشط ({completedProjects} مكتمل)</span>
+            <div className="text-2xl sm:text-3xl font-black text-info-text font-mono">
+              {activeProjects} <span className="text-xs text-text-muted font-sans">نشط ({completedProjects} مكتمل)</span>
             </div>
-            <p className="text-[10px] text-slate-400">
+            <p className="text-[10px] text-text-muted">
               {completedSteps} من {totalSteps} خطوات منجزة
             </p>
           </div>
@@ -120,17 +120,17 @@ export const WorkProgressView: React.FC = () => {
         {/* 2 Columns: Recent Focus History & Projects Overview */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           {/* Recent Focus Sessions */}
-          <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white font-['Tajawal'] flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>سجل جلسات التركيز الأخيرة</span>
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-3 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-text-primary font-['Tajawal'] flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 text-warning-text shrink-0" />
+                <span className="truncate">سجل جلسات التركيز الأخيرة</span>
               </h3>
-              <span className="text-xs text-slate-400 font-mono">{focusStats.completedSessions} جلسات</span>
+              <span className="text-xs text-text-muted font-mono shrink-0">{focusStats.completedSessions} جلسات</span>
             </div>
 
             {focusStats.history.length === 0 ? (
-              <div className="text-center py-8 text-xs text-slate-500">
+              <div className="text-center py-8 text-xs text-text-muted">
                 لم تسجل أي جلسات بومودورو بعد. ابدأ جلستك الأولى من قسم التركيز!
               </div>
             ) : (
@@ -138,13 +138,13 @@ export const WorkProgressView: React.FC = () => {
                 {focusStats.history.slice(0, 10).map((session) => (
                   <div
                     key={session.id}
-                    className="p-3 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between gap-3 text-xs"
+                    className="p-3 rounded-xl bg-bg-subtle border border-border-subtle flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0">
-                      <div className="font-bold text-white truncate">
+                      <div className="font-bold text-text-primary truncate">
                         {session.taskTitle || 'جلسة تركيز عام'}
                       </div>
-                      <div className="text-[10px] text-slate-400 font-mono">
+                      <div className="text-[10px] text-text-muted font-mono">
                         {new Date(session.date).toLocaleString('ar-EG', {
                           month: 'short',
                           day: 'numeric',
@@ -153,7 +153,7 @@ export const WorkProgressView: React.FC = () => {
                         })}
                       </div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 font-bold font-mono shrink-0">
+                    <span className="px-2.5 py-1 rounded-lg bg-warning-soft border border-warning-border text-warning-text font-bold font-mono shrink-0">
                       {session.minutes} دقيقة
                     </span>
                   </div>
@@ -163,17 +163,17 @@ export const WorkProgressView: React.FC = () => {
           </div>
 
           {/* Project Progress Summary */}
-          <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white font-['Tajawal'] flex items-center gap-2">
-                <Target className="w-4 h-4 text-sky-400" />
-                <span>مشاريع العمل ومحطات الإنجاز</span>
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-3 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-text-primary font-['Tajawal'] flex items-center gap-2 min-w-0">
+                <Target className="w-4 h-4 text-space-text shrink-0" />
+                <span className="truncate">مشاريع العمل ومحطات الإنجاز</span>
               </h3>
-              <span className="text-xs text-slate-400">{totalProjects} مشاريع</span>
+              <span className="text-xs text-text-muted shrink-0">{totalProjects} مشاريع</span>
             </div>
 
             {projects.length === 0 ? (
-              <div className="text-center py-8 text-xs text-slate-500">
+              <div className="text-center py-8 text-xs text-text-muted">
                 لا توجد مشاريع عمل مسجلة بعد.
               </div>
             ) : (
@@ -184,21 +184,21 @@ export const WorkProgressView: React.FC = () => {
                   const pct = pSteps.length > 0 ? Math.round((pDone / pSteps.length) * 100) : 0;
 
                   return (
-                    <div key={proj.id} className="p-3 rounded-xl bg-white/5 border border-white/5 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-white truncate">{proj.title}</span>
-                        <span className="font-mono text-sky-400 font-bold">{pct}%</span>
+                    <div key={proj.id} className="p-3 rounded-xl bg-bg-subtle border border-border-subtle space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-text-primary truncate">{proj.title}</span>
+                        <span className="font-mono text-space-text font-bold shrink-0">{pct}%</span>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-white/5 overflow-hidden">
+                      <div className="w-full h-1.5 rounded-full bg-bg-canvas overflow-hidden">
                         <div
-                          className="h-full bg-gradient-to-r from-sky-500 to-cyan-400"
+                          className="h-full bg-space-primary transition-all duration-500"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-text-muted">
                         <span>الخطوات: {pDone} / {pSteps.length}</span>
                         {proj.nextActionTitle && (
-                          <span className="text-sky-300 truncate max-w-[200px]">
+                          <span className="text-space-text truncate max-w-[200px]">
                             التالي: {proj.nextActionTitle}
                           </span>
                         )}

@@ -372,15 +372,15 @@ export const WorkOverview: React.FC = () => {
       title="غرفة قيادة يوم العمل (Workday Command Center)"
       subtitle="إدارة التركيز اللحظي، المهام النشطة، وأولويات اليوم في شاشة واحدة متكاملة"
       badge={
-        <div className="px-3.5 py-1.5 rounded-xl liquid-glass-pill text-xs font-bold text-sky-400 flex items-center gap-1.5 font-mono">
-          <Clock className="w-3.5 h-3.5" />
+        <div className="px-3.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5 font-mono">
+          <Clock className="w-3.5 h-3.5 shrink-0" />
           <span>الوقت المتاح: {workdayTimeStats.formattedAvailable}</span>
         </div>
       }
       actions={
         <button
           onClick={() => setIsQuickAddOpen(true)}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs transition-all shadow-lg shadow-sky-500/20 active:scale-95 cursor-pointer"
+          className="min-h-11 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs transition-all shadow-lg active:scale-95 cursor-pointer"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           <span>مهمة جديدة لليوم</span>
@@ -388,26 +388,26 @@ export const WorkOverview: React.FC = () => {
       }
     >
       <div className="space-y-6 pb-32 sm:pb-28" dir="rtl">
-        
+
         {/* ==================================================================== */}
         {/* 1. NOW / FOCUSED TASK SECTION (Prominent Command Header)              */}
         {/* ==================================================================== */}
-        <div className="liquid-glass-card rounded-3xl p-5 sm:p-7 border border-white/15 shadow-2xl relative overflow-hidden">
+        <div className="bg-bg-surface rounded-3xl p-5 sm:p-7 border border-border-default shadow-[var(--shadow-card)] relative overflow-hidden">
           {/* Subtle Ambient Glow when Focused */}
           {focusedTask && (
-            <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full bg-amber-500/15 blur-3xl pointer-events-none animate-pulse" />
+            <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full bg-warning-soft blur-3xl pointer-events-none animate-pulse" />
           )}
 
           {focusedTask ? (
-            <div className="space-y-5 relative z-10">
+            <div className="space-y-5 relative z-[var(--z-base)]">
               {/* Header Label */}
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="relative flex h-3 w-3">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-500"></span>
+                  <span className="relative flex h-3 w-3 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-warning-base opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-3 w-3 bg-warning-base"></span>
                   </span>
-                  <span className="text-xs font-bold text-amber-300 font-['Tajawal'] uppercase tracking-wider">
+                  <span className="text-xs font-bold text-warning-text font-['Tajawal'] uppercase tracking-wider">
                     جاري التركيز الآن (Focused Task)
                   </span>
                 </div>
@@ -415,10 +415,10 @@ export const WorkOverview: React.FC = () => {
                 {focusedTask.projectId && projectMap.has(focusedTask.projectId) && (
                   <button
                     onClick={() => setSelectedHubProject(projectMap.get(focusedTask.projectId!)!)}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/20 text-xs font-bold transition-all cursor-pointer"
+                    className="min-h-11 flex items-center gap-1.5 px-3 py-1 rounded-xl bg-space-soft hover:opacity-90 text-space-text border border-space-border text-xs font-bold transition-all cursor-pointer"
                   >
-                    <Folder className="w-3.5 h-3.5" />
-                    <span>{projectMap.get(focusedTask.projectId!)!.title}</span>
+                    <Folder className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate max-w-[200px]">{projectMap.get(focusedTask.projectId!)!.title}</span>
                   </button>
                 )}
               </div>
@@ -426,19 +426,19 @@ export const WorkOverview: React.FC = () => {
               {/* Title & Stats */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1 min-w-0">
-                  <h2 className="text-xl sm:text-2xl font-black text-white font-['Tajawal'] break-words">
+                  <h2 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] break-words">
                     {focusedTask.title}
                   </h2>
-                  <div className="flex items-center gap-3 text-xs text-slate-400 font-['Tajawal'] flex-wrap">
+                  <div className="flex items-center gap-3 text-xs text-text-muted font-['Tajawal'] flex-wrap">
                     {focusedTask.estimatedMinutes && (
                       <span className="flex items-center gap-1 font-mono">
                         <span>المقدّر:</span>
-                        <span className="text-slate-200">{focusedTask.estimatedMinutes}د</span>
+                        <span className="text-text-secondary">{focusedTask.estimatedMinutes}د</span>
                       </span>
                     )}
                     <span className="flex items-center gap-1 font-mono">
                       <span>الإجمالي المنجز:</span>
-                      <span className="text-emerald-400 font-bold">
+                      <span className="text-success-text font-bold">
                         {(focusedTask.actualMinutes || 0) + Math.round(elapsedSeconds / 60)}د تركيز
                       </span>
                     </span>
@@ -446,27 +446,27 @@ export const WorkOverview: React.FC = () => {
                 </div>
 
                 {/* Running Timer Display */}
-                <div className="flex items-baseline gap-2 bg-slate-950/80 px-5 py-3 rounded-2xl border border-amber-500/30 self-start md:self-auto shrink-0 shadow-inner">
-                  <Flame className="w-5 h-5 text-amber-400 animate-bounce" />
-                  <span className="text-3xl sm:text-4xl font-black font-mono text-amber-300 tracking-wider">
+                <div className="flex items-baseline gap-2 bg-bg-subtle px-5 py-3 rounded-2xl border border-warning-border self-start md:self-auto shrink-0 shadow-inner">
+                  <Flame className="w-5 h-5 text-warning-text animate-bounce shrink-0" />
+                  <span className="text-3xl sm:text-4xl font-black font-mono text-warning-text tracking-wider">
                     {formatTimer(elapsedSeconds)}
                   </span>
                 </div>
               </div>
 
               {/* Command Action Buttons */}
-              <div className="pt-2 flex items-center gap-2.5 flex-wrap border-t border-white/10">
+              <div className="pt-3 flex items-center gap-2.5 flex-wrap border-t border-border-default">
                 <button
                   onClick={handlePauseFocus}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold transition-all active:scale-95 cursor-pointer"
+                  className="min-h-11 flex items-center gap-2 px-4 py-2 rounded-xl bg-warning-soft hover:opacity-90 text-warning-text border border-warning-border text-xs font-bold transition-all active:scale-95 cursor-pointer"
                 >
-                  <Pause className="w-4 h-4 fill-amber-300" />
+                  <Pause className="w-4 h-4 fill-current" />
                   <span>إيقاف مؤقت (Pause)</span>
                 </button>
 
                 <button
                   onClick={handleCompleteFocusedTask}
-                  className="flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black shadow-lg shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer"
+                  className="min-h-11 flex items-center gap-2 px-5 py-2 rounded-xl bg-success-base hover:opacity-90 text-on-accent text-xs font-black shadow-lg transition-all active:scale-95 cursor-pointer"
                 >
                   <Check className="w-4 h-4 stroke-[3]" />
                   <span>إنجاز المهمة (Done)</span>
@@ -474,15 +474,15 @@ export const WorkOverview: React.FC = () => {
 
                 <button
                   onClick={() => handleOpenWaitingModal(focusedTask.id)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 text-xs font-bold transition-colors cursor-pointer"
+                  className="min-h-11 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated text-text-secondary hover:text-text-primary border border-border-default text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <Hourglass className="w-3.5 h-3.5 text-amber-400" />
+                  <Hourglass className="w-3.5 h-3.5 text-warning-text" />
                   <span>تعليق / انتظار (Waiting)</span>
                 </button>
 
                 <button
                   onClick={() => setIsInterruptOpen(true)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold transition-colors cursor-pointer mr-auto"
+                  className="min-h-11 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-danger-soft hover:opacity-90 text-danger-text border border-danger-border text-xs font-bold transition-colors cursor-pointer sm:mr-auto"
                 >
                   <AlertTriangle className="w-3.5 h-3.5" />
                   <span>مقاطعة طارئة (Interrupt)</span>
@@ -492,14 +492,14 @@ export const WorkOverview: React.FC = () => {
           ) : (
             /* Empty Focus State */
             <div className="py-6 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-slate-500">
+              <div className="w-12 h-12 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-center mx-auto text-text-muted">
                 <Play className="w-6 h-6 ml-0.5 opacity-80" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-white font-['Tajawal']">
+                <h3 className="text-base font-bold text-text-primary font-['Tajawal']">
                   لا توجد مهمة قيد التركيز
                 </h3>
-                <p className="text-xs text-slate-400 max-w-md mx-auto font-['Tajawal']">
+                <p className="text-xs text-text-muted max-w-md mx-auto font-['Tajawal']">
                   {activeTasks.length > 0
                     ? `لديك ${activeTasks.length} مهمة نشطة قيد العمل حالياً. اختر مهمة لبدء جلسة التركيز عليها.`
                     : 'اختر من المهام النشطة أو أولويات اليوم أدناه للبدء في جلسة تركيز، أو اتبع توصية النظام.'}
@@ -508,45 +508,45 @@ export const WorkOverview: React.FC = () => {
 
               {/* Instant Focus Prompt for Active Tasks or Recommended Task */}
               {activeTasks.length > 0 ? (
-                <div className="mt-4 pt-4 border-t border-white/10 max-w-lg mx-auto">
-                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 text-right">
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-bold text-amber-300 flex items-center gap-1 mb-0.5">
-                        <Flame className="w-3 h-3 text-amber-400" />
+                <div className="mt-4 pt-4 border-t border-border-default max-w-lg mx-auto">
+                  <div className="p-3.5 rounded-2xl bg-warning-soft border border-warning-border flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-right">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[10px] font-bold text-warning-text flex items-center gap-1 mb-0.5">
+                        <Flame className="w-3 h-3 text-warning-text shrink-0" />
                         <span>مهمة نشطة بانتظار التركيز:</span>
                       </span>
-                      <span className="text-xs font-bold text-white block truncate">
+                      <span className="text-xs font-bold text-text-primary block truncate">
                         {activeTasks[0].title}
                       </span>
                     </div>
 
                     <button
                       onClick={() => handleStartFocus(activeTasks[0].id)}
-                      className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/25 transition-all shrink-0 active:scale-95 cursor-pointer"
+                      className="min-h-11 px-4 py-1.5 rounded-xl bg-warning-base hover:opacity-90 text-on-accent font-black text-xs flex items-center gap-1.5 shadow-md transition-all shrink-0 active:scale-95 cursor-pointer"
                     >
-                      <Play className="w-3.5 h-3.5 fill-slate-950" />
+                      <Play className="w-3.5 h-3.5 fill-current" />
                       <span>ابدأ التركيز</span>
                     </button>
                   </div>
                 </div>
               ) : recommendedTask ? (
-                <div className="mt-4 pt-4 border-t border-white/10 max-w-lg mx-auto">
-                  <div className="p-3.5 rounded-2xl bg-gradient-to-r from-sky-500/15 to-cyan-500/10 border border-sky-500/30 flex items-center justify-between gap-3 text-right">
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-bold text-sky-300 flex items-center gap-1 mb-0.5">
-                        <Sparkles className="w-3 h-3 text-sky-400" />
+                <div className="mt-4 pt-4 border-t border-border-default max-w-lg mx-auto">
+                  <div className="p-3.5 rounded-2xl bg-space-soft border border-space-border flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-right">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[10px] font-bold text-space-text flex items-center gap-1 mb-0.5">
+                        <Sparkles className="w-3 h-3 text-space-text shrink-0" />
                         <span>مهمة مقترحة للبدء فوراً:</span>
                       </span>
-                      <span className="text-xs font-bold text-white block truncate">
+                      <span className="text-xs font-bold text-text-primary block truncate">
                         {recommendedTask.title}
                       </span>
                     </div>
 
                     <button
                       onClick={() => handleStartFocus(recommendedTask.id)}
-                      className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md shadow-sky-500/25 transition-all shrink-0 active:scale-95 cursor-pointer"
+                      className="min-h-11 px-4 py-1.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs flex items-center gap-1.5 shadow-md transition-all shrink-0 active:scale-95 cursor-pointer"
                     >
-                      <Play className="w-3.5 h-3.5 fill-slate-950" />
+                      <Play className="w-3.5 h-3.5 fill-current" />
                       <span>ابدأ التركيز</span>
                     </button>
                   </div>
@@ -560,28 +560,28 @@ export const WorkOverview: React.FC = () => {
         {/* 2. Responsive 2-Column Workday Grid                                  */}
         {/* ==================================================================== */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          
+
           {/* Main Column (Col 8): Active Tasks & Today Tasks */}
-          <div className="lg:col-span-8 space-y-6">
-            
+          <div className="lg:col-span-8 space-y-6 min-w-0">
+
             {/* ---------------------------------------------------------------- */}
             {/* Section 2: Active Tasks (IN_PROGRESS)                            */}
             {/* ---------------------------------------------------------------- */}
-            <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Flame className="w-4 h-4 text-amber-400" />
-                  <h3 className="text-sm font-bold text-white font-['Tajawal']">
+                  <Flame className="w-4 h-4 text-warning-text shrink-0" />
+                  <h3 className="text-sm font-bold text-text-primary font-['Tajawal']">
                     المهام النشطة قيد العمل (Active Tasks — {activeTasks.length})
                   </h3>
                 </div>
-                <span className="text-[11px] text-slate-400 font-['Tajawal']">
+                <span className="text-[11px] text-text-muted font-['Tajawal']">
                   يُفضّل التركيز على مهمة واحدة بالتوازي
                 </span>
               </div>
 
               {activeTasks.length === 0 ? (
-                <div className="text-center py-6 text-xs text-slate-500 font-['Tajawal']">
+                <div className="text-center py-6 text-xs text-text-muted font-['Tajawal']">
                   لا توجد مهام نشطة حالياً. حدد مهمة من قائمة اليوم أدناه لبدء العمل عليها.
                 </div>
               ) : (
@@ -593,38 +593,38 @@ export const WorkOverview: React.FC = () => {
                     return (
                       <div
                         key={task.id}
-                        className={`p-3.5 rounded-2xl border transition-all flex items-center justify-between gap-3 text-xs ${
+                        className={`p-3.5 rounded-2xl border transition-all flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs ${
                           isCurrentFocus
-                            ? 'bg-amber-500/10 border-amber-500/40 shadow-sm'
-                            : 'bg-white/5 border-white/10 hover:border-white/20'
+                            ? 'bg-warning-soft border-warning-border shadow-sm'
+                            : 'bg-bg-subtle border-border-default hover:border-border-strong'
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <button
                             onClick={() => handleCompleteAnyTask(task.id)}
-                            className="w-5 h-5 rounded-md border border-white/20 hover:border-emerald-400 flex items-center justify-center shrink-0 cursor-pointer transition-all"
+                            className="w-6 h-6 rounded-md border border-border-strong hover:border-success-base flex items-center justify-center shrink-0 cursor-pointer transition-all"
                             title="إنجاز المهمة"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className={`font-bold truncate ${isCurrentFocus ? 'text-amber-200' : 'text-white'}`}>
+                              <span className={`font-bold truncate ${isCurrentFocus ? 'text-warning-text' : 'text-text-primary'}`}>
                                 {task.title}
                               </span>
                               {isCurrentFocus && (
-                                <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold">
+                                <span className="px-1.5 py-0.5 rounded bg-bg-surface border border-warning-border text-warning-text text-[9px] font-bold">
                                   قيد التركيز ⚡
                                 </span>
                               )}
                               {project && (
                                 <button
                                   onClick={() => setSelectedHubProject(project)}
-                                  className="text-[10px] text-sky-400 hover:text-sky-300 font-bold underline-offset-2 hover:underline"
+                                  className="text-[10px] text-space-text hover:opacity-80 font-bold underline-offset-2 hover:underline cursor-pointer"
                                 >
                                   @{project.title}
                                 </button>
                               )}
                             </div>
-                            <div className="flex items-center gap-3 text-[10px] text-slate-400 mt-0.5">
+                            <div className="flex flex-wrap items-center gap-3 text-[10px] text-text-muted mt-0.5">
                               {task.actualMinutes ? <span>{task.actualMinutes}د تركيز مسجل</span> : null}
                               {task.estimatedMinutes ? <span>مقدّر: {task.estimatedMinutes}د</span> : null}
                             </div>
@@ -636,28 +636,28 @@ export const WorkOverview: React.FC = () => {
                           {!isCurrentFocus ? (
                             <button
                               onClick={() => handleStartFocus(task.id)}
-                              className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                              className="min-h-11 px-3 py-1.5 rounded-xl bg-space-soft hover:opacity-90 text-space-text border border-space-border text-xs font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
                               title="بدء التركيز على هذه المهمة"
                             >
-                              <Play className="w-3 h-3 fill-sky-300" />
+                              <Play className="w-3 h-3 fill-current" />
                               <span>تركيز</span>
                             </button>
                           ) : (
                             <button
                               onClick={handlePauseFocus}
-                              className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                              className="min-h-11 px-3 py-1.5 rounded-xl bg-warning-soft hover:opacity-90 text-warning-text border border-warning-border text-xs font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
                             >
-                              <Pause className="w-3 h-3 fill-amber-300" />
+                              <Pause className="w-3 h-3 fill-current" />
                               <span>إيقاف</span>
                             </button>
                           )}
 
                           <button
                             onClick={() => handleOpenWaitingModal(task.id)}
-                            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                            className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-surface flex items-center justify-center transition-colors cursor-pointer"
                             title="نقل للانتظار"
                           >
-                            <Hourglass className="w-3.5 h-3.5" />
+                            <Hourglass className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
@@ -670,24 +670,24 @@ export const WorkOverview: React.FC = () => {
             {/* ---------------------------------------------------------------- */}
             {/* Section 3: Today's Tasks                                         */}
             {/* ---------------------------------------------------------------- */}
-            <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-sky-400" />
-                  <h3 className="text-sm font-bold text-white font-['Tajawal']">
+                  <Calendar className="w-4 h-4 text-space-text shrink-0" />
+                  <h3 className="text-sm font-bold text-text-primary font-['Tajawal']">
                     مهام اليوم المستحقة (Today's Tasks — {todayTasks.length})
                   </h3>
                 </div>
                 <button
                   onClick={() => navigate('/work/tasks')}
-                  className="text-xs text-sky-400 hover:text-sky-300 font-bold transition-colors"
+                  className="min-h-11 text-xs text-space-text hover:opacity-80 font-bold transition-colors cursor-pointer"
                 >
                   جميع المهام &larr;
                 </button>
               </div>
 
               {todayTasks.length === 0 ? (
-                <div className="text-center py-6 text-xs text-slate-500 font-['Tajawal']">
+                <div className="text-center py-6 text-xs text-text-muted font-['Tajawal']">
                   لا توجد مهام عمل أخرى مجدولة لليوم. عمل رائع! 🎉
                 </div>
               ) : (
@@ -699,26 +699,26 @@ export const WorkOverview: React.FC = () => {
                     return (
                       <div
                         key={task.id}
-                        className="p-3 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 flex items-center justify-between gap-3 text-xs transition-colors"
+                        className="p-3 rounded-xl bg-bg-subtle border border-border-default hover:border-border-strong flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs transition-colors"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <button
                             onClick={() => handleCompleteAnyTask(task.id)}
-                            className="w-5 h-5 rounded-md border border-white/20 hover:border-emerald-400 flex items-center justify-center shrink-0 cursor-pointer transition-all"
+                            className="w-6 h-6 rounded-md border border-border-strong hover:border-success-base flex items-center justify-center shrink-0 cursor-pointer transition-all"
                             title="إنجاز المهمة"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="truncate text-white font-medium">{task.title}</span>
+                              <span className="truncate text-text-primary font-medium">{task.title}</span>
                               {task.priority === 'high' && (
-                                <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 text-[9px] font-bold">
+                                <span className="px-1.5 py-0.5 rounded bg-danger-soft border border-danger-border text-danger-text text-[9px] font-bold">
                                   عالية
                                 </span>
                               )}
                               {project && (
                                 <button
                                   onClick={() => setSelectedHubProject(project)}
-                                  className="text-[10px] text-sky-400 hover:text-sky-300 font-bold"
+                                  className="text-[10px] text-space-text hover:opacity-80 font-bold cursor-pointer"
                                 >
                                   @{project.title}
                                 </button>
@@ -729,7 +729,7 @@ export const WorkOverview: React.FC = () => {
 
                         <div className="flex items-center gap-2 shrink-0">
                           {task.estimatedMinutes && (
-                            <span className="text-[11px] text-slate-400 font-mono">
+                            <span className="text-[11px] text-text-muted font-mono">
                               {task.estimatedMinutes}د
                             </span>
                           )}
@@ -737,13 +737,13 @@ export const WorkOverview: React.FC = () => {
                           {!isFocused ? (
                             <button
                               onClick={() => handleStartFocus(task.id)}
-                              className="px-2 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/25 text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                              className="min-h-11 px-3 py-1 rounded-lg bg-space-soft hover:opacity-90 text-space-text border border-space-border text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
                             >
-                              <Play className="w-2.5 h-2.5 fill-sky-300" />
+                              <Play className="w-2.5 h-2.5 fill-current" />
                               <span>تركيز</span>
                             </button>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 text-[10px] font-bold">
+                            <span className="px-2.5 py-1 rounded-lg bg-warning-soft border border-warning-border text-warning-text text-[10px] font-bold">
                               نشط الآن
                             </span>
                           )}
@@ -758,21 +758,21 @@ export const WorkOverview: React.FC = () => {
             {/* ---------------------------------------------------------------- */}
             {/* Section 4: Waiting / Blocked                                     */}
             {/* ---------------------------------------------------------------- */}
-            <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Hourglass className="w-4 h-4 text-amber-400" />
-                  <h3 className="text-sm font-bold text-white font-['Tajawal']">
+                  <Hourglass className="w-4 h-4 text-warning-text shrink-0" />
+                  <h3 className="text-sm font-bold text-text-primary font-['Tajawal']">
                     المهام المعلقة وفي الانتظار (Waiting / Blocked — {waitingTasks.length})
                   </h3>
                 </div>
-                <span className="text-[11px] text-slate-500 font-['Tajawal']">
+                <span className="text-[11px] text-text-muted font-['Tajawal']">
                   مهام بانتظار ردود خارجية
                 </span>
               </div>
 
               {waitingTasks.length === 0 ? (
-                <div className="text-center py-4 text-xs text-slate-500 font-['Tajawal']">
+                <div className="text-center py-4 text-xs text-text-muted font-['Tajawal']">
                   لا توجد مهام بانتظار رد أو مراجعة حالياً.
                 </div>
               ) : (
@@ -780,13 +780,13 @@ export const WorkOverview: React.FC = () => {
                   {waitingTasks.map((task) => (
                     <div
                       key={task.id}
-                      className="p-3 rounded-2xl bg-amber-500/5 border border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                      className="p-3 rounded-2xl bg-warning-soft border border-warning-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                     >
                       <div className="space-y-1 min-w-0 flex-1">
-                        <span className="font-bold text-white block truncate">{task.title}</span>
-                        <div className="flex items-center gap-3 text-[11px] text-slate-400 font-['Tajawal'] flex-wrap">
+                        <span className="font-bold text-text-primary block truncate">{task.title}</span>
+                        <div className="flex items-center gap-3 text-[11px] text-text-muted font-['Tajawal'] flex-wrap">
                           {task.waitingContext?.waitingOn && (
-                            <span className="text-amber-300">
+                            <span className="text-warning-text">
                               بانتظار: <strong>{task.waitingContext.waitingOn}</strong>
                             </span>
                           )}
@@ -794,7 +794,7 @@ export const WorkOverview: React.FC = () => {
                             <span>السبب: {task.waitingContext.waitingReason}</span>
                           )}
                           {task.waitingContext?.followUpDate && (
-                            <span className="font-mono text-slate-400">
+                            <span className="font-mono text-text-muted">
                               متابعة: {task.waitingContext.followUpDate}
                             </span>
                           )}
@@ -805,16 +805,16 @@ export const WorkOverview: React.FC = () => {
                       <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
                         <button
                           onClick={() => handleStartFocus(task.id)}
-                          className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer"
+                          className="min-h-11 px-3 py-1.5 rounded-xl bg-space-soft hover:opacity-90 text-space-text border border-space-border text-xs font-bold transition-all cursor-pointer"
                         >
                           استئناف التركيز &larr;
                         </button>
                         <button
                           onClick={() => handleCompleteAnyTask(task.id)}
-                          className="p-2 rounded-xl text-slate-400 hover:text-emerald-400 hover:bg-white/5 transition-colors"
+                          className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-success-text hover:bg-success-soft flex items-center justify-center transition-colors cursor-pointer"
                           title="إنجاز"
                         >
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          <Check className="w-4 h-4 stroke-[3]" />
                         </button>
                       </div>
                     </div>
@@ -825,73 +825,73 @@ export const WorkOverview: React.FC = () => {
           </div>
 
           {/* Secondary Column (Col 4): Available Work Time & Quick Projects Hub */}
-          <div className="lg:col-span-4 space-y-6">
-            
+          <div className="lg:col-span-4 space-y-6 min-w-0">
+
             {/* ---------------------------------------------------------------- */}
             {/* Section 5: Available Productive Time Engine Card                 */}
             {/* ---------------------------------------------------------------- */}
-            <div className="liquid-glass-card rounded-3xl p-5 border border-sky-500/25 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-sky-300 font-['Tajawal'] flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-sky-400" />
+            <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 border border-space-border space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-space-text font-['Tajawal'] flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-space-text shrink-0" />
                   <span>الوقت الإنتاجي لليوم</span>
                 </span>
-                <span className="text-[10px] text-slate-400 font-mono dir-ltr">08:30 → 15:00</span>
+                <span className="text-[10px] text-text-muted font-mono dir-ltr shrink-0">08:30 → 15:00</span>
               </div>
 
               {/* Primary: المتاح الآن */}
-              <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-500/20 to-cyan-500/10 border border-sky-500/30 text-center space-y-1">
-                <span className="text-xs font-bold text-sky-200 block font-['Tajawal']">المتاح الآن</span>
-                <span className="text-3xl font-black text-white font-mono tracking-tight block">
+              <div className="p-4 rounded-2xl bg-space-soft border border-space-border text-center space-y-1">
+                <span className="text-xs font-bold text-space-text block font-['Tajawal']">المتاح الآن</span>
+                <span className="text-3xl font-black text-text-primary font-mono tracking-tight block">
                   {workdayTimeStats.formattedRemaining}
                 </span>
-                <span className="text-[10px] text-slate-400 block font-['Tajawal']">
+                <span className="text-[10px] text-text-muted block font-['Tajawal']">
                   متبقي حتى نهاية يوم العمل بعد استبعاد الاستراحات
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-center">
-                <div className="p-2.5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-                  <span className="text-[10px] text-slate-400 block font-['Tajawal']">المتاح الصافي لليوم</span>
-                  <span className="text-sm font-bold text-white font-mono">
+                <div className="p-2.5 rounded-2xl bg-bg-subtle border border-border-subtle space-y-1">
+                  <span className="text-[10px] text-text-muted block font-['Tajawal']">المتاح الصافي لليوم</span>
+                  <span className="text-sm font-bold text-text-primary font-mono">
                     {workdayTimeStats.formattedAvailable}
                   </span>
                 </div>
 
-                <div className="p-2.5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-                  <span className="text-[10px] text-slate-400 block font-['Tajawal']">إجمالي الدوام</span>
-                  <span className="text-sm font-bold text-slate-300 font-mono">
+                <div className="p-2.5 rounded-2xl bg-bg-subtle border border-border-subtle space-y-1">
+                  <span className="text-[10px] text-text-muted block font-['Tajawal']">إجمالي الدوام</span>
+                  <span className="text-sm font-bold text-text-secondary font-mono">
                     6س 30د
                   </span>
                 </div>
               </div>
 
               {/* Intervals breakdown */}
-              <div className="space-y-1.5 text-[11px] text-slate-400 border-t border-white/10 pt-3">
-                <div className="flex justify-between items-center">
+              <div className="space-y-1.5 text-[11px] text-text-muted border-t border-border-default pt-3">
+                <div className="flex justify-between items-center gap-2">
                   <span>استراحات مجدولة وصلاة:</span>
-                  <span className="font-mono text-amber-300">
+                  <span className="font-mono text-warning-text font-bold">
                     -{workdayTimeStats.calculation.nonProductiveMinutes}د
                   </span>
                 </div>
-                <div className="text-[10px] text-slate-500 pt-1 font-['Tajawal']">
+                <div className="text-[10px] text-text-muted pt-1 font-['Tajawal']">
                   * الوقت المتاح هو تقدير إنتاجي مرن لتنظيم الطاقة وليس حصة إجبارية.
                 </div>
               </div>
             </div>
 
             {/* Quick Projects Access */}
-            <div className="liquid-glass-card rounded-3xl p-5 border border-white/10 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Folder className="w-4 h-4 text-cyan-400" />
-                  <h3 className="text-xs font-bold text-white font-['Tajawal']">
+            <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 border border-border-default space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Folder className="w-4 h-4 text-info-text shrink-0" />
+                  <h3 className="text-xs font-bold text-text-primary font-['Tajawal'] truncate">
                     مشاريع العمل النشطة ({projects.filter((p) => p.status !== 'completed').length})
                   </h3>
                 </div>
                 <button
                   onClick={() => navigate('/work/projects')}
-                  className="text-[11px] text-cyan-400 hover:text-cyan-300 font-bold"
+                  className="min-h-11 text-[11px] text-info-text hover:opacity-80 font-bold shrink-0 cursor-pointer"
                 >
                   عرض الكل &larr;
                 </button>
@@ -902,12 +902,12 @@ export const WorkOverview: React.FC = () => {
                   <button
                     key={p.id}
                     onClick={() => setSelectedHubProject(p)}
-                    className="w-full p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/15 flex items-center justify-between text-right text-xs transition-all cursor-pointer group"
+                    className="w-full min-h-11 p-2.5 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated border border-border-subtle hover:border-border-default flex items-center justify-between gap-2 text-right text-xs transition-all cursor-pointer group"
                   >
-                    <span className="font-bold text-slate-200 group-hover:text-white truncate">
+                    <span className="font-bold text-text-secondary group-hover:text-text-primary truncate">
                       {p.title}
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 font-mono">
+                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-info-soft text-info-text font-mono shrink-0">
                       Hub ⚡
                     </span>
                   </button>
@@ -925,18 +925,23 @@ export const WorkOverview: React.FC = () => {
 
       {/* 1. Quick Interruption Modal */}
       {isInterruptOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="relative w-full max-w-md liquid-glass-card rounded-3xl border border-rose-500/30 shadow-2xl text-right max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
+        <div
+          className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsInterruptOpen(false);
+          }}
+        >
+          <div className="relative z-[var(--z-modal)] w-full max-w-md bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-danger-border shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
             {/* Header (Sticky / Non-scrolling) */}
-            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-white/10 shrink-0">
-              <span className="text-sm font-bold text-rose-300 flex items-center gap-1.5 font-['Tajawal']">
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
+              <span className="text-sm font-bold text-danger-text flex items-center gap-1.5 font-['Tajawal']">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>تسجيل مقاطعة طارئة (Interruption)</span>
               </span>
               <button
                 type="button"
                 onClick={() => setIsInterruptOpen(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 title="إغلاق"
               >
                 <X className="w-4 h-4" />
@@ -945,13 +950,13 @@ export const WorkOverview: React.FC = () => {
 
             {/* Scrollable Body */}
             <form onSubmit={handleConfirmInterruption} id="interrupt-form" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs">
-              <p className="text-[11px] text-slate-300 leading-relaxed font-['Tajawal'] bg-rose-500/10 p-2.5 rounded-xl border border-rose-500/20">
+              <p className="text-[11px] text-danger-text leading-relaxed font-['Tajawal'] bg-danger-soft p-2.5 rounded-xl border border-danger-border">
                 سيتم إيقاف المهمة الحالية مؤقتاً وبدء جلسة تركيز فورية على هذا الطارئ مع ربطهما معاً.
               </p>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                  عنوان المقاطعة / الطارئ <span className="text-rose-400">*</span>
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">
+                  عنوان المقاطعة / الطارئ <span className="text-danger-text">*</span>
                 </label>
                 <input
                   type="text"
@@ -960,12 +965,12 @@ export const WorkOverview: React.FC = () => {
                   value={interruptTitle}
                   onChange={(e) => setInterruptTitle(e.target.value)}
                   placeholder="مثال: تصحيح خطأ فوري في السيرفر الإنتاجي..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500/50"
+                  className="w-full min-h-11 px-3.5 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-danger-base"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">
                   السبب أو المصدر (اختياري)
                 </label>
                 <input
@@ -973,12 +978,12 @@ export const WorkOverview: React.FC = () => {
                   value={interruptReason}
                   onChange={(e) => setInterruptReason(e.target.value)}
                   placeholder="مثال: اتصال من المدير / رسالة سلاك عاجلة"
-                  className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-rose-500/50"
+                  className="w-full min-h-11 px-3.5 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-danger-base"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">
                   جهة المقاطعة (اختياري)
                 </label>
                 <input
@@ -986,24 +991,24 @@ export const WorkOverview: React.FC = () => {
                   value={interruptSource}
                   onChange={(e) => setInterruptSource(e.target.value)}
                   placeholder="مثال: Slack / مدير الفريق / العميل"
-                  className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-rose-500/50"
+                  className="w-full min-h-11 px-3.5 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-danger-base"
                 />
               </div>
             </form>
 
             {/* Footer (Sticky / Non-scrolling) */}
-            <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-white/10 bg-slate-950/50 shrink-0">
+            <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-border-default bg-bg-surface shrink-0">
               <button
                 type="button"
                 onClick={() => setIsInterruptOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
               >
                 تراجع
               </button>
               <button
                 type="submit"
                 form="interrupt-form"
-                className="px-5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-slate-950 font-black text-xs shadow-lg shadow-rose-500/20 transition-all cursor-pointer"
+                className="min-h-11 px-5 py-2.5 rounded-xl bg-danger-base hover:opacity-90 text-on-accent font-black text-xs shadow-lg transition-all cursor-pointer"
               >
                 بدء المقاطعة فوراً ⚡
               </button>
@@ -1014,18 +1019,23 @@ export const WorkOverview: React.FC = () => {
 
       {/* 2. Set Waiting Modal */}
       {waitingTaskId && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="relative w-full max-w-md liquid-glass-card rounded-3xl border border-amber-500/30 shadow-2xl text-right max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
+        <div
+          className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setWaitingTaskId(null);
+          }}
+        >
+          <div className="relative z-[var(--z-modal)] w-full max-w-md bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-warning-border shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
             {/* Header (Sticky / Non-scrolling) */}
-            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-white/10 shrink-0">
-              <span className="text-sm font-bold text-amber-300 flex items-center gap-1.5 font-['Tajawal']">
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
+              <span className="text-sm font-bold text-warning-text flex items-center gap-1.5 font-['Tajawal']">
                 <Hourglass className="w-4 h-4 shrink-0" />
                 <span>نقل المهمة إلى حالة الانتظار (Waiting)</span>
               </span>
               <button
                 type="button"
                 onClick={() => setWaitingTaskId(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 title="إغلاق"
               >
                 <X className="w-4 h-4" />
@@ -1035,8 +1045,8 @@ export const WorkOverview: React.FC = () => {
             {/* Scrollable Body */}
             <form onSubmit={handleConfirmSetWaiting} id="waiting-form" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs">
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                  في انتظار من؟ (Waiting On) <span className="text-amber-400">*</span>
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">
+                  في انتظار من؟ (Waiting On) <span className="text-warning-text">*</span>
                 </label>
                 <input
                   type="text"
@@ -1045,12 +1055,12 @@ export const WorkOverview: React.FC = () => {
                   value={waitingOn}
                   onChange={(e) => setWaitingOn(e.target.value)}
                   placeholder="مثال: فريق الباك إند / موافقة العميل..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-500/50"
+                  className="w-full min-h-11 px-3.5 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-warning-base"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">
                   السبب أو الملاحظة
                 </label>
                 <textarea
@@ -1058,36 +1068,36 @@ export const WorkOverview: React.FC = () => {
                   value={waitingReason}
                   onChange={(e) => setWaitingReason(e.target.value)}
                   placeholder="مثال: في انتظار رفع الـ API الجديد..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-500/50 resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-warning-base resize-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">
                   تاريخ المتابعة (Follow-up Date)
                 </label>
                 <input
                   type="date"
                   value={waitingFollowUp}
                   onChange={(e) => setWaitingFollowUp(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                  className="w-full min-h-11 px-3.5 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-warning-base"
                 />
               </div>
             </form>
 
             {/* Footer (Sticky / Non-scrolling) */}
-            <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-white/10 bg-slate-950/50 shrink-0">
+            <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-border-default bg-bg-surface shrink-0">
               <button
                 type="button"
                 onClick={() => setWaitingTaskId(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
                 form="waiting-form"
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+                className="min-h-11 px-5 py-2.5 rounded-xl bg-warning-base hover:opacity-90 text-on-accent font-black text-xs shadow-md transition-all cursor-pointer"
               >
                 حفظ كمعلقة
               </button>
@@ -1098,18 +1108,23 @@ export const WorkOverview: React.FC = () => {
 
       {/* 3. Quick Add Workday Task Modal */}
       {isQuickAddOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="relative w-full max-w-md liquid-glass-card rounded-3xl border border-white/15 shadow-2xl text-right max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
+        <div
+          className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsQuickAddOpen(false);
+          }}
+        >
+          <div className="relative z-[var(--z-modal)] w-full max-w-md bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
             {/* Header (Sticky / Non-scrolling) */}
-            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-white/10 shrink-0">
-              <span className="text-sm font-bold text-white font-['Tajawal'] flex items-center gap-1.5">
-                <Plus className="w-4 h-4 text-sky-400 shrink-0" />
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
+              <span className="text-sm font-bold text-text-primary font-['Tajawal'] flex items-center gap-1.5">
+                <Plus className="w-4 h-4 text-space-text shrink-0" />
                 <span>إضافة مهمة جديدة لليوم</span>
               </span>
               <button
                 type="button"
                 onClick={() => setIsQuickAddOpen(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 title="إغلاق"
               >
                 <X className="w-4 h-4" />
@@ -1119,8 +1134,8 @@ export const WorkOverview: React.FC = () => {
             {/* Scrollable Body */}
             <form onSubmit={handleCreateQuickTask} id="quick-add-task-form" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs">
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                  عنوان المهمة <span className="text-rose-400">*</span>
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">
+                  عنوان المهمة <span className="text-danger-text">*</span>
                 </label>
                 <input
                   type="text"
@@ -1129,17 +1144,17 @@ export const WorkOverview: React.FC = () => {
                   value={quickTitle}
                   onChange={(e) => setQuickTitle(e.target.value)}
                   placeholder="مثال: مراجعة كود الفرونت إند..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50"
+                  className="w-full min-h-11 px-3.5 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">الأولوية</label>
+                  <label className="block text-[11px] font-bold text-text-secondary mb-1">الأولوية</label>
                   <select
                     value={quickPriority}
                     onChange={(e) => setQuickPriority(e.target.value as TaskPriority)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                    className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
                   >
                     <option value="low">منخفضة</option>
                     <option value="medium">متوسطة</option>
@@ -1148,25 +1163,25 @@ export const WorkOverview: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">الوقت المقدر (بالدقائق)</label>
+                  <label className="block text-[11px] font-bold text-text-secondary mb-1">الوقت المقدر (بالدقائق)</label>
                   <input
                     type="number"
                     min="1"
                     placeholder="مثال: 30"
                     value={quickEstMinutes}
                     onChange={(e) => setQuickEstMinutes(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50"
+                    className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
                   />
                 </div>
               </div>
 
               {projects.length > 0 && (
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">ربط بمشروع (اختياري)</label>
+                  <label className="block text-[11px] font-bold text-text-secondary mb-1">ربط بمشروع (اختياري)</label>
                   <select
                     value={quickProjectId}
                     onChange={(e) => setQuickProjectId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                    className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
                   >
                     <option value="">بدون مشروع (مهمة مستقلة)</option>
                     {projects.map((p) => (
@@ -1178,18 +1193,18 @@ export const WorkOverview: React.FC = () => {
             </form>
 
             {/* Footer (Sticky / Non-scrolling) */}
-            <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-white/10 bg-slate-950/50 shrink-0">
+            <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-border-default bg-bg-surface shrink-0">
               <button
                 type="button"
                 onClick={() => setIsQuickAddOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
                 form="quick-add-task-form"
-                className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow-md shadow-sky-500/20 transition-all cursor-pointer"
+                className="min-h-11 px-5 py-2.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs shadow-md transition-all cursor-pointer"
               >
                 إضافة المهمة
               </button>

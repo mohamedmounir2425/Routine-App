@@ -139,23 +139,28 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
   };
 
   const modalContent = (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div 
-        className="relative w-full max-w-lg liquid-glass-card rounded-3xl border border-white/10 shadow-2xl text-right max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
+    <div
+      className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="relative z-[var(--z-modal)] w-full max-w-lg bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
         dir="rtl"
       >
         {/* Header (Sticky / Non-scrolling) */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">📂</span>
-            <h2 className="text-base sm:text-lg font-black text-white font-['Tajawal']">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xl shrink-0">📂</span>
+            <h2 className="text-base sm:text-lg font-black text-text-primary font-['Tajawal'] truncate">
               {initialProject ? 'تعديل مشروع عمل' : 'إنشاء مشروع عمل جديد'}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
             title="إغلاق"
           >
             <X className="w-5 h-5" />
@@ -166,8 +171,8 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
         <form onSubmit={handleSubmit} id="work-project-form" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal']">
-              اسم المشروع <span className="text-rose-400">*</span>
+            <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+              اسم المشروع <span className="text-danger-text">*</span>
             </label>
             <input
               type="text"
@@ -175,13 +180,13 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="مثال: إطلاق النسخة التجريبية للمنصة"
-              className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50"
+              className="w-full min-h-11 px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
             />
           </div>
 
           {/* Description */}
           <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal']">
+            <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
               الوصف أو الهدف الأساسي
             </label>
             <textarea
@@ -189,20 +194,20 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="وصف مختصر لمخرجات المشروع..."
-              className="w-full px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50 resize-none"
+              className="w-full px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary resize-none"
             />
           </div>
 
           {/* Status & Target Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal']">
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                 حالة المشروع
               </label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
               >
                 <option value="in_progress">قيد التنفيذ 🚀</option>
                 <option value="backlog">مؤجل / في الانتظار ⏳</option>
@@ -211,36 +216,36 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5 font-['Tajawal'] flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-sky-400" />
+              <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-space-text" />
                 <span>تاريخ التسليم المستهدف</span>
               </label>
               <input
                 type="date"
                 value={targetDate}
                 onChange={(e) => setTargetDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
               />
             </div>
           </div>
 
           {/* Developer Work OS Setup Context (Collapsible) */}
-          <div className="rounded-2xl bg-white/5 border border-white/10 overflow-hidden text-right">
+          <div className="rounded-2xl bg-bg-subtle border border-border-default overflow-hidden text-right">
             <button
               type="button"
               onClick={() => setIsDevSetupExpanded(!isDevSetupExpanded)}
-              className="w-full p-3.5 flex items-center justify-between hover:bg-white/5 transition-colors cursor-pointer"
+              className="w-full min-h-11 p-3.5 flex items-center justify-between gap-2 hover:bg-bg-surface transition-colors cursor-pointer"
             >
-              <div className="flex items-center gap-2">
-                <span>💻</span>
-                <span className="text-xs font-bold text-white font-['Tajawal']">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="shrink-0">💻</span>
+                <span className="text-xs font-bold text-text-primary font-['Tajawal'] truncate">
                   إعدادات وبيئة عمل المشروع (Dev Setup - اختياري)
                 </span>
                 {(repositoryUrl || devUrl || apiUrl || branch || runCommand || requiresVpn || setupNotes) && (
-                  <span className="w-2 h-2 rounded-full bg-sky-400" />
+                  <span className="w-2 h-2 rounded-full bg-space-primary shrink-0" />
                 )}
               </div>
-              <div className="flex items-center gap-1.5 text-slate-400 text-xs">
+              <div className="flex items-center gap-1.5 text-text-muted text-xs shrink-0">
                 <span className="text-[10px]">
                   {isDevSetupExpanded ? 'إخفاء' : 'عرض التفاصيل'}
                 </span>
@@ -253,86 +258,86 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
             </button>
 
             {isDevSetupExpanded && (
-              <div className="p-4 pt-1 space-y-3 border-t border-white/5">
+              <div className="p-4 pt-3 space-y-3 border-t border-border-subtle">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">رابط المستودع (Repository)</label>
+                    <label className="block text-[11px] font-bold text-text-muted mb-1">رابط المستودع (Repository)</label>
                     <input
                       type="url"
                       value={repositoryUrl}
                       onChange={(e) => setRepositoryUrl(e.target.value)}
                       placeholder="https://github.com/org/repo"
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900/80 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50 font-mono"
+                      className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">بيئة التطوير (Dev URL)</label>
+                    <label className="block text-[11px] font-bold text-text-muted mb-1">بيئة التطوير (Dev URL)</label>
                     <input
                       type="url"
                       value={devUrl}
                       onChange={(e) => setDevUrl(e.target.value)}
                       placeholder="http://localhost:3000"
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900/80 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50 font-mono"
+                      className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">API / Swagger URL</label>
+                    <label className="block text-[11px] font-bold text-text-muted mb-1">API / Swagger URL</label>
                     <input
                       type="url"
                       value={apiUrl}
                       onChange={(e) => setApiUrl(e.target.value)}
                       placeholder="https://api.dev.domain/docs"
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900/80 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50 font-mono"
+                      className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">الفرع الحالي (Branch)</label>
+                    <label className="block text-[11px] font-bold text-text-muted mb-1">الفرع الحالي (Branch)</label>
                     <input
                       type="text"
                       value={branch}
                       onChange={(e) => setBranch(e.target.value)}
                       placeholder="main أو feature/xyz"
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900/80 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50 font-mono"
+                      className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">أمر التشغيل (Run Command)</label>
+                    <label className="block text-[11px] font-bold text-text-muted mb-1">أمر التشغيل (Run Command)</label>
                     <input
                       type="text"
                       value={runCommand}
                       onChange={(e) => setRunCommand(e.target.value)}
                       placeholder="npm run dev أو docker-compose up"
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900/80 border border-white/10 text-xs text-sky-300 placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50 font-mono"
+                      className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-space-text placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
                     />
                   </div>
 
-                  <div className="sm:col-span-2 flex items-center justify-between p-2 rounded-lg bg-slate-900/40 border border-white/5">
-                    <span className="text-xs text-slate-300 font-medium font-['Tajawal']">
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-bg-surface border border-border-subtle">
+                    <span className="text-xs text-text-secondary font-medium font-['Tajawal']">
                       يتطلب اتصال VPN للعمل؟
                     </span>
-                    <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-400">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs text-text-muted min-h-11">
                       <input
                         type="checkbox"
                         checked={requiresVpn}
                         onChange={(e) => setRequiresVpn(e.target.checked)}
-                        className="rounded border-white/20 text-sky-500 focus:ring-sky-500"
+                        className="w-4 h-4 rounded border-border-strong accent-space-primary"
                       />
                       <span>نعم، يحتاج VPN 🔒</span>
                     </label>
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">ملاحظات الإعداد (Setup Notes)</label>
+                    <label className="block text-[11px] font-bold text-text-muted mb-1">ملاحظات الإعداد (Setup Notes)</label>
                     <textarea
                       rows={2}
                       value={setupNotes}
                       onChange={(e) => setSetupNotes(e.target.value)}
                       placeholder="متطلبات إضافية، خطوات تهيئة، أو اعتمادات محلية..."
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900/80 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50 resize-none font-['Tajawal']"
+                      className="w-full px-3 py-2 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary resize-none font-['Tajawal']"
                     />
                   </div>
                 </div>
@@ -341,12 +346,12 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           </div>
 
           {/* Project Steps / Sequential Actions */}
-          <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-white font-['Tajawal']">
+          <div className="p-4 rounded-2xl bg-bg-subtle border border-border-default space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-text-primary font-['Tajawal']">
                 خطوات المشروع المتسلسلة (Next Actions)
               </span>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[10px] text-text-muted">
                 أول خطوة غير منجزة تظهر كـ Next Action في Today
               </span>
             </div>
@@ -354,7 +359,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
             <div className="space-y-2">
               {steps.map((step, idx) => (
                 <div key={step.id || idx} className="flex items-center gap-2">
-                  <span className="w-5 text-center text-xs font-mono font-bold text-sky-400">
+                  <span className="w-5 text-center text-xs font-mono font-bold text-space-text shrink-0">
                     {idx + 1}
                   </span>
                   <input
@@ -362,14 +367,14 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                     value={step.title}
                     onChange={(e) => handleStepTitleChange(idx, e.target.value)}
                     placeholder={`خطوة ${idx + 1}...`}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900/60 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50"
+                    className="flex-1 min-w-0 min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
                   />
                   <button
                     type="button"
                     onClick={() => handleRemoveStep(idx)}
-                    className="p-1 text-slate-500 hover:text-rose-400 transition-colors cursor-pointer"
+                    className="min-w-11 min-h-11 p-2 rounded-lg text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer shrink-0"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               ))}
@@ -388,32 +393,32 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   }
                 }}
                 placeholder="أضف خطوة تالية..."
-                className="flex-1 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50"
+                className="flex-1 min-w-0 min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
               />
               <button
                 type="button"
                 onClick={handleAddStep}
-                className="px-3 py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-bold hover:bg-sky-500/30 transition-colors cursor-pointer"
+                className="min-w-11 min-h-11 px-3 py-1.5 rounded-lg bg-space-soft text-space-text border border-space-border text-xs font-bold hover:opacity-90 flex items-center justify-center transition-colors cursor-pointer shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
               </button>
             </div>
           </div>
         </form>
 
         {/* Footer (Sticky / Non-scrolling) */}
-        <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-white/10 bg-slate-950/50 shrink-0">
+        <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-border-default bg-bg-surface shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+            className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
           >
             إلغاء
           </button>
           <button
             type="submit"
             form="work-project-form"
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-slate-950 text-xs font-black shadow-lg shadow-sky-500/25 hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
+            className="min-h-11 px-5 py-2.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black shadow-lg hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
           >
             {initialProject ? 'حفظ التعديلات' : 'إنشاء المشروع'}
           </button>

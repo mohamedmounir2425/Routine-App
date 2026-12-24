@@ -138,28 +138,33 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
   const completedTasks = tasks.filter((t) => t.isCompleted);
 
   const modalContent = (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200">
-      <div 
-        className="relative w-full max-w-2xl liquid-glass-card rounded-3xl border border-white/10 shadow-2xl text-right max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
+    <div
+      className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="relative z-[var(--z-modal)] w-full max-w-2xl bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
         dir="rtl"
       >
         {/* Header */}
-        <div className="flex items-start justify-between p-4 sm:p-5 border-b border-white/10 shrink-0 gap-3">
+        <div className="flex items-start justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0 gap-3">
           <div className="space-y-1 min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="w-3 h-3 rounded-full bg-sky-400 shrink-0" />
-              <h2 className="text-lg sm:text-xl font-black text-white font-['Tajawal'] truncate">
+              <span className="w-3 h-3 rounded-full bg-space-primary shrink-0" />
+              <h2 className="text-lg sm:text-xl font-black text-text-primary font-['Tajawal'] truncate">
                 {project.title}
               </h2>
-              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
                 project.status === 'completed'
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                  : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                  ? 'bg-success-soft text-success-text border-success-border'
+                  : 'bg-space-soft text-space-text border-space-border'
               }`}>
                 {project.status === 'completed' ? 'مكتمل ✓' : 'قيد التنفيذ 🚀'}
               </span>
               {project.requiresVpn && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-warning-soft text-warning-text border border-warning-border flex items-center gap-1">
                   <ShieldAlert className="w-3 h-3" />
                   <span>يتطلب VPN</span>
                 </span>
@@ -167,7 +172,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
             </div>
 
             {project.description && (
-              <p className="text-xs text-slate-300 font-['Tajawal'] line-clamp-2">
+              <p className="text-xs text-text-secondary font-['Tajawal'] line-clamp-2">
                 {project.description}
               </p>
             )}
@@ -180,7 +185,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                   onClose();
                   onEditProject(project);
                 }}
-                className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer"
                 title="تعديل المشروع"
               >
                 <Edit3 className="w-4 h-4" />
@@ -188,7 +193,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
             )}
             <button
               onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer"
               title="إغلاق"
             >
               <X className="w-5 h-5" />
@@ -201,10 +206,10 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
           {/* Section 1: Developer Context Cards */}
           {(project.repositoryUrl || project.devUrl || project.apiUrl || project.branch || project.runCommand || project.setupNotes) ? (
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-400 font-['Tajawal']">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-text-muted font-['Tajawal']">
                 <span>بيئة التطوير والتشغيل (Dev Context)</span>
                 {project.targetDate && (
-                  <span className="text-[11px] text-sky-400 flex items-center gap-1">
+                  <span className="text-[11px] text-space-text flex items-center gap-1 font-mono">
                     <Calendar className="w-3.5 h-3.5" />
                     <span>التسليم: {project.targetDate}</span>
                   </span>
@@ -218,12 +223,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     href={project.devUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 hover:border-sky-500/40 hover:bg-sky-500/15 flex items-center justify-between gap-2 text-sky-300 transition-all group"
+                    className="p-2.5 rounded-xl bg-space-soft border border-space-border hover:opacity-90 flex items-center justify-between gap-2 text-space-text transition-all group min-w-0"
                   >
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="text-base">🌐</span>
-                      <div className="truncate">
-                        <span className="text-[10px] text-slate-400 block">بيئة العمل المحلية (Dev URL)</span>
+                    <div className="flex items-center gap-2 truncate min-w-0">
+                      <span className="text-base shrink-0">🌐</span>
+                      <div className="truncate min-w-0">
+                        <span className="text-[10px] text-text-muted block">بيئة العمل المحلية (Dev URL)</span>
                         <span className="font-mono text-xs font-bold truncate block">{project.devUrl}</span>
                       </div>
                     </div>
@@ -237,12 +242,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     href={project.repositoryUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="p-2.5 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 hover:bg-white/10 flex items-center justify-between gap-2 text-slate-200 transition-all group"
+                    className="p-2.5 rounded-xl bg-bg-subtle border border-border-default hover:border-border-strong flex items-center justify-between gap-2 text-text-secondary transition-all group min-w-0"
                   >
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="text-base">🐙</span>
-                      <div className="truncate">
-                        <span className="text-[10px] text-slate-400 block">مستودع الكود (Repository)</span>
+                    <div className="flex items-center gap-2 truncate min-w-0">
+                      <span className="text-base shrink-0">🐙</span>
+                      <div className="truncate min-w-0">
+                        <span className="text-[10px] text-text-muted block">مستودع الكود (Repository)</span>
                         <span className="font-mono text-xs truncate block">{project.repositoryUrl}</span>
                       </div>
                     </div>
@@ -256,12 +261,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     href={project.apiUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="p-2.5 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 hover:bg-white/10 flex items-center justify-between gap-2 text-slate-200 transition-all group"
+                    className="p-2.5 rounded-xl bg-bg-subtle border border-border-default hover:border-border-strong flex items-center justify-between gap-2 text-text-secondary transition-all group min-w-0"
                   >
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="text-base">⚡</span>
-                      <div className="truncate">
-                        <span className="text-[10px] text-slate-400 block">توثيق الواجهة (API / Swagger)</span>
+                    <div className="flex items-center gap-2 truncate min-w-0">
+                      <span className="text-base shrink-0">⚡</span>
+                      <div className="truncate min-w-0">
+                        <span className="text-[10px] text-text-muted block">توثيق الواجهة (API / Swagger)</span>
                         <span className="font-mono text-xs truncate block">{project.apiUrl}</span>
                       </div>
                     </div>
@@ -271,12 +276,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
 
                 {/* Branch */}
                 {project.branch && (
-                  <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2 text-slate-300">
-                    <div className="flex items-center gap-2 truncate">
-                      <GitBranch className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <div className="truncate">
-                        <span className="text-[10px] text-slate-400 block">الفرع الحالي (Branch)</span>
-                        <span className="font-mono text-xs font-bold text-white truncate block">{project.branch}</span>
+                  <div className="p-2.5 rounded-xl bg-bg-subtle border border-border-default flex items-center justify-between gap-2 text-text-secondary min-w-0">
+                    <div className="flex items-center gap-2 truncate min-w-0">
+                      <GitBranch className="w-4 h-4 text-info-text shrink-0" />
+                      <div className="truncate min-w-0">
+                        <span className="text-[10px] text-text-muted block">الفرع الحالي (Branch)</span>
+                        <span className="font-mono text-xs font-bold text-text-primary truncate block">{project.branch}</span>
                       </div>
                     </div>
                   </div>
@@ -284,12 +289,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
 
                 {/* Run Command */}
                 {project.runCommand && (
-                  <div className="sm:col-span-2 p-2.5 rounded-xl bg-slate-900/80 border border-white/10 flex items-center justify-between gap-2">
+                  <div className="sm:col-span-2 p-2.5 rounded-xl bg-bg-canvas border border-border-default flex items-center justify-between gap-2 min-w-0">
                     <div className="flex items-center gap-2 truncate flex-1 min-w-0">
-                      <Terminal className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <div className="truncate flex-1">
-                        <span className="text-[10px] text-slate-400 block">أمر التشغيل (Run Command)</span>
-                        <code className="font-mono text-xs text-emerald-300 font-bold select-all block truncate">
+                      <Terminal className="w-4 h-4 text-success-text shrink-0" />
+                      <div className="truncate flex-1 min-w-0">
+                        <span className="text-[10px] text-text-muted block">أمر التشغيل (Run Command)</span>
+                        <code className="font-mono text-xs text-success-text font-bold select-all block truncate">
                           {project.runCommand}
                         </code>
                       </div>
@@ -297,13 +302,13 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCopyCommand(project.runCommand!)}
-                      className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-slate-300 hover:text-white flex items-center gap-1 transition-all shrink-0 cursor-pointer"
+                      className="min-h-11 px-3 py-1.5 rounded-lg bg-bg-subtle hover:bg-bg-surface border border-border-default text-[11px] text-text-secondary hover:text-text-primary flex items-center gap-1.5 transition-all shrink-0 cursor-pointer"
                       title="نسخ الأمر"
                     >
                       {isCopiedCommand ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          <span className="text-emerald-400 font-bold">تم النسخ</span>
+                          <Check className="w-3.5 h-3.5 text-success-text" />
+                          <span className="text-success-text font-bold">تم النسخ</span>
                         </>
                       ) : (
                         <>
@@ -317,12 +322,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
 
                 {/* Setup Notes */}
                 {project.setupNotes && (
-                  <div className="sm:col-span-2 p-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-xs space-y-1">
-                    <div className="flex items-center gap-1.5 text-amber-300 font-bold text-[11px]">
+                  <div className="sm:col-span-2 p-3 rounded-xl bg-warning-soft border border-warning-border text-xs space-y-1">
+                    <div className="flex items-center gap-1.5 text-warning-text font-bold text-[11px]">
                       <FileText className="w-3.5 h-3.5" />
                       <span>ملاحظات الإعداد والبيئة:</span>
                     </div>
-                    <p className="text-slate-300 font-['Tajawal'] whitespace-pre-wrap">
+                    <p className="text-text-secondary font-['Tajawal'] whitespace-pre-wrap break-words">
                       {project.setupNotes}
                     </p>
                   </div>
@@ -330,7 +335,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="p-3.5 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between text-xs text-slate-400">
+            <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-subtle flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
               <span className="font-['Tajawal']">لم يتم إدخال إعدادات التطوير لهذا المشروع بعد.</span>
               {onEditProject && (
                 <button
@@ -338,7 +343,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     onClose();
                     onEditProject(project);
                   }}
-                  className="text-sky-400 hover:text-sky-300 font-bold text-xs"
+                  className="min-h-11 text-space-text hover:opacity-80 font-bold text-xs cursor-pointer"
                 >
                   + إضافة إعدادات Dev
                 </button>
@@ -347,11 +352,11 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
           )}
 
           {/* Section 2: Tasks List & Quick Add */}
-          <div className="space-y-3 pt-2 border-t border-white/10">
-            <div className="flex items-center justify-between">
+          <div className="space-y-3 pt-3 border-t border-border-default">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Folder className="w-4 h-4 text-sky-400" />
-                <h3 className="text-sm font-bold text-white font-['Tajawal']">
+                <Folder className="w-4 h-4 text-space-text shrink-0" />
+                <h3 className="text-sm font-bold text-text-primary font-['Tajawal']">
                   مهام المشروع ({tasks.length})
                 </h3>
               </div>
@@ -360,7 +365,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsAddingTask(true)}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs shadow-md shadow-sky-500/20 active:scale-95 transition-all cursor-pointer"
+                  className="min-h-11 flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-bold text-xs shadow-md active:scale-95 transition-all cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5 stroke-[3]" />
                   <span>+ إضافة مهمة (Add Task)</span>
@@ -370,16 +375,16 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
 
             {/* Inline Quick Add Task Form */}
             {isAddingTask && (
-              <form 
+              <form
                 onSubmit={handleCreateTask}
-                className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 space-y-3 animate-in fade-in duration-150"
+                className="p-3.5 rounded-2xl bg-space-soft border border-space-border space-y-3 animate-in fade-in duration-150"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white font-['Tajawal']">إضافة مهمة جديدة للمشروع</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-text-primary font-['Tajawal']">إضافة مهمة جديدة للمشروع</span>
                   <button
                     type="button"
                     onClick={() => setIsAddingTask(false)}
-                    className="text-slate-400 hover:text-white text-xs"
+                    className="min-h-11 px-2 text-text-muted hover:text-text-primary text-xs cursor-pointer"
                   >
                     إلغاء
                   </button>
@@ -393,27 +398,27 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     value={taskTitle}
                     onChange={(e) => setTaskTitle(e.target.value)}
                     placeholder="عنوان المهمة (مثال: بناء نموذج المصادقة)..."
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-900/90 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50"
+                    className="w-full min-h-11 px-3.5 py-2 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 mb-1">تاريخ الاستحقاق</label>
+                    <label className="block text-[10px] font-bold text-text-muted mb-1">تاريخ الاستحقاق</label>
                     <input
                       type="date"
                       value={taskDueDate}
                       onChange={(e) => setTaskDueDate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                      className="w-full min-h-11 px-2.5 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 mb-1">الأولوية</label>
+                    <label className="block text-[10px] font-bold text-text-muted mb-1">الأولوية</label>
                     <select
                       value={taskPriority}
                       onChange={(e) => setTaskPriority(e.target.value as TaskPriority)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                      className="w-full min-h-11 px-2.5 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
                     >
                       <option value="low">منخفضة</option>
                       <option value="medium">متوسطة</option>
@@ -422,14 +427,14 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 mb-1">الوقت المقدر (بالدقائق)</label>
+                    <label className="block text-[10px] font-bold text-text-muted mb-1">الوقت المقدر (بالدقائق)</label>
                     <input
                       type="number"
                       min="1"
                       placeholder="مثال: 45"
                       value={taskEstimatedMinutes}
                       onChange={(e) => setTaskEstimatedMinutes(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-white/10 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50"
+                      className="w-full min-h-11 px-2.5 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
                     />
                   </div>
                 </div>
@@ -438,13 +443,13 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsAddingTask(false)}
-                    className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white"
+                    className="min-h-11 px-3 py-1.5 rounded-lg text-xs text-text-muted hover:text-text-primary cursor-pointer"
                   >
                     تراجع
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs shadow-md shadow-sky-500/20 active:scale-95 transition-all cursor-pointer"
+                    className="min-h-11 px-4 py-1.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-bold text-xs shadow-md active:scale-95 transition-all cursor-pointer"
                   >
                     حفظ المهمة
                   </button>
@@ -454,17 +459,17 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
 
             {/* Task Items */}
             {isLoadingTasks ? (
-              <div className="text-center py-6 text-xs text-slate-500">جاري تحميل المهام...</div>
+              <div className="text-center py-6 text-xs text-text-muted">جاري تحميل المهام...</div>
             ) : tasks.length === 0 ? (
-              <div className="p-6 rounded-2xl bg-white/5 border border-white/5 text-center space-y-2">
-                <AlertCircle className="w-8 h-8 text-slate-600 mx-auto" />
-                <p className="text-xs text-slate-400 font-['Tajawal']">
+              <div className="p-6 rounded-2xl bg-bg-subtle border border-border-subtle text-center space-y-2">
+                <AlertCircle className="w-8 h-8 text-text-muted mx-auto" />
+                <p className="text-xs text-text-muted font-['Tajawal']">
                   لا توجد مهام مسجلة لهذا المشروع حتى الآن.
                 </p>
                 <button
                   type="button"
                   onClick={() => setIsAddingTask(true)}
-                  className="text-xs text-sky-400 font-bold hover:underline"
+                  className="min-h-11 text-xs text-space-text font-bold hover:underline cursor-pointer"
                 >
                   أضف أول مهمة الآن
                 </button>
@@ -475,30 +480,30 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                 {activeTasks.map((task) => (
                   <div
                     key={task.id}
-                    className="p-3 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 flex items-center justify-between gap-3 text-xs transition-colors"
+                    className="p-3 rounded-xl bg-bg-subtle border border-border-default hover:border-border-strong flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs transition-colors"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <button
                         onClick={() => handleToggleTask(task.id)}
-                        className="w-5 h-5 rounded-md border border-white/20 hover:border-sky-400 flex items-center justify-center shrink-0 cursor-pointer transition-all"
+                        className="w-6 h-6 rounded-md border border-border-strong hover:border-space-primary flex items-center justify-center shrink-0 cursor-pointer transition-all"
                         title="إنجاز المهمة"
                       />
-                      <span className="truncate text-white font-medium">{task.title}</span>
+                      <span className="truncate text-text-primary font-medium">{task.title}</span>
                       {task.priority === 'high' && (
-                        <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-danger-soft border border-danger-border text-danger-text text-[9px] font-bold shrink-0">
                           عالية ⚡
                         </span>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 text-slate-400 text-[11px]">
+                    <div className="flex items-center gap-2 shrink-0 text-text-muted text-[11px]">
                       {onStartFocusTask && (
                         <button
                           onClick={() => {
                             onStartFocusTask(task.id);
                             onClose();
                           }}
-                          className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer"
+                          className="min-h-11 px-2.5 py-1 rounded-lg bg-warning-soft hover:opacity-90 text-warning-text border border-warning-border text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer"
                           title="بدء التركيز على هذه المهمة"
                         >
                           <span>تركيز</span>
@@ -507,12 +512,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                       )}
                       {task.estimatedMinutes && (
                         <span className="flex items-center gap-1 font-mono text-[10px]">
-                          <Clock className="w-3 h-3 text-slate-500" />
+                          <Clock className="w-3 h-3 text-text-muted" />
                           <span>{task.estimatedMinutes}د</span>
                         </span>
                       )}
                       {task.dueDate && (
-                        <span className="flex items-center gap-1 font-mono text-[10px] text-sky-400">
+                        <span className="flex items-center gap-1 font-mono text-[10px] text-space-text">
                           <Calendar className="w-3 h-3" />
                           <span>{task.dueDate}</span>
                         </span>
@@ -524,26 +529,26 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                 {/* Completed Tasks Accordion / List */}
                 {completedTasks.length > 0 && (
                   <div className="pt-2 space-y-1.5">
-                    <span className="text-[11px] font-bold text-slate-500 block">
+                    <span className="text-[11px] font-bold text-text-muted block">
                       المهام المنجزة ({completedTasks.length})
                     </span>
                     {completedTasks.map((task) => (
                       <div
                         key={task.id}
-                        className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between gap-3 text-xs opacity-60 hover:opacity-100 transition-opacity"
+                        className="p-2.5 rounded-xl bg-bg-subtle border border-border-subtle flex items-center justify-between gap-3 text-xs opacity-75 hover:opacity-100 transition-opacity"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <button
                             onClick={() => handleToggleTask(task.id)}
-                            className="w-5 h-5 rounded-md bg-emerald-500 border-emerald-400 text-slate-950 flex items-center justify-center shrink-0 cursor-pointer"
+                            className="w-6 h-6 rounded-md bg-success-base border border-success-border text-on-accent flex items-center justify-center shrink-0 cursor-pointer"
                             title="إلغاء الإنجاز"
                           >
                             <Check className="w-3.5 h-3.5 stroke-[3]" />
                           </button>
-                          <span className="truncate text-slate-400 line-through">{task.title}</span>
+                          <span className="truncate text-text-muted line-through">{task.title}</span>
                         </div>
                         {task.actualMinutes ? (
-                          <span className="text-[10px] text-emerald-400 font-mono">
+                          <span className="text-[10px] text-success-text font-mono shrink-0">
                             {task.actualMinutes}د تركيز
                           </span>
                         ) : null}
@@ -557,14 +562,14 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
         </div>
 
         {/* Footer (Sticky / Non-scrolling) */}
-        <div className="p-4 sm:p-5 border-t border-white/10 bg-slate-950/50 flex items-center justify-between shrink-0 text-xs">
-          <span className="text-slate-500 font-mono text-[11px]">
+        <div className="p-4 sm:p-5 border-t border-border-default bg-bg-surface flex items-center justify-between gap-3 shrink-0 text-xs">
+          <span className="text-text-muted font-mono text-[11px]">
             {project.steps?.length || 0} خطوات متسلسلة • {tasks.length} مهام
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white font-bold transition-colors cursor-pointer"
+            className="min-h-11 px-4 py-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated border border-border-default text-text-secondary hover:text-text-primary font-bold transition-colors cursor-pointer"
           >
             إغلاق
           </button>
