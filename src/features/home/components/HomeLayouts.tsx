@@ -10,5 +10,5 @@ export function HomeStack({ children, className = '', ...props }: HTMLAttributes
 }
 
 export function HomePanel({ children, className = '', ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={`rounded-home-panel border border-home-border bg-home-panel ${className}`} {...props}>{children}</div>;
+  return <div className={`rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] ${className}`} {...props}>{children}</div>;
 }

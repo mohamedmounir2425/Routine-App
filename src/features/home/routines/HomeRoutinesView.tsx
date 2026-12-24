@@ -293,10 +293,10 @@ export const HomeRoutinesView: React.FC = () => {
                     onClick={() => void handleToggle(routine)}
                     className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border-2 transition-all ${
                       isDone
-                        ? 'border-emerald-500 bg-emerald-500 text-white'
+                        ? 'border-success-base bg-success-base text-on-accent'
                         : canEditTasks
-                          ? 'border-home-border-strong text-transparent hover:scale-105 hover:border-emerald-500 hover:bg-emerald-500/10'
-                          : 'cursor-not-allowed border-home-border/50 text-transparent opacity-60'
+                          ? 'border-border-strong text-transparent hover:scale-105 hover:border-success-base hover:bg-success-soft'
+                          : 'cursor-not-allowed border-border-subtle text-transparent opacity-60'
                     }`}
                   >
                     <Check size={13} strokeWidth={3} />

@@ -262,7 +262,7 @@ export const NotificationCenterPopover: React.FC<NotificationCenterPopoverProps>
     >
       {quietMode ? <BellOff size={16} className="text-home-muted" /> : <Bell size={16} />}
       {unreadActionableCount > 0 && (
-        <span className="absolute -top-1 -left-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-extrabold tabular-nums text-white shadow-xs">
+        <span className="absolute -top-1 -left-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-danger-base px-1 text-[10px] font-extrabold tabular-nums text-on-accent shadow-xs">
           {unreadActionableCount > 9 ? '9+' : unreadActionableCount}
         </span>
       )}
@@ -359,8 +359,8 @@ export const NotificationCenterPopover: React.FC<NotificationCenterPopoverProps>
             <span
               className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
                 unreadActionableCount > 0
-                  ? 'bg-rose-500 text-white'
-                  : 'bg-home-raised text-home-muted'
+                  ? 'bg-danger-base text-on-accent'
+                  : 'bg-bg-subtle text-text-muted'
               }`}
             >
               {importantItems.length}
@@ -509,7 +509,7 @@ export const NotificationCenterPopover: React.FC<NotificationCenterPopoverProps>
                       setBusyId('');
                       setOpen(false);
                     }}
-                    className="inline-flex h-6.5 items-center gap-1 rounded-lg bg-emerald-600 px-2 text-[10.5px] font-bold text-white"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-success-base px-2.5 text-[11px] font-bold text-on-accent transition-opacity hover:opacity-90"
                   >
                     <Check size={11} /> قبول
                   </button>

@@ -29,7 +29,7 @@ const DrawerOverlay = forwardRef<
 >(({ className, ...props }, ref) => (
   <DrawerPrimitive.Overlay
     ref={ref}
-    className={cn('fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]', className)}
+    className={cn('fixed inset-0 z-[var(--z-overlay)] bg-[var(--bg-overlay)] backdrop-blur-[2px]', className)}
     {...props}
   />
 ));
@@ -44,7 +44,7 @@ const DrawerContent = forwardRef<
     <DrawerPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-x-0 bottom-0 z-50 mt-24 flex h-auto max-h-[92dvh] flex-col rounded-t-3xl border-x border-t border-border bg-card text-card-foreground shadow-[var(--shadow-elevated)] pb-[max(1.25rem,env(safe-area-inset-bottom))] outline-none',
+        'fixed inset-x-0 bottom-0 z-[var(--z-modal)] mt-24 flex h-auto max-h-[92dvh] flex-col rounded-t-3xl border-x border-t border-border bg-card text-card-foreground shadow-[var(--shadow-elevated)] pb-[max(1.25rem,env(safe-area-inset-bottom))] outline-none',
         className
       )}
       {...props}

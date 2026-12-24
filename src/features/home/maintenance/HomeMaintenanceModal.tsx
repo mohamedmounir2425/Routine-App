@@ -210,7 +210,7 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
                 onClick={() => setPriority('low')}
                 className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                   priority === 'low'
-                    ? 'bg-slate-500/20 border-slate-500/50 text-home-text'
+                    ? 'bg-bg-subtle border-border-strong text-text-primary'
                     : 'bg-home-raised border-home-border text-home-muted hover:text-home-text'
                 }`}
               >

@@ -756,7 +756,7 @@ export function RecipeLibrary() {
               return (
                 <article
                   key={recipe.id}
-                  className="home-card-shadow group relative flex flex-col overflow-hidden rounded-2xl border border-home-border bg-home-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-home-accent/60"
+                  className="home-card-shadow group relative flex flex-col overflow-hidden rounded-2xl border border-border-default bg-bg-surface transition-all duration-200 active:scale-[0.985] hover:-translate-y-0.5 hover:border-space-border"
                 >
                   <button
                     type="button"
@@ -776,7 +776,7 @@ export function RecipeLibrary() {
                           />
                           <div
                             aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-slate-950/20"
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/15"
                           />
                         </>
                       ) : (
@@ -866,7 +866,7 @@ export function RecipeLibrary() {
                           type="button"
                           onClick={e => e.stopPropagation()}
                           aria-label={`إضافة ${recipe.title} لمنيو اليوم`}
-                          className="grid size-8 place-items-center rounded-full border border-white/15 bg-slate-950/60 text-white backdrop-blur-md transition-transform hover:scale-105 hover:bg-home-button hover:text-home-button-text"
+                          className="grid size-10 place-items-center rounded-full border border-border-default bg-bg-surface/90 text-text-primary shadow-xs backdrop-blur-md transition-transform active:scale-95 hover:scale-105 hover:bg-space-primary hover:text-space-primary-fg"
                         >
                           <CalendarPlus size={14} />
                         </button>
@@ -880,8 +880,8 @@ export function RecipeLibrary() {
                           void handleToggleFavorite(recipe);
                         }}
                         aria-label="المفضلة"
-                        className={`grid size-8 place-items-center rounded-full border border-white/15 bg-slate-950/60 backdrop-blur-md transition-transform hover:scale-105 ${
-                          recipe.isFavorite ? 'text-rose-400' : 'text-white/90 hover:text-rose-400'
+                        className={`grid size-10 place-items-center rounded-full border border-border-default bg-bg-surface/90 shadow-xs backdrop-blur-md transition-transform active:scale-95 hover:scale-105 ${
+                          recipe.isFavorite ? 'text-danger-base' : 'text-text-secondary hover:text-danger-base'
                         }`}
                       >
                         <Heart size={14} fill={recipe.isFavorite ? 'currentColor' : 'none'} />

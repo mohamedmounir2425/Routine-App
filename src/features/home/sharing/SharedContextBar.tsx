@@ -162,7 +162,7 @@ export const SharedContextBar: React.FC = () => {
                   type="button"
                   disabled={busyId === grant.id}
                   onClick={() => void handleRespond(grant, 'accepted')}
-                  className="inline-flex h-8 items-center gap-1 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                  className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-success-base px-3.5 text-xs font-bold text-on-accent transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
                   <Check size={13} /> قبول
                 </button>
@@ -170,7 +170,7 @@ export const SharedContextBar: React.FC = () => {
                   type="button"
                   disabled={busyId === grant.id}
                   onClick={() => void handleRespond(grant, 'declined')}
-                  className="inline-flex h-8 items-center gap-1 rounded-xl border border-home-border bg-home-raised px-3 text-xs font-bold text-home-muted transition-colors hover:border-rose-500/40 hover:text-rose-500 disabled:opacity-50"
+                  className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-border-default bg-bg-subtle px-3 text-xs font-bold text-text-muted transition-colors hover:border-danger-border hover:text-danger-text disabled:opacity-50"
                 >
                   <X size={13} /> رفض
                 </button>

@@ -389,10 +389,10 @@ export const QuickShareModal: React.FC = () => {
                         className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-bold transition-colors ${
                           val === opt.id
                             ? opt.id === 'edit'
-                              ? 'bg-emerald-600 text-white'
+                              ? 'bg-success-base text-on-accent'
                               : opt.id === 'view'
-                                ? 'bg-sky-600 text-white'
-                                : 'bg-home-raised text-home-text'
+                                ? 'bg-info-base text-on-accent'
+                                : 'bg-bg-subtle text-text-primary'
                             : 'text-home-muted hover:text-home-text'
                         }`}
                       >
@@ -425,7 +425,7 @@ export const QuickShareModal: React.FC = () => {
                 type="button"
                 onClick={() => setTaskPermission('edit')}
                 className={`inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold ${
-                  taskPermission === 'edit' ? 'bg-emerald-600 text-white' : 'text-home-muted'
+                  taskPermission === 'edit' ? 'bg-success-base text-on-accent' : 'text-text-muted'
                 }`}
               >
                 <Pencil size={12} /> يمكنه الإنجاز والتعديل
@@ -434,7 +434,7 @@ export const QuickShareModal: React.FC = () => {
                 type="button"
                 onClick={() => setTaskPermission('view')}
                 className={`inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold ${
-                  taskPermission === 'view' ? 'bg-sky-600 text-white' : 'text-home-muted'
+                  taskPermission === 'view' ? 'bg-info-base text-on-accent' : 'text-text-muted'
                 }`}
               >
                 <Eye size={12} /> مشاهدة فقط

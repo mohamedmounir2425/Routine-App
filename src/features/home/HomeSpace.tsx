@@ -63,10 +63,10 @@ const HomeSharingView = lazy(() => import('./sharing/HomeSharingView').then(m =>
 const COLLAPSE_KEY = 'home_sidebar_collapsed_v1';
 
 const AVATAR_COLORS = [
-  'bg-emerald-600 text-white',
-  'bg-sky-600 text-white',
-  'bg-violet-600 text-white',
-  'bg-amber-600 text-white',
+  'bg-success-base text-on-accent',
+  'bg-info-base text-on-accent',
+  'bg-violet-600 text-on-accent',
+  'bg-space-primary text-space-primary-fg',
 ];
 
 interface NavEntry {
@@ -540,8 +540,8 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
           <span
             className={`grid place-items-center rounded-full font-extrabold tabular-nums ${
               item.badgeKey === 'inventory'
-                ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300'
-                : 'bg-rose-500 text-white'
+                ? 'bg-warning-soft text-warning-text'
+                : 'bg-danger-base text-on-accent'
             } ${
               collapsed
                 ? 'absolute top-1 left-1 h-4 min-w-4 px-1 text-[9px]'
@@ -708,7 +708,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         {/* ================= MAIN CONTENT AREA ================= */}
         <div className="flex min-w-0 flex-col bg-home-bg">
           {/* Unified Single-Row Sticky Topbar */}
-          <header className="home-topbar sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-home-border bg-home-bg/92 px-3.5 py-2.5 backdrop-blur-md md:top-16 md:px-6 md:py-3">
+          <header className="home-topbar sticky top-0 z-[var(--z-sticky)] flex items-center justify-between gap-2 border-b border-home-border bg-home-bg/92 px-3.5 py-2.5 backdrop-blur-md md:top-16 md:px-6 md:py-3">
             <div className="flex min-w-0 items-center gap-2">
               <Link
                 to="/spaces"
@@ -902,7 +902,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
               e.stopPropagation();
               closeSearchPill();
             }}
-            className="fixed inset-0 z-30 bg-black/20 dark:bg-black/35 backdrop-blur-[2px] md:hidden"
+            className="fixed inset-0 z-[var(--z-sticky)] bg-black/20 dark:bg-black/35 backdrop-blur-[2px] md:hidden"
           />
         )}
       </AnimatePresence>
@@ -917,7 +917,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
             exit={{ y: 24, opacity: 0, scale: 0.92 }}
             transition={{ type: 'spring', stiffness: 420, damping: 30 }}
             dir="rtl"
-            className="pointer-events-none fixed inset-x-4 bottom-[max(14px,env(safe-area-inset-bottom))] z-40 flex justify-center md:hidden"
+            className="pointer-events-none fixed inset-x-4 bottom-[max(14px,env(safe-area-inset-bottom))] z-[var(--z-nav)] flex justify-center md:hidden"
           >
             {searchPillExpanded ? (
               <form
@@ -957,7 +957,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
                       pillInputRef.current?.focus();
                     }}
                     aria-label="مسح البحث"
-                    className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground"
+                    className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground"
                   >
                     <X className="size-3.5" />
                   </button>
@@ -1128,7 +1128,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
                   مركز الإشعارات والتنبيهات
                 </span>
                 {unreadNotifCount > 0 && (
-                  <span className="grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[10.5px] font-extrabold tabular-nums text-white">
+                  <span className="grid h-5 min-w-5 place-items-center rounded-full bg-danger-base px-1.5 text-[10.5px] font-extrabold tabular-nums text-on-accent">
                     {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
                   </span>
                 )}
@@ -1156,7 +1156,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
                     <span className="min-w-0 flex-1 truncate text-[13px] font-bold">{item.label}</span>
                     {isLocked && <Lock size={13} className="shrink-0 text-home-muted opacity-65" />}
                     {!isLocked && count > 0 && (
-                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[10.5px] font-extrabold tabular-nums text-white">
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-danger-base px-1.5 text-[10.5px] font-extrabold tabular-nums text-on-accent">
                         {count}
                       </span>
                     )}

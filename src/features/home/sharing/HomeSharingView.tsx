@@ -45,11 +45,11 @@ import {
 type SharingTab = 'my_family' | 'shared_with_me';
 
 const AVATAR_COLORS = [
-  'bg-emerald-600 text-white',
-  'bg-sky-600 text-white',
-  'bg-violet-600 text-white',
-  'bg-amber-600 text-white',
-  'bg-rose-600 text-white',
+  'bg-success-base text-on-accent',
+  'bg-info-base text-on-accent',
+  'bg-violet-600 text-on-accent',
+  'bg-space-primary text-space-primary-fg',
+  'bg-danger-base text-on-accent',
 ];
 
 const SECTION_LIST: Array<{ key: SharedSectionKey; label: string; icon: React.ReactNode }> = [
@@ -443,7 +443,7 @@ export const HomeSharingView: React.FC = () => {
                   type="button"
                   disabled={Boolean(busyKey)}
                   onClick={() => void handleRespondGroup(bucket.grants, 'accepted')}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-success-base px-4 text-xs font-extrabold text-on-accent shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
                   <Check size={14} /> قبول
                 </button>
@@ -451,7 +451,7 @@ export const HomeSharingView: React.FC = () => {
                   type="button"
                   disabled={Boolean(busyKey)}
                   onClick={() => void handleRespondGroup(bucket.grants, 'declined')}
-                  className="inline-flex h-9 items-center gap-1 rounded-xl border border-home-border bg-home-panel px-3.5 text-xs font-bold text-home-muted hover:border-rose-500/40 hover:text-rose-500 disabled:opacity-50"
+                  className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-border-default bg-bg-surface px-3.5 text-xs font-bold text-text-muted transition-colors hover:border-danger-border hover:text-danger-text disabled:opacity-50"
                 >
                   <X size={14} /> رفض
                 </button>
@@ -813,10 +813,10 @@ export const HomeSharingView: React.FC = () => {
                             aria-label={item.task.title}
                             className={`grid size-5.5 shrink-0 place-items-center rounded-full border-2 transition-all ${
                               done
-                                ? 'border-emerald-500 bg-emerald-500 text-white'
+                                ? 'border-success-base bg-success-base text-on-accent'
                                 : canEdit
-                                  ? 'border-home-border-strong text-transparent hover:border-emerald-500'
-                                  : 'cursor-not-allowed border-home-border/50 text-transparent opacity-60'
+                                  ? 'border-border-strong text-transparent hover:border-success-base'
+                                  : 'cursor-not-allowed border-border-subtle text-transparent opacity-60'
                             }`}
                           >
                             <Check size={12} strokeWidth={3} />

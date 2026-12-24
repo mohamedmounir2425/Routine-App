@@ -79,7 +79,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   return (
     <span className="relative grid size-11 shrink-0 place-items-center" aria-hidden="true">
       <svg width="44" height="44" viewBox="0 0 44 44" className="-rotate-90">
-        <circle cx="22" cy="22" r={radius} fill="none" strokeWidth="4.5" className="stroke-sky-500/15" />
+        <circle cx="22" cy="22" r={radius} fill="none" strokeWidth="4.5" className="stroke-space-primary/15" />
         <circle
           cx="22"
           cy="22"
@@ -89,10 +89,10 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={circumference * (1 - pct)}
-          className="stroke-sky-500 transition-[stroke-dashoffset] duration-500"
+          className="stroke-space-primary transition-[stroke-dashoffset] duration-500"
         />
       </svg>
-      <span className="absolute text-[11px] font-extrabold text-sky-600 dark:text-sky-400">
+      <span className="absolute text-[11px] font-extrabold text-space-text">
         {Math.round(pct * 100)}%
       </span>
     </span>
@@ -737,7 +737,7 @@ export function HomeOverview() {
           <span className="hidden sm:inline-flex">
             <ProgressRing done={doneChoresCount} total={todayChores.length} />
           </span>
-          <span className="grid size-8.5 shrink-0 place-items-center rounded-xl bg-sky-500/12 text-[10.5px] font-black tabular-nums text-sky-600 dark:text-sky-400 sm:hidden">
+          <span className="grid size-8.5 shrink-0 place-items-center rounded-xl bg-space-soft text-[10.5px] font-black tabular-nums text-space-text sm:hidden">
             {choresPct}%
           </span>
           <div className="min-w-0 w-full flex-1">
@@ -776,7 +776,7 @@ export function HomeOverview() {
               type="button"
               disabled={busy === 'shortages'}
               onClick={handleImportShortages}
-              className="inline-flex h-8.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-bold text-amber-700 transition-all hover:border-amber-500/50 hover:bg-amber-500/15 dark:text-amber-300"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-warning-border bg-warning-soft px-3.5 text-xs font-bold text-warning-text transition-all active:scale-[0.98] hover:brightness-95"
             >
               <Sparkles size={13} />
               <span>{shortageCount} نواقص — أضف للمشتريات</span>
@@ -785,7 +785,7 @@ export function HomeOverview() {
           {canViewShopping && pendingStockCount > 0 && (
             <Link
               to="/home/shopping"
-              className="inline-flex h-8.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-700 no-underline transition-all hover:border-emerald-500/50 hover:bg-emerald-500/15 dark:text-emerald-300"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-success-border bg-success-soft px-3.5 text-xs font-bold text-success-text no-underline transition-all active:scale-[0.98] hover:brightness-95"
             >
               <PackageCheck size={13} />
               <span>{pendingStockCount} بانتظار التخزين</span>
@@ -795,9 +795,9 @@ export function HomeOverview() {
           {canViewInventory && urgentInventory.length > 0 && (
             <Link
               to="/home/inventory?filter=first"
-              className="inline-flex h-8.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-home-border bg-home-panel px-3 text-xs font-bold text-home-text no-underline transition-all hover:border-home-accent/60"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border-default bg-bg-surface px-3.5 text-xs font-bold text-text-primary no-underline transition-all active:scale-[0.98] hover:border-space-border"
             >
-              <Hourglass size={13} className="text-amber-500" />
+              <Hourglass size={13} className="text-warning-base" />
               <span>استهلك أولاً: {urgentInventory.slice(0, 1).map(i => i.name).join('')}</span>
             </Link>
           )}
@@ -940,7 +940,7 @@ export function HomeOverview() {
                       />
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent"
                       />
                     </>
                   ) : (
@@ -1311,7 +1311,7 @@ export function HomeOverview() {
                   <button
                     type="submit"
                     disabled={busy === 'chore-add'}
-                    className="rounded-lg bg-sky-600 px-3 py-1 text-xs font-bold text-white transition-colors hover:bg-sky-500"
+                    className="min-h-9 rounded-xl bg-space-primary px-3.5 text-xs font-bold text-space-primary-fg transition-colors hover:bg-space-primary-hover"
                   >
                     إضافة
                   </button>
@@ -1341,10 +1341,10 @@ export function HomeOverview() {
                         aria-label={task.title}
                         className={`grid size-5.5 shrink-0 place-items-center rounded-full border-2 transition-all ${
                           done
-                            ? 'border-emerald-500 bg-emerald-500 text-white'
+                            ? 'border-success-base bg-success-base text-on-accent'
                             : canEditTasks
-                              ? 'border-home-border-strong text-transparent hover:scale-105 hover:border-emerald-500 hover:bg-emerald-500/10'
-                              : 'cursor-not-allowed border-home-border/50 text-transparent opacity-60'
+                              ? 'border-border-strong text-transparent hover:scale-105 hover:border-success-base hover:bg-success-soft'
+                              : 'cursor-not-allowed border-border-subtle text-transparent opacity-60'
                         }`}
                       >
                         <Check size={12} strokeWidth={3} />
