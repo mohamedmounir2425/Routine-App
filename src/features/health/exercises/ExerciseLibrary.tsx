@@ -41,7 +41,7 @@ export const ExerciseLibrary: React.FC<Props> = ({
       actions={
         <button
           onClick={() => setShowAddModal(true)}
-          className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 shrink-0 cursor-pointer"
+          className="flex min-h-11 items-center justify-center gap-2 px-4 py-2 rounded-xl bg-space-primary text-space-primary-fg font-bold text-xs hover:bg-space-primary-hover transition-all shadow-sm active:scale-95 shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>إضافة تمرين خاص</span>
@@ -56,13 +56,13 @@ export const ExerciseLibrary: React.FC<Props> = ({
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
           {/* Search Box */}
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
+            <Search className="w-4 h-4 text-text-muted absolute right-3.5 top-3.5" />
             <input
               type="text"
               placeholder="ابحث باسم التمرين أو العضلة المستهدفة..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full liquid-glass-pill rounded-2xl pr-10 pl-4 py-3 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+              className="w-full min-h-11 rounded-2xl border border-border-strong bg-bg-surface pr-10 pl-4 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary transition-colors"
             />
           </div>
 
@@ -98,9 +98,9 @@ export const ExerciseLibrary: React.FC<Props> = ({
         </div>
 
         {filteredExercises.length === 0 && (
-          <div className="text-center py-16 liquid-glass rounded-3xl">
-            <Dumbbell className="w-10 h-10 text-slate-600 mx-auto mb-2" />
-            <p className="text-sm text-slate-400">لا توجد تمارين تطابق هذا البحث أو التصنيف.</p>
+          <div className="text-center py-16 rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)]">
+            <Dumbbell className="w-10 h-10 text-text-muted mx-auto mb-2" />
+            <p className="text-sm text-text-muted">لا توجد تمارين تطابق هذا البحث أو التصنيف.</p>
           </div>
         )}
 

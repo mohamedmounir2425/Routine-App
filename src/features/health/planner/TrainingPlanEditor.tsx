@@ -218,7 +218,7 @@ export function TrainingPlanEditor({ initial, close }: { initial?: TrainingPlan;
             }}
             placeholder="مثال: درع الظهر والجذع"
           />
-          {fieldErrors.name && <p className="text-xs text-red-500">{fieldErrors.name}</p>}
+          {fieldErrors.name && <p className="text-xs text-danger-text">{fieldErrors.name}</p>}
         </label>
 
         {plan.sessions.length > 1 && (
@@ -273,7 +273,7 @@ export function TrainingPlanEditor({ initial, close }: { initial?: TrainingPlan;
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-bold">تمارين الجلسة · {current.items.length}</h3>
-            {fieldErrors.sessions && <span className="text-xs text-red-500">{fieldErrors.sessions}</span>}
+            {fieldErrors.sessions && <span className="text-xs text-danger-text">{fieldErrors.sessions}</span>}
           </div>
 
           {current.items.length === 0 && (
@@ -505,7 +505,7 @@ export function TrainingPlanEditor({ initial, close }: { initial?: TrainingPlan;
                 {showNewExForm ? 'إخفاء الإعدادات' : 'إعدادات التمرين الجديد'}
               </Button>
             </div>
-            {newExError && <p className="mt-1 text-xs text-red-500">{newExError}</p>}
+            {newExError && <p className="mt-1 text-xs text-danger-text">{newExError}</p>}
 
             {showNewExForm && (
               <div className="mt-3 grid grid-cols-2 gap-3 rounded-lg border border-current/15 p-3 sm:grid-cols-4">

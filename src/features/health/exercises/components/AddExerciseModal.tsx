@@ -89,7 +89,7 @@ export function AddExerciseModal({
               if (nameError) setNameError('');
             }}
           />
-          {nameError && <p className="text-xs text-red-500">{nameError}</p>}
+          {nameError && <p className="text-xs text-danger-text">{nameError}</p>}
         </label>
 
         <Collapse

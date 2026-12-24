@@ -948,11 +948,11 @@ export function HomeOverview() {
                       <MealDuotoneIcon type={activeSlot} size={58} />
                     </div>
                   )}
-                  <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/65 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-md">
+                  <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-border-default bg-bg-surface/90 px-2.5 py-1 text-[11px] font-bold text-text-primary shadow-xs backdrop-blur-md">
                     <MealDuotoneIcon type={activeSlot} size={14} /> {MEAL_SLOT_META[activeSlot].label}
                   </span>
                   {activeRecipe.durationMinutes && (
-                    <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/65 px-2.5 py-1 text-[11px] font-bold tabular-nums text-white backdrop-blur-md">
+                    <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full border border-border-default bg-bg-surface/90 px-2.5 py-1 text-[11px] font-bold tabular-nums text-text-primary shadow-xs backdrop-blur-md">
                       <Clock3 size={12} /> {activeRecipe.durationMinutes} د
                     </span>
                   )}

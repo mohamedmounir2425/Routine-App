@@ -37,7 +37,7 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
 }) => {
   return (
     <div
-      className={`w-full rounded-3xl liquid-glass-card relative overflow-hidden shadow-2xl flex flex-col items-center justify-center shrink-0 ${
+      className={`w-full rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] relative overflow-hidden flex flex-col items-center justify-center shrink-0 ${
         isTvMode ? 'h-[44vh] sm:h-[50vh]' : 'h-[36vh] sm:h-[42vh] max-h-[340px]'
       }`}
     >
@@ -47,7 +47,7 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
           <button
             type="button"
             onClick={onOpenInstructions}
-            className="pointer-events-auto px-3 py-1.5 text-xs font-bold rounded-xl liquid-glass-pill text-emerald-300 hover:text-white flex items-center gap-1.5 shadow-md transition-colors"
+            className="pointer-events-auto min-h-10 px-3 py-1.5 text-xs font-bold rounded-xl border border-border-default bg-bg-surface/90 text-space-text hover:bg-bg-surface flex items-center gap-1.5 shadow-sm backdrop-blur-md transition-colors"
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span>شرح الحركة</span>
@@ -56,12 +56,12 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
           <span />
         )}
 
-        <div className="pointer-events-auto flex gap-1.5 liquid-glass-pill p-1 rounded-xl shadow-md">
+        <div className="pointer-events-auto flex gap-1 border border-border-default bg-bg-surface/90 backdrop-blur-md p-1 rounded-xl shadow-sm">
           <button
             type="button"
             onClick={() => onSetViewMode('animation')}
-            className={`px-3 py-1 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors ${
-              viewMode === 'animation' ? 'bg-sky-500 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+            className={`min-h-8 px-3 py-1 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors ${
+              viewMode === 'animation' ? 'bg-space-primary text-space-primary-fg shadow-xs' : 'text-text-muted hover:text-text-primary'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -71,8 +71,8 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
             <button
               type="button"
               onClick={() => onSetViewMode('video')}
-              className={`px-3 py-1 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors ${
-                viewMode === 'video' ? 'bg-rose-500 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+              className={`min-h-8 px-3 py-1 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors ${
+                viewMode === 'video' ? 'bg-danger-base text-on-accent shadow-xs' : 'text-text-muted hover:text-text-primary'
               }`}
             >
               <Video className="w-3.5 h-3.5" />
@@ -84,12 +84,12 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
 
       {/* Ready Phase Overlay Banner (الاستعداد) */}
       {readyCountdown !== null && (
-        <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-950/90 border border-amber-400/40 px-3.5 py-2 shadow-xl backdrop-blur-md">
+        <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-bg-surface-elevated/95 border border-warning-border px-3.5 py-2 shadow-xl backdrop-blur-md">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-400/20 font-mono text-base font-black text-amber-300">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-warning-soft font-mono text-base font-black text-warning-text">
               {readyCountdown > 0 ? readyCountdown : 'ابدأ'}
             </span>
-            <span className="text-xs font-bold text-amber-200">
+            <span className="text-xs font-bold text-warning-text">
               {isPaused ? 'الاستعداد متوقف مؤقتًا' : 'استعد لبدء التمرين...'}
             </span>
           </div>
@@ -98,7 +98,7 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
               <button
                 type="button"
                 onClick={onAddReadySeconds}
-                className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/20"
+                className="min-h-9 rounded-lg border border-border-default bg-bg-subtle px-2.5 py-1 text-[11px] font-bold text-text-secondary hover:text-text-primary"
               >
                 +3 ثوانٍ
               </button>
@@ -107,7 +107,7 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
               <button
                 type="button"
                 onClick={onSkipReady}
-                className="rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950 hover:brightness-110"
+                className="min-h-9 rounded-lg bg-warning-base px-3 py-1 text-[11px] font-black text-on-accent hover:opacity-90"
               >
                 بدء الآن
               </button>

@@ -9,8 +9,8 @@ import { useHealthControllerContext } from './HealthContext';
 
 export function HealthSpace() {
   const health = useHealthControllerContext();
-  if (health.loadError) return <section role="alert" className="space-y-4 rounded-2xl border border-red-400/30 p-6 text-center">
-    <p>{health.loadError}</p><button type="button" className="rounded-xl bg-emerald-400 px-5 py-3 font-bold text-slate-950" onClick={() => void health.loadHealthData()}>إعادة المحاولة</button>
+  if (health.loadError) return <section role="alert" className="space-y-4 rounded-2xl border border-danger-border bg-danger-soft p-6 text-center text-text-primary">
+    <p>{health.loadError}</p><button type="button" className="min-h-11 rounded-xl bg-space-primary px-5 py-3 font-bold text-space-primary-fg transition-colors hover:bg-space-primary-hover" onClick={() => void health.loadHealthData()}>إعادة المحاولة</button>
   </section>;
   if (health.isLoading) return <p role="status" className="p-6 text-center">جارٍ تحميل مساحة الصحة…</p>;
   return <Routes>

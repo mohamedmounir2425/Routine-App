@@ -19,16 +19,16 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   onNext,
 }) => {
   return (
-    <div className="w-full max-w-lg mx-auto shrink-0 flex items-center justify-center gap-2.5 sm:gap-4 py-2.5 border-t border-white/10 relative z-10">
+    <div className="w-full max-w-lg mx-auto shrink-0 flex items-center justify-center gap-2 sm:gap-3 py-2.5 border-t border-border-default relative z-10">
       {/* Back / السابق button */}
       <button
         type="button"
         onClick={onPrev}
         disabled={currentIndex === 0}
-        className="px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl liquid-glass-pill text-slate-300 hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-95 flex items-center gap-1.5 shadow-lg liquid-button"
+        className="min-h-11 px-3 sm:px-4 py-2.5 rounded-2xl border border-border-default bg-bg-surface text-text-secondary hover:text-text-primary disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-95 flex items-center gap-1.5 shadow-xs"
         title="التمرين السابق"
       >
-        <SkipForward className="w-4 h-4 text-slate-400" />
+        <SkipForward className="w-4 h-4 text-text-muted" />
         <span className="text-xs font-bold font-['Tajawal']">السابق</span>
       </button>
 
@@ -37,21 +37,21 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         type="button"
         onClick={onTogglePause}
         aria-label={isPaused ? 'استئناف' : 'إيقاف مؤقت'}
-        className={`px-4 py-2.5 sm:px-5 sm:py-3 rounded-2xl font-bold text-slate-950 shadow-xl transition-all active:scale-95 flex items-center justify-center gap-1.5 liquid-button ${
+        className={`min-h-11 px-4 sm:px-5 py-2.5 rounded-2xl font-bold border shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5 ${
           isPaused
-            ? 'bg-gradient-to-tr from-amber-500 to-amber-300 shadow-amber-400/30'
-            : 'bg-white/90 text-slate-950 hover:bg-white'
+            ? 'bg-warning-base border-warning-base text-on-accent'
+            : 'bg-bg-surface-elevated border-border-strong text-text-primary hover:bg-bg-subtle'
         }`}
         title={isPaused ? 'استئناف المؤقت' : 'إيقاف كل المؤقتات مؤقتًا'}
       >
         {isPaused ? (
           <>
-            <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-slate-950" />
+            <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
             <span className="text-xs sm:text-sm font-black font-['Tajawal']">استئناف</span>
           </>
         ) : (
           <>
-            <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-slate-950" />
+            <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
             <span className="text-xs sm:text-sm font-black font-['Tajawal']">إيقاف مؤقت</span>
           </>
         )}
@@ -62,7 +62,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         <button
           type="button"
           onClick={onComplete}
-          className="px-4 py-2.5 sm:px-5 sm:py-3 rounded-2xl bg-gradient-to-tr from-emerald-500 via-teal-400 to-emerald-400 text-slate-950 font-black shadow-xl shadow-emerald-500/25 transition-all active:scale-95 flex items-center gap-1.5 liquid-button"
+          className="min-h-11 px-4 sm:px-5 py-2.5 rounded-2xl bg-space-primary text-space-primary-fg font-black shadow-sm hover:bg-space-primary-hover transition-all active:scale-95 flex items-center gap-1.5"
           title="إتمام التمرين الحالي والانتقال للتالي"
         >
           <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]" />
@@ -74,11 +74,11 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       <button
         type="button"
         onClick={onNext}
-        className="px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl liquid-glass-pill text-slate-300 hover:text-white transition-all active:scale-95 flex items-center gap-1.5 shadow-lg liquid-button"
+        className="min-h-11 px-3 sm:px-4 py-2.5 rounded-2xl border border-border-default bg-bg-surface text-text-secondary hover:text-text-primary transition-all active:scale-95 flex items-center gap-1.5 shadow-xs"
         title="تخطي التمرين دون احتسابه مكتملًا"
       >
         <span className="text-xs font-bold font-['Tajawal']">تخطي</span>
-        <SkipBack className="w-4 h-4 text-slate-400" />
+        <SkipBack className="w-4 h-4 text-text-muted" />
       </button>
     </div>
   );

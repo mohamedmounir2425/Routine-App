@@ -24,15 +24,15 @@ export const WeeklyTracker: React.FC<Props> = ({ planStatus, weeklyCompletion = 
   const completedCount = Object.values(weeklyCompletion).filter(Boolean).length;
 
   return (
-    <div className="liquid-glass-card rounded-3xl p-3.5 sm:p-4 shadow-lg">
+    <div className="rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] p-3.5 sm:p-4">
       <div className="flex items-center justify-between gap-2 mb-2.5 px-1">
-        <div className="flex items-center gap-2">
-          <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-          <h3 className="text-xs font-bold text-white font-['Tajawal']">
+        <div className="flex items-center gap-2 min-w-0">
+          <Calendar className="w-3.5 h-3.5 text-space-text shrink-0" />
+          <h3 className="text-xs font-bold text-text-primary font-['Tajawal'] truncate">
             {t('weeklyProgressTitle')} {planStatus ? `(${language === 'ar' ? `الأسبوع ${planStatus.weekNumber}` : `Week ${planStatus.weekNumber}`})` : ''}
           </h3>
         </div>
-        <span className="text-[11px] font-mono text-emerald-400 font-bold">
+        <span className="text-[11px] font-mono text-space-text font-bold shrink-0">
           {completedCount}/7 {t('completed')}
         </span>
       </div>
@@ -46,24 +46,24 @@ export const WeeklyTracker: React.FC<Props> = ({ planStatus, weeklyCompletion = 
           return (
             <div
               key={day.num}
-              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all ${
-                isToday 
-                  ? 'liquid-glass-pill ring-2 ring-emerald-500/40 shadow-sm' 
+              className={`min-w-0 flex flex-col items-center py-2 px-1 rounded-xl transition-all ${
+                isToday
+                  ? 'bg-space-soft ring-2 ring-space-border'
                   : isDone
-                  ? 'bg-emerald-500/10'
-                  : 'opacity-70'
+                  ? 'bg-success-soft'
+                  : 'opacity-80'
               }`}
             >
-              <span className={`text-[10px] sm:text-xs mb-1 font-bold ${isToday ? 'text-emerald-400' : 'text-slate-400'}`}>
+              <span className={`text-[10px] sm:text-xs mb-1 font-bold truncate ${isToday ? 'text-space-text' : 'text-text-muted'}`}>
                 {day.short}
               </span>
               <div
                 className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl flex items-center justify-center text-[10px] sm:text-xs font-black transition-all ${
                   isDone
-                    ? 'bg-emerald-500 text-slate-950 font-black shadow-md shadow-emerald-500/30'
+                    ? 'bg-success-base text-on-accent font-black shadow-xs'
                     : isToday
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[9px]'
-                    : 'liquid-glass-pill text-slate-500'
+                    ? 'bg-space-soft text-space-text border border-space-border text-[9px]'
+                    : 'bg-bg-subtle border border-border-subtle text-text-muted'
                 }`}
               >
                 {isDone ? (

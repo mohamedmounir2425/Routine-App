@@ -785,7 +785,7 @@ export function RecipeLibrary() {
                         </div>
                       )}
                       {recipe.durationMinutes !== null && (
-                        <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/65 px-2 py-0.5 text-[10px] font-bold tabular-nums text-white backdrop-blur-md">
+                        <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full border border-border-default bg-bg-surface/90 px-2 py-0.5 text-[10px] font-bold tabular-nums text-text-primary shadow-xs backdrop-blur-md">
                           <Clock3 size={10} /> {recipe.durationMinutes} د
                         </span>
                       )}

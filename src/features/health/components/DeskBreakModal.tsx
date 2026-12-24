@@ -49,47 +49,48 @@ export const DeskBreakModal: React.FC<Props> = ({ isOpen, onClose, onComplete })
   };
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md liquid-glass-card rounded-3xl p-6 sm:p-7 shadow-2xl border-emerald-500/30 text-center">
+    <div className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center p-4 max-md:items-end max-md:p-0 bg-[var(--bg-overlay)] backdrop-blur-md animate-in fade-in duration-200">
+      <div className="relative z-[var(--z-modal)] w-full max-w-md bg-bg-surface-elevated border border-border-default text-text-primary rounded-2xl max-md:rounded-t-3xl max-md:rounded-b-none p-6 sm:p-7 shadow-[var(--shadow-elevated)] text-center">
         {/* Close button */}
         <button
           onClick={onClose}
-          className="absolute top-4 left-4 p-2 rounded-xl liquid-glass-pill text-slate-400 hover:text-white transition-colors"
+          aria-label="إغلاق التنبيه"
+          className="absolute top-4 left-4 grid size-11 place-items-center rounded-xl border border-border-default bg-bg-subtle text-text-muted hover:text-text-primary transition-colors"
           title="إغلاق التنبيه"
         >
           <X className="w-4 h-4" />
         </button>
 
         {/* Badge */}
-        <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold font-['Tajawal'] mb-3">
+        <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-space-soft border border-space-border text-space-text text-xs font-bold font-['Tajawal'] mb-3">
           <Sparkles className="w-3.5 h-3.5" />
           <span>وقفة العمل وتفريغ ضغط الغضاريف (60 ثانية)</span>
         </div>
 
-        <h3 className="text-xl sm:text-2xl font-black text-white font-['Tajawal'] tracking-tight">
+        <h3 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] tracking-tight">
           قف وافرد ظهرك دقيقة واحدة 🧍‍♂️
         </h3>
 
-        <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto leading-relaxed">
+        <p className="text-xs text-text-muted mt-1 max-w-sm mx-auto leading-relaxed">
           الجلوس المستمر يضاعف الضغط المائي على الديسك. قف الآن، وضع يديك خلف أسفل ظهرك ومِل للخلف بلطف.
         </p>
 
         {/* Visual Animation & Countdown Circle */}
         <div className="my-5 flex flex-col items-center justify-center">
-          <div className="relative w-32 h-32 rounded-full flex items-center justify-center bg-slate-950/60 border-2 border-emerald-500/30 shadow-inner">
+          <div className="relative w-32 h-32 rounded-full flex items-center justify-center bg-bg-subtle border-2 border-space-border shadow-inner">
             {/* SVG Circle Progress */}
             <svg className="absolute inset-0 w-full h-full -rotate-90">
               <circle
                 cx="64"
                 cy="64"
                 r="56"
-                className="stroke-slate-800 fill-none stroke-[6]"
+                className="stroke-border-default fill-none stroke-[6]"
               />
               <circle
                 cx="64"
                 cy="64"
                 r="56"
-                className="stroke-emerald-400 fill-none stroke-[6] transition-all duration-1000"
+                className="stroke-space-primary fill-none stroke-[6] transition-all duration-1000"
                 strokeDasharray="351.85"
                 strokeDashoffset={351.85 * (1 - secondsLeft / 60)}
                 strokeLinecap="round"
@@ -97,10 +98,10 @@ export const DeskBreakModal: React.FC<Props> = ({ isOpen, onClose, onComplete })
             </svg>
 
             <div className="text-center z-10">
-              <div className="text-3xl font-black font-mono text-emerald-400">
+              <div className="text-3xl font-black font-mono text-space-text">
                 {secondsLeft}s
               </div>
-              <div className="text-[10px] text-slate-400 font-semibold font-['Tajawal']">
+              <div className="text-[10px] text-text-muted font-semibold font-['Tajawal']">
                 العدة {repCount} من 3
               </div>
             </div>
@@ -108,12 +109,12 @@ export const DeskBreakModal: React.FC<Props> = ({ isOpen, onClose, onComplete })
         </div>
 
         {/* Guided Step Instruction */}
-        <div className="liquid-glass-pill rounded-2xl p-3 text-right text-xs text-slate-300 space-y-1.5 mb-5 border-white/5">
-          <div className="flex items-center gap-2 font-bold text-emerald-400">
+        <div className="bg-bg-subtle border border-border-subtle rounded-2xl p-3 text-right text-xs text-text-secondary space-y-1.5 mb-5">
+          <div className="flex items-center gap-2 font-bold text-space-text">
             <span>💡</span>
             <span>تمرين مد الظهر أثناء الوقوف (Standing Extension):</span>
           </div>
-          <p className="text-[11px] text-slate-400 leading-relaxed pr-5">
+          <p className="text-[11px] text-text-muted leading-relaxed pr-5">
             1. ضع يديك على منطقة الحزام كدعامة لأسفل الظهر.
             <br />
             2. ارجع بجذعك للخلف بنعومة لثانية واحدة مع الزفير.
@@ -125,7 +126,7 @@ export const DeskBreakModal: React.FC<Props> = ({ isOpen, onClose, onComplete })
         {/* Action button */}
         <button
           onClick={handleFinish}
-          className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-black text-sm hover:brightness-110 active:scale-98 transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 liquid-button"
+          className="w-full min-h-11 py-3.5 px-5 rounded-2xl bg-space-primary text-space-primary-fg font-black text-sm hover:bg-space-primary-hover active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-sm"
         >
           <CheckCircle2 className="w-4 h-4" />
           <span>تمت الوقفة بنجاح والعودة للعمل ✓</span>

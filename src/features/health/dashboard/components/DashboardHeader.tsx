@@ -33,25 +33,25 @@ export const DashboardHeader: React.FC<Props> = ({
   return (
     <div className="flex items-center justify-between gap-4 pt-1">
       <div>
-        <h2 className="text-xl sm:text-2xl font-black text-white font-['Tajawal'] tracking-tight">
+        <h2 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] tracking-tight">
           {greeting}
         </h2>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-xs text-text-muted mt-0.5">
           {isEffectiveRestDay ? t('heroRestDesc') : t('heroActiveDesc')}
         </p>
       </div>
 
-      <div 
+      <div
         onClick={onNavigateStats}
-        className="flex items-center gap-2.5 liquid-glass-pill rounded-2xl py-2 px-3.5 cursor-pointer hover:bg-white/10 transition-colors shrink-0 select-none active:scale-95"
+        className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-warning-border bg-warning-soft py-2 px-3.5 cursor-pointer hover:brightness-95 transition-all shrink-0 select-none active:scale-95"
         title={t('navStats')}
       >
-        <Flame className="w-5 h-5 fill-amber-500 text-amber-500" />
+        <Flame className="w-5 h-5 fill-warning-base text-warning-base" />
         <div className="text-right">
-          <span className="text-xs font-black text-amber-400 font-mono">
+          <span className="text-xs font-black text-warning-text font-mono">
             {streakStats.currentStreak} {streakDaysText}
           </span>
-          <span className="text-[10px] text-slate-400 block font-medium">{t('streakConsecutive')}</span>
+          <span className="text-[10px] text-text-muted block font-medium">{t('streakConsecutive')}</span>
         </div>
       </div>
     </div>

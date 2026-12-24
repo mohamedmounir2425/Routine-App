@@ -193,7 +193,7 @@ function ScheduleEditor({
             />
           </label>
         </div>
-        {dateError && <p className="text-xs text-red-500">{dateError}</p>}
+        {dateError && <p className="text-xs text-danger-text">{dateError}</p>}
 
         <details className="rounded-xl border border-current/10 p-3">
           <summary className="cursor-pointer text-sm font-medium">أيام راحة مخططة (اختياري)</summary>

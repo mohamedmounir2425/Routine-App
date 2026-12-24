@@ -74,10 +74,10 @@ export const HealthDashboard: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => navigate('/health/progress')}
-          className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl liquid-glass-pill text-xs font-bold text-amber-400 hover:bg-white/10 transition-colors shrink-0 select-none cursor-pointer"
+          className="flex min-h-10 items-center gap-2 px-3.5 py-1.5 rounded-xl border border-warning-border bg-warning-soft text-xs font-bold text-warning-text hover:brightness-95 transition-all shrink-0 select-none cursor-pointer"
           title={t('navStats')}
         >
-          <Flame className="w-4 h-4 fill-amber-400 text-amber-400" />
+          <Flame className="w-4 h-4 fill-warning-base text-warning-base" />
           <span>{streakStats.currentStreak} {streakDaysText}</span>
         </button>
       }
@@ -94,69 +94,69 @@ export const HealthDashboard: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => navigate('/health/exercises')}
-            className="liquid-glass-card rounded-2xl p-3 sm:p-3.5 flex items-center justify-between gap-2.5 text-right hover:border-emerald-500/40 hover:bg-white/5 transition-all group cursor-pointer active:scale-[0.98]"
+            className="min-h-11 rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] p-3 sm:p-3.5 flex items-center justify-between gap-2.5 text-right hover:border-space-border transition-all group cursor-pointer active:scale-[0.98]"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0 text-emerald-400 group-hover:scale-105 transition-transform">
+              <div className="w-8 h-8 rounded-xl bg-space-soft border border-space-border flex items-center justify-center shrink-0 text-space-text group-hover:scale-105 transition-transform">
                 <Dumbbell className="w-4 h-4" />
               </div>
               <div className="truncate">
-                <span className="text-xs font-bold text-white block truncate font-['Tajawal']">{t('spaceNavExercises')}</span>
-                <span className="text-[10px] text-slate-400 block truncate">{language === 'ar' ? 'مكتبة التمارين' : 'Exercise Library'}</span>
+                <span className="text-xs font-bold text-text-primary block truncate font-['Tajawal']">{t('spaceNavExercises')}</span>
+                <span className="text-[10px] text-text-muted block truncate">{language === 'ar' ? 'مكتبة التمارين' : 'Exercise Library'}</span>
               </div>
             </div>
-            <ArrowIcon className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400 shrink-0 transition-colors" />
+            <ArrowIcon className="w-3.5 h-3.5 text-text-muted group-hover:text-space-text shrink-0 transition-colors" />
           </button>
 
           <button
             type="button"
             onClick={() => navigate('/health/plans')}
-            className="liquid-glass-card rounded-2xl p-3 sm:p-3.5 flex items-center justify-between gap-2.5 text-right hover:border-teal-500/40 hover:bg-white/5 transition-all group cursor-pointer active:scale-[0.98]"
+            className="min-h-11 rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] p-3 sm:p-3.5 flex items-center justify-between gap-2.5 text-right hover:border-success-border transition-all group cursor-pointer active:scale-[0.98]"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-teal-500/15 border border-teal-500/25 flex items-center justify-center shrink-0 text-teal-400 group-hover:scale-105 transition-transform">
+              <div className="w-8 h-8 rounded-xl bg-success-soft border border-success-border flex items-center justify-center shrink-0 text-success-text group-hover:scale-105 transition-transform">
                 <Calendar className="w-4 h-4" />
               </div>
               <div className="truncate">
-                <span className="text-xs font-bold text-white block truncate font-['Tajawal']">{t('spaceNavPlans')}</span>
-                <span className="text-[10px] text-slate-400 block truncate">{language === 'ar' ? 'الجدول والخطط' : 'Weekly Schedule'}</span>
+                <span className="text-xs font-bold text-text-primary block truncate font-['Tajawal']">{t('spaceNavPlans')}</span>
+                <span className="text-[10px] text-text-muted block truncate">{language === 'ar' ? 'الجدول والخطط' : 'Weekly Schedule'}</span>
               </div>
             </div>
-            <ArrowIcon className="w-3.5 h-3.5 text-slate-500 group-hover:text-teal-400 shrink-0 transition-colors" />
+            <ArrowIcon className="w-3.5 h-3.5 text-text-muted group-hover:text-success-text shrink-0 transition-colors" />
           </button>
 
           <button
             type="button"
             onClick={() => navigate('/health/progress')}
-            className="liquid-glass-card rounded-2xl p-3 sm:p-3.5 flex items-center justify-between gap-2.5 text-right hover:border-cyan-500/40 hover:bg-white/5 transition-all group cursor-pointer active:scale-[0.98]"
+            className="min-h-11 rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] p-3 sm:p-3.5 flex items-center justify-between gap-2.5 text-right hover:border-info-border transition-all group cursor-pointer active:scale-[0.98]"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center shrink-0 text-cyan-400 group-hover:scale-105 transition-transform">
+              <div className="w-8 h-8 rounded-xl bg-info-soft border border-info-border flex items-center justify-center shrink-0 text-info-text group-hover:scale-105 transition-transform">
                 <BarChart2 className="w-4 h-4" />
               </div>
               <div className="truncate">
-                <span className="text-xs font-bold text-white block truncate font-['Tajawal']">{t('spaceNavProgress')}</span>
-                <span className="text-[10px] text-slate-400 block truncate">{language === 'ar' ? 'سجل التحسن' : 'Recovery Trends'}</span>
+                <span className="text-xs font-bold text-text-primary block truncate font-['Tajawal']">{t('spaceNavProgress')}</span>
+                <span className="text-[10px] text-text-muted block truncate">{language === 'ar' ? 'سجل التحسن' : 'Recovery Trends'}</span>
               </div>
             </div>
-            <ArrowIcon className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 shrink-0 transition-colors" />
+            <ArrowIcon className="w-3.5 h-3.5 text-text-muted group-hover:text-info-text shrink-0 transition-colors" />
           </button>
 
           <button
             type="button"
             onClick={() => setShowDeskBreakModal(true)}
-            className="liquid-glass-card rounded-2xl p-3 sm:p-3.5 flex items-center justify-between gap-2.5 text-right hover:border-amber-500/40 hover:bg-white/5 transition-all group cursor-pointer active:scale-[0.98]"
+            className="min-h-11 rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] p-3 sm:p-3.5 flex items-center justify-between gap-2.5 text-right hover:border-warning-border transition-all group cursor-pointer active:scale-[0.98]"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0 text-amber-400 group-hover:scale-105 transition-transform">
+              <div className="w-8 h-8 rounded-xl bg-warning-soft border border-warning-border flex items-center justify-center shrink-0 text-warning-text group-hover:scale-105 transition-transform">
                 <Armchair className="w-4 h-4" />
               </div>
               <div className="truncate">
-                <span className="text-xs font-bold text-white block truncate font-['Tajawal']">{t('deskBreakTitle')}</span>
-                <span className="text-[10px] text-slate-400 block truncate">{language === 'ar' ? 'استراحة 3د' : '3m Mobility'}</span>
+                <span className="text-xs font-bold text-text-primary block truncate font-['Tajawal']">{t('deskBreakTitle')}</span>
+                <span className="text-[10px] text-text-muted block truncate">{language === 'ar' ? 'استراحة 3د' : '3m Mobility'}</span>
               </div>
             </div>
-            <ArrowIcon className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-400 shrink-0 transition-colors" />
+            <ArrowIcon className="w-3.5 h-3.5 text-text-muted group-hover:text-warning-text shrink-0 transition-colors" />
           </button>
         </div>
 

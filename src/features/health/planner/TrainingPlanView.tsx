@@ -68,14 +68,14 @@ export const TrainingPlanView: React.FC<Props> = ({ exercises, onStartRoutine })
       {/* Top Header & Mode Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-emerald-400 uppercase tracking-wider mb-1">
+          <div className="flex items-center gap-2 text-xs font-bold text-space-text uppercase tracking-wider mb-1">
             <ShieldCheck className="w-4 h-4" />
             <span>البرنامج العلاجي الطبي المتكامل</span>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-black text-white font-['Tajawal'] tracking-tight">
+          <h2 className="text-2xl sm:text-3xl font-black text-text-primary font-['Tajawal'] tracking-tight">
             خطة التمارين وحماية الظهر 🏋️
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-text-muted mt-1">
             مصممة وفق جدول 4 أيام تمرين + 3 أيام راحة أسبوعياً لتقوية الحزام العضلي دون إجهاد.
           </p>
         </div>

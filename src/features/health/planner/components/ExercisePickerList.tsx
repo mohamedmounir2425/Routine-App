@@ -30,20 +30,20 @@ export const ExercisePickerList: React.FC<ExercisePickerListProps> = ({
 
   return (
     <div className="space-y-3 pt-2">
-      <h4 className="text-sm font-bold text-white font-['Tajawal']">
+      <h4 className="text-sm font-bold text-text-primary font-['Tajawal']">
         إضافة تمارين من المكتبة ({availableExercises.length} تمريناً متاحاً)
       </h4>
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row items-center gap-2.5">
         <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-text-muted absolute right-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="ابحث عن تمرين..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            className="w-full min-h-11 bg-bg-surface border border-border-strong rounded-xl pr-9 pl-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
           />
         </div>
 
@@ -68,24 +68,24 @@ export const ExercisePickerList: React.FC<ExercisePickerListProps> = ({
             <div
               key={ex.id}
               onClick={() => onToggleExercise(ex.id)}
-              className={`p-3 rounded-2xl border text-right cursor-pointer transition-all flex items-center justify-between gap-2 ${
+              className={`min-h-11 p-3 rounded-xl border text-right cursor-pointer transition-all flex items-center justify-between gap-2 ${
                 isSelected
-                  ? 'bg-emerald-500/10 border-emerald-500/50 text-white'
-                  : 'bg-slate-950/60 border-slate-800/80 text-slate-300 hover:border-slate-700 hover:bg-slate-800/40'
+                  ? 'bg-space-soft border-space-border text-text-primary'
+                  : 'bg-bg-subtle border-border-subtle text-text-secondary hover:border-border-strong'
               }`}
             >
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-bold font-['Tajawal'] truncate">
                   {ex.arabicName}
                 </div>
-                <div className="text-[10px] text-slate-400 truncate">{ex.name}</div>
+                <div className="text-[10px] text-text-muted truncate">{ex.name}</div>
               </div>
 
               <div
                 className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border transition-all ${
                   isSelected
-                    ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                    : 'bg-slate-900 border-slate-700 text-slate-500'
+                    ? 'bg-space-primary text-space-primary-fg border-space-primary'
+                    : 'bg-bg-surface border-border-default text-text-muted'
                 }`}
               >
                 {isSelected ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <Plus className="w-3.5 h-3.5" />}

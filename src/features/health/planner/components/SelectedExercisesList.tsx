@@ -23,9 +23,9 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
 
   return (
     <div className="space-y-3">
-      <h4 className="text-sm font-bold text-white font-['Tajawal'] flex items-center justify-between">
+      <h4 className="text-sm font-bold text-text-primary font-['Tajawal'] flex flex-wrap items-center justify-between gap-2">
         <span>التمارين المحددة وترتيبها ({selectedExerciseIds.length})</span>
-        <span className="text-xs text-slate-400 font-normal">استخدم الأسهم للترتيب، وعدل زمن التمرين والراحة</span>
+        <span className="text-xs text-text-muted font-normal">استخدم الأسهم للترتيب، وعدل زمن التمرين والراحة</span>
       </h4>
 
       <div className="space-y-2.5">
@@ -40,18 +40,18 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
           return (
             <div
               key={exId}
-              className="p-3 sm:p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 group hover:border-slate-700 transition-colors"
+              className="p-3 sm:p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 group hover:border-border-strong transition-colors"
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-xl bg-slate-800 text-emerald-400 text-xs font-black flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 rounded-xl bg-space-soft text-space-text text-xs font-black flex items-center justify-center shrink-0">
                     {index + 1}
                   </span>
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-white font-['Tajawal'] truncate">
+                    <div className="text-xs sm:text-sm font-bold text-text-primary font-['Tajawal'] truncate">
                       {ex.arabicName}
                     </div>
-                    <div className="text-[10px] text-slate-400 truncate">{ex.name}</div>
+                    <div className="text-[10px] text-text-muted truncate">{ex.name}</div>
                   </div>
                 </div>
 
@@ -59,17 +59,17 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleExercise(exId)}
-                  className="sm:hidden p-1.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white transition-colors"
+                  className="sm:hidden grid size-11 place-items-center rounded-xl bg-danger-soft text-danger-text border border-danger-border hover:bg-danger-base hover:text-on-accent transition-colors shrink-0"
                   title="حذف من الروتين"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Controls: duration, rest, reorder, delete */}
-              <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 pt-2 sm:pt-0 border-t border-slate-800/60 sm:border-0">
-                <div className="flex items-center gap-1.5 bg-slate-900 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-slate-800">
-                  <span className="text-[10px] text-slate-400">التمرين:</span>
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 pt-2 sm:pt-0 border-t border-border-subtle sm:border-0">
+                <div className="flex items-center gap-1.5 bg-bg-surface px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-border-default">
+                  <span className="text-[10px] text-text-muted">التمرين:</span>
                   <input
                     type="number"
                     min="10"
@@ -79,13 +79,13 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
                     onChange={e =>
                       onUpdateConfig(exId, 'durationSeconds', parseInt(e.target.value) || 30)
                     }
-                    className="w-10 sm:w-12 bg-slate-950 text-emerald-400 text-xs font-bold text-center rounded border border-slate-700 py-0.5"
+                    className="w-11 sm:w-12 bg-bg-subtle text-space-text text-xs font-bold text-center rounded border border-border-strong py-0.5"
                   />
-                  <span className="text-[10px] text-slate-400">ث</span>
+                  <span className="text-[10px] text-text-muted">ث</span>
                 </div>
 
-                <div className="flex items-center gap-1.5 bg-slate-900 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-slate-800">
-                  <span className="text-[10px] text-slate-400">الراحة:</span>
+                <div className="flex items-center gap-1.5 bg-bg-surface px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-border-default">
+                  <span className="text-[10px] text-text-muted">الراحة:</span>
                   <input
                     type="number"
                     min="5"
@@ -95,9 +95,9 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
                     onChange={e =>
                       onUpdateConfig(exId, 'restAfterSeconds', parseInt(e.target.value) || 15)
                     }
-                    className="w-10 sm:w-12 bg-slate-950 text-teal-400 text-xs font-bold text-center rounded border border-slate-700 py-0.5"
+                    className="w-11 sm:w-12 bg-bg-subtle text-space-text text-xs font-bold text-center rounded border border-border-strong py-0.5"
                   />
-                  <span className="text-[10px] text-slate-400">ث</span>
+                  <span className="text-[10px] text-text-muted">ث</span>
                 </div>
 
                 {/* Order buttons */}
@@ -106,7 +106,7 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
                     type="button"
                     disabled={index === 0}
                     onClick={() => onMoveExercise(index, 'up')}
-                    className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white disabled:opacity-30 transition-colors"
+                    className="grid size-10 place-items-center rounded-lg border border-border-default bg-bg-surface text-text-muted hover:text-text-primary disabled:opacity-30 transition-colors"
                     title="تحريك لأعلى"
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
@@ -115,7 +115,7 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
                     type="button"
                     disabled={index === selectedExerciseIds.length - 1}
                     onClick={() => onMoveExercise(index, 'down')}
-                    className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white disabled:opacity-30 transition-colors"
+                    className="grid size-10 place-items-center rounded-lg border border-border-default bg-bg-surface text-text-muted hover:text-text-primary disabled:opacity-30 transition-colors"
                     title="تحريك لأسفل"
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
@@ -126,7 +126,7 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleExercise(exId)}
-                  className="hidden sm:block p-1.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white transition-colors"
+                  className="hidden sm:grid size-10 place-items-center rounded-lg bg-danger-soft text-danger-text border border-danger-border hover:bg-danger-base hover:text-on-accent transition-colors"
                   title="حذف من الروتين"
                 >
                   <Trash2 className="w-3.5 h-3.5" />

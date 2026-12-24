@@ -26,12 +26,12 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
   return (
     <div
       onClick={() => onSelect(exercise)}
-      className="group relative liquid-glass-card rounded-3xl p-4 cursor-pointer flex flex-col justify-between transition-all hover:border-emerald-500/40"
+      className="group relative rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] p-4 cursor-pointer flex flex-col justify-between transition-all active:scale-[0.985] hover:border-space-border"
     >
       <div>
         {/* Static Thumbnail + Favorite Button */}
-        <div className="relative w-full h-28 liquid-glass-pill rounded-2xl mb-3 flex items-center justify-center overflow-hidden">
-          <span className="absolute top-2 right-2 z-10 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-900/80 text-slate-300 border border-white/10">
+        <div className="relative w-full h-28 rounded-xl border border-border-subtle bg-bg-subtle mb-3 flex items-center justify-center overflow-hidden">
+          <span className="absolute top-2 right-2 z-10 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-bg-surface/90 text-text-secondary border border-border-default backdrop-blur-md">
             {categoryLabel}
           </span>
           <button
@@ -41,11 +41,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
               e.stopPropagation();
               onToggleFavorite(exercise.id, !exercise.isFavorite);
             }}
-            className="absolute top-2 left-2 z-10 p-1.5 rounded-full bg-slate-900/80 hover:bg-slate-800 transition-colors"
+            className="absolute top-2 left-2 z-10 grid size-11 place-items-center rounded-full border border-border-default bg-bg-surface/90 backdrop-blur-md transition-colors hover:bg-bg-subtle"
           >
             <Star
               className={`w-4 h-4 ${
-                exercise.isFavorite ? 'fill-amber-400 text-amber-400' : 'text-slate-400'
+                exercise.isFavorite ? 'fill-warning-base text-warning-base' : 'text-text-muted'
               }`}
             />
           </button>
@@ -59,26 +59,26 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
         </div>
 
         {/* Exercise Name */}
-        <h3 className="text-base font-bold text-white font-['Tajawal'] group-hover:text-emerald-400 transition-colors line-clamp-1">
+        <h3 className="text-base font-bold text-text-primary font-['Tajawal'] group-hover:text-space-text transition-colors line-clamp-1">
           {exercise.arabicName}
         </h3>
-        <p className="text-xs text-slate-400 mt-0.5 truncate">{exercise.name}</p>
+        <p className="text-xs text-text-muted mt-0.5 truncate">{exercise.name}</p>
       </div>
 
       {/* Reps or Seconds Summary Row */}
-      <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-300">
+      <div className="mt-3 pt-2.5 border-t border-border-subtle flex items-center justify-between text-xs text-text-secondary">
         {exercise.reps ? (
           <span className="flex items-center gap-1.5 font-semibold">
-            <Repeat className="w-3.5 h-3.5 text-teal-400" />
+            <Repeat className="w-3.5 h-3.5 text-space-text" />
             <span>{exercise.reps} تكرار</span>
           </span>
         ) : (
           <span className="flex items-center gap-1.5 font-semibold">
-            <Clock className="w-3.5 h-3.5 text-emerald-400" />
+            <Clock className="w-3.5 h-3.5 text-space-text" />
             <span>{exercise.durationSeconds} ثانية</span>
           </span>
         )}
-        <span className="text-[11px] text-emerald-400 font-semibold group-hover:underline">
+        <span className="text-[11px] text-space-text font-semibold group-hover:underline">
           التفاصيل ←
         </span>
       </div>

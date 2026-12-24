@@ -70,10 +70,10 @@ export const ExerciseAnimation: React.FC<Props> = ({
 
   if (hasError || !media) {
     return (
-      <div className={`flex flex-col items-center justify-center p-4 text-center rounded-2xl bg-slate-900/60 border border-slate-800/80 ${className}`}>
-        <ImageOff className="w-6 h-6 text-slate-500 mb-1" />
+      <div className={`flex flex-col items-center justify-center p-4 text-center rounded-2xl bg-bg-subtle border border-border-subtle ${className}`}>
+        <ImageOff className="w-6 h-6 text-text-muted mb-1" />
         {!isThumb && (
-          <p className="text-xs text-slate-400 font-medium">{exerciseLabel}</p>
+          <p className="text-xs text-text-muted font-medium">{exerciseLabel}</p>
         )}
       </div>
     );
@@ -81,14 +81,14 @@ export const ExerciseAnimation: React.FC<Props> = ({
 
   return (
     <div
-      className={`exercise-art relative flex items-center justify-center overflow-hidden rounded-2xl bg-slate-950/90 border border-slate-800/80 group ${className}`}
+      className={`exercise-art relative flex items-center justify-center overflow-hidden rounded-2xl bg-bg-subtle border border-border-subtle group ${className}`}
       data-illustration={slug}
     >
       {isLoading && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-slate-950/80">
-          <Loader2 className={`${isThumb ? 'w-4 h-4' : 'w-6 h-6'} text-emerald-400 animate-spin`} />
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-bg-surface/85">
+          <Loader2 className={`${isThumb ? 'w-4 h-4' : 'w-6 h-6'} text-space-primary animate-spin`} />
           {!isThumb && (
-            <span className="text-[11px] text-slate-400 font-medium">جارٍ تحميل حركة التمرين…</span>
+            <span className="text-[11px] text-text-muted font-medium">جارٍ تحميل حركة التمرين…</span>
           )}
         </div>
       )}
@@ -105,18 +105,18 @@ export const ExerciseAnimation: React.FC<Props> = ({
       />
 
       {isStopped && !isThumb && !isLoading && (
-        <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-slate-900/80 border border-slate-700/80 text-[10px] font-bold text-amber-300">
+        <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-warning-soft border border-warning-border text-[10px] font-bold text-warning-text">
           متوقف مؤقتاً
         </div>
       )}
 
       {shouldShowAttribution && !isLoading && (
-        <div className="absolute bottom-1.5 left-2 opacity-40 hover:opacity-100 transition-opacity z-10">
+        <div className="absolute bottom-1.5 left-2 opacity-60 hover:opacity-100 transition-opacity z-10">
           <a
             href="https://gymvisual.com/"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[9px] text-slate-400 hover:text-emerald-400 flex items-center gap-0.5 bg-slate-950/80 px-1.5 py-0.5 rounded-md border border-slate-800/60"
+            className="text-[9px] text-text-muted hover:text-space-text flex items-center gap-0.5 bg-bg-surface/90 px-1.5 py-0.5 rounded-md border border-border-default"
             title={GYM_VISUAL_ATTRIBUTION}
           >
             <span>Gym visual</span>

@@ -20,24 +20,24 @@ export const RestDayCard: React.FC<Props> = ({
   const { t } = useTranslation();
 
   return (
-    <div className="liquid-glass-card rounded-3xl p-6 sm:p-7 shadow-xl text-center space-y-4">
-      <div className="w-14 h-14 mx-auto rounded-2xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-2xl shadow-md">
+    <div className="rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] p-6 sm:p-7 text-center space-y-4">
+      <div className="w-14 h-14 mx-auto rounded-2xl bg-success-soft border border-success-border flex items-center justify-center text-2xl shadow-xs">
         🌿
       </div>
       <div>
-        <h3 className="text-xl sm:text-2xl font-black text-white font-['Tajawal'] tracking-tight">
+        <h3 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] tracking-tight">
           {t('restDayTitle')}
         </h3>
-        <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-md mx-auto">
+        <p className="text-xs sm:text-sm text-text-muted mt-1 max-w-md mx-auto">
           {t('restDayDesc')}
         </p>
       </div>
 
       {planStatus?.nextSession && (
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl liquid-glass-pill text-xs text-slate-300">
-          <Clock className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-bg-subtle border border-border-subtle text-xs text-text-secondary">
+          <Clock className="w-3.5 h-3.5 text-space-text" />
           <span>{t('nextSession')}</span>
-          <strong className="text-white font-bold font-['Tajawal']">
+          <strong className="text-text-primary font-bold font-['Tajawal']">
             {planStatus.nextSession.dayNameAr} ({planStatus.nextSession.title})
           </strong>
         </div>
@@ -48,7 +48,7 @@ export const RestDayCard: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onStartRoutine(miniRescueRoutine)}
-            className="px-4 py-2.5 rounded-xl bg-teal-500/20 border border-teal-500/40 text-teal-300 hover:text-white hover:bg-teal-500/30 text-xs font-bold transition-all cursor-pointer select-none active:scale-95"
+            className="min-h-11 px-4 py-2.5 rounded-xl bg-space-soft border border-space-border text-space-text hover:bg-space-primary hover:text-space-primary-fg text-xs font-bold transition-all cursor-pointer select-none active:scale-95"
           >
             {t('lightStretch5m')}
           </button>
@@ -56,7 +56,7 @@ export const RestDayCard: React.FC<Props> = ({
         <button
           type="button"
           onClick={onNavigatePlanner}
-          className="px-4 py-2.5 rounded-xl liquid-glass-pill text-slate-300 hover:text-white text-xs font-bold transition-all cursor-pointer select-none active:scale-95"
+          className="min-h-11 px-4 py-2.5 rounded-xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary text-xs font-bold transition-all cursor-pointer select-none active:scale-95"
         >
           {t('viewPlan')}
         </button>

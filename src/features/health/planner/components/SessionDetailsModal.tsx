@@ -24,12 +24,13 @@ export const SessionDetailsModal: React.FC<SessionDetailsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl animate-in fade-in duration-200">
-      <div className="relative w-full max-w-xl liquid-glass rounded-3xl p-5 sm:p-7 shadow-2xl border-emerald-500/30 max-h-[92vh] overflow-y-auto custom-scrollbar">
+    <div className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center p-3 sm:p-6 max-md:items-end max-md:p-0 bg-[var(--bg-overlay)] backdrop-blur-md animate-in fade-in duration-200">
+      <div className="relative z-[var(--z-modal)] w-full max-w-xl bg-bg-surface-elevated border border-border-default text-text-primary rounded-2xl max-md:rounded-t-3xl max-md:rounded-b-none p-5 sm:p-7 shadow-[var(--shadow-elevated)] max-h-[92dvh] overflow-y-auto custom-scrollbar">
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 left-4 p-2 rounded-xl liquid-glass-pill text-slate-400 hover:text-white transition-colors"
+          aria-label="إغلاق"
+          className="absolute top-4 left-4 grid size-11 place-items-center rounded-xl border border-border-default bg-bg-subtle text-text-muted hover:text-text-primary transition-colors"
           title="إغلاق"
         >
           <X className="w-5 h-5" />
@@ -37,17 +38,17 @@ export const SessionDetailsModal: React.FC<SessionDetailsModalProps> = ({
 
         {/* Header */}
         <div className="text-right pr-2 mb-5">
-          <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider font-['Tajawal']">
+          <span className="text-xs font-bold text-space-text uppercase tracking-wider font-['Tajawal']">
             الأسبوع {selectedWeekNum} • الجلسة {session.sessionCode}
           </span>
-          <h3 className="text-xl sm:text-2xl font-black text-white font-['Tajawal'] mt-1">
+          <h3 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] mt-1">
             {session.title}
           </h3>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-text-muted mt-1">
             {session.description}
           </p>
-          <div className="flex items-center gap-3 mt-3 text-xs text-slate-300">
-            <span className="flex items-center gap-1 font-bold text-emerald-400">
+          <div className="flex flex-wrap items-center gap-3 mt-3 text-xs text-text-secondary">
+            <span className="flex items-center gap-1 font-bold text-space-text">
               <Clock className="w-4 h-4" />
               <span>المدة المقدرة: {session.estimatedMinutes} دقيقة</span>
             </span>
@@ -58,7 +59,7 @@ export const SessionDetailsModal: React.FC<SessionDetailsModalProps> = ({
 
         {/* Exercises Prescriptions List */}
         <div className="space-y-3 my-4">
-          <h4 className="text-xs font-bold text-slate-300 font-['Tajawal']">
+          <h4 className="text-xs font-bold text-text-secondary font-['Tajawal']">
             التمارين والتكرارات الموصوفة في هذه الجلسة:
           </h4>
 
@@ -66,32 +67,32 @@ export const SessionDetailsModal: React.FC<SessionDetailsModalProps> = ({
             const ex = getExerciseById(presc.exerciseId);
 
             return (
-              <div 
+              <div
                 key={idx}
-                className="liquid-glass-card rounded-2xl p-3.5 sm:p-4 text-right border-white/10 space-y-2"
+                className="bg-bg-subtle rounded-2xl p-3.5 sm:p-4 text-right border border-border-subtle space-y-2"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 font-mono text-xs font-black flex items-center justify-center">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-space-soft text-space-text font-mono text-xs font-black flex items-center justify-center shrink-0">
                       {idx + 1}
                     </span>
-                    <div>
-                      <div className="text-sm font-bold text-white font-['Tajawal']">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-text-primary font-['Tajawal']">
                         {ex?.arabicName || presc.exerciseId}
                       </div>
-                      <div className="text-[11px] text-slate-400 font-medium">
+                      <div className="text-[11px] text-text-muted font-medium">
                         {ex?.name}
                       </div>
                     </div>
                   </div>
 
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full liquid-glass-pill text-emerald-400 font-mono shrink-0">
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-space-soft border border-space-border text-space-text font-mono shrink-0">
                     {presc.sets} مجموعات {presc.reps ? `× ${presc.reps} عدات` : ''} {presc.holdSeconds ? `(ثبات ${presc.holdSeconds}ث)` : ''} {presc.durationSeconds ? `(ثبات ${presc.durationSeconds}ث)` : ''}
                   </span>
                 </div>
 
                 {presc.notes && (
-                  <div className="text-[11px] text-slate-300 bg-white/5 rounded-xl p-2 font-medium">
+                  <div className="text-[11px] text-text-secondary bg-bg-surface border border-border-subtle rounded-xl p-2 font-medium">
                     💡 {presc.notes}
                   </div>
                 )}
@@ -101,8 +102,8 @@ export const SessionDetailsModal: React.FC<SessionDetailsModalProps> = ({
         </div>
 
         {/* Doctor Safety Note */}
-        <div className="liquid-glass-pill rounded-2xl p-3 text-right text-xs text-slate-400 space-y-1 mb-6 border-white/5">
-          <span className="text-amber-400 font-bold">⚠️ تنبيه أمان:</span>
+        <div className="bg-warning-soft border border-warning-border rounded-2xl p-3 text-right text-xs text-warning-text space-y-1 mb-6">
+          <span className="font-bold">⚠️ تنبيه أمان:</span>
           <p className="text-[11px] leading-relaxed">
             توقف فوراً عند الشعور بأي ألم حاد أو امتداد للألم أو تنميل للساق. خذ 45–60 ثانية راحة بين المجموعات للتنفس والاسترخاء.
           </p>
@@ -112,15 +113,15 @@ export const SessionDetailsModal: React.FC<SessionDetailsModalProps> = ({
         <div className="flex items-center gap-3">
           <button
             onClick={() => onLaunch(session)}
-            className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-black text-sm sm:text-base hover:brightness-110 active:scale-98 transition-all flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/25 liquid-button"
+            className="flex-1 min-h-11 py-3 px-6 rounded-2xl bg-space-primary text-space-primary-fg font-black text-sm sm:text-base hover:bg-space-primary-hover active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-sm"
           >
-            <Play className="w-4 h-4 fill-slate-950" />
+            <Play className="w-4 h-4 fill-current" />
             <span>ابدأ هذه الجلسة الآن ▶</span>
           </button>
 
           <button
             onClick={onClose}
-            className="px-5 py-3.5 rounded-2xl liquid-glass-pill text-slate-300 hover:text-white text-xs font-bold transition-colors"
+            className="min-h-11 px-5 py-3 rounded-2xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary text-xs font-bold transition-colors"
           >
             إغلاق
           </button>

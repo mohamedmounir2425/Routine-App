@@ -218,7 +218,7 @@ function NutritionEditor({
             }}
             placeholder="مثال: نظام التنشيف المتوازن"
           />
-          {fieldErrors.name && <p className="text-xs text-red-500">{fieldErrors.name}</p>}
+          {fieldErrors.name && <p className="text-xs text-danger-text">{fieldErrors.name}</p>}
         </label>
 
         <Radio.Group
@@ -248,11 +248,11 @@ function NutritionEditor({
               }}
               placeholder="اكتب أو الصق نظامك الغذائي هنا..."
             />
-            {fieldErrors.content && <p className="text-xs text-red-500">{fieldErrors.content}</p>}
+            {fieldErrors.content && <p className="text-xs text-danger-text">{fieldErrors.content}</p>}
           </label>
         ) : (
           <div className="space-y-4">
-            {fieldErrors.content && <p className="text-xs text-red-500">{fieldErrors.content}</p>}
+            {fieldErrors.content && <p className="text-xs text-danger-text">{fieldErrors.content}</p>}
             {plan.meals.map((m, index) => (
               <section key={m.id} className="space-y-3 rounded-xl border border-current/15 p-4">
                 <div className="flex gap-2">

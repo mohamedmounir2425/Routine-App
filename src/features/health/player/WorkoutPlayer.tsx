@@ -115,16 +115,16 @@ export const WorkoutPlayer: React.FC<WorkoutPlayerProps> = ({
   // Screen 1: تفاصيل الجلسة (Pre-Start Overview & Resume Choice)
   if (phase === 'overview') {
     return (
-      <div className="fixed inset-0 z-[100] flex flex-col justify-between bg-[#070b14]/98 backdrop-blur-2xl text-white p-4 sm:p-6 overflow-y-auto">
+      <div className="fixed inset-0 z-[var(--z-modal)] flex flex-col justify-between bg-bg-canvas/98 backdrop-blur-2xl text-text-primary p-4 sm:p-6 overflow-y-auto">
         <div className="w-full max-w-2xl mx-auto space-y-5 my-auto">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <span className="inline-block rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-0.5 text-xs font-bold text-emerald-300">
+              <span className="inline-block rounded-full bg-space-soft border border-space-border px-3 py-0.5 text-xs font-bold text-space-text">
                 تفاصيل الجلسة
               </span>
-              <h1 className="mt-2 text-2xl sm:text-3xl font-black font-['Tajawal']">{routine.name}</h1>
-              {routine.description && <p className="mt-1 text-sm text-slate-300">{routine.description}</p>}
-              <p className="mt-2 text-xs text-slate-400">
+              <h1 className="mt-2 text-2xl sm:text-3xl font-black font-['Tajawal'] text-text-primary">{routine.name}</h1>
+              {routine.description && <p className="mt-1 text-sm text-text-secondary">{routine.description}</p>}
+              <p className="mt-2 text-xs text-text-muted">
                 {sessionExercises.length} تمارين · الوقت التقديري {routine.totalEstimatedMinutes || 10} دقيقة
               </p>
             </div>
@@ -132,21 +132,21 @@ export const WorkoutPlayer: React.FC<WorkoutPlayerProps> = ({
               type="button"
               onClick={onClose}
               aria-label="إغلاق المشغل"
-              className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white"
+              className="grid size-11 shrink-0 place-items-center rounded-xl border border-border-default bg-bg-surface text-text-muted hover:text-text-primary transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {savedSession && (
-            <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <strong className="text-amber-300 text-sm">لديك جلسة غير مكتملة محفوظة</strong>
+            <div className="rounded-2xl border border-warning-border bg-warning-soft p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <strong className="text-warning-text text-sm">لديك جلسة غير مكتملة محفوظة</strong>
                 <Tag color="gold">
                   التمرين {Math.min(sessionExercises.length, savedSession.currentIndex + 1)} من {sessionExercises.length}
                 </Tag>
               </div>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-text-secondary">
                 يمكنك استكمال الجلسة من نفس التمرين والمجموعة والوقت المتبقي، أو البدء من جديد.
               </p>
               <div className="flex flex-wrap gap-2.5">
@@ -154,7 +154,7 @@ export const WorkoutPlayer: React.FC<WorkoutPlayerProps> = ({
                   type="primary"
                   size="large"
                   onClick={resumeSavedSession}
-                  className="!bg-emerald-500 !text-slate-950 !font-black"
+                  className="!bg-space-primary !text-space-primary-fg !font-black"
                 >
                   استكمال الجلسة ▶
                 </Button>
@@ -175,17 +175,17 @@ export const WorkoutPlayer: React.FC<WorkoutPlayerProps> = ({
               return (
                 <div
                   key={ex.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 p-3"
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] p-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="h-12 w-14 shrink-0 overflow-hidden rounded-xl bg-slate-900/90 border border-white/10">
+                    <div className="h-12 w-14 shrink-0 overflow-hidden rounded-xl bg-bg-subtle border border-border-subtle">
                       <ExerciseAnimation slug={ex.animationSlug} category={ex.category} thumbnail />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="font-bold text-sm sm:text-base text-white truncate">
+                      <h3 className="font-bold text-sm sm:text-base text-text-primary truncate">
                         {idx + 1}. {ex.arabicName || ex.name}
                       </h3>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-text-muted">
                         {sets} مجموعة · {reps ? `${reps} تكرار` : `${secs} ثانية`}
                         {sides ? ' (لكل جانب)' : ''} · راحة {ex.restAfterSeconds ?? defaultRestSeconds}ث
                       </p>
@@ -200,9 +200,9 @@ export const WorkoutPlayer: React.FC<WorkoutPlayerProps> = ({
             <button
               type="button"
               onClick={startFreshSession}
-              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-black text-base shadow-xl shadow-emerald-500/25 hover:brightness-110 active:scale-98 transition-all flex items-center justify-center gap-2"
+              className="w-full min-h-12 py-3.5 rounded-2xl bg-space-primary text-space-primary-fg font-black text-base shadow-sm hover:bg-space-primary-hover active:scale-[0.98] transition-all flex items-center justify-center gap-2"
             >
-              <Play className="w-5 h-5 fill-slate-950" />
+              <Play className="w-5 h-5 fill-current" />
               <span>ابدأ الجلسة الآن</span>
             </button>
           )}
@@ -216,14 +216,14 @@ export const WorkoutPlayer: React.FC<WorkoutPlayerProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[100] top-0 left-0 right-0 bottom-0 w-full h-[100dvh] max-h-[100dvh] flex flex-col justify-between bg-[#070b14]/98 backdrop-blur-2xl text-white select-none overflow-hidden ${
+      className={`fixed inset-0 z-[var(--z-modal)] top-0 left-0 right-0 bottom-0 w-full h-[100dvh] max-h-[100dvh] flex flex-col justify-between bg-bg-canvas/98 backdrop-blur-2xl text-text-primary select-none overflow-hidden ${
         isTvMode ? 'p-3 sm:p-6' : 'p-2.5 sm:p-4'
       }`}
     >
-      {/* Liquid Glass Ambient Orbs */}
+      {/* Ambient Orbs */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
-        <div className="liquid-orb-1 absolute -top-16 -right-16 w-80 h-80 rounded-full blur-[100px] bg-emerald-500/20" />
-        <div className="liquid-orb-2 absolute bottom-10 -left-16 w-80 h-80 rounded-full blur-[100px] bg-teal-500/15" />
+        <div className="liquid-orb-1 absolute -top-16 -right-16 w-80 h-80 rounded-full blur-[100px] bg-space-soft" />
+        <div className="liquid-orb-2 absolute bottom-10 -left-16 w-80 h-80 rounded-full blur-[100px] bg-success-soft" />
       </div>
 
       {/* Header */}

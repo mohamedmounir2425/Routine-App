@@ -136,19 +136,19 @@ export const RoutineBuilderModal: React.FC<RoutineBuilderModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto animate-fadeIn">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto">
+    <div className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center p-3 sm:p-6 max-md:items-end max-md:p-0 bg-[var(--bg-overlay)] backdrop-blur-md overflow-y-auto animate-fadeIn">
+      <div className="relative z-[var(--z-modal)] bg-bg-surface-elevated border border-border-default text-text-primary rounded-2xl max-md:rounded-t-3xl max-md:rounded-b-none w-full max-w-4xl max-h-[90dvh] flex flex-col shadow-[var(--shadow-elevated)] overflow-hidden my-auto">
         {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <div className="p-5 sm:p-6 border-b border-border-default flex items-center justify-between bg-bg-subtle/60">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <div className="w-10 h-10 rounded-xl bg-space-soft border border-space-border flex items-center justify-center text-space-text">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-xl font-black text-white font-['Tajawal']">
+              <h3 className="text-xl font-black text-text-primary font-['Tajawal']">
                 {initialRoutine ? 'تعديل الروتين المخصص' : 'صانع الروتينات المخصصة 🛠️'}
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-text-muted mt-0.5">
                 اختر تمارينك الخاصة، رتبها، وحدد زمن كل تمرين لإنشاء روتينك المثالي
               </p>
             </div>
@@ -156,7 +156,8 @@ export const RoutineBuilderModal: React.FC<RoutineBuilderModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
+            aria-label="إغلاق"
+            className="grid size-11 place-items-center rounded-xl border border-border-default bg-bg-surface text-text-muted hover:text-text-primary hover:bg-bg-subtle transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -192,11 +193,11 @@ export const RoutineBuilderModal: React.FC<RoutineBuilderModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 sm:p-6 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between gap-3">
+        <div className="p-4 sm:p-6 border-t border-border-default bg-bg-subtle/60 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-xl bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 font-bold text-xs transition-colors"
+            className="min-h-11 px-5 py-2.5 rounded-xl border border-border-default bg-bg-surface text-text-secondary hover:text-text-primary hover:bg-bg-subtle font-bold text-xs transition-colors"
           >
             إلغاء
           </button>
@@ -205,7 +206,7 @@ export const RoutineBuilderModal: React.FC<RoutineBuilderModalProps> = ({
             type="button"
             disabled={!name.trim() || selectedExerciseIds.length === 0}
             onClick={handleSave}
-            className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black text-xs hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none transition-all shadow-lg shadow-emerald-500/20 flex items-center gap-2"
+            className="min-h-11 px-6 py-2.5 rounded-xl bg-space-primary text-space-primary-fg font-black text-xs hover:bg-space-primary-hover active:scale-95 disabled:opacity-40 disabled:pointer-events-none transition-all shadow-sm flex items-center gap-2"
           >
             <Check className="w-4 h-4 stroke-[3]" />
             <span>{initialRoutine ? 'حفظ التعديلات' : 'حفظ الروتين المخصص'}</span>

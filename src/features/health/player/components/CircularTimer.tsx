@@ -48,12 +48,12 @@ export const CircularTimer: React.FC<CircularTimerProps> = ({
       <svg
         width={size}
         height={size}
-        className="transform -rotate-90 origin-center drop-shadow-[0_0_16px_rgba(16,185,129,0.25)]"
+        className="transform -rotate-90 origin-center"
       >
         <defs>
           <linearGradient id="timerGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={isWarning ? '#fbbf24' : '#34d399'} />
-            <stop offset="100%" stopColor={isWarning ? '#f59e0b' : '#14b8a6'} />
+            <stop offset="0%" style={{ stopColor: isWarning ? 'var(--warning-base)' : 'var(--space-primary)' }} />
+            <stop offset="100%" style={{ stopColor: isWarning ? 'var(--warning-text)' : 'var(--success-base)' }} />
           </linearGradient>
         </defs>
 
@@ -63,7 +63,7 @@ export const CircularTimer: React.FC<CircularTimerProps> = ({
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="rgba(255, 255, 255, 0.08)"
+          style={{ stroke: 'var(--border-default)' }}
           strokeWidth={strokeWidth}
         />
 
@@ -86,16 +86,16 @@ export const CircularTimer: React.FC<CircularTimerProps> = ({
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
         {isCountingReady ? (
           <div className="flex flex-col items-center justify-center animate-in zoom-in-50 duration-200">
-            <span className="text-4xl sm:text-5xl font-black font-mono text-emerald-300 drop-shadow-[0_0_12px_rgba(52,211,153,0.8)]">
+            <span className="text-4xl sm:text-5xl font-black font-mono text-space-text">
               {readyCountdown}
             </span>
-            <span className="text-[10px] text-emerald-400/80 font-bold uppercase tracking-wider">
+            <span className="text-[10px] text-space-text/80 font-bold uppercase tracking-wider">
               استعد
             </span>
           </div>
         ) : readyCountdown === 0 ? (
           <div className="flex flex-col items-center justify-center animate-in zoom-in duration-150">
-            <span className="text-2xl sm:text-3xl font-black text-emerald-400 drop-shadow-[0_0_16px_rgba(52,211,153,0.9)]">
+            <span className="text-2xl sm:text-3xl font-black text-success-text">
               انطلق!
             </span>
           </div>
@@ -103,16 +103,16 @@ export const CircularTimer: React.FC<CircularTimerProps> = ({
           <>
             <span className={`font-black font-mono tracking-tight leading-none ${
               mins > 0 ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
-            } ${isWarning ? 'text-amber-400' : 'text-emerald-400'} drop-shadow-[0_0_12px_rgba(16,185,129,0.35)]`}>
+            } ${isWarning ? 'text-warning-text' : 'text-space-text'}`}>
               {formattedTime}
             </span>
             {label && (
-              <span className="text-[10px] text-slate-400 font-semibold mt-0.5">
+              <span className="text-[10px] text-text-muted font-semibold mt-0.5">
                 {label}
               </span>
             )}
             {isPaused && (
-              <span className="text-[9px] text-amber-300 font-bold bg-amber-500/20 px-1.5 py-0.2 rounded mt-0.5 animate-pulse">
+              <span className="text-[9px] text-warning-text font-bold bg-warning-soft border border-warning-border px-1.5 py-0.5 rounded mt-0.5 animate-pulse">
                 إيقاف مؤقت
               </span>
             )}
