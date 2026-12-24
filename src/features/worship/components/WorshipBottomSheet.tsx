@@ -34,7 +34,7 @@ export const WorshipBottomSheet: React.FC<WorshipBottomSheetProps> = ({
 
   const content = (
     <div
-      className="fixed inset-0 z-[2500] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       dir="rtl"
@@ -42,7 +42,7 @@ export const WorshipBottomSheet: React.FC<WorshipBottomSheetProps> = ({
       {/* Blur Mask — tapping anywhere outside closes the sheet */}
       <div
         onClick={onClose}
-        className="absolute inset-0 bg-black/45 backdrop-blur-md cursor-pointer"
+        className="absolute inset-0 bg-[var(--bg-overlay)] backdrop-blur-md cursor-pointer"
         aria-hidden="true"
       />
 
@@ -77,7 +77,7 @@ export const WorshipBottomSheet: React.FC<WorshipBottomSheetProps> = ({
               type="button"
               onClick={onClose}
               aria-label="إغلاق"
-              className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+              className="min-w-11 min-h-11 rounded-full flex items-center justify-center cursor-pointer transition-colors"
               style={{
                 background: 'var(--w-surface-inset)',
                 color: 'var(--w-text-muted)',

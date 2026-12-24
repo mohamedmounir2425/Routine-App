@@ -504,7 +504,7 @@ export const TodayWirdTimelineTab: React.FC<TodayWirdTimelineTabProps> = ({
                                       ? 'var(--w-gold)'
                                       : 'var(--w-border-strong)'
                                 }`,
-                                color: '#ffffff',
+                                color: 'var(--text-on-accent)',
                               }}
                               aria-label={`تعليم ${w.title}`}
                             >

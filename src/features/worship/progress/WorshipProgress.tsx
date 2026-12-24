@@ -590,7 +590,7 @@ export const WorshipProgress: React.FC = () => {
                       className="h-9 rounded-xl flex items-center justify-center text-xs font-mono font-bold"
                       style={{
                         background: getHeatBg(cell.value, calendarData.maxVal),
-                        color: cell.value > 0 ? '#ffffff' : 'var(--w-text-muted)',
+                        color: cell.value > 0 ? 'var(--text-on-accent)' : 'var(--w-text-muted)',
                         border: isToday ? '2px solid var(--w-gold)' : '1px solid var(--w-border)',
                       }}
                     >

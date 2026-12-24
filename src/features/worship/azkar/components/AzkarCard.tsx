@@ -29,10 +29,10 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
   };
 
   return (
-    <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 hover:border-emerald-500/30 transition-all font-['Tajawal'] relative group">
+    <div className="worship-card rounded-3xl p-5 sm:p-6 border border-border-default hover:border-space-border shadow-[var(--shadow-card)] transition-all font-['Tajawal'] relative group">
       {/* Top Meta Bar */}
-      <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/5 text-xs text-slate-400">
-        <span className="px-2.5 py-1 rounded-xl bg-white/5 border border-white/10 font-bold text-slate-300">
+      <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-border-subtle text-xs text-text-muted">
+        <span className="px-2.5 py-1 rounded-xl bg-bg-subtle border border-border-default font-bold text-text-secondary">
           {dhikr.categoryArabic}
         </span>
 
@@ -40,7 +40,7 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
           {onStartSingle && (
             <button
               onClick={() => onStartSingle(dhikr)}
-              className="p-1.5 rounded-lg liquid-glass-pill hover:text-emerald-300 transition-colors flex items-center gap-1 text-[11px]"
+              className="min-h-10 min-w-10 px-2.5 py-1.5 rounded-lg bg-bg-subtle border border-border-default text-text-secondary hover:text-space-text transition-colors flex items-center justify-center gap-1 text-[11px] cursor-pointer"
               title="فتح في وضع التلاوة"
             >
               <Headphones className="w-3.5 h-3.5" />
@@ -50,13 +50,13 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
 
           <button
             onClick={handleCopy}
-            className="p-1.5 rounded-lg liquid-glass-pill hover:text-white transition-colors"
+            className="min-h-10 min-w-10 p-1.5 rounded-lg bg-bg-subtle border border-border-default text-text-secondary hover:text-space-text transition-colors flex items-center justify-center cursor-pointer"
             title="نسخ الذكر"
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? <Check className="w-3.5 h-3.5 text-success-text" /> : <Copy className="w-3.5 h-3.5" />}
           </button>
 
-          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold">
+          <span className="px-2 py-0.5 rounded-full bg-space-soft text-space-text border border-space-border font-bold">
             التكرار: {dhikr.count}
           </span>
         </div>
@@ -67,7 +67,7 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
         {dhikr.paragraphs.map((p, idx) => (
           <p
             key={idx}
-            className="dhikr-text text-lg sm:text-xl md:text-2xl text-slate-100 mb-3 last:mb-0 leading-[2.2] select-text"
+            className="dhikr-text text-lg sm:text-xl md:text-2xl text-text-primary mb-3 last:mb-0 leading-[2.2] select-text"
           >
             {p}
           </p>
@@ -76,7 +76,7 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
 
       {/* Description / Virtue */}
       {dhikr.description && (
-        <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 text-center my-3 leading-relaxed">
+        <div className="p-3 rounded-2xl bg-space-soft border border-space-border text-xs text-space-text text-center my-3 leading-relaxed">
           <span className="font-bold">الفضل: </span>
           <span>{dhikr.description}</span>
         </div>
@@ -84,20 +84,20 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
 
       {/* Reference & Accordion */}
       {dhikr.reference && (
-        <div className="text-[11px] text-slate-500 text-center mt-2">
+        <div className="text-[11px] text-text-muted text-center mt-2">
           {dhikr.reference}
         </div>
       )}
 
       {/* Interactive Quick Counter Button */}
-      <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between gap-3">
+      <div className="mt-4 pt-3 border-t border-border-subtle flex items-center justify-between gap-3">
         <button
           onClick={handleCountClick}
           disabled={countLeft === 0}
-          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`min-h-11 flex-1 py-2.5 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
             countLeft === 0
-              ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400'
-              : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/20 hover:scale-[1.02] active:scale-[0.98]'
+              ? 'bg-success-soft border border-success-border text-success-text'
+              : 'bg-space-primary hover:bg-space-primary-hover text-space-primary-fg shadow-sm hover:scale-[1.02] active:scale-[0.98]'
           }`}
         >
           {countLeft === 0 ? (
@@ -108,7 +108,7 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
           ) : (
             <>
               <span>اضغط للعد</span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-950/25 text-slate-950 font-black">
+              <span className="px-2 py-0.5 rounded-full bg-black/15 text-current font-black">
                 {countLeft} متبقي
               </span>
             </>
@@ -121,7 +121,7 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
               e.stopPropagation();
               setCountLeft(dhikr.count);
             }}
-            className="p-2.5 rounded-xl liquid-glass-pill text-xs text-slate-400 hover:text-white"
+            className="min-h-11 px-3 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-muted hover:text-text-primary cursor-pointer"
             title="إعادة ضبط العداد"
           >
             إعادة

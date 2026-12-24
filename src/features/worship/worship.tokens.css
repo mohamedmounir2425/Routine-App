@@ -40,6 +40,23 @@
   --w-lcd-bg: #dce0d1;
   --w-lcd-ink: #1a2117;
   --w-sheet-bg: var(--bg-surface-elevated);
+
+  /* Tactile Tasbeeh chrome tokens (always sits on dark --w-tap-bg / --w-fullscreen-bg) */
+  --w-tap-ink: #f8fafc;
+  --w-tap-ink-muted: rgba(248, 250, 252, 0.72);
+  --w-tap-ink-dim: rgba(248, 250, 252, 0.42);
+  --w-tap-glass: rgba(255, 255, 255, 0.1);
+  --w-tap-glass-hover: rgba(255, 255, 255, 0.16);
+  --w-tap-dark-pill: rgba(0, 0, 0, 0.32);
+  --w-tap-border: rgba(255, 255, 255, 0.14);
+  --w-tap-gold: #fcd34d;
+  --w-tap-gold-base: #f5b727;
+  --w-tap-gold-ink: #0f172a;
+  --w-tap-gold-soft: rgba(251, 191, 36, 0.2);
+  --w-tap-gold-border: rgba(251, 191, 36, 0.45);
+  --w-tap-emerald-soft: rgba(52, 211, 153, 0.22);
+  --w-tap-emerald-border: rgba(52, 211, 153, 0.45);
+  --w-tap-emerald-ink: #6ee7b7;
 }
 
 /* LIGHT MODE — DEFAULT (Compatibility aliases -> Unified Semantic Theme System) */

@@ -648,7 +648,7 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
                 type="button"
                 onClick={() => handleRate(featuredReview, 'solid')}
                 className="min-h-[46px] p-2 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95"
-                style={{ background: 'var(--w-emerald)', color: '#ffffff' }}
+                style={{ background: 'var(--w-emerald)', color: 'var(--text-on-accent)' }}
               >
                 <Award size={13} />
                 <span className="text-[11px] font-black">متقن (14 يوماً)</span>
@@ -735,7 +735,7 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
                       ? 'var(--w-gold)'
                       : 'var(--w-emerald)'
                     : 'var(--w-surface-inset)',
-                  color: active ? '#ffffff' : 'var(--w-text-secondary)',
+                  color: active ? 'var(--text-on-accent)' : 'var(--w-text-secondary)',
                   border: `1px solid ${active ? 'transparent' : 'var(--w-border)'}`,
                 }}
               >
@@ -940,9 +940,9 @@ export const QuranHifzTab: React.FC<QuranHifzTabProps> = ({
               {surahPageCells.map((cell) => {
                 const style =
                   cell.state === 'mastered'
-                    ? { background: 'var(--w-emerald)', color: '#ffffff', border: '1px solid var(--w-emerald)' }
+                    ? { background: 'var(--w-emerald)', color: 'var(--text-on-accent)', border: '1px solid var(--w-emerald)' }
                     : cell.state === 'due'
-                      ? { background: 'var(--w-gold)', color: '#ffffff', border: '1px solid var(--w-gold)' }
+                      ? { background: 'var(--w-gold)', color: 'var(--text-on-accent)', border: '1px solid var(--w-gold)' }
                       : { background: 'var(--w-surface-inset)', color: 'var(--w-text-muted)', border: '1px solid var(--w-border)' };
                 return (
                   <div

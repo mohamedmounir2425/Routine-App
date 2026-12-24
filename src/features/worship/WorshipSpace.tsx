@@ -363,7 +363,7 @@ function WorshipSpaceShell() {
     '--muted-foreground': 'var(--w-text-muted)',
     '--border': 'var(--w-border)',
     '--primary': 'var(--w-emerald)',
-    '--primary-foreground': '#ffffff',
+    '--primary-foreground': 'var(--space-primary-fg)',
   } as CSSProperties;
 
   const worshipNavTabs: BottomNavTab[] = [
@@ -443,32 +443,32 @@ function WorshipSpaceShell() {
     items: [
       {
         key: 'tasbeeh',
-        icon: <Sparkles size={15} className="text-amber-500" />,
+        icon: <Sparkles size={15} className="text-warning-text" />,
         label: 'بدء التسبيح الآن',
         onClick: () => navigate('/worship/tasbeeh'),
       },
       {
         key: 'quran',
-        icon: <BookOpen size={15} className="text-emerald-500" />,
+        icon: <BookOpen size={15} className="text-space-text" />,
         label: 'تسجيل حفظ أو تلاوة قرآن',
         onClick: () => navigate('/worship/quran'),
       },
       {
         key: 'learning',
-        icon: <GraduationCap size={15} className="text-indigo-500" />,
+        icon: <GraduationCap size={15} className="text-info-text" />,
         label: 'إضافة دورة أو كتاب',
         onClick: () => navigate('/worship/learning'),
       },
       { type: 'divider' },
       {
         key: 'azkar',
-        icon: <Sun size={15} className="text-amber-400" />,
+        icon: <Sun size={15} className="text-warning-text" />,
         label: 'أذكار الصباح والمساء',
         onClick: () => navigate('/worship/azkar'),
       },
       {
         key: 'progress',
-        icon: <BarChart3 size={15} className="text-teal-500" />,
+        icon: <BarChart3 size={15} className="text-success-text" />,
         label: 'التقدم والإحصائيات',
         onClick: () => navigate('/worship/progress'),
       },
@@ -535,7 +535,7 @@ function WorshipSpaceShell() {
               <Tooltip title="العودة إلى المساحات" placement="left">
                 <Link
                   to="/spaces"
-                  className="grid size-9 shrink-0 place-items-center rounded-xl text-white no-underline shadow-xs"
+                  className="grid size-9 shrink-0 place-items-center rounded-xl text-on-accent no-underline shadow-xs"
                   style={{ background: 'var(--w-emerald)' }}
                 >
                   <MihrabIcon size={18} />
@@ -571,7 +571,7 @@ function WorshipSpaceShell() {
           <Dropdown menu={quickAddMenu} trigger={['click']} placement="bottomLeft">
             <button
               type="button"
-              className={`mb-4 flex h-10 items-center justify-center gap-2 rounded-xl font-bold text-white shadow-xs cursor-pointer transition-opacity hover:opacity-95 ${
+              className={`mb-4 flex h-10 items-center justify-center gap-2 rounded-xl font-bold text-on-accent shadow-xs cursor-pointer transition-opacity hover:opacity-95 ${
                 collapsed ? 'mx-auto w-10 px-0' : 'w-full px-3 text-sm'
               }`}
               style={{ background: 'var(--w-emerald)' }}

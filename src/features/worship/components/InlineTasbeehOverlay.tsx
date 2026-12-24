@@ -137,8 +137,8 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
   const overlay = (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[2600] worship-zen-fullscreen h-[100dvh] w-screen flex flex-col overflow-hidden select-none pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))]"
-      style={{ color: '#f8fafc' }}
+      className="fixed inset-0 z-[var(--z-modal)] worship-zen-fullscreen h-[100dvh] w-screen flex flex-col overflow-hidden select-none pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))]"
+      style={{ color: 'var(--w-tap-ink)' }}
     >
       <IslamicPatternBg />
 
@@ -180,7 +180,7 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
               setCount(next);
               onSyncCount(next);
             }}
-            className="w-9 h-9 rounded-xl bg-black/30 hover:bg-black/45 border border-white/12 flex items-center justify-center text-white cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl bg-[var(--w-tap-dark-pill)] hover:bg-[var(--w-tap-glass-hover)] border border-[var(--w-tap-border)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer"
             aria-label="تراجع -1"
           >
             <Minus size={15} />
@@ -192,7 +192,7 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
               setCount(0);
               onSyncCount(0);
             }}
-            className="w-9 h-9 rounded-xl bg-black/30 hover:bg-black/45 border border-white/12 flex items-center justify-center text-white cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl bg-[var(--w-tap-dark-pill)] hover:bg-[var(--w-tap-glass-hover)] border border-[var(--w-tap-border)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer"
             aria-label="إعادة التصفير"
           >
             <RotateCcw size={15} />
@@ -200,7 +200,7 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 flex items-center gap-1 text-amber-200 text-xs font-bold cursor-pointer"
+            className="min-h-11 px-3 rounded-xl bg-[var(--w-tap-gold-soft)] hover:opacity-90 border border-[var(--w-tap-gold-border)] flex items-center gap-1 text-[var(--w-tap-gold)] text-xs font-bold cursor-pointer"
             aria-label="العودة للأذكار"
           >
             <X size={15} />
@@ -211,16 +211,16 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
 
       {/* Dhikr Text */}
       <div className="relative z-20 px-5 pt-3 text-center max-w-xl mx-auto shrink-0">
-        <p className="dhikr-text text-lg sm:text-2xl font-black text-white leading-relaxed line-clamp-3 m-0">
+        <p className="dhikr-text text-lg sm:text-2xl font-black text-[var(--w-tap-ink)] leading-relaxed line-clamp-3 m-0">
           {dhikrText}
         </p>
       </div>
 
       {/* Count / Remaining Box */}
       <div className="relative z-20 flex justify-center px-4 pt-2 pb-1 shrink-0">
-        <div className="w-full max-w-sm flex items-center justify-around px-5 py-1.5 rounded-full bg-white/10 border border-white/10 text-xs font-bold text-white">
+        <div className="w-full max-w-sm flex items-center justify-around px-5 py-1.5 rounded-full bg-[var(--w-tap-glass)] border border-[var(--w-tap-border)] text-xs font-bold text-[var(--w-tap-ink)]">
           <span>
-            العدد: <strong className="font-mono text-amber-300">{count}/{safeTarget}</strong>
+            العدد: <strong className="font-mono text-[var(--w-tap-gold)]">{count}/{safeTarget}</strong>
           </span>
           <span className="opacity-30">|</span>
           <span>
@@ -245,8 +245,8 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
         >
           <div className="px-7 pt-3 flex justify-end pointer-events-none">
             <span
-              className={`font-mono text-5xl sm:text-6xl font-black tracking-wider text-white transition-transform duration-100 ${
-                tapPulse ? 'scale-110 text-amber-200' : 'scale-100'
+              className={`font-mono text-5xl sm:text-6xl font-black tracking-wider transition-transform duration-100 ${
+                tapPulse ? 'scale-110 text-[var(--w-tap-gold)]' : 'scale-100 text-[var(--w-tap-ink)]'
               }`}
             >
               {count}
@@ -293,7 +293,7 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
             </svg>
           </div>
 
-          <div className="px-6 pb-4 flex items-center gap-2 text-xs text-white/80 font-bold pointer-events-none">
+          <div className="px-6 pb-4 flex items-center gap-2 text-xs text-[var(--w-tap-ink-muted)] font-bold pointer-events-none">
             <Hand size={18} />
             <span>اضغط في أي مكان للعدّ</span>
           </div>

@@ -153,6 +153,8 @@ export const AzkarPlayer: React.FC<Props> = ({
   };
 
   const theme = DHIKR_THEMES[sessionTheme] || DHIKR_THEMES.serenity;
+  const chromePillClass = `border border-current/15 bg-current/[0.06] hover:bg-current/[0.12] ${theme.primaryTextColor}`;
+  const chromeSubtleClass = `bg-current/[0.06] border border-current/15`;
 
   const isTahlilDhikr = (d?: Dhikr) => {
     if (!d) return false;
@@ -852,7 +854,7 @@ export const AzkarPlayer: React.FC<Props> = ({
     <div 
       ref={playerContainerRef}
       dir="rtl"
-      className="fixed inset-0 top-0 left-0 right-0 bottom-0 w-full h-[100dvh] max-h-[100dvh] z-[100] flex flex-col backdrop-blur-2xl text-slate-100 font-['Tajawal'] select-none overflow-hidden animate-in fade-in duration-300"
+      className={`fixed inset-0 top-0 left-0 right-0 bottom-0 w-full h-[100dvh] max-h-[100dvh] z-[var(--z-overlay)] flex flex-col backdrop-blur-2xl ${theme.primaryTextColor} font-['Tajawal'] select-none overflow-hidden animate-in fade-in duration-300`}
       style={{ backgroundColor: theme.sessionBgHex }}
     >
       {/* Top Ambient Orbs */}
@@ -868,7 +870,7 @@ export const AzkarPlayer: React.FC<Props> = ({
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               onClick={onClose}
-              className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-colors shrink-0 cursor-pointer"
+              className={`min-w-10 min-h-10 p-2 rounded-xl ${chromePillClass} transition-colors shrink-0 cursor-pointer flex items-center justify-center`}
               title="إغلاق والعودة"
             >
               <X className="w-5 h-5" />
@@ -889,15 +891,15 @@ export const AzkarPlayer: React.FC<Props> = ({
           <div className="flex items-center gap-1.5 sm:hidden shrink-0">
             <button
               onClick={() => setSoundEnabled(!soundEnabled)}
-              className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all cursor-pointer"
+              className={`min-w-10 min-h-10 p-2 rounded-xl ${chromePillClass} transition-all cursor-pointer flex items-center justify-center`}
               title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
             >
-              {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+              {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className={`w-4 h-4 ${theme.secondaryTextColor} opacity-60`} />}
             </button>
             <button
               onClick={() => setShowSettingsModal(true)}
-              className={`p-2 rounded-xl liquid-glass-pill transition-all cursor-pointer ${
-                showSettingsModal ? `${theme.badgeClass}` : 'text-slate-300 hover:text-white'
+              className={`min-w-10 min-h-10 p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${
+                showSettingsModal ? `${theme.badgeClass}` : chromePillClass
               }`}
               title="إعدادات جلسة الأذكار والثيمات"
             >
@@ -907,14 +909,14 @@ export const AzkarPlayer: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
-          <div className="flex items-center p-0.5 rounded-xl bg-white/5 border border-white/10 text-xs shrink-0">
+          <div className={`flex items-center p-0.5 rounded-xl ${chromeSubtleClass} text-xs shrink-0`}>
             <button
               type="button"
               onClick={() => setViewMode('cards')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap ${
+              className={`min-h-9 px-3 py-1.5 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap ${
                 viewMode === 'cards'
                   ? `${theme.badgeClass} shadow-sm`
-                  : 'text-slate-400 hover:text-white'
+                  : `${theme.secondaryTextColor} hover:opacity-100`
               }`}
             >
               بطاقات
@@ -922,10 +924,10 @@ export const AzkarPlayer: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setViewMode('continuous')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap ${
+              className={`min-h-9 px-3 py-1.5 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap ${
                 viewMode === 'continuous'
                   ? `${theme.badgeClass} shadow-sm`
-                  : 'text-slate-400 hover:text-white'
+                  : `${theme.secondaryTextColor} hover:opacity-100`
               }`}
             >
               قراءة متواصلة
@@ -935,7 +937,7 @@ export const AzkarPlayer: React.FC<Props> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={toggleFontSize}
-              className="px-2.5 py-1.5 rounded-xl liquid-glass-pill text-xs text-slate-300 hover:text-white transition-all font-bold cursor-pointer"
+              className={`min-h-10 min-w-10 px-2.5 py-1.5 rounded-xl ${chromePillClass} text-xs transition-all font-bold cursor-pointer flex items-center justify-center`}
               title="تغيير حجم الخط"
             >
               A{fontSizeMultiplier > 1 ? '+' : fontSizeMultiplier < 1 ? '-' : ''}
@@ -944,7 +946,7 @@ export const AzkarPlayer: React.FC<Props> = ({
             {viewMode === 'cards' && (
               <button
                 onClick={handleCopy}
-                className="p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all cursor-pointer"
+                className={`min-h-10 min-w-10 p-2 rounded-xl ${chromePillClass} transition-all cursor-pointer flex items-center justify-center`}
                 title="نسخ الذكر"
               >
                 {copied ? <Check className={`w-4 h-4 ${theme.accentPrimary}`} /> : <Copy className="w-4 h-4" />}
@@ -953,18 +955,18 @@ export const AzkarPlayer: React.FC<Props> = ({
 
             <button
               onClick={() => setSoundEnabled(!soundEnabled)}
-              className="hidden sm:flex p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all cursor-pointer"
+              className={`hidden sm:flex min-h-10 min-w-10 p-2 rounded-xl ${chromePillClass} transition-all cursor-pointer items-center justify-center`}
               title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
             >
-              {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+              {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className={`w-4 h-4 ${theme.secondaryTextColor} opacity-60`} />}
             </button>
 
             <button
               onClick={() => handleToggleFocusMode(!focusMode)}
-              className={`p-2 rounded-xl liquid-glass-pill transition-all cursor-pointer ${
+              className={`min-h-10 min-w-10 p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${
                 focusMode
                   ? `${theme.badgeFocusClass} shadow-sm`
-                  : 'text-slate-300 hover:text-white'
+                  : chromePillClass
               }`}
               title={focusMode ? 'وضع التركيز والتدبر: مفعّل (انقر للتعطيل)' : 'تفعيل وضع التركيز والتدبر (خلو من المشتتات)'}
             >
@@ -973,8 +975,8 @@ export const AzkarPlayer: React.FC<Props> = ({
 
             <button
               onClick={() => setShowSettingsModal(true)}
-              className={`hidden sm:flex p-2 rounded-xl liquid-glass-pill transition-all cursor-pointer ${
-                showSettingsModal ? `${theme.badgeClass}` : 'text-slate-300 hover:text-white'
+              className={`hidden sm:flex min-h-10 min-w-10 p-2 rounded-xl transition-all cursor-pointer items-center justify-center ${
+                showSettingsModal ? `${theme.badgeClass}` : chromePillClass
               }`}
               title="إعدادات جلسة الأذكار (المظهر / الانتقال / وضع التركيز)"
             >
@@ -985,7 +987,7 @@ export const AzkarPlayer: React.FC<Props> = ({
       </header>
 
       {/* Subtle Islamic Geometric Pattern matching Tasbeeh & Worship Space */}
-      <div className={theme.isLight ? 'text-[#567330]' : 'text-white'}>
+      <div className={theme.accentPrimary}>
         <IslamicPatternBg />
       </div>
 
@@ -1017,15 +1019,15 @@ export const AzkarPlayer: React.FC<Props> = ({
               focusMode
                 ? `${theme.cardBorderFocus} ${theme.cardBgFocus}`
                 : `${theme.cardBorderNormal} ${theme.cardBgNormal}`
-            } liquid-glass-card shadow-2xl`}>
+            } shadow-xl`}>
               {/* Header inside card: Focus Journey Milestones or Normal Category */}
               {focusMode ? (
                 <div className="space-y-2 select-none">
                   <div className="flex items-center justify-center gap-2 text-xs font-medium">
                     <Compass className={`w-3.5 h-3.5 ${theme.accentPrimary}`} />
                     <span className={`font-bold ${theme.accentPrimary}`}>{currentSegmentName}</span>
-                    <span className="text-white/20">•</span>
-                    <span className="text-slate-300">الذكر {currentIndex + 1} من {totalDhikrs}</span>
+                    <span className="opacity-30">•</span>
+                    <span className={theme.secondaryTextColor}>الذكر {currentIndex + 1} من {totalDhikrs}</span>
                   </div>
 
                   {/* Stage Milestones Journey Bar: ●────●────○────○ */}
@@ -1038,17 +1040,17 @@ export const AzkarPlayer: React.FC<Props> = ({
                           <span
                             className={`w-2.5 h-2.5 rounded-full transition-all ${
                               isExactCurrent
-                                ? `${theme.accentPrimary} ring-4 ring-white/20 scale-110`
+                                ? `${theme.accentPrimary} bg-current ring-4 ring-current/20 scale-110`
                                 : isPastOrCurrent
-                                  ? `${theme.accentPrimary} opacity-70`
-                                  : 'bg-white/20'
+                                  ? `${theme.accentPrimary} bg-current opacity-60`
+                                  : 'bg-current opacity-20'
                             }`}
                             title={`المقطع ${sIdx + 1}`}
                           />
                           {sIdx < segmentCount - 1 && (
                             <span
                               className={`w-7 sm:w-10 h-[1.5px] rounded-full transition-colors ${
-                                sIdx + 1 < currentSegment ? 'bg-white/40' : 'bg-white/15'
+                                sIdx + 1 < currentSegment ? 'bg-current opacity-40' : 'bg-current opacity-15'
                               }`}
                             />
                           )}
@@ -1066,10 +1068,10 @@ export const AzkarPlayer: React.FC<Props> = ({
                           e.stopPropagation();
                           handleToggleCycleMuawwidhat(!cycleMuawwidhat);
                         }}
-                        className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold transition-all cursor-pointer select-none ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer select-none ${
                           cycleMuawwidhat
-                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30'
-                            : 'bg-white/5 text-slate-400 border border-white/10 hover:text-white'
+                            ? 'bg-info-soft text-info-text border border-info-border hover:opacity-90'
+                            : `${chromeSubtleClass} ${theme.secondaryTextColor}`
                         }`}
                       >
                         <span>🔄</span>
@@ -1098,8 +1100,8 @@ export const AzkarPlayer: React.FC<Props> = ({
                       }}
                       className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer pointer-events-auto select-none ${
                         cycleMuawwidhat
-                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 shadow-sm'
-                          : 'bg-white/5 text-slate-400 border border-white/10 hover:text-white'
+                          ? 'bg-info-soft text-info-text border border-info-border hover:opacity-90 shadow-sm'
+                          : `${chromeSubtleClass} ${theme.secondaryTextColor}`
                       }`}
                       title="التبديل بين القراءة المتناوبة دورة دورة أو التكرار المعتاد 3 مرات"
                     >
@@ -1117,17 +1119,17 @@ export const AzkarPlayer: React.FC<Props> = ({
               {/* Tahlil count 10 vs 100 inline switcher */}
               {isTahlilDhikr(currentDhikr) && (
                 <div className="flex items-center justify-center pt-1 pointer-events-auto">
-                  <div className="inline-flex items-center p-1 rounded-full bg-white/5 border border-white/10 text-xs select-none gap-1 shadow-sm">
+                  <div className={`inline-flex items-center p-1 rounded-full ${chromeSubtleClass} text-xs select-none gap-1 shadow-sm`}>
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleToggleTahlilCount(10);
                       }}
-                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      className={`min-h-8 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                         tahlilCount === 10
-                          ? 'bg-amber-400 text-slate-950 shadow-sm'
-                          : 'text-slate-400 hover:text-white'
+                          ? `${theme.accentGradient} shadow-sm`
+                          : `${theme.secondaryTextColor} hover:opacity-100`
                       }`}
                       title="السنة الميسرة في الصباح والمساء (10 مرات)"
                     >
@@ -1139,10 +1141,10 @@ export const AzkarPlayer: React.FC<Props> = ({
                         e.stopPropagation();
                         handleToggleTahlilCount(100);
                       }}
-                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      className={`min-h-8 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                         tahlilCount === 100
-                          ? 'bg-amber-400 text-slate-950 shadow-sm'
-                          : 'text-slate-400 hover:text-white'
+                          ? `${theme.accentGradient} shadow-sm`
+                          : `${theme.secondaryTextColor} hover:opacity-100`
                       }`}
                       title="الأصل اليومي (100 مرة)"
                     >
@@ -1188,12 +1190,12 @@ export const AzkarPlayer: React.FC<Props> = ({
                       <div className={`mt-3 p-4 rounded-2xl ${theme.tadabburDrawerFocus} text-xs sm:text-sm max-w-lg mx-auto leading-relaxed text-right animate-in fade-in zoom-in-95 duration-200 space-y-2`}>
                         {currentDhikr.description && (
                           <div>
-                            <span className="font-bold text-white">المعنى والفضل: </span>
-                            <span className="text-slate-200">{currentDhikr.description}</span>
+                            <span className={`font-bold ${theme.primaryTextColor}`}>المعنى والفضل: </span>
+                            <span className={theme.secondaryTextColor}>{currentDhikr.description}</span>
                           </div>
                         )}
                         {currentDhikr.reference && (
-                          <p className="text-[11px] opacity-70 pt-1.5 border-t border-white/10">
+                          <p className={`text-[11px] opacity-75 pt-1.5 border-t border-current/10 ${theme.secondaryTextColor}`}>
                             {currentDhikr.reference}
                           </p>
                         )}
@@ -1212,7 +1214,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                   )}
 
                   {currentDhikr.reference && (
-                    <p className="text-xs text-slate-500">
+                    <p className={`text-xs ${theme.secondaryTextColor} opacity-80`}>
                       {currentDhikr.reference}
                     </p>
                   )}
@@ -1229,12 +1231,12 @@ export const AzkarPlayer: React.FC<Props> = ({
               paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' 
             }}
           >
-            <div className="max-w-md mx-auto flex items-center justify-between gap-4">
+            <div className="max-w-md mx-auto flex items-center justify-between gap-3">
               {/* Previous Dhikr Button */}
               <button
                 onClick={handlePrev}
                 disabled={currentIndex === 0}
-                className="p-3 rounded-2xl liquid-glass-pill text-slate-300 hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer"
+                className={`min-w-11 min-h-11 p-3 rounded-2xl ${chromePillClass} disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer flex items-center justify-center`}
                 title="الذكر السابق"
               >
                 <ChevronRight className="w-5 h-5 rtl:scale-x-100" />
@@ -1247,11 +1249,11 @@ export const AzkarPlayer: React.FC<Props> = ({
                     e.stopPropagation();
                     handleCountTap();
                   }}
-                  className={`flex-1 py-3 px-4 rounded-2xl border active:scale-98 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer select-none ${theme.cardBgFocus} ${theme.cardBorderFocus} hover:border-white/30`}
+                  className={`min-h-12 flex-1 py-3 px-4 rounded-2xl border active:scale-98 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer select-none ${theme.cardBgFocus} ${theme.cardBorderFocus}`}
                 >
                   <div className="flex items-center gap-2">
-                    <span className="text-xl font-bold font-mono tracking-tight text-white">
-                      {currentCount} <span className="text-slate-500 font-normal text-sm">/ {targetCount}</span>
+                    <span className={`text-xl font-bold font-mono tracking-tight ${theme.primaryTextColor}`}>
+                      {currentCount} <span className={`${theme.secondaryTextColor} opacity-75 font-normal text-sm`}>/ {targetCount}</span>
                     </span>
                     {/* Quiet repetition dots */}
                     {targetCount > 1 && targetCount <= 10 && (
@@ -1260,7 +1262,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                           <span
                             key={i}
                             className={`w-1.5 h-1.5 rounded-full transition-all ${
-                              i < currentCount ? `${theme.accentPrimary} scale-110` : 'bg-white/20'
+                              i < currentCount ? `${theme.accentPrimary} bg-current scale-110` : 'bg-current opacity-20'
                             }`}
                           />
                         ))}
@@ -1284,7 +1286,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                     e.stopPropagation();
                     handleCountTap();
                   }}
-                  className={`flex-1 py-3.5 px-5 rounded-2xl ${theme.accentGradient} active:scale-95 transition-all flex items-center justify-center gap-3 cursor-pointer liquid-button`}
+                  className={`min-h-12 flex-1 py-3.5 px-5 rounded-2xl ${theme.accentGradient} active:scale-95 transition-all flex items-center justify-center gap-3 cursor-pointer shadow-lg`}
                 >
                   <div className="text-right">
                     <div className={`text-lg font-black tracking-tight ${theme.accentText}`}>
@@ -1308,7 +1310,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                         <span
                           key={i}
                           className={`w-2 h-2 rounded-full transition-all ${
-                            i < currentCount ? 'bg-slate-950 scale-110' : 'bg-slate-950/30'
+                            i < currentCount ? 'bg-current scale-110' : 'bg-current/30'
                           }`}
                         />
                       ))}
@@ -1322,7 +1324,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setInlineTasbeehIndex(currentIndex)}
-                  className="p-3 rounded-2xl liquid-glass-pill transition-all text-amber-300 hover:text-amber-200 hover:bg-amber-500/15 border border-amber-400/25 cursor-pointer active:scale-95"
+                  className={`min-w-11 min-h-11 p-3 rounded-2xl ${theme.tadabburButtonNormal} transition-all cursor-pointer active:scale-95 flex items-center justify-center`}
                   title="عدّ هذا الذكر بالمسبحة الذكية"
                 >
                   <TasbeehIcon size={20} />
@@ -1333,8 +1335,8 @@ export const AzkarPlayer: React.FC<Props> = ({
               <button
                 onClick={handleResetCurrent}
                 disabled={currentCount === 0}
-                className={`p-3 rounded-2xl liquid-glass-pill transition-all ${
-                  currentCount === 0 ? 'text-slate-600 opacity-30 cursor-not-allowed' : 'text-slate-300 hover:text-white cursor-pointer active:scale-95'
+                className={`min-w-11 min-h-11 p-3 rounded-2xl ${chromePillClass} transition-all flex items-center justify-center ${
+                  currentCount === 0 ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer active:scale-95'
                 }`}
                 title="إعادة ضبط عداد الذكر الحالي"
               >
@@ -1344,10 +1346,10 @@ export const AzkarPlayer: React.FC<Props> = ({
               {/* Next Dhikr / Finish Button */}
               <button
                 onClick={handleNext}
-                className={`p-3 rounded-2xl liquid-glass-pill transition-all cursor-pointer ${
+                className={`min-w-11 min-h-11 p-3 rounded-2xl transition-all cursor-pointer flex items-center justify-center ${
                   currentIndex === totalDhikrs - 1
-                    ? `${theme.completedText} border border-emerald-500/30 bg-emerald-500/10`
-                    : 'text-slate-300 hover:text-white'
+                    ? `${theme.completedBadge}`
+                    : chromePillClass
                 }`}
                 title={currentIndex < totalDhikrs - 1 ? 'الذكر التالي' : 'إنهاء الجلسة 🤍'}
               >
@@ -1382,7 +1384,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                   continuousItemRefs.current[idx] = el;
                 }}
                 onClick={() => handleContinuousCount(idx)}
-                className={`liquid-glass-card rounded-3xl p-5 sm:p-7 border transition-all text-right space-y-4 select-none scroll-mt-4 sm:scroll-mt-6 ${
+                className={`rounded-3xl p-5 sm:p-7 border shadow-lg transition-all text-right space-y-4 select-none scroll-mt-4 sm:scroll-mt-6 ${
                   isWaitingForExtraTap
                     ? theme.cardBorderWaiting
                     : isDone
@@ -1401,32 +1403,32 @@ export const AzkarPlayer: React.FC<Props> = ({
               >
                 {/* Item Header */}
                 {focusMode ? (
-                  <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
+                  <div className="flex items-center justify-between border-b border-current/10 pb-2.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className={`text-xs font-bold ${theme.accentPrimary}`}>
                         {segmentNames[Math.min(segmentCount - 1, Math.floor(idx / segmentSize))]}
                       </span>
-                      <span className="text-white/20">•</span>
-                      <span className="text-xs text-slate-400 font-medium">
+                      <span className="opacity-30">•</span>
+                      <span className={`text-xs ${theme.secondaryTextColor} font-medium`}>
                         الذكر {idx + 1} من {totalDhikrs}
                       </span>
                       {cycleMuawwidhat && muawwidhatGroup && (idx === muawwidhatGroup.ikhlasIndex || idx === muawwidhatGroup.falaqIndex || idx === muawwidhatGroup.nasIndex) && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-info-soft text-info-text font-bold border border-info-border">
                           🔄 دورة متناوبة
                         </span>
                       )}
                       {isTahlilDhikr(item) && (
-                        <div className="inline-flex items-center p-0.5 rounded-full bg-white/5 border border-white/10 text-xs select-none">
+                        <div className={`inline-flex items-center p-0.5 rounded-full ${chromeSubtleClass} text-xs select-none`}>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleTahlilCount(10);
                             }}
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                               tahlilCount === 10
-                                ? 'bg-amber-400 text-slate-950 shadow-sm'
-                                : 'text-slate-400 hover:text-white'
+                                ? `${theme.accentGradient} shadow-sm`
+                                : `${theme.secondaryTextColor} hover:opacity-100`
                             }`}
                           >
                             10 مرات
@@ -1437,10 +1439,10 @@ export const AzkarPlayer: React.FC<Props> = ({
                               e.stopPropagation();
                               handleToggleTahlilCount(100);
                             }}
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all ${
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                               tahlilCount === 100
-                                ? 'bg-amber-400 text-slate-950 shadow-sm'
-                                : 'text-slate-400 hover:text-white'
+                                ? `${theme.accentGradient} shadow-sm`
+                                : `${theme.secondaryTextColor} hover:opacity-100`
                             }`}
                           >
                             100 مرة
@@ -1449,36 +1451,36 @@ export const AzkarPlayer: React.FC<Props> = ({
                       )}
                     </div>
 
-                    <span className="text-xs font-mono font-bold text-slate-400">
+                    <span className={`text-xs font-mono font-bold ${theme.secondaryTextColor}`}>
                       {count} / {target}
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div className="flex items-center justify-between border-b border-current/10 pb-3">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${theme.badgeClass}`}>
                         الذكر {idx + 1} من {totalDhikrs}
                       </span>
-                      <span className="text-xs text-slate-400 font-medium">
+                      <span className={`text-xs ${theme.secondaryTextColor} font-medium`}>
                         {item.categoryArabic}
                       </span>
                       {cycleMuawwidhat && muawwidhatGroup && (idx === muawwidhatGroup.ikhlasIndex || idx === muawwidhatGroup.falaqIndex || idx === muawwidhatGroup.nasIndex) && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-info-soft text-info-text font-bold border border-info-border">
                           🔄 دورة متناوبة
                         </span>
                       )}
                       {isTahlilDhikr(item) && (
-                        <div className="inline-flex items-center p-0.5 rounded-full bg-white/5 border border-white/10 text-xs select-none">
+                        <div className={`inline-flex items-center p-0.5 rounded-full ${chromeSubtleClass} text-xs select-none`}>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleTahlilCount(10);
                             }}
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all ${
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                               tahlilCount === 10
-                                ? 'bg-amber-400 text-slate-950 shadow-sm'
-                                : 'text-slate-400 hover:text-white'
+                                ? `${theme.accentGradient} shadow-sm`
+                                : `${theme.secondaryTextColor} hover:opacity-100`
                             }`}
                           >
                             10 مرات (ميسر)
@@ -1489,10 +1491,10 @@ export const AzkarPlayer: React.FC<Props> = ({
                               e.stopPropagation();
                               handleToggleTahlilCount(100);
                             }}
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all ${
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                               tahlilCount === 100
-                                ? 'bg-amber-400 text-slate-950 shadow-sm'
-                                : 'text-slate-400 hover:text-white'
+                                ? `${theme.accentGradient} shadow-sm`
+                                : `${theme.secondaryTextColor} hover:opacity-100`
                             }`}
                           >
                             100 مرة
@@ -1501,7 +1503,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                       )}
                     </div>
 
-                    <span className="text-xs font-mono font-bold text-slate-400">
+                    <span className={`text-xs font-mono font-bold ${theme.secondaryTextColor}`}>
                       الهدف: {target}
                     </span>
                   </div>
@@ -1540,12 +1542,12 @@ export const AzkarPlayer: React.FC<Props> = ({
                         <div className={`mt-2.5 p-3.5 rounded-2xl ${theme.tadabburDrawerFocus} text-xs leading-relaxed text-right space-y-1.5 animate-in fade-in zoom-in-95 duration-150`}>
                           {item.description && (
                             <div>
-                              <span className="font-bold text-white">المعنى والفضل: </span>
-                              <span className="text-slate-200">{item.description}</span>
+                              <span className={`font-bold ${theme.primaryTextColor}`}>المعنى والفضل: </span>
+                              <span className={theme.secondaryTextColor}>{item.description}</span>
                             </div>
                           )}
                           {item.reference && (
-                            <p className="text-[10px] opacity-70 pt-1 border-t border-white/10">
+                            <p className={`text-[10px] opacity-75 pt-1 border-t border-current/10 ${theme.secondaryTextColor}`}>
                               {item.reference}
                             </p>
                           )}
@@ -1563,7 +1565,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                     )}
 
                     {item.reference && (
-                      <p className="text-[11px] text-slate-500">
+                      <p className={`text-[11px] ${theme.secondaryTextColor} opacity-80`}>
                         {item.reference}
                       </p>
                     )}
@@ -1571,14 +1573,14 @@ export const AzkarPlayer: React.FC<Props> = ({
                 )}
 
                 {/* Counter control row — explicit button only, scrolling never increments */}
-                <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3 flex-wrap">
+                <div className="pt-3 border-t border-current/10 flex items-center justify-between gap-3 flex-wrap">
                   <div className="text-xs font-bold">
                     {isDone ? (
                       <span className={`${theme.completedText} flex items-center gap-1`}>
                         <Check className="w-4 h-4" /> مكتمل ({target}/{target})
                       </span>
                     ) : (
-                      <span className="text-slate-300">
+                      <span className={theme.secondaryTextColor}>
                         متبقي: <strong className={`${theme.accentPrimary} font-mono text-sm`}>{remaining}</strong> من {target}
                       </span>
                     )}
@@ -1593,7 +1595,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                           e.stopPropagation();
                           setInlineTasbeehIndex(idx);
                         }}
-                        className="p-2.5 rounded-2xl liquid-glass-pill transition-all select-none shrink-0 text-amber-300 hover:text-amber-200 hover:bg-amber-500/15 border border-amber-400/25 cursor-pointer active:scale-95"
+                        className={`min-w-10 min-h-10 p-2.5 rounded-2xl ${theme.tadabburButtonNormal} transition-all select-none shrink-0 cursor-pointer active:scale-95 flex items-center justify-center`}
                         title="عدّ هذا الذكر بالمسبحة الذكية"
                       >
                         <TasbeehIcon size={16} />
@@ -1604,10 +1606,10 @@ export const AzkarPlayer: React.FC<Props> = ({
                       type="button"
                       onClick={(e) => handleResetDhikr(idx, e)}
                       disabled={count === 0}
-                      className={`p-2.5 rounded-2xl liquid-glass-pill transition-all select-none shrink-0 ${
+                      className={`min-w-10 min-h-10 p-2.5 rounded-2xl transition-all select-none shrink-0 flex items-center justify-center ${
                         count > 0
-                          ? 'text-slate-400 hover:text-white hover:bg-white/10 border border-white/10 cursor-pointer active:scale-95'
-                          : 'text-slate-600 opacity-25 cursor-not-allowed border border-transparent'
+                          ? `${chromePillClass} cursor-pointer active:scale-95`
+                          : 'opacity-25 cursor-not-allowed border border-transparent'
                       }`}
                       title={count > 0 ? 'إعادة ضبط عداد هذا الذكر' : 'العداد عند الصفر'}
                     >
@@ -1621,7 +1623,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                         handleContinuousCount(idx);
                       }}
                       disabled={isDone && !isWaitingForExtraTap && idx >= totalDhikrs - 1}
-                      className={`px-5 py-2.5 rounded-2xl font-black text-xs transition-all flex items-center gap-2 cursor-pointer select-none ${
+                      className={`min-h-11 px-5 py-2.5 rounded-2xl font-black text-xs transition-all flex items-center gap-2 cursor-pointer select-none ${
                         isWaitingForExtraTap
                           ? `${theme.accentGradient} ${theme.accentRingWaiting} active:scale-95 animate-pulse`
                           : isDone
@@ -1666,7 +1668,7 @@ export const AzkarPlayer: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleFinishSession}
-              className={`w-full max-w-sm mx-auto py-3.5 px-6 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 ${theme.accentPrimary} font-bold text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2`}
+              className={`min-h-11 w-full max-w-sm mx-auto py-3.5 px-6 rounded-2xl ${chromePillClass} ${theme.accentPrimary} font-bold text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2`}
             >
               <Check className={`w-4 h-4 ${theme.completedText}`} />
               <span>إنهاء وختام الجلسة 🤍</span>
@@ -1678,28 +1680,28 @@ export const AzkarPlayer: React.FC<Props> = ({
       {/* Session Settings Modal */}
       {showSettingsModal && (
         <div 
-          className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 select-none"
+          className="fixed inset-0 z-[var(--z-modal)] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[var(--bg-overlay)] backdrop-blur-md animate-in fade-in duration-200 select-none"
           onClick={() => setShowSettingsModal(false)}
         >
           <div 
-            className="w-full max-w-lg max-h-[88vh] rounded-3xl bg-[#0d1322]/98 border border-white/15 shadow-2xl flex flex-col overflow-hidden text-right font-['Tajawal'] animate-in zoom-in-95 duration-200"
+            className="w-full sm:max-w-lg max-h-[88vh] rounded-t-3xl sm:rounded-3xl bg-bg-surface border border-border-default shadow-[var(--shadow-elevated)] text-text-primary flex flex-col overflow-hidden text-right font-['Tajawal'] animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="px-5 pt-4 pb-3 border-b border-white/10 shrink-0 bg-white/[0.02]">
+            <div className="px-5 pt-4 pb-3 border-b border-border-default shrink-0 bg-bg-subtle/50">
               <div className="flex items-center justify-between gap-3 mb-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-2xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400 shrink-0 shadow-inner">
+                  <div className="w-9 h-9 rounded-2xl bg-space-soft border border-space-border flex items-center justify-center text-space-text shrink-0">
                     <Settings className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-sm sm:text-base font-bold text-white leading-tight">إعدادات جلسة الأذكار</h3>
-                    <p className="text-[11px] text-slate-400">تخصيص أسلوب القراءة والتكرار والواجهة</p>
+                    <h3 className="text-sm sm:text-base font-bold text-text-primary leading-tight">إعدادات جلسة الأذكار</h3>
+                    <p className="text-[11px] text-text-muted">تخصيص أسلوب القراءة والتكرار والواجهة</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowSettingsModal(false)}
-                  className="p-2 rounded-2xl liquid-glass-pill text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  className="min-w-11 min-h-11 rounded-2xl bg-bg-subtle border border-border-default text-text-muted hover:text-text-primary transition-colors cursor-pointer flex items-center justify-center"
                   title="إغلاق"
                 >
                   <X className="w-4 h-4" />
@@ -1707,14 +1709,14 @@ export const AzkarPlayer: React.FC<Props> = ({
               </div>
 
               {/* Segmented Category Tabs */}
-              <div className="grid grid-cols-2 p-1 rounded-2xl bg-white/5 border border-white/10">
+              <div className="grid grid-cols-2 p-1 rounded-2xl bg-bg-subtle border border-border-default">
                 <button
                   type="button"
                   onClick={() => setSettingsTab('dhikr')}
-                  className={`py-2 px-3 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                  className={`min-h-11 py-2 px-3 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-2 ${
                     settingsTab === 'dhikr'
-                      ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-space-primary text-space-primary-fg shadow-sm'
+                      : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
                   <span>📿</span>
@@ -1723,10 +1725,10 @@ export const AzkarPlayer: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setSettingsTab('display')}
-                  className={`py-2 px-3 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                  className={`min-h-11 py-2 px-3 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-2 ${
                     settingsTab === 'display'
-                      ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-space-primary text-space-primary-fg shadow-sm'
+                      : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
                   <span>🎨</span>
@@ -1740,10 +1742,10 @@ export const AzkarPlayer: React.FC<Props> = ({
               {settingsTab === 'dhikr' ? (
                 <>
                   {/* Advance Mode Section */}
-                  <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
+                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-200">الانتقال بعد اكتمال العداد:</span>
-                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/25">
+                      <span className="text-xs font-bold text-text-primary">الانتقال بعد اكتمال العداد:</span>
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-space-soft text-space-text border border-space-border">
                         {!autoAdvance ? 'يدوي بتأكيد' : 'تلقائي فوري'}
                       </span>
                     </div>
@@ -1752,54 +1754,54 @@ export const AzkarPlayer: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => handleToggleAutoAdvance(false)}
-                        className={`p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 select-none ${
+                        className={`min-h-11 p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 select-none ${
                           !autoAdvance
-                            ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 shadow-md shadow-emerald-500/10'
-                            : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/20'
+                            ? 'border-space-border bg-space-soft text-space-text shadow-sm'
+                            : 'border-border-default bg-bg-surface text-text-secondary hover:border-border-strong'
                         }`}
                       >
                         <div className="flex items-center justify-between w-full">
-                          <span className="text-xs font-bold text-white">ضغطة إضافية</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/30 text-emerald-300 font-bold">موصى به</span>
+                          <span className="text-xs font-bold text-text-primary">ضغطة إضافية</span>
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-space-soft text-space-text font-bold">موصى به</span>
                         </div>
-                        <span className="text-[10px] text-slate-400 leading-relaxed">يبقى الذكر أمامك حتى تضغط للمتابعة براحتك</span>
+                        <span className="text-[10px] text-text-muted leading-relaxed">يبقى الذكر أمامك حتى تضغط للمتابعة براحتك</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleToggleAutoAdvance(true)}
-                        className={`p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 select-none ${
+                        className={`min-h-11 p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 select-none ${
                           autoAdvance
-                            ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 shadow-md shadow-emerald-500/10'
-                            : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/20'
+                            ? 'border-space-border bg-space-soft text-space-text shadow-sm'
+                            : 'border-border-default bg-bg-surface text-text-secondary hover:border-border-strong'
                         }`}
                       >
                         <div className="flex items-center justify-between w-full">
-                          <span className="text-xs font-bold text-white">انتقال فوري</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 font-bold">سريع</span>
+                          <span className="text-xs font-bold text-text-primary">انتقال فوري</span>
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-bg-subtle text-text-secondary font-bold">سريع</span>
                         </div>
-                        <span className="text-[10px] text-slate-400 leading-relaxed">ينتقل للذكر التالي فور اكتمال العدد</span>
+                        <span className="text-[10px] text-text-muted leading-relaxed">ينتقل للذكر التالي فور اكتمال العدد</span>
                       </button>
                     </div>
                   </div>
 
                   {/* Tahlil count */}
-                  <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
+                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div>
-                        <div className="text-xs font-bold text-slate-200">
+                        <div className="text-xs font-bold text-text-primary">
                           تكرار التهليل (لا إله إلا الله...)
                         </div>
-                        <p className="text-[10px] text-slate-400">
+                        <p className="text-[10px] text-text-muted">
                           الذكر الختامي المائة
                         </p>
                       </div>
-                      <div className="inline-flex items-center p-0.5 rounded-xl bg-white/5 border border-white/10 text-xs select-none">
+                      <div className="inline-flex items-center p-0.5 rounded-xl bg-bg-surface border border-border-default text-xs select-none">
                         <button
                           type="button"
                           onClick={() => handleToggleTahlilCount(10)}
-                          className={`px-3 py-1.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${
-                            tahlilCount === 10 ? 'bg-amber-400 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
+                          className={`min-h-9 px-3 py-1.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${
+                            tahlilCount === 10 ? 'bg-warning-base text-on-accent shadow-sm' : 'text-text-muted hover:text-text-primary'
                           }`}
                         >
                           10 مرات (سنة ميسرة)
@@ -1807,26 +1809,26 @@ export const AzkarPlayer: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleTahlilCount(100)}
-                          className={`px-3 py-1.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${
-                            tahlilCount === 100 ? 'bg-amber-400 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
+                          className={`min-h-9 px-3 py-1.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${
+                            tahlilCount === 100 ? 'bg-warning-base text-on-accent shadow-sm' : 'text-text-muted hover:text-text-primary'
                           }`}
                         >
                           100 مرة (الأصل)
                         </button>
                       </div>
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed border-t border-white/5 pt-2">
+                    <p className="text-[11px] text-text-muted leading-relaxed border-t border-border-subtle pt-2">
                       10 مرات سنة ميسرة ثابتة في الصباح والمساء في سنن أبي داود والنسائي، و100 مرة لمن اتسع وقته.
                     </p>
                   </div>
 
                   {/* Istighfar inclusion */}
-                  <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
+                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0 flex-1">
-                      <div className="text-xs font-bold text-slate-200">
+                      <div className="text-xs font-bold text-text-primary">
                         إدراج الاستغفار اليومي (100 مرة)
                       </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                      <p className="text-[11px] text-text-muted leading-relaxed">
                         يمكنك استبعاده من الجلسة لتخفيف وقت الورد وقراءته في أي وقت آخر من اليوم.
                       </p>
                     </div>
@@ -1836,27 +1838,27 @@ export const AzkarPlayer: React.FC<Props> = ({
                       aria-checked={includeIstighfar}
                       onClick={() => handleToggleIncludeIstighfar(!includeIstighfar)}
                       className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                        includeIstighfar ? 'bg-emerald-500 shadow-md shadow-emerald-500/20' : 'bg-white/10 border border-white/15'
+                        includeIstighfar ? 'bg-space-primary shadow-sm' : 'bg-border-strong'
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full transition-all duration-200 shadow-md ${
-                          includeIstighfar ? 'right-[2px] bg-slate-950' : 'right-[26px] bg-slate-400'
+                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
+                          includeIstighfar ? 'right-[2px]' : 'right-[26px]'
                         }`}
                       />
                     </button>
                   </div>
 
                   {/* Muawwidhat Alternating Cycle */}
-                  <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
+                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-200">
+                        <span className="text-xs font-bold text-text-primary">
                           قراءة المعوذتين والإخلاص بالتناوب
                         </span>
-                        <span className="text-[9px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">دورة دورة</span>
+                        <span className="text-[9px] px-2 py-0.5 rounded-full bg-info-soft text-info-text font-bold border border-info-border">دورة دورة</span>
                       </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                      <p className="text-[11px] text-text-muted leading-relaxed">
                         الإخلاص ثم الفلق ثم الناس وتكرارها 3 مرات (السنة النبوية)، بدلاً من تكرار كل سورة 3 مرات متتالية.
                       </p>
                     </div>
@@ -1866,12 +1868,12 @@ export const AzkarPlayer: React.FC<Props> = ({
                       aria-checked={cycleMuawwidhat}
                       onClick={() => handleToggleCycleMuawwidhat(!cycleMuawwidhat)}
                       className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                        cycleMuawwidhat ? 'bg-cyan-500 shadow-md shadow-cyan-500/20' : 'bg-white/10 border border-white/15'
+                        cycleMuawwidhat ? 'bg-info-base shadow-sm' : 'bg-border-strong'
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full transition-all duration-200 shadow-md ${
-                          cycleMuawwidhat ? 'right-[2px] bg-slate-950' : 'right-[26px] bg-slate-400'
+                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
+                          cycleMuawwidhat ? 'right-[2px]' : 'right-[26px]'
                         }`}
                       />
                     </button>
@@ -1880,13 +1882,13 @@ export const AzkarPlayer: React.FC<Props> = ({
               ) : (
                 <>
                   {/* Theme Picker Setting Option */}
-                  <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-base">🎨</span>
                         <div>
-                          <div className="text-xs font-bold text-slate-200">مظهر جلسة الأذكار</div>
-                          <p className="text-[10px] text-slate-400">اختر الأجواء التي تساعدك على القراءة بهدوء.</p>
+                          <div className="text-xs font-bold text-text-primary">مظهر جلسة الأذكار</div>
+                          <p className="text-[10px] text-text-muted">اختر الأجواء التي تساعدك على القراءة بهدوء.</p>
                         </div>
                       </div>
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${theme.badgeClass}`}>
@@ -1894,7 +1896,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                       </span>
                     </div>
 
-                    {/* Theme Grid Cards */}
+                    {/* Theme Grid Cards — all 9 DHIKR_THEMES preserved intact */}
                     <div className="grid grid-cols-2 gap-2.5 pt-1">
                       {(Object.keys(DHIKR_THEMES) as DhikrThemeId[]).map((thId) => {
                         const th = DHIKR_THEMES[thId];
@@ -1907,8 +1909,8 @@ export const AzkarPlayer: React.FC<Props> = ({
                             onClick={() => handleSelectTheme(thId)}
                             className={`group relative p-2.5 sm:p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-2 overflow-hidden select-none ${
                               isSelected
-                                ? 'border-white/60 ring-2 ring-white/30 shadow-lg scale-[1.02]'
-                                : 'border-white/10 hover:border-white/25 hover:scale-[1.01]'
+                                ? 'border-space-primary ring-2 ring-space-primary/50 shadow-lg scale-[1.02]'
+                                : 'border-border-default hover:border-border-strong hover:scale-[1.01]'
                             }`}
                             style={{ backgroundColor: th.preview.bgHex }}
                           >
@@ -1946,7 +1948,10 @@ export const AzkarPlayer: React.FC<Props> = ({
                               </div>
 
                               {/* Mini Counter bar */}
-                              <div className="w-full bg-white/10 h-1 rounded-full overflow-hidden">
+                              <div
+                                className="w-full h-1 rounded-full overflow-hidden"
+                                style={{ backgroundColor: `${th.preview.borderHex}28` }}
+                              >
                                 <div
                                   className="h-full rounded-full"
                                   style={{
@@ -1958,19 +1963,28 @@ export const AzkarPlayer: React.FC<Props> = ({
                             </div>
 
                             {/* Theme Name & Subtitle */}
-                            <div className="flex items-center justify-between pt-0.5">
+                            <div className="flex items-center justify-between gap-1 pt-0.5">
                               <div className="min-w-0">
-                                <span className="text-xs font-bold text-white block leading-tight">
+                                <span
+                                  className="text-xs font-bold block leading-tight"
+                                  style={{ color: th.preview.textHex }}
+                                >
                                   {th.nameArabic}
                                 </span>
-                                <span className="text-[9px] text-slate-400 block truncate">
+                                <span
+                                  className="text-[9px] block truncate opacity-75"
+                                  style={{ color: th.preview.textHex }}
+                                >
                                   {th.subtitleArabic}
                                 </span>
                               </div>
                               {isSelected && (
                                 <div
-                                  className="w-4 h-4 rounded-full flex items-center justify-center text-slate-950 font-bold shrink-0 shadow-sm"
-                                  style={{ backgroundColor: th.preview.accentHex }}
+                                  className="w-4 h-4 rounded-full flex items-center justify-center font-bold shrink-0 shadow-sm"
+                                  style={{
+                                    backgroundColor: th.preview.accentHex,
+                                    color: th.preview.bgHex,
+                                  }}
                                 >
                                   <Check className="w-2.5 h-2.5 stroke-[3]" />
                                 </div>
@@ -1983,15 +1997,15 @@ export const AzkarPlayer: React.FC<Props> = ({
                   </div>
 
                   {/* Focus Mode Card */}
-                  <div className={`p-4 rounded-2xl ${theme.cardBgFocus} ${theme.cardBorderFocus} border space-y-2.5`}>
+                  <div className="p-4 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="text-xl">🧘</span>
                         <div>
-                          <div className={`text-xs font-bold ${theme.accentPrimary}`}>
+                          <div className="text-xs font-bold text-space-text">
                             وضع التركيز
                           </div>
-                          <span className={`text-[10px] ${theme.secondaryTextColor} font-medium`}>تجربة أكثر هدوءًا وأقل تشتيتًا.</span>
+                          <span className="text-[10px] text-text-muted font-medium">تجربة أكثر هدوءًا وأقل تشتيتًا.</span>
                         </div>
                       </div>
                       <button
@@ -2000,28 +2014,28 @@ export const AzkarPlayer: React.FC<Props> = ({
                         aria-checked={focusMode}
                         onClick={() => handleToggleFocusMode(!focusMode)}
                         className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                          focusMode ? `${theme.accentGradient} shadow-md` : 'bg-white/10 border border-white/15'
+                          focusMode ? 'bg-space-primary shadow-sm' : 'bg-border-strong'
                         }`}
                       >
                         <span
-                          className={`absolute top-0.5 w-5 h-5 rounded-full transition-all duration-200 shadow-md ${
-                            focusMode ? 'right-[2px] bg-slate-950' : 'right-[26px] bg-slate-400'
+                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
+                            focusMode ? 'right-[2px]' : 'right-[26px]'
                           }`}
                         />
                       </button>
                     </div>
-                    <p className="text-[11px] text-slate-300 leading-relaxed border-t border-white/10 pt-2">
+                    <p className="text-[11px] text-text-secondary leading-relaxed border-t border-border-subtle pt-2">
                       يخفي الزخارف والمشتتات، ويقسم الأذكار لمحطات تدبرية قصيرة، ويجعل نص الذكر هو البطل الأساسي مع إظهار المعاني والفضائل عند الطلب فقط.
                     </p>
                   </div>
 
                   {/* Continuous Auto-Scroll */}
-                  <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
+                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0 flex-1">
-                      <div className="text-xs font-bold text-slate-200">
+                      <div className="text-xs font-bold text-text-primary">
                         التمرير التلقائي (القراءة المتواصلة)
                       </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                      <p className="text-[11px] text-text-muted leading-relaxed">
                         تمرير الشاشة بنعومة وتلقائية إلى الذكر التالي فور اكتمال عدد الذكر الحالي.
                       </p>
                     </div>
@@ -2031,27 +2045,27 @@ export const AzkarPlayer: React.FC<Props> = ({
                       aria-checked={continuousAutoScroll}
                       onClick={() => handleToggleContinuousAutoScroll(!continuousAutoScroll)}
                       className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                        continuousAutoScroll ? `${theme.accentGradient} shadow-md` : 'bg-white/10 border border-white/15'
+                        continuousAutoScroll ? 'bg-space-primary shadow-sm' : 'bg-border-strong'
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full transition-all duration-200 shadow-md ${
-                          continuousAutoScroll ? 'right-[2px] bg-slate-950' : 'right-[26px] bg-slate-400'
+                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
+                          continuousAutoScroll ? 'right-[2px]' : 'right-[26px]'
                         }`}
                       />
                     </button>
                   </div>
 
                   {/* Sound Toggle */}
-                  <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
+                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-200">
+                        <span className="text-xs font-bold text-text-primary">
                           أصوات التفاعل والنقر
                         </span>
-                        {soundEnabled ? <Volume2 className={`w-3.5 h-3.5 ${theme.accentPrimary}`} /> : <VolumeX className="w-3.5 h-3.5 text-slate-500" />}
+                        {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-space-text" /> : <VolumeX className="w-3.5 h-3.5 text-text-muted" />}
                       </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                      <p className="text-[11px] text-text-muted leading-relaxed">
                         نبض صوتي خفيف عند كل نقرة للعد، ونغمة إنجاز هادئة عند ختام الجلسة.
                       </p>
                     </div>
@@ -2061,12 +2075,12 @@ export const AzkarPlayer: React.FC<Props> = ({
                       aria-checked={soundEnabled}
                       onClick={() => setSoundEnabled(!soundEnabled)}
                       className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                        soundEnabled ? `${theme.accentGradient} shadow-md` : 'bg-white/10 border border-white/15'
+                        soundEnabled ? 'bg-space-primary shadow-sm' : 'bg-border-strong'
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full transition-all duration-200 shadow-md ${
-                          soundEnabled ? 'right-[2px] bg-slate-950' : 'right-[26px] bg-slate-400'
+                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
+                          soundEnabled ? 'right-[2px]' : 'right-[26px]'
                         }`}
                       />
                     </button>
@@ -2076,11 +2090,11 @@ export const AzkarPlayer: React.FC<Props> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="px-5 py-3.5 border-t border-white/10 shrink-0 bg-white/[0.02]">
+            <div className="px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-border-default shrink-0 bg-bg-subtle/50">
               <button
                 type="button"
                 onClick={() => setShowSettingsModal(false)}
-                className={`w-full py-3 px-4 rounded-2xl ${theme.accentGradient} text-slate-950 font-black text-xs shadow-lg active:scale-98 hover:brightness-110 transition-all cursor-pointer flex items-center justify-center gap-2`}
+                className="min-h-11 w-full py-3 px-4 rounded-2xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs shadow-sm active:scale-98 transition-all cursor-pointer flex items-center justify-center gap-2"
               >
                 <Check className="w-4 h-4 stroke-[3]" />
                 <span>تم وحفظ الإعدادات</span>
@@ -2092,64 +2106,64 @@ export const AzkarPlayer: React.FC<Props> = ({
 
       {/* Completion Modal */}
       {isFinished && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-2xl animate-in fade-in duration-300">
-          <div className="relative w-full max-w-md liquid-glass-card rounded-3xl p-6 sm:p-7 shadow-2xl border-white/15 text-center font-['Tajawal'] space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 mx-auto flex items-center justify-center text-2xl shadow-inner">
+        <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-[var(--bg-overlay)] backdrop-blur-2xl animate-in fade-in duration-300">
+          <div className="relative w-full max-w-md bg-bg-surface border border-border-default rounded-3xl p-6 sm:p-7 shadow-[var(--shadow-elevated)] text-text-primary text-center font-['Tajawal'] space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-bg-subtle border border-border-default mx-auto flex items-center justify-center text-2xl shadow-inner">
               🤍
             </div>
 
             <div>
-              <h3 className="text-2xl font-black text-white">الحمد لله 🤍</h3>
-              <p className={`text-sm ${theme.accentPrimary} font-bold mt-1`}>أتممت {title}</p>
+              <h3 className="text-2xl font-black text-text-primary">الحمد لله 🤍</h3>
+              <p className="text-sm text-space-text font-bold mt-1">أتممت {title}</p>
             </div>
 
             {/* Stats: Count & Duration */}
             <div className="grid grid-cols-2 gap-3 my-2">
-              <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
-                <div className={`text-lg font-black ${theme.accentPrimary}`}>{totalDhikrs}</div>
-                <div className="text-[11px] text-slate-400">إجمالي الأذكار</div>
+              <div className="p-3 rounded-2xl bg-bg-subtle border border-border-default">
+                <div className="text-lg font-black text-space-text">{totalDhikrs}</div>
+                <div className="text-[11px] text-text-muted">إجمالي الأذكار</div>
               </div>
-              <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
-                <div className={`text-lg font-black ${theme.accentPrimary}`}>
+              <div className="p-3 rounded-2xl bg-bg-subtle border border-border-default">
+                <div className="text-lg font-black text-space-text">
                   {Math.round((Date.now() - startTimeRef.current) / 1000) < 60
                     ? `${Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000))} ثانية`
                     : `${Math.round((Date.now() - startTimeRef.current) / 60000)} دقيقة`}
                 </div>
-                <div className="text-[11px] text-slate-400">المدة المستغرقة</div>
+                <div className="text-[11px] text-text-muted">المدة المستغرقة</div>
               </div>
             </div>
 
             {/* Reflection / Companion Dhikr (ذكر رافقني اليوم) */}
-            <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 text-right space-y-2.5">
+            <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default text-right space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                  <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400/20" />
+                <span className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                  <Heart className="w-3.5 h-3.5 text-danger-text fill-danger-soft" />
                   <span>ذكر رافق قلبك اليوم</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowCompanionPicker((prev) => !prev)}
-                  className={`text-[11px] ${theme.accentPrimary} hover:opacity-80 underline cursor-pointer`}
+                  className="text-[11px] text-space-text hover:opacity-80 underline cursor-pointer"
                 >
                   {selectedCompanionDhikr !== null ? 'تغيير الذكر' : 'اختر ذكرًا'}
                 </button>
               </div>
 
               {selectedCompanionDhikr !== null && effectiveDhikrList[selectedCompanionDhikr] ? (
-                <div className="p-2.5 rounded-xl bg-white/5 border border-white/15 text-xs text-slate-200 leading-relaxed">
+                <div className="p-2.5 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary leading-relaxed">
                   <p className="font-semibold line-clamp-3">
                     « {effectiveDhikrList[selectedCompanionDhikr].text} »
                   </p>
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-text-muted">
                   هل استوقفك ذكر في هذه الجلسة وتود استصحابه في يومك؟
                 </p>
               )}
 
               {/* Companion Picker Dropdown / List */}
               {showCompanionPicker && (
-                <div className="max-h-44 overflow-y-auto space-y-1.5 pt-2 border-t border-white/10 no-scrollbar">
+                <div className="max-h-44 overflow-y-auto space-y-1.5 pt-2 border-t border-border-subtle no-scrollbar">
                   {effectiveDhikrList.map((d, dIdx) => (
                     <button
                       key={dIdx}
@@ -2158,13 +2172,13 @@ export const AzkarPlayer: React.FC<Props> = ({
                         handleSelectCompanionDhikr(dIdx);
                         setShowCompanionPicker(false);
                       }}
-                      className={`w-full text-right p-2 rounded-xl text-xs transition-all flex items-start gap-2 cursor-pointer ${
+                      className={`min-h-10 w-full text-right p-2 rounded-xl text-xs transition-all flex items-start gap-2 cursor-pointer border ${
                         selectedCompanionDhikr === dIdx
-                          ? `${theme.badgeClass} font-bold border`
-                          : 'hover:bg-white/5 text-slate-300'
+                          ? 'bg-space-soft border-space-border text-space-text font-bold'
+                          : 'border-transparent hover:bg-bg-surface-elevated text-text-secondary'
                       }`}
                     >
-                      <span className="text-[10px] text-slate-500 shrink-0 font-mono">#{dIdx + 1}</span>
+                      <span className="text-[10px] text-text-muted shrink-0 font-mono">#{dIdx + 1}</span>
                       <span className="truncate">{d.text}</span>
                     </button>
                   ))}
@@ -2175,7 +2189,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                         handleSelectCompanionDhikr(null);
                         setShowCompanionPicker(false);
                       }}
-                      className="w-full text-center py-1 text-[11px] text-slate-500 hover:text-slate-300"
+                      className="min-h-9 w-full text-center py-1 text-[11px] text-text-muted hover:text-text-primary cursor-pointer"
                     >
                       إلغاء التحديد
                     </button>
@@ -2186,7 +2200,7 @@ export const AzkarPlayer: React.FC<Props> = ({
 
             <button
               onClick={onClose}
-              className={`w-full py-3 px-6 rounded-2xl ${theme.accentGradient} text-slate-950 font-black text-sm shadow-lg hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer`}
+              className="min-h-11 w-full py-3 px-6 rounded-2xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-sm shadow-sm active:scale-[0.98] transition-all cursor-pointer"
             >
               إنهاء
             </button>

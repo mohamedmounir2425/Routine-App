@@ -421,12 +421,12 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
   // Shared 4 Action Buttons Bar (placed ABOVE the Count/Rounds box and ABOVE the Digital Tasbeeh!)
   const topActionButtons = (
     <div className="relative z-20 flex items-center justify-center gap-2.5 px-3 py-1 flex-wrap">
-      <div className="flex items-center gap-1 px-1.5 py-1 rounded-full bg-black/25 border border-white/10">
+      <div className="flex items-center gap-1 px-1.5 py-1 rounded-full bg-[var(--w-tap-dark-pill)] border border-[var(--w-tap-border)]">
         <Tooltip title="تصفير العداد">
           <button
             type="button"
             onClick={handleResetCount}
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer"
           >
             <RotateCcw size={15} />
           </button>
@@ -435,7 +435,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           <button
             type="button"
             onClick={handleUndo}
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer"
           >
             <Minus size={15} />
           </button>
@@ -444,7 +444,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           <button
             type="button"
             onClick={handleOpenEdit}
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer"
           >
             <Pencil size={14} />
           </button>
@@ -455,19 +455,19 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
         <button
           type="button"
           onClick={handleOpenAdd}
-          className="w-9 h-9 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+          className="w-10 h-10 rounded-full bg-[var(--w-tap-gold-base)] hover:opacity-90 text-[var(--w-tap-gold-ink)] shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
         >
           <Plus size={18} strokeWidth={2.5} />
         </button>
       </Tooltip>
 
-      <div className="flex items-center gap-1 px-1.5 py-1 rounded-full bg-black/25 border border-white/10">
+      <div className="flex items-center gap-1 px-1.5 py-1 rounded-full bg-[var(--w-tap-dark-pill)] border border-[var(--w-tap-border)]">
         <Tooltip title={soundEnabled ? 'كتم الصوت' : 'تفعيل الصوت'}>
           <button
             type="button"
             onClick={() => setSoundEnabled((v) => !v)}
-            className={`w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer ${
-              soundEnabled ? 'text-amber-300' : 'text-white/40'
+            className={`w-9 h-9 rounded-full hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center cursor-pointer ${
+              soundEnabled ? 'text-[var(--w-tap-gold)]' : 'text-[var(--w-tap-ink-dim)]'
             }`}
           >
             {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
@@ -477,8 +477,8 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           <button
             type="button"
             onClick={() => setVibrateEnabled((v) => !v)}
-            className={`w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer ${
-              vibrateEnabled ? 'text-amber-300' : 'text-white/40'
+            className={`w-9 h-9 rounded-full hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center cursor-pointer ${
+              vibrateEnabled ? 'text-[var(--w-tap-gold)]' : 'text-[var(--w-tap-ink-dim)]'
             }`}
           >
             <Smartphone size={15} />
@@ -488,7 +488,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           <button
             type="button"
             onClick={() => setPlaylistOpen(true)}
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer"
           >
             <ListMusic size={15} />
           </button>
@@ -501,7 +501,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
                 setIsFullscreen(false);
                 onOpenStats();
               }}
-              className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white cursor-pointer"
+              className="w-9 h-9 rounded-full hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer"
             >
               <BarChart3 size={15} />
             </button>
@@ -516,10 +516,10 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
       dir="rtl"
       className={
         isFullscreen
-          ? 'fixed inset-0 z-[2000] worship-zen-fullscreen h-[100dvh] w-screen flex flex-col overflow-hidden select-none pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]'
-          : 'relative rounded-[24px] overflow-hidden worship-tap-surface border border-white/10 h-[calc(100dvh-148px)] sm:h-[calc(100dvh-155px)] min-h-[500px] max-h-[780px] flex flex-col select-none shadow-lg'
+          ? 'fixed inset-0 z-[var(--z-overlay)] worship-zen-fullscreen h-[100dvh] w-screen flex flex-col overflow-hidden select-none pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]'
+          : 'relative rounded-[24px] overflow-hidden worship-tap-surface border border-[var(--w-tap-border)] h-[calc(100dvh-148px)] sm:h-[calc(100dvh-155px)] min-h-[500px] max-h-[780px] flex flex-col select-none shadow-lg'
       }
-      style={{ color: '#f8fafc' }}
+      style={{ color: 'var(--w-tap-ink)' }}
     >
       <IslamicPatternBg />
 
@@ -555,11 +555,11 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
         />
 
         {/* Timer Pill */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/35 border border-white/10 text-white">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--w-tap-dark-pill)] border border-[var(--w-tap-border)] text-[var(--w-tap-ink)]">
           <button
             type="button"
             onClick={() => setTimerRunning((r) => !r)}
-            className="p-1 rounded-full hover:bg-white/10 cursor-pointer flex items-center justify-center"
+            className="p-1 rounded-full hover:bg-[var(--w-tap-glass)] cursor-pointer flex items-center justify-center"
             aria-label={timerRunning ? 'إيقاف المؤقت' : 'تشغيل المؤقت'}
           >
             {timerRunning ? <Pause size={13} /> : <Play size={13} className="fill-current" />}
@@ -570,7 +570,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           <button
             type="button"
             onClick={handleResetTimer}
-            className="p-1 rounded-full hover:bg-white/10 cursor-pointer flex items-center justify-center opacity-80"
+            className="p-1 rounded-full hover:bg-[var(--w-tap-glass)] cursor-pointer flex items-center justify-center opacity-80"
             aria-label="تصفير المؤقت"
           >
             <RotateCcw size={13} />
@@ -584,10 +584,10 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowTransformBar((v) => !v)}
-                className={`h-8 px-2 rounded-xl border flex items-center gap-1 text-xs font-bold cursor-pointer ${
+                className={`min-h-10 min-w-10 px-2 rounded-xl border flex items-center justify-center gap-1 text-xs font-bold cursor-pointer ${
                   showTransformBar
-                    ? 'bg-emerald-400/25 border-emerald-400/50 text-emerald-200'
-                    : 'bg-black/30 border-white/15 text-white/85'
+                    ? 'bg-[var(--w-tap-emerald-soft)] border-[var(--w-tap-emerald-border)] text-[var(--w-tap-emerald-ink)]'
+                    : 'bg-[var(--w-tap-dark-pill)] border-[var(--w-tap-border)] text-[var(--w-tap-ink)]'
                 }`}
                 aria-label="تخصيص موضع السبحة"
               >
@@ -599,7 +599,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           <button
             type="button"
             onClick={handleToggleFullscreen}
-            className="h-8 px-2.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 flex items-center gap-1 text-amber-200 text-xs font-bold cursor-pointer"
+            className="min-h-10 px-2.5 rounded-xl bg-[var(--w-tap-gold-soft)] hover:opacity-90 border border-[var(--w-tap-gold-border)] flex items-center gap-1 text-[var(--w-tap-gold)] text-xs font-bold cursor-pointer"
             aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}
           >
             {isFullscreen ? (
@@ -619,20 +619,20 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
         <button
           type="button"
           onClick={() => setCurrentIdx((i) => (i > 0 ? i - 1 : playlist.length - 1))}
-          className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white/85 cursor-pointer shrink-0"
+          className="w-9 h-9 rounded-full bg-[var(--w-tap-glass)] hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer shrink-0"
           aria-label="الذكر السابق"
         >
           <ChevronRight size={19} />
         </button>
 
-        <h2 className="dhikr-text text-lg sm:text-2xl font-black text-white leading-snug text-center px-2 line-clamp-2 m-0">
+        <h2 className="dhikr-text text-lg sm:text-2xl font-black text-[var(--w-tap-ink)] leading-snug text-center px-2 line-clamp-2 m-0">
           {activeDhikr.title}
         </h2>
 
         <button
           type="button"
           onClick={() => setCurrentIdx((i) => (i + 1) % playlist.length)}
-          className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white/85 cursor-pointer shrink-0"
+          className="w-9 h-9 rounded-full bg-[var(--w-tap-glass)] hover:bg-[var(--w-tap-glass-hover)] flex items-center justify-center text-[var(--w-tap-ink)] cursor-pointer shrink-0"
           aria-label="الذكر التالي"
         >
           <ChevronLeft size={19} />
@@ -645,9 +645,9 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
       {/* 4. COUNT / ROUNDS BOX (For Beads Mode) */}
       {visualMode === 'beads' && (
         <div className="relative z-20 flex justify-center px-4 pt-1.5 pb-1 shrink-0">
-          <div className="w-full max-w-sm flex items-center justify-around px-5 py-1.5 rounded-full bg-white/10 border border-white/10 text-xs font-bold text-white">
+          <div className="w-full max-w-sm flex items-center justify-around px-5 py-1.5 rounded-full bg-[var(--w-tap-glass)] border border-[var(--w-tap-border)] text-xs font-bold text-[var(--w-tap-ink)]">
             <span>
-              عد: <strong className="font-mono text-amber-300">{currentRoundCount}/{target}</strong>
+              عد: <strong className="font-mono text-[var(--w-tap-gold)]">{currentRoundCount}/{target}</strong>
             </span>
             <span className="opacity-30">|</span>
             <span>
@@ -659,23 +659,23 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
 
       {/* DIGITAL TRANSFORM CONTROLS PANEL (Move / Resize / Rotate) */}
       {visualMode === 'digital' && showTransformBar && (
-        <div className="relative z-30 mx-4 mt-1.5 px-3.5 py-2 rounded-2xl bg-black/55 border border-white/15 backdrop-blur-md space-y-1.5 text-[11px] shrink-0">
+        <div className="relative z-30 mx-4 mt-1.5 px-3.5 py-2 rounded-2xl bg-[var(--w-tap-dark-pill)] border border-[var(--w-tap-border)] backdrop-blur-md space-y-1.5 text-[11px] shrink-0">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-amber-200 flex items-center gap-1">
+            <span className="font-bold text-[var(--w-tap-gold)] flex items-center gap-1">
               <Move size={12} />
               <span>اسحب السبحة بإصبعك للتحريك، أو اضبط الحجم والميل</span>
             </span>
             <button
               type="button"
               onClick={() => setTransform(DEFAULT_TRANSFORM)}
-              className="text-emerald-300 font-bold underline cursor-pointer"
+              className="text-[var(--w-tap-emerald-ink)] font-bold underline cursor-pointer"
             >
               إعادة الضبط
             </button>
           </div>
           <div className="grid grid-cols-2 gap-3 items-center">
             <div className="flex items-center gap-2">
-              <span className="text-white/75 shrink-0">الحجم</span>
+              <span className="text-[var(--w-tap-ink-muted)] shrink-0">الحجم</span>
               <Slider
                 className="flex-1 m-0"
                 min={0.75}
@@ -686,7 +686,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
               />
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-white/75 shrink-0">الميل</span>
+              <span className="text-[var(--w-tap-ink-muted)] shrink-0">الميل</span>
               <Slider
                 className="flex-1 m-0"
                 min={-40}
@@ -719,8 +719,8 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           {/* Large Digital Counter (top-right like reference screenshot) */}
           <div className="px-7 pt-3 flex justify-end pointer-events-none">
             <span
-              className={`font-mono text-5xl sm:text-6xl font-black tracking-wider text-white transition-transform duration-100 ${
-                tapPulse ? 'scale-110 text-amber-200' : 'scale-100'
+              className={`font-mono text-5xl sm:text-6xl font-black tracking-wider transition-transform duration-100 ${
+                tapPulse ? 'scale-110 text-[var(--w-tap-gold)]' : 'scale-100 text-[var(--w-tap-ink)]'
               }`}
             >
               {localCount}
@@ -793,7 +793,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           </div>
 
           {/* Bottom-Left Hand Hint (like reference screenshot) */}
-          <div className="px-6 pb-4 flex items-center justify-start gap-2 text-xs text-white/80 font-bold pointer-events-none">
+          <div className="px-6 pb-4 flex items-center justify-start gap-2 text-xs text-[var(--w-tap-ink-muted)] font-bold pointer-events-none">
             <Hand size={18} />
             <span>اضغط للعد</span>
           </div>
@@ -818,7 +818,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
               touchAction: showTransformBar ? 'none' : 'manipulation',
             }}
             className={`relative w-[252px] sm:w-[274px] h-[318px] sm:h-[344px] flex items-center justify-center transition-shadow ${
-              showTransformBar ? 'cursor-grab active:cursor-grabbing ring-2 ring-amber-400/60 rounded-[48px]' : ''
+              showTransformBar ? 'cursor-grab active:cursor-grabbing ring-2 ring-[var(--w-tap-gold-border)] rounded-[48px]' : ''
             }`}
           >
             {/* Contoured Ergonomic Pear Casing SVG */}
@@ -836,13 +836,13 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
             </svg>
 
             <div className="relative z-10 w-full h-full flex flex-col items-center pt-5 pb-6 px-6">
-              {/* Inner Sound & Vibrate White Pills */}
+              {/* Inner Sound & Vibrate Tactile LCD Pills */}
               <div className="flex items-center gap-4 mb-2" onClick={(e) => e.stopPropagation()}>
                 <button
                   type="button"
                   onClick={() => setSoundEnabled((v) => !v)}
                   className={`w-10 h-6 rounded-full flex items-center justify-center shadow-sm cursor-pointer ${
-                    soundEnabled ? 'bg-white text-[#052A2C]' : 'bg-white/40 text-slate-600'
+                    soundEnabled ? 'bg-[var(--w-lcd-bg)] text-[var(--w-lcd-ink)]' : 'bg-[var(--w-lcd-bg)]/45 text-[var(--w-lcd-ink)]/70'
                   }`}
                 >
                   {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
@@ -851,7 +851,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
                   type="button"
                   onClick={() => setVibrateEnabled((v) => !v)}
                   className={`w-10 h-6 rounded-full flex items-center justify-center shadow-sm cursor-pointer ${
-                    vibrateEnabled ? 'bg-white text-orange-600' : 'bg-white/40 text-slate-600'
+                    vibrateEnabled ? 'bg-[var(--w-lcd-bg)] text-[var(--w-lcd-ink)]' : 'bg-[var(--w-lcd-bg)]/45 text-[var(--w-lcd-ink)]/70'
                   }`}
                 >
                   <Smartphone size={13} />
@@ -874,13 +874,13 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
                 </div>
               </div>
 
-              {/* Reset & Minus White Circular Buttons */}
+              {/* Reset & Minus Tactile Circular Buttons */}
               <div className="w-[176px] flex items-center justify-between mt-2.5" onClick={(e) => e.stopPropagation()}>
                 <button
                   type="button"
                   onClick={handleResetCount}
                   aria-label="تصفير العداد"
-                  className="w-8 h-8 rounded-full bg-white/95 hover:bg-white text-[#052A2C] shadow-md flex items-center justify-center cursor-pointer active:scale-90"
+                  className="w-8 h-8 rounded-full bg-[var(--w-lcd-bg)] hover:opacity-90 text-[var(--w-lcd-ink)] shadow-md flex items-center justify-center cursor-pointer active:scale-90"
                 >
                   <RotateCcw size={15} />
                 </button>
@@ -888,7 +888,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
                   type="button"
                   onClick={handleUndo}
                   aria-label="تراجع -1"
-                  className="w-8 h-8 rounded-full bg-white/95 hover:bg-white text-[#052A2C] shadow-md flex items-center justify-center cursor-pointer active:scale-90"
+                  className="w-8 h-8 rounded-full bg-[var(--w-lcd-bg)] hover:opacity-90 text-[var(--w-lcd-ink)] shadow-md flex items-center justify-center cursor-pointer active:scale-90"
                 >
                   <Minus size={15} />
                 </button>
