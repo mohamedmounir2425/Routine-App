@@ -186,7 +186,7 @@ export function TodaySpacePickerModal({
         {/* Search & Quick Filter */}
         <div className="flex flex-col sm:flex-row gap-2.5">
           <label className="planning-search flex items-center gap-2 flex-1">
-            <Search size={15} className="text-slate-400 shrink-0" />
+            <Search size={15} className="text-text-muted shrink-0" />
             <input
               aria-label={ar ? 'ابحث في المساحات' : 'Search across spaces'}
               placeholder={ar ? 'ابحث عن مهمة أو خطوة مشروع...' : 'Find a task or project step…'}
@@ -199,10 +199,10 @@ export function TodaySpacePickerModal({
             type="button"
             aria-pressed={quickOnly}
             onClick={() => setQuickOnly((prev) => !prev)}
-            className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+            className={`min-h-11 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 shrink-0 ${
               quickOnly
-                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                ? 'bg-success-soft border-success-border text-success-text'
+                : 'bg-bg-subtle border-border-default text-text-secondary hover:text-text-primary'
             }`}
           >
             <Clock size={13} />
@@ -211,15 +211,15 @@ export function TodaySpacePickerModal({
         </div>
 
         {/* Space Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 no-scrollbar">
           <button
             type="button"
             aria-pressed={spaceFilter === 'all'}
             onClick={() => setSpaceFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 ${
+            className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 ${
               spaceFilter === 'all'
-                ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200'
-                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                ? 'bg-space-soft border-space-border text-space-text'
+                : 'bg-bg-subtle border-border-default text-text-secondary hover:text-text-primary'
             }`}
           >
             {ar ? 'كل المساحات' : 'All spaces'} ({candidates.length})
@@ -232,10 +232,10 @@ export function TodaySpacePickerModal({
                 type="button"
                 aria-pressed={spaceFilter === space.id}
                 onClick={() => setSpaceFilter(space.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 flex items-center gap-1 ${
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 flex items-center gap-1 ${
                   spaceFilter === space.id
-                    ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200'
-                    : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                    ? 'bg-space-soft border-space-border text-space-text'
+                    : 'bg-bg-subtle border-border-default text-text-secondary hover:text-text-primary'
                 }`}
               >
                 <span>{space.icon}</span>
@@ -261,7 +261,7 @@ export function TodaySpacePickerModal({
               return (
                 <div
                   key={candidate.id}
-                  className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-3"
+                  className="p-3 rounded-xl bg-bg-subtle border border-border-default flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -272,12 +272,12 @@ export function TodaySpacePickerModal({
                         <span>{space.label}</span>
                       </span>
                       {candidate.estimatedMinutes && (
-                        <span className="text-[10px] text-slate-400">{candidate.estimatedMinutes} د</span>
+                        <span className="text-[10px] text-text-muted">{candidate.estimatedMinutes} د</span>
                       )}
                     </div>
-                    <h4 className="text-sm font-bold text-white truncate">{candidate.title}</h4>
+                    <h4 className="text-sm font-bold text-text-primary truncate">{candidate.title}</h4>
                     {candidate.subtitle && (
-                      <p className="text-xs text-slate-400 truncate">{candidate.subtitle}</p>
+                      <p className="text-xs text-text-muted truncate">{candidate.subtitle}</p>
                     )}
                   </div>
 
@@ -285,10 +285,10 @@ export function TodaySpacePickerModal({
                     type="button"
                     disabled={busyKey === candidate.refKey}
                     onClick={() => void handleToggle(candidate)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                    className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                       selected
-                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                        : 'bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-500/35 text-indigo-200'
+                        ? 'bg-success-soft border-success-border text-success-text'
+                        : 'bg-space-soft hover:opacity-90 border-space-border text-space-text'
                     }`}
                   >
                     {selected ? <Check size={14} /> : <CalendarPlus size={14} />}

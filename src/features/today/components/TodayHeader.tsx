@@ -25,7 +25,7 @@ export function TodayHeader({ totalCount, completedCount, completionRate, onOpen
       </div>
     </div>
     <div className="today-progress-summary">
-      <div className="today-progress-ring" style={{ background: `conic-gradient(#34d399 ${completionRate * 3.6}deg, rgba(148,163,184,.12) 0deg)` }}>
+      <div className="today-progress-ring" style={{ background: `conic-gradient(var(--success-base) ${completionRate * 3.6}deg, var(--bg-subtle) 0deg)` }}>
         <div><strong>{completionRate}<small>%</small></strong><span>{ar ? 'أساسيات اليوم' : 'essentials'}</span></div>
       </div>
       <p><CheckCircle2 size={15} /> {ar ? `${completedCount} من ${totalCount} منجز` : `${completedCount} of ${totalCount} done`}</p>

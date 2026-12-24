@@ -131,24 +131,24 @@ export const TodayQuickAddModal: React.FC<TodayQuickAddModalProps> = ({
   return (
     <PlanningDialog open={isOpen} onOpenChange={open => { if (!open && !isSubmitting) onClose(); }} title={initialTask ? 'تعديل المهمة وتنظيم موعدها' : 'إضافة مهمة ليومك'} description="حدد المهمة وموعدها. لو مينفعش تتأجل، اختارها كالتزام أساسي أو حدد موعد تسليم ثابت.">
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger-text font-bold">{error}</p>}
         <fieldset disabled={isSubmitting} className="space-y-4 min-w-0">
         {/* Space Selector */}
         <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-300 block">المساحة:</label>
+          <label className="text-xs font-bold text-text-secondary block">المساحة:</label>
           <div className="grid grid-cols-3 sm:grid-cols-5 gap-2" role="group" aria-label="مساحة المهمة">
-              {LIFE_SPACES_CONFIG.map(space => <button key={space.id} type="button" aria-pressed={spaceId === space.id} onClick={() => { setSpaceId(space.id); setProjectId(''); }} className={`py-3 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 ${spaceId === space.id ? 'border-emerald-400 text-emerald-300 bg-emerald-500/15' : 'border-white/10 text-slate-400 bg-white/5'}`}><span className="text-lg">{space.icon}</span>{t(space.titleKey as Parameters<typeof t>[0])}</button>)}
+              {LIFE_SPACES_CONFIG.map(space => <button key={space.id} type="button" aria-pressed={spaceId === space.id} onClick={() => { setSpaceId(space.id); setProjectId(''); }} className={`min-h-11 py-2.5 px-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${spaceId === space.id ? 'border-space-border text-space-text bg-space-soft' : 'border-border-default text-text-muted bg-bg-subtle hover:text-text-primary'}`}><span className="text-lg">{space.icon}</span>{t(space.titleKey as Parameters<typeof t>[0])}</button>)}
             </div>
           </div>
 
           {/* If Plans selected: Choose Plan */}
           {(spaceId === 'plans' || activePlans.length > 0) && (
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300 block">اختر الخطة التابعة لها:</label>
+              <label className="text-xs font-bold text-text-secondary block">اختر الخطة التابعة لها:</label>
               <select
                 value={planId}
                 onChange={(e) => setPlanId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/15 text-xs font-bold text-white focus:outline-none focus:border-violet-500"
+                className="w-full min-h-11 px-3.5 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs font-bold text-text-primary focus:outline-none focus:border-space-primary"
               >
                 <option value="">مهمة مستقلة — بدون ربط بهدف</option>
                 {activePlans.map((p) => (
@@ -157,14 +157,14 @@ export const TodayQuickAddModal: React.FC<TodayQuickAddModalProps> = ({
                   </option>
                 ))}
               </select>
-              {activePlans.length === 0 && <p className="text-xs text-slate-400">تقدر تحفظ المهمة دلوقتي وتربطها بهدف لاحقًا.</p>}
+              {activePlans.length === 0 && <p className="text-xs text-text-muted">تقدر تحفظ المهمة دلوقتي وتربطها بهدف لاحقًا.</p>}
             </div>
           )}
           {(spaceId === 'work' || spaceId === 'home') && <label className="planning-field"><span>المشروع (اختياري)</span><select value={projectId} onChange={e => setProjectId(e.target.value)}><option value="">بدون مشروع</option>{projects.filter(project => (project.spaceId || 'home') === spaceId && (project.status !== 'completed' || project.id === projectId)).map(project => <option key={project.id} value={project.id}>{project.title}</option>)}</select></label>}
 
           {/* Task Title */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-300 block">عنوان المهمة:</label>
+            <label className="text-xs font-bold text-text-secondary block">عنوان المهمة:</label>
             <input
               type="text"
               required
@@ -172,7 +172,7 @@ export const TodayQuickAddModal: React.FC<TodayQuickAddModalProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="ما الذي تريد إنجازه اليوم؟"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/15 text-xs font-bold text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-11 px-3.5 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs font-bold text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -180,20 +180,20 @@ export const TodayQuickAddModal: React.FC<TodayQuickAddModalProps> = ({
             <label className="planning-field"><span>موعد تسليم ثابت (اختياري)</span><input type="datetime-local" value={deadline} onChange={e => setDeadline(e.target.value)} /><small>مختلف عن اليوم اللي ناوي تشتغل فيه على المهمة.</small></label>
           </div>
           <details className="planning-advanced"><summary>تأثير المهمة والحاجات اللي مستنياها</summary><div className="space-y-3 mt-3">
-            {initialTask?.status === 'WAITING' && <div className="space-y-3"><label className="flex gap-2"><input type="checkbox" checked={unblocked} onChange={e => setUnblocked(e.target.checked)} />الرد وصل والمهمة جاهزة للعمل</label>{!unblocked && <><label className="planning-field"><span>مستني رد من مين؟</span><input value={waitingOn} onChange={e => setWaitingOn(e.target.value)} /></label><label className="planning-field"><span>موعد المتابعة</span><input type="date" value={followUpDate} onChange={e => setFollowUpDate(e.target.value)} /></label></>}</div>}
+            {initialTask?.status === 'WAITING' && <div className="space-y-3"><label className="flex items-center gap-2 min-h-9"><input type="checkbox" className="w-4 h-4 accent-space-primary" checked={unblocked} onChange={e => setUnblocked(e.target.checked)} />الرد وصل والمهمة جاهزة للعمل</label>{!unblocked && <><label className="planning-field"><span>مستني رد من مين؟</span><input value={waitingOn} onChange={e => setWaitingOn(e.target.value)} /></label><label className="planning-field"><span>موعد المتابعة</span><input type="date" value={followUpDate} onChange={e => setFollowUpDate(e.target.value)} /></label></>}</div>}
             <label className="planning-field"><span>تأثيرها على هدفك</span><select value={goalImpact} onChange={e => setGoalImpact(e.target.value as NonNullable<LifeTask['goalImpact']>)}><option value="high">خطوة مؤثرة</option><option value="medium">تقدم عادي</option><option value="low">مهمة بسيطة</option></select></label>
             <label className="planning-field"><span>مهام لازم تخلص قبلها (اختياري)</span><select multiple value={dependencyIds} onChange={e => setDependencyIds(Array.from(e.target.selectedOptions).map(option => option.value))}>{otherTasks.map(task => <option key={task.id} value={task.id}>{task.title}</option>)}</select><small>استخدم Ctrl أو Cmd للاختيار المتعدد، أو الزر التالي لمسح الارتباطات.</small></label>
             {!!dependencyIds.length && <button type="button" className="today-secondary" onClick={() => setDependencyIds([])}>مسح المهام السابقة</button>}
           </div></details>
 
           {/* Priority & Time */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300 block">الأولوية:</label>
+              <label className="text-xs font-bold text-text-secondary block">الأولوية:</label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/15 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs font-bold text-text-primary focus:outline-none focus:border-space-primary"
               >
                 <option value="high">🔥 عالية</option>
                 <option value="medium">⚡ متوسطة</option>
@@ -202,43 +202,43 @@ export const TodayQuickAddModal: React.FC<TodayQuickAddModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300 block">وقت محدد (اختياري):</label>
+              <label className="text-xs font-bold text-text-secondary block">وقت محدد (اختياري):</label>
               <input
                 type="time"
                 value={scheduledTime}
                 onChange={(e) => setScheduledTime(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/15 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs font-mono font-bold text-text-primary focus:outline-none focus:border-space-primary"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs text-slate-300 space-y-1.5 block"><span>التاريخ</span><input type="date" required value={dueDate} onChange={e => setDueDate(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/15" /></label>
-            <label className="text-xs text-slate-300 space-y-1.5 block"><span>المدة بالدقائق</span><input type="number" min="1" max="1440" step="1" value={estimatedMinutes} onChange={e => setEstimatedMinutes(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/15" /></label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="text-xs text-text-secondary space-y-1.5 block"><span>التاريخ</span><input type="date" required value={dueDate} onChange={e => setDueDate(e.target.value)} className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-text-primary focus:outline-none focus:border-space-primary" /></label>
+            <label className="text-xs text-text-secondary space-y-1.5 block"><span>المدة بالدقائق</span><input type="number" min="1" max="1440" step="1" value={estimatedMinutes} onChange={e => setEstimatedMinutes(e.target.value)} className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-text-primary focus:outline-none focus:border-space-primary" /></label>
           </div>
           {/* Recurring Toggle (Home/Work) */}
           {(
-            <label className="flex items-center gap-2 cursor-pointer pt-1">
+            <label className="flex items-center gap-2.5 cursor-pointer min-h-11">
               <input
                 type="checkbox"
                 checked={isRecurring}
                 onChange={(e) => setIsRecurring(e.target.checked)}
-                className="w-4 h-4 rounded text-emerald-500 bg-white/5 border-white/10"
+                className="w-5 h-5 rounded accent-space-primary cursor-pointer"
               />
-              <span className="text-xs text-slate-300 font-medium">
+              <span className="text-xs text-text-secondary font-medium">
                 مهمة متكررة
               </span>
             </label>
           )}
           {isRecurring && <label className="planning-field"><span>التكرار</span><select value={recurrenceRule} onChange={e => setRecurrenceRule(e.target.value as NonNullable<LifeTask['recurrenceRule']>)}><option value="daily">كل يوم</option><option value="weekdays">الاثنين إلى الجمعة</option><option value="weekly">أسبوعيًا في نفس يوم تاريخ البداية</option></select></label>}
-          <label className="flex items-start gap-2 text-xs text-slate-300"><input type="checkbox" checked={revealInToday} onChange={e => setRevealInToday(e.target.checked)} /><span>فعّل المساحة واظهر مهامها في Today بعد الحفظ. المهمة المستقبلية هتظهر في يومها.</span></label>
+          <label className="flex items-start gap-2.5 text-xs text-text-secondary cursor-pointer"><input type="checkbox" className="w-5 h-5 mt-0.5 rounded accent-space-primary shrink-0 cursor-pointer" checked={revealInToday} onChange={e => setRevealInToday(e.target.checked)} /><span>فعّل المساحة واظهر مهامها في Today بعد الحفظ. المهمة المستقبلية هتظهر في يومها.</span></label>
 
           {/* Submit Button */}
           <div className="pt-2 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-xs cursor-pointer transition-colors"
+              className="min-h-11 px-4 py-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated border border-border-default text-text-secondary font-bold text-xs cursor-pointer transition-colors"
             >
               إلغاء
             </button>
@@ -246,7 +246,7 @@ export const TodayQuickAddModal: React.FC<TodayQuickAddModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting || !title.trim()}
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs cursor-pointer transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50"
+              className="min-h-11 px-5 py-2 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs cursor-pointer transition-all shadow-lg disabled:opacity-50"
             >
               {isSubmitting ? 'جاري الحفظ...' : initialTask ? 'حفظ التعديلات' : 'إضافة المهمة'}
             </button>

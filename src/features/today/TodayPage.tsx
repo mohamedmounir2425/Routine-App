@@ -270,7 +270,7 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     <TodayHeader totalCount={decision.essentials.length} completedCount={decision.essentialCompleted} completionRate={decision.essentials.length ? Math.round(decision.essentialCompleted / decision.essentials.length * 100) : 0} spaceBreakdown={data?.spaceBreakdown || { worship: { total:0, completed:0 }, health: { total:0, completed:0 }, work: { total:0, completed:0 }, home: { total:0, completed:0 }, plans: { total:0, completed:0 } }} onOpenQuickAdd={addTask} onOpenPreferences={() => setIsPreferencesOpen(true)} />
     {preferences.showHealth && <NutritionCard/>}
     {error && <div role="alert" className="today-alert"><span>{error}</span><button onClick={() => void loadFeed()}>{ar ? 'إعادة المحاولة' : 'Retry'}</button></div>}
-    {notice && <div role="status" className="today-panel flex items-center justify-between gap-3 text-sm text-emerald-300"><span>{notice}</span><button onClick={() => setNotice('')} aria-label={ar ? 'إخفاء التنبيه' : 'Dismiss notification'}>×</button></div>}
+    {notice && <div role="status" className="today-panel flex items-center justify-between gap-3 text-sm text-success-text font-bold"><span>{notice}</span><button onClick={() => setNotice('')} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl hover:bg-bg-subtle text-text-muted hover:text-text-primary transition-colors shrink-0" aria-label={ar ? 'إخفاء التنبيه' : 'Dismiss notification'}>×</button></div>}
     {insights && <TodayDecisionPanel decision={decision} insights={insights} ar={ar} busy={busy} focus={getPersistedActiveFocusState()}
       onExecute={handleExecuteAction} onEdit={editTask} onPlan={() => setIsDayPlanningOpen(true)}
       onSessionChange={setSessionMinutes} sessionMinutes={sessionMinutes}
@@ -376,21 +376,21 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
         {suggestions.length > 0 && (
           <div className="today-panel space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-amber-300">
+              <h3 className="flex items-center gap-1.5 text-sm font-bold text-warning-text">
                 <Sparkles size={15} />
                 <span>{ar ? 'مقترحات مناسبة لليوم' : 'Ready suggestions'}</span>
               </h3>
-              <span className="text-[11px] text-slate-400">{suggestions.length}/3</span>
+              <span className="text-[11px] text-text-muted">{suggestions.length}/3</span>
             </div>
             <p className="today-muted text-xs">
               {ar ? 'مهام جاهزة في مساحاتك بدون موعد ثابت، اختر منها ما يناسب وقتك:' : 'Ready unscheduled items you can pull into today:'}
             </p>
             <div className="space-y-2">
               {suggestions.map((sug) => (
-                <div key={sug.id} className="p-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2">
+                <div key={sug.id} className="p-2.5 rounded-xl bg-bg-subtle border border-border-default flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-white truncate">{sug.title}</div>
-                    <div className="text-[11px] text-slate-400 truncate">
+                    <div className="text-xs font-bold text-text-primary truncate">{sug.title}</div>
+                    <div className="text-[11px] text-text-muted truncate">
                       {spaceNames[sug.space]} · {sug.suggestionReason || sug.subtitle}
                     </div>
                   </div>
@@ -398,7 +398,7 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
                     type="button"
                     disabled={busy}
                     onClick={() => handleSelectSuggestion(sug)}
-                    className="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/35 text-indigo-200 text-[11px] font-bold shrink-0 cursor-pointer"
+                    className="min-h-11 px-3 py-1.5 rounded-xl bg-space-soft hover:opacity-90 border border-space-border text-space-text text-[11px] font-bold shrink-0 cursor-pointer"
                   >
                     {ar ? '+ أضف ليومي' : '+ Add'}
                   </button>

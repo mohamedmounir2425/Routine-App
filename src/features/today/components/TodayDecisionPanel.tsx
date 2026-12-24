@@ -81,7 +81,7 @@ export function TodayDecisionPanel({ decision, insights, ar, busy, focus, onExec
     </Tabs.Root>
     {interruptionOpen && <PlanningDialog open onOpenChange={open => { if (!open && !interruptionSaving) setInterruptionOpen(false); }} title={ar ? 'سجّل المقاطعة من غير ما تفقد مكانك' : 'Capture an interruption'} description={ar ? 'هنوقف الجلسة الحالية ونسجل وقتها، ونفتح تركيز للمهمة الجديدة مع ربطها بالمهمة الأصلية.' : 'Pause and log your current session, then focus on the interruption with a link to your original task.'}>
       <form className="space-y-4" onSubmit={async event => { event.preventDefault(); if (interruptionSaving || !interruptionTitle.trim()) return; setInterruptionSaving(true); setInterruptionError(''); try { await onInterrupt(interruptionTitle.trim()); setInterruptionOpen(false); setInterruptionTitle(''); } catch { setInterruptionError(ar ? 'تعذر حفظ المقاطعة.' : 'Could not save the interruption.'); } finally { setInterruptionSaving(false); } }}>
-        {interruptionError && <p role="alert" className="text-rose-300">{interruptionError}</p>}
+        {interruptionError && <p role="alert" className="text-danger-text text-sm font-bold">{interruptionError}</p>}
         <label className="planning-field"><span>{ar ? 'المهمة الجديدة' : 'New task'}</span><input autoFocus required value={interruptionTitle} onChange={e => setInterruptionTitle(e.target.value)} /></label><button className="today-primary w-full" disabled={interruptionSaving}>{ar ? 'سجّل وبدّل التركيز' : 'Capture and switch focus'}</button>
       </form>
     </PlanningDialog>}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, SlidersHorizontal, RefreshCw } from 'lucide-react';
 import { TodayPreferences, DEFAULT_TODAY_PREFERENCES } from '../../../types';
 import { saveTodayPreferences } from '../todayPreferencesService';
@@ -19,7 +20,7 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
 }) => {
   const [prefs, setPrefs] = useState<TodayPreferences>({ ...currentPreferences });
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleToggle = (key: keyof TodayPreferences) => {
     setPrefs((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -36,38 +37,48 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
     setPrefs({ ...DEFAULT_TODAY_PREFERENCES });
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/15 w-full max-w-lg space-y-5 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        dir="rtl"
+        className="relative z-[var(--z-modal)] w-full max-w-lg bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] max-h-[90dvh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-white/10">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+        <div className="flex items-center justify-between gap-2 p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-space-soft border border-space-border flex items-center justify-center text-space-text shrink-0">
               <SlidersHorizontal className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black text-white font-['Tajawal']">
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-black text-text-primary font-['Tajawal'] truncate">
                 تخصيص شاشة اليوم
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-text-muted truncate">
                 تحكم في المساحات والأنواع التي تظهر في جدولك اليومي
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer transition-colors"
+            className="min-w-11 min-h-11 p-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated border border-border-default text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            title="إغلاق"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5">
           {/* 1. Worship Space */}
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-white flex items-center gap-2">
+          <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
+            <label className="flex items-center justify-between gap-2 cursor-pointer min-h-11">
+              <span className="text-sm font-bold text-text-primary flex items-center gap-2">
                 <span>🕌</span>
                 <span>مساحة العبادة</span>
               </span>
@@ -75,13 +86,13 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                 type="checkbox"
                 checked={prefs.showWorship}
                 onChange={() => handleToggle('showWorship')}
-                className="w-4 h-4 rounded text-emerald-500 bg-white/10 border-white/20 cursor-pointer"
+                className="w-5 h-5 rounded accent-space-primary cursor-pointer"
               />
-            </div>
+            </label>
 
             {prefs.showWorship && (
-              <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/5 text-xs text-slate-300">
-                <label className="flex items-center gap-1.5 cursor-pointer">
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border-subtle text-xs text-text-secondary">
+                <label className="flex items-center gap-1.5 min-h-9 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prefs.worshipOptions?.prayers !== false}
@@ -91,12 +102,12 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                         worshipOptions: { ...(prev.worshipOptions || {}), prayers: e.target.checked },
                       }))
                     }
-                    className="w-3.5 h-3.5 rounded text-emerald-500"
+                    className="w-4 h-4 rounded accent-space-primary"
                   />
                   <span>الصلوات</span>
                 </label>
 
-                <label className="flex items-center gap-1.5 cursor-pointer">
+                <label className="flex items-center gap-1.5 min-h-9 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prefs.worshipOptions?.azkar !== false}
@@ -106,12 +117,12 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                         worshipOptions: { ...(prev.worshipOptions || {}), azkar: e.target.checked },
                       }))
                     }
-                    className="w-3.5 h-3.5 rounded text-emerald-500"
+                    className="w-4 h-4 rounded accent-space-primary"
                   />
                   <span>الأذكار</span>
                 </label>
 
-                <label className="flex items-center gap-1.5 cursor-pointer">
+                <label className="flex items-center gap-1.5 min-h-9 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prefs.worshipOptions?.quran !== false}
@@ -121,7 +132,7 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                         worshipOptions: { ...(prev.worshipOptions || {}), quran: e.target.checked },
                       }))
                     }
-                    className="w-3.5 h-3.5 rounded text-emerald-500"
+                    className="w-4 h-4 rounded accent-space-primary"
                   />
                   <span>ورد القرآن</span>
                 </label>
@@ -130,8 +141,8 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
           </div>
 
           {/* 2. Health Space */}
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
-            <span className="text-sm font-bold text-white flex items-center gap-2">
+          <label className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-2 min-h-11 cursor-pointer">
+            <span className="text-sm font-bold text-text-primary flex items-center gap-2">
               <span>🏋️</span>
               <span>مساحة الصحة والتمارين</span>
             </span>
@@ -139,14 +150,14 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
               type="checkbox"
               checked={prefs.showHealth}
               onChange={() => handleToggle('showHealth')}
-              className="w-4 h-4 rounded text-cyan-500 bg-white/10 border-white/20 cursor-pointer"
+              className="w-5 h-5 rounded accent-space-primary cursor-pointer"
             />
-          </div>
+          </label>
 
           {/* 3. Work Space */}
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-white flex items-center gap-2">
+          <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
+            <label className="flex items-center justify-between gap-2 cursor-pointer min-h-11">
+              <span className="text-sm font-bold text-text-primary flex items-center gap-2">
                 <span>💼</span>
                 <span>مساحة العمل</span>
               </span>
@@ -154,13 +165,13 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                 type="checkbox"
                 checked={prefs.showWork}
                 onChange={() => handleToggle('showWork')}
-                className="w-4 h-4 rounded text-indigo-500 bg-white/10 border-white/20 cursor-pointer"
+                className="w-5 h-5 rounded accent-space-primary cursor-pointer"
               />
-            </div>
+            </label>
 
             {prefs.showWork && (
-              <div className="pt-1 border-t border-white/5 text-xs text-slate-300">
-                <label className="flex items-center gap-2 cursor-pointer">
+              <div className="pt-2 border-t border-border-subtle text-xs text-text-secondary">
+                <label className="flex items-center gap-2 min-h-9 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prefs.workOptions?.top3Only === true}
@@ -170,7 +181,7 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                         workOptions: { ...(prev.workOptions || {}), top3Only: e.target.checked },
                       }))
                     }
-                    className="w-3.5 h-3.5 rounded text-indigo-500"
+                    className="w-4 h-4 rounded accent-space-primary"
                   />
                   <span>التركيز على أهم ٣ أولويات فقط (Top 3 Focus)</span>
                 </label>
@@ -179,9 +190,9 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
           </div>
 
           {/* 4. Home Space */}
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-white flex items-center gap-2">
+          <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
+            <label className="flex items-center justify-between gap-2 cursor-pointer min-h-11">
+              <span className="text-sm font-bold text-text-primary flex items-center gap-2">
                 <span>🏠</span>
                 <span>مساحة المنزل والمشاريع</span>
               </span>
@@ -189,13 +200,13 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                 type="checkbox"
                 checked={prefs.showHome}
                 onChange={() => handleToggle('showHome')}
-                className="w-4 h-4 rounded text-amber-500 bg-white/10 border-white/20 cursor-pointer"
+                className="w-5 h-5 rounded accent-space-primary cursor-pointer"
               />
-            </div>
+            </label>
 
             {prefs.showHome && (
-              <div className="space-y-1.5 pt-1 border-t border-white/5 text-xs text-slate-300">
-                <label className="flex items-center gap-2 cursor-pointer">
+              <div className="space-y-1.5 pt-2 border-t border-border-subtle text-xs text-text-secondary">
+                <label className="flex items-center gap-2 min-h-9 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prefs.homeOptions?.nextActionsOnly === true}
@@ -205,12 +216,12 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                         homeOptions: { ...(prev.homeOptions || {}), nextActionsOnly: e.target.checked },
                       }))
                     }
-                    className="w-3.5 h-3.5 rounded text-amber-500"
+                    className="w-4 h-4 rounded accent-space-primary"
                   />
                   <span>الاقتصار على الخطوة القادمة للمشاريع (Next Actions Only)</span>
                 </label>
 
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className="flex items-center gap-2 min-h-9 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prefs.homeOptions?.routines !== false}
@@ -220,7 +231,7 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                         homeOptions: { ...(prev.homeOptions || {}), routines: e.target.checked },
                       }))
                     }
-                    className="w-3.5 h-3.5 rounded text-amber-500"
+                    className="w-4 h-4 rounded accent-space-primary"
                   />
                   <span>إظهار الروتين المنزلي المتكرر</span>
                 </label>
@@ -229,9 +240,9 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
           </div>
 
           {/* 5. Plans Space */}
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-white flex items-center gap-2">
+          <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
+            <label className="flex items-center justify-between gap-2 cursor-pointer min-h-11">
+              <span className="text-sm font-bold text-text-primary flex items-center gap-2">
                 <span>🎯</span>
                 <span>مساحة الخطط الاستراتيجية</span>
               </span>
@@ -239,13 +250,13 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                 type="checkbox"
                 checked={prefs.showPlans}
                 onChange={() => handleToggle('showPlans')}
-                className="w-4 h-4 rounded text-violet-500 bg-white/10 border-white/20 cursor-pointer"
+                className="w-5 h-5 rounded accent-space-primary cursor-pointer"
               />
-            </div>
+            </label>
 
             {prefs.showPlans && (
-              <div className="space-y-1.5 pt-1 border-t border-white/5 text-xs text-slate-300">
-                <label className="flex items-center gap-2 cursor-pointer">
+              <div className="space-y-1.5 pt-2 border-t border-border-subtle text-xs text-text-secondary">
+                <label className="flex items-center gap-2 min-h-9 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prefs.plansOptions?.showActiveProgress !== false}
@@ -255,12 +266,12 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                         plansOptions: { ...(prev.plansOptions || {}), showActiveProgress: e.target.checked },
                       }))
                     }
-                    className="w-3.5 h-3.5 rounded text-violet-500"
+                    className="w-4 h-4 rounded accent-space-primary"
                   />
                   <span>إظهار بطاقات تقدم الخطط النشطة</span>
                 </label>
 
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className="flex items-center gap-2 min-h-9 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prefs.plansOptions?.showDailyActions !== false}
@@ -270,7 +281,7 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
                         plansOptions: { ...(prev.plansOptions || {}), showDailyActions: e.target.checked },
                       }))
                     }
-                    className="w-3.5 h-3.5 rounded text-violet-500"
+                    className="w-4 h-4 rounded accent-space-primary"
                   />
                   <span>إظهار خطوات الخطط في قائمة اليوم</span>
                 </label>
@@ -280,11 +291,11 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between pt-2 border-t border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4 sm:p-5 border-t border-border-default bg-bg-surface shrink-0">
           <button
             type="button"
             onClick={handleReset}
-            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white font-medium cursor-pointer transition-colors"
+            className="min-h-11 px-2 flex items-center gap-1.5 text-xs text-text-muted hover:text-text-primary font-medium cursor-pointer transition-colors"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>استعادة الافتراضي</span>
@@ -294,7 +305,7 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-xs cursor-pointer transition-colors"
+              className="min-h-11 px-4 py-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated border border-border-default text-text-secondary font-bold text-xs cursor-pointer transition-colors"
             >
               إلغاء
             </button>
@@ -302,13 +313,14 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
             <button
               type="button"
               onClick={handleSave}
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs cursor-pointer transition-all shadow-lg shadow-emerald-500/20"
+              className="min-h-11 px-5 py-2 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs cursor-pointer transition-all shadow-lg"
             >
               حفظ التفضيلات
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

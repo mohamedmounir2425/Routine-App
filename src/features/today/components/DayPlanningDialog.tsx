@@ -23,9 +23,9 @@ export function DayPlanningDialog({ plan, tasks, ar, onClose, onSaved }: {
       catch { setError(ar ? 'تعذر حفظ خطة اليوم. حاول مرة أخرى.' : 'Could not save your plan. Please retry.'); }
       finally { setSaving(false); }
     }}>
-      {error && <p role="alert" className="text-rose-300">{error}</p>}
+      {error && <p role="alert" className="text-danger-text text-sm font-bold">{error}</p>}
       <fieldset disabled={saving} className="space-y-5">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="planning-field"><span>{ar ? 'وقت متاح متبقي (دقيقة)' : 'Remaining capacity (min)'}</span><input required type="number" min="0" max="1440" value={minutes} onChange={e => setMinutes(e.target.value)} /></label>
           <label className="planning-field"><span>{ar ? 'هتنهي يومك إمتى؟' : 'Your day ends at'}</span><input required type="time" value={endTime} onChange={e => setEndTime(e.target.value)} /></label>
         </div>

@@ -14,17 +14,17 @@ export const TodayActivePlansWidget: React.FC<TodayActivePlansWidgetProps> = ({ 
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-2">
-          <Target className="w-4 h-4 text-violet-400" />
-          <h3 className="text-sm sm:text-base font-bold text-white font-['Tajawal'] tracking-tight">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <div className="flex items-center gap-2 min-w-0">
+          <Target className="w-4 h-4 text-space-text shrink-0" />
+          <h3 className="text-sm sm:text-base font-bold text-text-primary font-['Tajawal'] tracking-tight truncate">
             الخطط الاستراتيجية النشطة
           </h3>
         </div>
 
         <button
           onClick={() => navigate('/plans')}
-          className="flex items-center gap-1 text-xs text-violet-400 hover:text-violet-300 font-bold cursor-pointer transition-colors"
+          className="min-h-11 flex items-center gap-1 text-xs text-space-text hover:opacity-80 font-bold cursor-pointer transition-colors shrink-0"
         >
           <span>عرض كل الخطط</span>
           <ChevronLeft className="w-3.5 h-3.5" />
@@ -36,29 +36,29 @@ export const TodayActivePlansWidget: React.FC<TodayActivePlansWidgetProps> = ({ 
           <div
             key={plan.id}
             onClick={() => navigate(`/plans`)}
-            className="liquid-glass-card rounded-2xl p-4 border border-violet-500/20 hover:border-violet-500/40 cursor-pointer space-y-3 transition-all hover:scale-[1.01]"
+            className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 border border-border-default hover:border-space-border cursor-pointer space-y-3 transition-all hover:scale-[1.01] min-w-0"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <h4 className="text-sm font-bold text-white truncate font-['Tajawal']">
+                <h4 className="text-sm font-bold text-text-primary truncate font-['Tajawal']">
                   {plan.title}
                 </h4>
                 {plan.nextMilestoneTitle && (
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                  <p className="text-[11px] text-text-muted truncate mt-0.5">
                     المرحلة القادمة: {plan.nextMilestoneTitle}
                   </p>
                 )}
               </div>
 
-              <span className="text-sm font-black font-mono text-violet-400 shrink-0">
+              <span className="text-sm font-black font-mono text-space-text shrink-0">
                 {plan.progressPercent}%
               </span>
             </div>
 
             {/* Mini Progress Bar */}
-            <div className="h-1.5 w-full rounded-full bg-white/5 overflow-hidden border border-white/10">
+            <div className="h-1.5 w-full rounded-full bg-bg-subtle overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-violet-500 to-purple-400 transition-all duration-300"
+                className="h-full rounded-full bg-space-primary transition-all duration-300"
                 style={{ width: `${plan.progressPercent}%` }}
               />
             </div>

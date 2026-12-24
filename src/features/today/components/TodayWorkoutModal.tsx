@@ -31,11 +31,11 @@ export function TodayWorkoutModal({ onClose, onSaved }: { onClose: () => void; o
       } catch { setError(ar ? 'تعذر حفظ الموعد. حاول مرة أخرى.' : 'Could not save the schedule. Please retry.'); }
       finally { setSaving(false); }
     }}>
-      <p className="text-sm text-slate-400">{ar ? 'سيظهر في اليوم، ويتكرر أسبوعياً في نفس اليوم. يمكنك إدارة مواعيدك من مخطط الصحة.' : 'Appears in Today and repeats on this weekday. Manage your sessions in the Health planner.'}</p>
-      {error && <p role="alert" className="text-rose-300 text-sm">{error}</p>}
+      <p className="text-sm text-text-muted">{ar ? 'سيظهر في اليوم، ويتكرر أسبوعياً في نفس اليوم. يمكنك إدارة مواعيدك من مخطط الصحة.' : 'Appears in Today and repeats on this weekday. Manage your sessions in the Health planner.'}</p>
+      {error && <p role="alert" className="text-danger-text text-sm font-bold">{error}</p>}
       <fieldset disabled={saving} className="space-y-4">
-        <label className="block text-sm space-y-2"><span>{ar ? 'الروتين' : 'Routine'}</span><select required value={routineId} onChange={e => setRoutineId(e.target.value)} className="w-full p-3 rounded-xl bg-slate-900 border border-slate-700">{routines.map(routine => <option key={routine.id} value={routine.id}>{routine.name} · {routine.totalEstimatedMinutes} {ar ? 'دقيقة' : 'min'}</option>)}</select></label>
-        <label className="block text-sm space-y-2"><span>{ar ? 'وقت التمرين' : 'Time'}</span><input type="time" value={time} onChange={e => setTime(e.target.value)} className="w-full p-3 rounded-xl bg-slate-900 border border-slate-700" /></label>
+        <label className="block text-sm text-text-secondary space-y-2"><span>{ar ? 'الروتين' : 'Routine'}</span><select required value={routineId} onChange={e => setRoutineId(e.target.value)} className="w-full min-h-11 p-3 rounded-xl bg-bg-subtle border border-border-default text-text-primary focus:outline-none focus:border-space-primary">{routines.map(routine => <option key={routine.id} value={routine.id}>{routine.name} · {routine.totalEstimatedMinutes} {ar ? 'دقيقة' : 'min'}</option>)}</select></label>
+        <label className="block text-sm text-text-secondary space-y-2"><span>{ar ? 'وقت التمرين' : 'Time'}</span><input type="time" value={time} onChange={e => setTime(e.target.value)} className="w-full min-h-11 p-3 rounded-xl bg-bg-subtle border border-border-default text-text-primary focus:outline-none focus:border-space-primary" /></label>
         <button disabled={!routineId || saving} className="today-primary w-full" type="submit">{saving ? (ar ? 'جاري الحفظ...' : 'Saving…') : (ar ? 'حفظ الموعد' : 'Save schedule')}</button>
       </fieldset>
     </form>
