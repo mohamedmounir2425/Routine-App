@@ -1,7 +1,7 @@
 import { TranslationDictionary } from './types';
 
 export const en: TranslationDictionary = {
-  appName: 'Routine',
+  appName: 'Ofoq',
   appBadge: 'Life OS',
   appSlogan: 'Your Balanced Life Companion',
   navHome: 'Today',

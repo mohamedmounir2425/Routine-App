@@ -1,0 +1,47 @@
+{
+  "rewrites": [
+    { "source": "/worship", "destination": "/shells/worship.html" },
+    { "source": "/worship/:path*", "destination": "/shells/worship.html" },
+    { "source": "/health", "destination": "/shells/health.html" },
+    { "source": "/health/:path*", "destination": "/shells/health.html" },
+    { "source": "/work", "destination": "/shells/work.html" },
+    { "source": "/work/:path*", "destination": "/shells/work.html" },
+    { "source": "/home", "destination": "/shells/home.html" },
+    { "source": "/home/:path*", "destination": "/shells/home.html" },
+    { "source": "/plans", "destination": "/shells/plans.html" },
+    { "source": "/plans/:path*", "destination": "/shells/plans.html" },
+    { "source": "/today", "destination": "/shells/today.html" },
+    { "source": "/today/:path*", "destination": "/shells/today.html" },
+    {
+      "source": "/((?!assets/|icons/|manifests/|shells/|exercises/|sw\\.js|registerSW\\.js|sw-space-routing\\.js|workbox-|icon-|favicon\\.ico).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/manifests/(.*)",
+      "headers": [
+        { "key": "Content-Type", "value": "application/manifest+json; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/sw-space-routing.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/shells/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    }
+  ]
+}

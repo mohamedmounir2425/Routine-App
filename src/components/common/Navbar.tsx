@@ -1,7 +1,8 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Popover } from 'antd';
-import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, RefreshCw } from 'lucide-react';
+import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, RefreshCw, Download } from 'lucide-react';
+import { getPwaSpaceFromPathname, getSpaceLogoUrl, type PwaSpaceId } from '../../config/pwaSpaces';
 import { useTranslation } from '../../i18n';
 import { useAuth } from '../../context/AuthContext';
 import { LanguageToggle } from './LanguageToggle';
@@ -15,6 +16,8 @@ interface NavbarProps {
   onToggleTvMode: () => void;
   theme?: 'dark' | 'light';
   onToggleTheme?: () => void;
+  activePwaSpace?: PwaSpaceId;
+  onInstallSpacePwa?: (spaceId: PwaSpaceId) => Promise<string>;
 }
 
 const TABS = [
@@ -27,12 +30,15 @@ const TABS = [
 export const Navbar: React.FC<NavbarProps> = ({
   theme = 'dark',
   onToggleTheme,
+  activePwaSpace,
+  onInstallSpacePwa,
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { user, syncStatus, syncError, pendingCount, lastSyncedAt, openAuthModal, signOut, triggerSync } = useAuth();
   const currentPath = location.pathname;
+  const currentSpace = getPwaSpaceFromPathname(currentPath);
   const homeArea = currentPath.startsWith("/home");
   const worshipArea = currentPath.startsWith("/worship");
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -104,19 +110,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClick={() => navigate('/today')}
             className="home-brand flex items-center gap-2.5 sm:gap-3 cursor-pointer select-none group"
           >
-            <div className="home-brand-mark w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-space-primary p-0.5 shadow-lg group-hover:scale-105 transition-transform shrink-0">
-              <div className="w-full h-full bg-bg-surface backdrop-blur-md rounded-[14px] flex items-center justify-center">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <circle cx="12" cy="12" r="5" fill="var(--space-primary)" />
-                  <circle cx="12" cy="12" r="2.6" fill="var(--space-soft)" />
-                  <path
-                    d="M12 2.8v2.4M12 18.8v2.4M5.2 12H2.8M21.2 12h-2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"
-                    stroke="var(--space-text)"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </div>
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+              <img
+                src={getSpaceLogoUrl(currentSpace ?? 'today')}
+                alt={t('appName')}
+                className="w-8 h-8 sm:w-9 sm:h-9 object-contain drop-shadow-sm"
+              />
             </div>
             <div>
               <h1 className="home-brand-title text-base sm:text-lg font-black tracking-tight flex items-center gap-1.5 font-['Tajawal'] text-text-primary">
@@ -166,8 +165,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          {/* Quick Actions (Language, Theme, Cloud Sync) */}
+          {/* Quick Actions (Install Space, Language, Theme, Cloud Sync) */}
           <div className="home-global-actions flex items-center gap-2">
+            {/* Compact per-space PWA install action */}
+            {onInstallSpacePwa && currentSpace && activePwaSpace !== currentSpace && (
+              <button
+                type="button"
+                onClick={() => void onInstallSpacePwa(currentSpace)}
+                aria-label={language === 'ar' ? 'تثبيت هذه المساحة كتطبيق' : 'Install this space as app'}
+                title={language === 'ar' ? 'تثبيت هذه المساحة كتطبيق' : 'Install this space as app'}
+                className="min-w-10 min-h-10 sm:min-w-11 sm:min-h-11 p-2 rounded-xl border border-space-border bg-space-soft text-space-text hover:opacity-90 flex items-center justify-center transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-space-primary/40 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )}
+
             {/* Language Switcher */}
             <div className="home-header-extra"><LanguageToggle /></div>
 
@@ -212,7 +224,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     >
                       <div className="px-2 py-1.5 border-b border-border-default mb-2">
                         <p className="font-bold truncate">
-                          {user.user_metadata?.full_name || 'بطل الروتين'}
+                          {user.user_metadata?.full_name || 'بطل أفق'}
                         </p>
                         <p
                           className="text-[11px] truncate text-text-muted"

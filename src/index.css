@@ -1303,17 +1303,6 @@ html.light header.worship-navbar {
   color: var(--w-text) !important;
 }
 
-header.worship-navbar .home-brand-mark,
-html.light header.worship-navbar .home-brand-mark {
-  background: var(--w-emerald) !important;
-  box-shadow: 0 4px 12px rgba(34, 100, 81, 0.22) !important;
-}
-
-header.worship-navbar .home-brand-mark > div,
-html.light header.worship-navbar .home-brand-mark > div {
-  background-color: var(--w-bg) !important;
-}
-
 header.worship-navbar .home-brand-title,
 html.light header.worship-navbar .home-brand-title {
   color: var(--w-text) !important;

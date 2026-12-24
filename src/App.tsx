@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo } from 'react';
+import { useState, lazy, Suspense, useEffect, useMemo } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useAppController } from './app/useAppController';
+import { useAppController, type InstallSpaceResult } from './app/useAppController';
 import { Navbar } from './components/common/Navbar';
+import { SpacePwaInstallModal } from './components/common/SpacePwaInstallModal';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
+import { getPwaSpaceConfig, getSpaceFaviconUrl, type PwaSpaceId } from './config/pwaSpaces';
 import { AuthModal } from './components/auth/AuthModal';
 import { DevThemeSwitcher } from './components/dev/DevThemeSwitcher';
 import { Toaster } from './components/ui/sonner';
@@ -71,7 +73,16 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const isHomeSpace = location.pathname.startsWith('/home');
   const routeSpace: CanonicalSpaceId | undefined = normalizeSpaceId(location.pathname.split('/')[1]);
   const { settings, isTvMode, setIsTvMode, theme, handleToggleTheme, handleSetTheme,
-    handleInstallPwa, deferredPrompt, handleUpdateSettings, loadAppData } = app;
+    handleInstallPwa, handleInstallSpacePwa, deferredPrompt, promptSpaceId, activePwaSpace,
+    handleUpdateSettings, loadAppData } = app;
+  const [installGuideSpaceId, setInstallGuideSpaceId] = useState<PwaSpaceId | null>(null);
+  const triggerInstallSpacePwa = async (spaceId: PwaSpaceId): Promise<InstallSpaceResult> => {
+    const result = await handleInstallSpacePwa(spaceId);
+    if (result === 'ios-guide' || result === 'manual-guide') {
+      setInstallGuideSpaceId(spaceId);
+    }
+    return result;
+  };
   const { currentStreak, todayRoutine, startRoutinePlayback, isWorkoutActive } = useHealthIntegration();
   useContextualSwipeNavigation({ isWorkoutActive });
 
@@ -82,6 +93,28 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
     if (routeSpace) root.dataset.space = routeSpace;
     else delete root.dataset.space;
   }, [routeSpace]);
+
+  // Dynamically sync browser tab favicon and title with active space
+  const { language } = useTranslation();
+  useEffect(() => {
+    const activeSpaceId: PwaSpaceId = routeSpace ?? 'today';
+    const spaceConfig = getPwaSpaceConfig(activeSpaceId);
+    const faviconUrl = getSpaceFaviconUrl(activeSpaceId);
+    let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!iconLink) {
+      iconLink = document.createElement('link');
+      iconLink.rel = 'icon';
+      iconLink.type = 'image/png';
+      document.head.appendChild(iconLink);
+    }
+    if (iconLink.getAttribute('href') !== faviconUrl) {
+      iconLink.setAttribute('href', faviconUrl);
+      iconLink.type = 'image/png';
+    }
+    if (spaceConfig) {
+      document.title = language === 'ar' ? spaceConfig.nameAr : spaceConfig.nameEn;
+    }
+  }, [routeSpace, language]);
   const handleCompleteOnboarding = (enabledSpaces: LifeSpaceId[]) => {
     void handleUpdateSettings({ ...settings, enabledSpaces, hasCompletedOnboarding: true });
   };
@@ -123,6 +156,8 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
         onToggleTvMode={() => setIsTvMode(!isTvMode)}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        activePwaSpace={activePwaSpace}
+        onInstallSpacePwa={triggerInstallSpacePwa}
       />
 
       {/* Context Navigation Sub-Bar (Only active when inside a space) */}
@@ -147,6 +182,8 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
                 streakCount={currentStreak}
                 todayRoutineName={todayRoutine?.name}
                 onStartRoutine={() => todayRoutine && startRoutinePlayback(todayRoutine)}
+                activePwaSpace={activePwaSpace}
+                onInstallSpacePwa={triggerInstallSpacePwa}
               />
             }
           />
@@ -182,6 +219,9 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
                 onUpdateSettings={handleUpdateSettings}
                 onInstallPwa={handleInstallPwa}
                 canInstallPwa={!!deferredPrompt}
+                onInstallSpacePwa={triggerInstallSpacePwa}
+                promptSpaceId={promptSpaceId}
+                activePwaSpace={activePwaSpace}
                 onRefreshData={loadAppData}
                 theme={theme}
                 onSetTheme={handleSetTheme}
@@ -198,6 +238,16 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       <SpacesOnboardingModal
         isOpen={!settings.hasCompletedOnboarding}
         onSave={handleCompleteOnboarding}
+      />
+
+      {/* Per-Space PWA Install Modal & Guide */}
+      <SpacePwaInstallModal
+        guideSpaceId={installGuideSpaceId}
+        onCloseGuide={() => setInstallGuideSpaceId(null)}
+        promptSpaceId={promptSpaceId}
+        canPrompt={!!deferredPrompt}
+        activePwaSpace={activePwaSpace}
+        onInstallSpacePwa={triggerInstallSpacePwa}
       />
 
       {/* Cloud Authentication Modal */}

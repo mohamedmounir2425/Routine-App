@@ -1,14 +1,70 @@
 import { fileURLToPath, URL } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+const SPACE_SHELL_IDS = ['worship', 'health', 'work', 'home', 'plans', 'today'] as const
+
+function createSpaceShellRewriteMiddleware() {
+  return (
+    req: { method?: string; url?: string; headers?: Record<string, string | string[] | undefined> },
+    _res: unknown,
+    next: () => void,
+  ) => {
+    const rawUrl = req.url ?? '/'
+    const method = req.method ?? 'GET'
+    if (method !== 'GET' && method !== 'HEAD') {
+      next()
+      return
+    }
+    const accept = String(req.headers?.accept ?? '')
+    const [pathname] = rawUrl.split('?')
+    const isAsset = /\.[a-z0-9]+$/i.test(pathname) && !pathname.endsWith('.html')
+    if (isAsset || (accept && !accept.includes('text/html') && !accept.includes('*/*'))) {
+      next()
+      return
+    }
+    const firstSegment = pathname.split('/')[1]?.toLowerCase() ?? ''
+    if ((SPACE_SHELL_IDS as readonly string[]).includes(firstSegment)) {
+      const searchIndex = rawUrl.indexOf('?')
+      const search = searchIndex >= 0 ? rawUrl.slice(searchIndex) : ''
+      req.url = `/shells/${firstSegment}.html${search}`
+    }
+    next()
+  }
+}
+
+function spaceShellDevRewritePlugin(): Plugin {
+  return {
+    name: 'routine-space-shell-rewrite',
+    configureServer(server) {
+      server.middlewares.use(createSpaceShellRewriteMiddleware())
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(createSpaceShellRewriteMiddleware())
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        worship: fileURLToPath(new URL('./shells/worship.html', import.meta.url)),
+        health: fileURLToPath(new URL('./shells/health.html', import.meta.url)),
+        work: fileURLToPath(new URL('./shells/work.html', import.meta.url)),
+        home: fileURLToPath(new URL('./shells/home.html', import.meta.url)),
+        plans: fileURLToPath(new URL('./shells/plans.html', import.meta.url)),
+        today: fileURLToPath(new URL('./shells/today.html', import.meta.url)),
+      },
     },
   },
   server: {
@@ -23,20 +79,31 @@ export default defineConfig({
     strictPort: false,
   },
   plugins: [
+    spaceShellDevRewritePlugin(),
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
+      manifest: false,
+      includeAssets: [
+        'icon.svg',
+        'icon-192.png',
+        'icon-512.png',
+        'sw-space-routing.js',
+        'manifests/*.webmanifest',
+        'icons/spaces/*.png',
+      ],
       devOptions: {
-        enabled: true,           // Enable PWA in dev mode so install prompt appears on localhost
-        type: 'module',
+        enabled: true,
+        type: 'classic',
       },
       workbox: {
+        importScripts: ['/sw-space-routing.js'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackAllowlist: [/^(?!\/__).*/],
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff2}'],
+        navigateFallbackDenylist: [/^\/(worship|health|work|home|plans|today)(\/|$)/],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff2,webmanifest}'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -57,58 +124,6 @@ export default defineConfig({
             },
           },
         ],
-      },
-      manifest: {
-        name: 'روتين اليومي - تمارين الظهر',
-        short_name: 'روتين',
-        description: 'تطبيق التمارين والعلاج الطبيعي اليومي لآلام الظهر والاستمرارية',
-        theme_color: '#0f172a',
-        background_color: '#0b0f19',
-        display: 'standalone',
-        orientation: 'any',
-        scope: '/',
-        start_url: '/',
-        dir: 'rtl',
-        lang: 'ar',
-        categories: ['health', 'fitness'],
-        icons: [
-          {
-            src: 'icon-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: 'icon-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: 'icon-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
-        shortcuts: [
-          {
-            name: 'ابدأ تمرين اليوم',
-            short_name: 'تمرين اليوم',
-            description: 'بدء جلسة التمارين المجدولة لليوم مباشرة',
-            url: '/?action=start-today',
-            icons: [{ src: 'icon-192.png', sizes: '192x192' }],
-          },
-        ],
-        share_target: {
-          action: '/home/recipes',
-          method: 'GET',
-          params: {
-            title: 'share_title',
-            text: 'share_text',
-            url: 'share_url',
-          },
-        },
       },
     }),
   ],

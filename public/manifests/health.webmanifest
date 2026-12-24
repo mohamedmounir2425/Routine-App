@@ -1,0 +1,50 @@
+{
+  "id": "/health",
+  "name": "الصحة | أفق",
+  "short_name": "الصحة",
+  "description": "تمارين الظهر، المرونة، التغذية والاستشفاء",
+  "theme_color": "#0e7490",
+  "background_color": "#071a24",
+  "display": "standalone",
+  "orientation": "any",
+  "scope": "/health",
+  "start_url": "/health?pwa_space=health",
+  "dir": "rtl",
+  "lang": "ar",
+  "categories": ["health", "fitness"],
+  "icons": [
+    {
+      "src": "/icons/spaces/health-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/spaces/health-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/spaces/health-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "ابدأ تمرين اليوم",
+      "short_name": "تمرين اليوم",
+      "description": "بدء جلسة التمارين المجدولة لليوم مباشرة",
+      "url": "/health?action=start-today",
+      "icons": [
+        {
+          "src": "/icons/spaces/health-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

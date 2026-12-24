@@ -1,7 +1,7 @@
 import { TranslationDictionary } from './types';
 
 export const ar: TranslationDictionary = {
-  appName: 'روتين',
+  appName: 'أفق',
   appBadge: 'لايف OS',
   appSlogan: 'رفيقك اليومي لحياة متوازنة',
   navHome: 'اليوم',

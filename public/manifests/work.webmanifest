@@ -1,0 +1,35 @@
+{
+  "id": "/work",
+  "name": "العمل | أفق",
+  "short_name": "العمل",
+  "description": "جلسات التركيز، المهام والمشاريع",
+  "theme_color": "#2563eb",
+  "background_color": "#081326",
+  "display": "standalone",
+  "orientation": "any",
+  "scope": "/work",
+  "start_url": "/work?pwa_space=work",
+  "dir": "rtl",
+  "lang": "ar",
+  "categories": ["productivity", "business"],
+  "icons": [
+    {
+      "src": "/icons/spaces/work-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/spaces/work-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/spaces/work-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

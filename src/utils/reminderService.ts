@@ -67,7 +67,7 @@ export async function sendLocalNotification(
 }
 
 export async function sendTestNotification(): Promise<boolean> {
-  return await sendLocalNotification('روتين | تذكير تجريبي 🔔', {
+  return await sendLocalNotification('أفق | تذكير تجريبي 🔔', {
     body: 'التنبيهات تعمل بنجاح! سنذكرك بموعد تمرينك اليومي واستراحات العمل لحماية ظهرك.',
     tag: 'test-reminder',
   });

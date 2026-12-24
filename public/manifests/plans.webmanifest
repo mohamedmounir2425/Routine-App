@@ -1,0 +1,35 @@
+{
+  "id": "/plans",
+  "name": "الخطط | أفق",
+  "short_name": "الخطط",
+  "description": "الأهداف الاستراتيجية، الخطط والمراحل",
+  "theme_color": "#7c3aed",
+  "background_color": "#130b24",
+  "display": "standalone",
+  "orientation": "any",
+  "scope": "/plans",
+  "start_url": "/plans?pwa_space=plans",
+  "dir": "rtl",
+  "lang": "ar",
+  "categories": ["productivity", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icons/spaces/plans-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/spaces/plans-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/spaces/plans-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

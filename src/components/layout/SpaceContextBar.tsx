@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { LIFE_SPACES_CONFIG } from "../../config/spacesConfig";
+import { getSpaceLogoUrl } from "../../config/pwaSpaces";
 import { type TranslationDictionary, useTranslation } from "../../i18n";
 import {
   Compass,
@@ -132,7 +133,11 @@ export const SpaceContextBar: React.FC = () => {
           </button>
 
           <div className="min-h-11 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text">
-            <span>{activeSpace.icon}</span>
+            <img
+              src={getSpaceLogoUrl(activeSpace.id)}
+              alt=""
+              className="w-5 h-5 object-contain shrink-0"
+            />
             <span className="hidden md:inline font-['Tajawal']">
               {t(activeSpace.titleKey as keyof TranslationDictionary)}
             </span>

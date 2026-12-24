@@ -1,0 +1,35 @@
+{
+  "id": "/today",
+  "name": "أفق | اليوم (التطبيق الشامل)",
+  "short_name": "أفق",
+  "description": "تطبيق اختياري يجمع كل المساحات في مكان واحد",
+  "theme_color": "#090d16",
+  "background_color": "#010101",
+  "display": "standalone",
+  "orientation": "any",
+  "scope": "/",
+  "start_url": "/today?pwa_space=today",
+  "dir": "rtl",
+  "lang": "ar",
+  "categories": ["productivity", "lifestyle", "health"],
+  "icons": [
+    {
+      "src": "/icons/spaces/today-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/spaces/today-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/spaces/today-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

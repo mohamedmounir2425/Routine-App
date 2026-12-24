@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Sliders, LayoutGrid, Calendar, BarChart2, Palette, Bell, PlaySquare, ShieldCheck } from 'lucide-react';
 import { UserSettings, TodayPreferences } from '../../types';
+import type { PwaSpaceId } from '../../config/pwaSpaces';
 import { DEFAULT_USER_SETTINGS } from '../../db/seeds/tipsAndDefaults';
 import { SpacesSettings } from './components/SpacesSettings';
 import { TodayPreferencesSettings } from './components/TodayPreferencesSettings';
@@ -22,6 +23,9 @@ interface Props {
   onUpdateSettings: (newSettings: UserSettings) => void;
   onInstallPwa?: () => void;
   canInstallPwa?: boolean;
+  onInstallSpacePwa?: (spaceId: PwaSpaceId) => Promise<string>;
+  promptSpaceId?: PwaSpaceId;
+  activePwaSpace?: PwaSpaceId;
   onRefreshData?: () => void;
   theme?: 'dark' | 'light';
   onSetTheme?: (theme: 'dark' | 'light') => void;
@@ -36,6 +40,9 @@ export const SettingsView: React.FC<Props> = ({
   onUpdateSettings,
   onInstallPwa,
   canInstallPwa = false,
+  onInstallSpacePwa,
+  promptSpaceId,
+  activePwaSpace,
   onRefreshData,
   theme = 'dark',
   onSetTheme,
@@ -181,6 +188,10 @@ export const SettingsView: React.FC<Props> = ({
             onToggleTvMode={onToggleTvMode}
             canInstallPwa={canInstallPwa}
             onInstallPwa={onInstallPwa}
+            enabledSpaces={settings.enabledSpaces}
+            onInstallSpacePwa={onInstallSpacePwa}
+            promptSpaceId={promptSpaceId}
+            activePwaSpace={activePwaSpace}
           />
         )}
 
