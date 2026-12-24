@@ -3,6 +3,7 @@ import { App, ConfigProvider } from 'antd';
 import { StyleProvider } from '@ant-design/cssinjs';
 import arEG from 'antd/locale/ar_EG';
 import { createHomeTheme } from './homeTheme';
+import { normalizeThemePreset, type ThemePresetId } from '../../shared/theme/themeTokens';
 
 export type HomePalette = 'fresh' | 'warm';
 
@@ -26,6 +27,9 @@ export function useHomePalette() {
 
 export function HomeUIProvider({ children }: { children: ReactNode }) {
   const [light, setLight] = useState(() => document.documentElement.classList.contains('light'));
+  const [preset, setPreset] = useState<ThemePresetId>(() =>
+    normalizeThemePreset(document.documentElement.getAttribute('data-theme-preset'))
+  );
   const [palette, setPaletteState] = useState<HomePalette>(() => {
     try {
       return localStorage.getItem(PALETTE_KEY) === 'warm' ? 'warm' : 'fresh';
@@ -51,21 +55,25 @@ export function HomeUIProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const observer = new MutationObserver(() => {
       setLight(document.documentElement.classList.contains('light'));
+      setPreset(normalizeThemePreset(document.documentElement.getAttribute('data-theme-preset')));
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme-preset'],
+    });
     return () => observer.disconnect();
   }, []);
 
   const setPalette = (next: HomePalette) => setPaletteState(next);
   const togglePalette = () => setPaletteState(prev => (prev === 'fresh' ? 'warm' : 'fresh'));
 
-  // Recompute Ant Design tokens whenever light/dark or palette changes
+  // Recompute Ant Design tokens whenever light/dark, preset, or palette changes
   const homeTheme = useMemo(() => {
     const root = document.documentElement;
     if (palette === 'warm') root.setAttribute('data-home-palette', 'warm');
     else root.removeAttribute('data-home-palette');
-    return createHomeTheme(light);
-  }, [light, palette]);
+    return createHomeTheme(light, preset);
+  }, [light, palette, preset]);
 
   const ctx = useMemo(
     () => ({ palette, setPalette, togglePalette }),

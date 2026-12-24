@@ -1,15 +1,17 @@
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense, useEffect, useMemo } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAppController } from './app/useAppController';
 import { Navbar } from './components/common/Navbar';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
 import { AuthModal } from './components/auth/AuthModal';
+import { DevThemeSwitcher } from './components/dev/DevThemeSwitcher';
 import { Toaster } from './components/ui/sonner';
 import { useHealthIntegration } from './features/health/public';
 import { HealthProvider } from './features/health/ui';
 import { SpacesPage, SpacesOnboardingModal } from './features/spaces';
 import { SpaceBoundary } from './shared/ui/SpaceBoundary';
 import { UIProvider } from './shared/ui/UIProvider';
+import { normalizeSpaceId, type CanonicalSpaceId } from './shared/theme/themeTokens';
 import { useTranslation } from './i18n';
 import type { NutritionRecipeAdapter } from './types/health';
 import type { LifeSpaceId } from './types/spaces';
@@ -67,10 +69,19 @@ export function App() {
 function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const location = useLocation();
   const isHomeSpace = location.pathname.startsWith('/home');
+  const routeSpace: CanonicalSpaceId | undefined = normalizeSpaceId(location.pathname.split('/')[1]);
   const { settings, isTvMode, setIsTvMode, theme, handleToggleTheme, handleSetTheme,
     handleInstallPwa, deferredPrompt, handleUpdateSettings, loadAppData } = app;
   const { currentStreak, todayRoutine, startRoutinePlayback, isWorkoutActive } = useHealthIntegration();
   useContextualSwipeNavigation({ isWorkoutActive });
+
+  // Sync root `data-space` attribute with active route unless locked by DevThemeSwitcher
+  useEffect(() => {
+    const root = document.documentElement;
+    if (root.dataset.spaceDevLock === 'true') return;
+    if (routeSpace) root.dataset.space = routeSpace;
+    else delete root.dataset.space;
+  }, [routeSpace]);
   const handleCompleteOnboarding = (enabledSpaces: LifeSpaceId[]) => {
     void handleUpdateSettings({ ...settings, enabledSpaces, hasCompletedOnboarding: true });
   };
@@ -194,6 +205,11 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
       {/* Global Consumer-App Toast Notifications */}
       <Toaster />
+
+      {/* DEV-only collapsible theme preview tool */}
+      {import.meta.env.DEV && (
+        <DevThemeSwitcher theme={theme} onSetTheme={handleSetTheme} routeSpace={routeSpace} />
+      )}
 
     </div>
   );

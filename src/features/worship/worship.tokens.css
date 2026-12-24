@@ -4,80 +4,80 @@
    Palette 2 (Alternate): Deep Islamic Teal & Gold (السكينة الزمردية)
    ============================================================ */
 
-/* DARK MODE — DEFAULT (Warm Sanctuary Olive) */
+/* DARK MODE — DEFAULT (Compatibility aliases -> Unified Semantic Theme System) */
 :root {
-  --w-bg: #0c120e;
-  --w-panel: #121b15;
-  --w-surface: #16221b;
-  --w-surface-elevated: #1c2a21;
-  --w-surface-inset: rgba(255, 250, 238, 0.045);
-  --w-surface-hover: rgba(255, 250, 238, 0.08);
-  --w-border: rgba(235, 226, 204, 0.1);
-  --w-border-strong: rgba(235, 226, 204, 0.18);
+  --w-bg: var(--bg-canvas);
+  --w-panel: var(--bg-surface);
+  --w-surface: var(--bg-surface);
+  --w-surface-elevated: var(--bg-surface-elevated);
+  --w-surface-inset: var(--bg-subtle);
+  --w-surface-hover: rgba(148, 163, 184, 0.12);
+  --w-border: var(--border-default);
+  --w-border-strong: var(--border-strong);
 
-  --w-text: #f5f2ea;
-  --w-text-secondary: #cbc5b5;
-  --w-text-muted: #938e7f;
+  --w-text: var(--text-primary);
+  --w-text-secondary: var(--text-secondary);
+  --w-text-muted: var(--text-muted);
 
-  --w-emerald: #7ca04f;
-  --w-emerald-soft: rgba(124, 160, 79, 0.16);
-  --w-emerald-border: rgba(124, 160, 79, 0.38);
-  --w-emerald-ink: #b8d68d;
+  --w-emerald: var(--space-primary);
+  --w-emerald-soft: var(--space-soft);
+  --w-emerald-border: var(--space-border);
+  --w-emerald-ink: var(--space-text);
 
-  --w-gold: #d4ad54;
-  --w-gold-soft: rgba(212, 173, 84, 0.15);
-  --w-gold-border: rgba(212, 173, 84, 0.36);
-  --w-gold-ink: #ecd086;
+  --w-gold: var(--warning-base);
+  --w-gold-soft: var(--warning-soft);
+  --w-gold-border: var(--warning-border);
+  --w-gold-ink: var(--warning-text);
 
-  --w-indigo: #7c9cc4;
-  --w-indigo-soft: rgba(124, 156, 196, 0.15);
-  --w-indigo-border: rgba(124, 156, 196, 0.36);
-  --w-indigo-ink: #b6cde8;
+  --w-indigo: var(--info-base);
+  --w-indigo-soft: var(--info-soft);
+  --w-indigo-border: var(--info-border);
+  --w-indigo-ink: var(--info-text);
 
   --w-ring-track: rgba(245, 242, 234, 0.1);
   --w-tap-bg: radial-gradient(circle at 50% 42%, #1d2e20 0%, #0d1610 75%);
   --w-fullscreen-bg: radial-gradient(circle at 50% 35%, #203424 0%, #0a120d 80%);
   --w-lcd-bg: #dce0d1;
   --w-lcd-ink: #1a2117;
-  --w-sheet-bg: #152019;
+  --w-sheet-bg: var(--bg-surface-elevated);
 }
 
-/* LIGHT MODE — DEFAULT (Warm Mushaf Parchment — like Ayah & Azkar Al-Muslim) */
+/* LIGHT MODE — DEFAULT (Compatibility aliases -> Unified Semantic Theme System) */
 html.light {
-  --w-bg: #f5f1e8;
-  --w-panel: #fbf8f1;
-  --w-surface: #fffdf8;
-  --w-surface-elevated: #ffffff;
-  --w-surface-inset: #f0ebe0;
-  --w-surface-hover: #e8e1d2;
-  --w-border: rgba(94, 84, 62, 0.14);
-  --w-border-strong: rgba(94, 84, 62, 0.25);
+  --w-bg: var(--bg-canvas);
+  --w-panel: var(--bg-surface);
+  --w-surface: var(--bg-surface);
+  --w-surface-elevated: var(--bg-surface-elevated);
+  --w-surface-inset: var(--bg-subtle);
+  --w-surface-hover: rgba(15, 23, 42, 0.06);
+  --w-border: var(--border-default);
+  --w-border-strong: var(--border-strong);
 
-  --w-text: #1f241b;
-  --w-text-secondary: #484d41;
-  --w-text-muted: #767465;
+  --w-text: var(--text-primary);
+  --w-text-secondary: var(--text-secondary);
+  --w-text-muted: var(--text-muted);
 
-  --w-emerald: #567330;
-  --w-emerald-soft: rgba(86, 115, 48, 0.11);
-  --w-emerald-border: rgba(86, 115, 48, 0.34);
-  --w-emerald-ink: #3f5721;
+  --w-emerald: var(--space-primary);
+  --w-emerald-soft: var(--space-soft);
+  --w-emerald-border: var(--space-border);
+  --w-emerald-ink: var(--space-text);
 
-  --w-gold: #a67c2e;
-  --w-gold-soft: rgba(166, 124, 46, 0.11);
-  --w-gold-border: rgba(166, 124, 46, 0.34);
-  --w-gold-ink: #85611e;
+  --w-gold: var(--warning-base);
+  --w-gold-soft: var(--warning-soft);
+  --w-gold-border: var(--warning-border);
+  --w-gold-ink: var(--warning-text);
 
-  --w-indigo: #3e647a;
-  --w-indigo-soft: rgba(62, 100, 122, 0.11);
-  --w-indigo-border: rgba(62, 100, 122, 0.32);
-  --w-indigo-ink: #2c4c5e;
+  --w-indigo: var(--info-base);
+  --w-indigo-soft: var(--info-soft);
+  --w-indigo-border: var(--info-border);
+  --w-indigo-ink: var(--info-text);
 
   --w-ring-track: rgba(94, 84, 62, 0.12);
   --w-tap-bg: radial-gradient(circle at 50% 42%, #243825 0%, #132016 78%);
   --w-fullscreen-bg: radial-gradient(circle at 50% 35%, #273e28 0%, #111d14 82%);
   --w-lcd-bg: #e2e6d8;
   --w-lcd-ink: #1a2117;
-  --w-sheet-bg: #fbf8f0;
+  --w-sheet-bg: var(--bg-surface-elevated);
 }
 
 /* ALTERNATE PALETTE: DEEP ISLAMIC TEAL & GOLD (DARK) */

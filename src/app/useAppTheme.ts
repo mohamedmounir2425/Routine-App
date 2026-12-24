@@ -2,6 +2,7 @@ import { workspaceStorage } from '../db/workspaceScope';
 import { useState, useEffect } from 'react';
 import { db } from '../db';
 import { UserSettings } from '../types';
+import { normalizeThemePreset, resolveThemeTokens } from '../shared/theme/themeTokens';
 
 export function useAppTheme(settings: UserSettings, setSettings: (s: UserSettings) => void) {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -25,6 +26,12 @@ export function useAppTheme(settings: UserSettings, setSettings: (s: UserSetting
     } else {
       root.classList.add('dark');
       root.classList.remove('light');
+    }
+
+    const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (metaTheme) {
+      const preset = normalizeThemePreset(root.getAttribute('data-theme-preset'));
+      metaTheme.content = resolveThemeTokens(theme, undefined, preset).neutrals.bgCanvas;
     }
 
     workspaceStorage.setItem('movecare_theme', theme);

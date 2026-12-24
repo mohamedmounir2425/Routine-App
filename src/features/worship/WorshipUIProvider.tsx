@@ -3,6 +3,7 @@ import { App, ConfigProvider } from 'antd';
 import { StyleProvider } from '@ant-design/cssinjs';
 import arEG from 'antd/locale/ar_EG';
 import { createWorshipTheme, type WorshipPalette } from './worshipTheme';
+import { normalizeThemePreset, type ThemePresetId } from '../../shared/theme/themeTokens';
 import { loadWorshipSnapshot, type WorshipSnapshot } from './data/worshipRepository';
 
 const PALETTE_KEY = 'worship_space_palette_v1';
@@ -32,6 +33,11 @@ export function useWorshipData() {
 export function WorshipUIProvider({ children }: { children: ReactNode }) {
   const [lightMode, setLightMode] = useState(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('light')
+  );
+  const [preset, setPreset] = useState<ThemePresetId>(() =>
+    typeof document !== 'undefined'
+      ? normalizeThemePreset(document.documentElement.getAttribute('data-theme-preset'))
+      : 'default'
   );
   const [palette, setPalette] = useState<WorshipPalette>(() => {
     try {
@@ -80,8 +86,12 @@ export function WorshipUIProvider({ children }: { children: ReactNode }) {
     if (typeof document === 'undefined') return;
     const observer = new MutationObserver(() => {
       setLightMode(document.documentElement.classList.contains('light'));
+      setPreset(normalizeThemePreset(document.documentElement.getAttribute('data-theme-preset')));
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme-preset'],
+    });
     return () => observer.disconnect();
   }, []);
 
@@ -90,8 +100,8 @@ export function WorshipUIProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const worshipTheme = useMemo(
-    () => createWorshipTheme(lightMode, palette),
-    [lightMode, palette]
+    () => createWorshipTheme(lightMode, palette, preset),
+    [lightMode, palette, preset]
   );
 
   const ctxValue = useMemo(

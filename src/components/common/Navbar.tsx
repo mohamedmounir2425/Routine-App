@@ -42,28 +42,28 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
   const spaceAccent = homeArea
-    ? 'from-emerald-500 to-teal-500 shadow-emerald-500/25'
+    ? 'from-amber-600 to-orange-500 shadow-amber-500/25'
     : worshipArea
-      ? 'from-amber-500 to-orange-500 shadow-amber-500/25'
+      ? 'from-teal-600 to-emerald-500 shadow-teal-500/25'
       : healthArea
-        ? 'from-cyan-500 to-emerald-500 shadow-cyan-500/25'
+        ? 'from-cyan-600 to-teal-500 shadow-cyan-500/25'
         : workArea
-          ? 'from-indigo-500 to-sky-500 shadow-indigo-500/25'
+          ? 'from-blue-600 to-indigo-500 shadow-blue-500/25'
           : plansArea
-            ? 'from-violet-500 to-fuchsia-500 shadow-violet-500/25'
-            : 'from-emerald-500 to-teal-500 shadow-emerald-500/25';
+            ? 'from-violet-600 to-purple-500 shadow-violet-500/25'
+            : 'from-indigo-600 to-indigo-500 shadow-indigo-500/25';
 
   const brandGradient = homeArea
-    ? 'from-emerald-500 via-teal-400 to-cyan-300 shadow-emerald-500/25'
+    ? 'from-amber-500 via-amber-400 to-yellow-300 shadow-amber-500/25'
     : worshipArea
-      ? 'from-amber-500 via-orange-400 to-yellow-300 shadow-amber-500/25'
+      ? 'from-teal-500 via-emerald-400 to-teal-300 shadow-teal-500/25'
       : healthArea
-        ? 'from-cyan-500 via-teal-400 to-emerald-300 shadow-cyan-500/25'
+        ? 'from-cyan-500 via-teal-400 to-cyan-300 shadow-cyan-500/25'
         : workArea
-          ? 'from-indigo-500 via-blue-400 to-sky-300 shadow-indigo-500/25'
+          ? 'from-blue-500 via-blue-400 to-indigo-300 shadow-blue-500/25'
           : plansArea
             ? 'from-violet-500 via-purple-400 to-fuchsia-300 shadow-violet-500/25'
-            : 'from-emerald-500 via-teal-400 to-cyan-300 shadow-emerald-500/25';
+            : 'from-indigo-500 via-indigo-400 to-sky-300 shadow-indigo-500/25';
 
   const desktopNavRef = useRef<HTMLElement>(null);
   const desktopTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
