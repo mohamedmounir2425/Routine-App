@@ -100,6 +100,15 @@ export default defineConfig({
             icons: [{ src: 'icon-192.png', sizes: '192x192' }],
           },
         ],
+        share_target: {
+          action: '/home/recipes',
+          method: 'GET',
+          params: {
+            title: 'share_title',
+            text: 'share_text',
+            url: 'share_url',
+          },
+        },
       },
     }),
   ],

@@ -111,6 +111,74 @@ export function getVideoSourceLabel(rawUrl: string): string {
   }
   return 'المصدر';
 }
+
+export function extractFirstUrl(text: string): string | null {
+  if (!text) return null;
+  const match = text.match(/https?:\/\/[^\s<>"'()]+/i);
+  if (!match) return null;
+  return match[0].replace(/[.,،)\]!؛؟]+$/, '').trim() || null;
+}
+
+export interface SharedRecipePayload {
+  title: string;
+  videoUrl: string;
+  notes: string;
+  sourceUrl: string;
+}
+
+const SHARE_NOISE_PATTERNS = [
+  /شاهد هذا الفيديو على فيسبوك/gi,
+  /شاهد هذا المقطع على فيسبوك/gi,
+  /watch this video on facebook/gi,
+  /watch this reel on instagram/gi,
+  /check out .+ on tiktok/gi,
+];
+
+export function parseSharedRecipeInput(input: {
+  title?: string | null;
+  text?: string | null;
+  url?: string | null;
+}): SharedRecipePayload {
+  const rawTitle = input.title?.trim() ?? '';
+  const rawText = input.text?.trim() ?? '';
+  const rawUrl = input.url?.trim() ?? '';
+
+  const candidateUrl =
+    (rawUrl && /^https?:\/\//i.test(rawUrl) ? extractFirstUrl(rawUrl) ?? rawUrl : null) ??
+    extractFirstUrl(rawText) ??
+    extractFirstUrl(rawTitle) ??
+    '';
+
+  let videoUrl = '';
+  let notes = '';
+  if (candidateUrl) {
+    try {
+      videoUrl = safeMediaUrl(candidateUrl, true);
+    } catch {
+      if (/^https:\/\//i.test(candidateUrl)) {
+        notes = `المصدر: ${candidateUrl}`;
+      }
+    }
+  }
+
+  let title = rawTitle || rawText.replace(candidateUrl, '');
+  for (const pattern of SHARE_NOISE_PATTERNS) {
+    title = title.replace(pattern, '');
+  }
+  title = title
+    .replace(candidateUrl, '')
+    .replace(/^[\s|•\-–—:!.,،؛؟]+|[\s|•\-–—:!.,،؛؟]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+
+  return {
+    title,
+    videoUrl,
+    notes,
+    sourceUrl: candidateUrl,
+  };
+}
 export function cleanRecipeDraft(draft: RecipeDraft): RecipeDraft {
   const title = draft.title.trim();
   if (!title || title.length > 160) throw new Error('اسم الأكلة مطلوب، بحد أقصى ١٦٠ حرف.');

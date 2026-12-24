@@ -155,3 +155,32 @@ export async function uploadRecipeImage(
     sizeKb,
   };
 }
+
+export interface RecipeLinkPreview {
+  title: string;
+  imageUrl: string;
+  resolvedUrl: string;
+  mirrored: boolean;
+  blockedByLogin?: boolean;
+}
+
+export async function fetchRecipeLinkPreview(targetUrl: string): Promise<RecipeLinkPreview | null> {
+  const cleaned = targetUrl.trim();
+  if (!isSupabaseConfigured() || !cleaned) return null;
+  try {
+    const { data, error } = await supabase.functions.invoke('fetch-recipe-preview', {
+      body: { url: cleaned },
+    });
+    if (error || !data || typeof data !== 'object') return null;
+    const payload = data as Partial<RecipeLinkPreview>;
+    return {
+      title: typeof payload.title === 'string' ? payload.title.trim().slice(0, 160) : '',
+      imageUrl: typeof payload.imageUrl === 'string' ? payload.imageUrl.trim() : '',
+      resolvedUrl: typeof payload.resolvedUrl === 'string' ? payload.resolvedUrl.trim() : cleaned,
+      mirrored: Boolean(payload.mirrored),
+      blockedByLogin: Boolean(payload.blockedByLogin),
+    };
+  } catch {
+    return null;
+  }
+}

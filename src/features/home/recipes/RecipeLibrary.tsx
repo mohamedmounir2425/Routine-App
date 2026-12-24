@@ -17,10 +17,12 @@ import {
   ChefHat,
   Clock3,
   Dices,
+  ExternalLink,
   Heart,
   Info,
   Package,
   Pencil,
+  Play,
   Plus,
   Search,
   ShoppingBasket,
@@ -35,12 +37,16 @@ import {
   MEAL_TYPES,
   defaultRecipeFilters,
   evaluateRecipeMatch,
+  extractYouTubeVideoId,
   filterRecipes,
+  getVideoSourceLabel,
+  parseSharedRecipeInput,
   safeMediaUrl,
   type MealType,
   type Recipe,
   type RecipeFilters,
   type RecipeMatchResult,
+  type SharedRecipePayload,
 } from './recipeModel';
 import { deleteRecipe, toggleRecipeFavorite } from './recipeRepository';
 import { RecipeDialog } from './RecipeDialog';
@@ -127,7 +133,13 @@ export function RecipeLibrary() {
   // Side drawer for viewing vs RecipeDialog for editing/creating
   const [drawerRecipeId, setDrawerRecipeId] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<Recipe | 'new' | null>(null);
+  const [sharedDraft, setSharedDraft] = useState<SharedRecipePayload | null>(null);
+  const [showInlineVideo, setShowInlineVideo] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+
+  useEffect(() => {
+    setShowInlineVideo(false);
+  }, [drawerRecipeId]);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const linkedOpened = useRef(false);
@@ -178,8 +190,23 @@ export function RecipeLibrary() {
   useEffect(() => {
     if (linkedOpened.current || loading) return;
     const id = params.get('recipe');
-    if (params.get('new') === '1') {
+    const shareTitle = params.get('share_title');
+    const shareText = params.get('share_text');
+    const shareUrl = params.get('share_url');
+    if (shareTitle || shareText || shareUrl) {
       linkedOpened.current = true;
+      setSharedDraft(parseSharedRecipeInput({ title: shareTitle, text: shareText, url: shareUrl }));
+      setEditTarget('new');
+      setParams(curr => {
+        const next = new URLSearchParams(curr);
+        next.delete('share_title');
+        next.delete('share_text');
+        next.delete('share_url');
+        return next;
+      }, { replace: true });
+    } else if (params.get('new') === '1') {
+      linkedOpened.current = true;
+      setSharedDraft(null);
       setEditTarget('new');
       setParams(curr => {
         const next = new URLSearchParams(curr);
@@ -998,26 +1025,99 @@ export function RecipeLibrary() {
           )
         }
       >
-        {drawerRecipe && (
+        {drawerRecipe && (() => {
+          let drawerVideo = '';
+          try {
+            drawerVideo = safeMediaUrl(drawerRecipe.videoUrl ?? '', true);
+          } catch {
+            drawerVideo = '';
+          }
+          const ytId = drawerVideo ? extractYouTubeVideoId(drawerVideo) : null;
+          let drawerImage = '';
+          try {
+            drawerImage = safeMediaUrl(drawerRecipe.imageUrl ?? '');
+          } catch {
+            drawerImage = '';
+          }
+          return (
           <div dir="rtl" className="flex flex-col gap-4">
-            {/* Cover */}
-            <div className="relative h-44 overflow-hidden rounded-2xl bg-gradient-to-br from-orange-500/15 via-amber-500/10 to-teal-500/10">
-              {safeMediaUrl(drawerRecipe.imageUrl) && !brokenImgIds.has(drawerRecipe.id) ? (
-                <img
-                  src={safeMediaUrl(drawerRecipe.imageUrl)}
-                  alt={drawerRecipe.title}
-                  onError={() => markImgBroken(drawerRecipe.id)}
-                  className="size-full object-cover"
+            {/* Cover / Inline YouTube Video Player */}
+            {ytId && showInlineVideo ? (
+              <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-border-default bg-black">
+                <iframe
+                  src={`https://www.youtube-nocookie.com/embed/${ytId}`}
+                  title={drawerRecipe.title}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="size-full border-0"
                 />
-              ) : (
-                <div className="grid size-full place-items-center">
-                  <MealDuotoneIcon
-                    type={toMealIconType(MEAL_TYPES.find(t => drawerRecipe.mealTypes.includes(t.id))?.id)}
-                    size={54}
+              </div>
+            ) : (
+              <div className="relative h-44 overflow-hidden rounded-2xl bg-gradient-to-br from-orange-500/15 via-amber-500/10 to-teal-500/10">
+                {drawerImage && !brokenImgIds.has(drawerRecipe.id) ? (
+                  <img
+                    src={drawerImage}
+                    alt={drawerRecipe.title}
+                    onError={() => markImgBroken(drawerRecipe.id)}
+                    className="size-full object-cover"
                   />
-                </div>
-              )}
-            </div>
+                ) : (
+                  <div className="grid size-full place-items-center">
+                    <MealDuotoneIcon
+                      type={toMealIconType(MEAL_TYPES.find(t => drawerRecipe.mealTypes.includes(t.id))?.id)}
+                      size={54}
+                    />
+                  </div>
+                )}
+                {ytId && (
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineVideo(true)}
+                    className="absolute bottom-3 start-3 inline-flex min-h-9 items-center gap-1.5 rounded-full bg-slate-950/80 px-3.5 text-xs font-bold text-text-on-accent backdrop-blur-sm transition-transform hover:scale-105 cursor-pointer"
+                  >
+                    <Play size={14} className="fill-current" />
+                    <span>تشغيل الفيديو</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Video Action Bar */}
+            {drawerVideo && (
+              <div className="flex flex-wrap items-center gap-2">
+                {ytId ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowInlineVideo(v => !v)}
+                      className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-space-border bg-space-soft px-3.5 text-xs font-bold text-space-text transition-opacity hover:opacity-90 cursor-pointer"
+                    >
+                      <Play size={14} className={showInlineVideo ? '' : 'fill-current'} />
+                      <span>{showInlineVideo ? 'عرض الصورة' : 'تشغيل الفيديو هنا'}</span>
+                    </button>
+                    <a
+                      href={drawerVideo}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border-default bg-bg-subtle px-3.5 text-xs font-bold text-text-primary hover:border-space-border"
+                    >
+                      <ExternalLink size={14} />
+                      <span>فتح على YouTube</span>
+                    </a>
+                  </>
+                ) : (
+                  <a
+                    href={drawerVideo}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-space-border bg-space-soft px-4 text-xs font-bold text-space-text transition-opacity hover:opacity-90"
+                  >
+                    <ExternalLink size={15} />
+                    <span>مشاهدة الفيديو على {getVideoSourceLabel(drawerVideo)}</span>
+                  </a>
+                )}
+              </div>
+            )}
 
             {/* Meta row */}
             <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-home-muted">
@@ -1113,7 +1213,8 @@ export function RecipeLibrary() {
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </Drawer>
 
       {/* Unified Filter & Sort Bottom Sheet */}
@@ -1335,11 +1436,15 @@ export function RecipeLibrary() {
       {/* Existing RecipeDialog Preserved 100% */}
       {editTarget && (
         <RecipeDialog
-          key={editTarget === 'new' ? 'new' : editTarget.id}
+          key={editTarget === 'new' ? (sharedDraft?.sourceUrl ? `new-${sharedDraft.sourceUrl}` : 'new') : editTarget.id}
           recipe={editTarget === 'new' ? undefined : editTarget}
           creating={editTarget === 'new'}
           initialEditing={true}
-          onClose={() => setEditTarget(null)}
+          initialShare={editTarget === 'new' ? sharedDraft : null}
+          onClose={() => {
+            setEditTarget(null);
+            setSharedDraft(null);
+          }}
           onSaved={msg => antMessage.success(msg)}
         />
       )}

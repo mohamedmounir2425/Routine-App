@@ -17,6 +17,7 @@ import {
   ImagePlus,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -35,14 +36,43 @@ import {
   safeMediaUrl,
   type Recipe,
   type RecipeDraft,
+  type SharedRecipePayload,
 } from './recipeModel';
-import { fetchYouTubeTitle, uploadRecipeImage } from './recipeMediaService';
+import { fetchRecipeLinkPreview, fetchYouTubeTitle, uploadRecipeImage } from './recipeMediaService';
 import { deleteRecipe, saveRecipe } from './recipeRepository';
 
-export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSaved }: { recipe?: Recipe; creating: boolean; initialEditing?: boolean; onClose: () => void; onSaved: (message: string) => void }) {
+export function RecipeDialog({
+  recipe,
+  creating,
+  initialEditing,
+  initialShare,
+  onClose,
+  onSaved,
+}: {
+  recipe?: Recipe;
+  creating: boolean;
+  initialEditing?: boolean;
+  initialShare?: SharedRecipePayload | null;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
   const { user } = useAuth();
   const [editing, setEditing] = useState(initialEditing ?? creating);
-  const [draft, setDraft] = useState<RecipeDraft>(() => recipe ? { ...recipe, ingredients: recipe.ingredients.map(item => ({ ...item })), steps: [...recipe.steps] } : emptyRecipe());
+  const [draft, setDraft] = useState<RecipeDraft>(() => {
+    if (recipe) {
+      return { ...recipe, ingredients: recipe.ingredients.map(item => ({ ...item })), steps: [...recipe.steps] };
+    }
+    const base = emptyRecipe();
+    if (creating && initialShare) {
+      return {
+        ...base,
+        title: initialShare.title,
+        videoUrl: initialShare.videoUrl,
+        notes: initialShare.notes,
+      };
+    }
+    return base;
+  });
   const [stepsText, setStepsText] = useState(recipe?.steps.join('\n') ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -55,7 +85,8 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
   const [mediaNotice, setMediaNotice] = useState('');
   const [mediaError, setMediaError] = useState('');
   const autoThumbFromYoutubeRef = useRef<string>('');
-  const latestVideoUrlRef = useRef<string>(recipe?.videoUrl ?? '');
+  const latestVideoUrlRef = useRef<string>(recipe?.videoUrl ?? (creating ? initialShare?.videoUrl ?? '' : ''));
+  const sharePreviewFetchedRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -65,8 +96,9 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
     setUploadingImage(false);
     setFetchingVideoMeta(false);
     autoThumbFromYoutubeRef.current = '';
-    latestVideoUrlRef.current = recipe?.videoUrl ?? '';
-  }, [recipe?.id, creating]);
+    latestVideoUrlRef.current = recipe?.videoUrl ?? (creating ? initialShare?.videoUrl ?? '' : '');
+    sharePreviewFetchedRef.current = false;
+  }, [recipe?.id, creating, initialShare?.sourceUrl]);
 
   const optionalFilledCount = [
     stepsText.trim(),
@@ -87,6 +119,73 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
   const dirty = editing && (JSON.stringify({ ...draft, steps: stepsText.split('\n') }) !== JSON.stringify({ ...initial, steps: initial.steps.length ? initial.steps : [''] }));
   const close = () => { if (busy) return; if (dirty) setConfirm('discard'); else onClose(); };
   const update = <K extends keyof RecipeDraft>(key: K, value: RecipeDraft[K]) => setDraft(current => ({ ...current, [key]: value }));
+
+  const runLinkPreview = async (targetUrl: string) => {
+    const cleaned = targetUrl.trim();
+    if (!cleaned || fetchingVideoMeta) return;
+    setMediaError('');
+    const ytId = extractYouTubeVideoId(cleaned);
+    if (ytId) {
+      const thumb = getYouTubeThumbnailUrl(ytId);
+      setDraft(current => {
+        const shouldFillThumb = !current.imageUrl.trim() || current.imageUrl === autoThumbFromYoutubeRef.current;
+        if (shouldFillThumb) {
+          autoThumbFromYoutubeRef.current = thumb;
+          return { ...current, imageUrl: thumb };
+        }
+        return current;
+      });
+      setMediaNotice('تم جلب صورة الفيديو من YouTube تلقائياً ✓');
+      setFetchingVideoMeta(true);
+      try {
+        const ytTitle = await fetchYouTubeTitle(cleaned);
+        if (ytTitle) {
+          setDraft(current => (current.title.trim() ? current : { ...current, title: ytTitle }));
+          setMediaNotice('تم جلب الصورة والعنوان من YouTube تلقائياً ✓');
+        }
+      } finally {
+        setFetchingVideoMeta(false);
+      }
+      return;
+    }
+
+    setFetchingVideoMeta(true);
+    setMediaNotice('جارٍ جلب صورة وعنوان الرابط…');
+    try {
+      const preview = await fetchRecipeLinkPreview(cleaned);
+      if (!preview) {
+        setMediaNotice('الرابط محفوظ — لو البوست خاص أو المعاينة غير مفعّلة تقدر تضيف صورة أو سكرين شوت.');
+        return;
+      }
+      let gotAny = false;
+      if (preview.title) {
+        gotAny = true;
+        setDraft(current => (current.title.trim() ? current : { ...current, title: preview.title }));
+      }
+      if (preview.imageUrl) {
+        gotAny = true;
+        autoThumbFromYoutubeRef.current = '';
+        setDraft(current => (current.imageUrl.trim() ? current : { ...current, imageUrl: preview.imageUrl }));
+      }
+      if (preview.mirrored && preview.imageUrl) {
+        setMediaNotice('تم جلب الصورة والعنوان وحفظ الصورة دائماً في حسابك ✓');
+      } else if (preview.blockedByLogin && !gotAny) {
+        setMediaNotice('البوست يطلب تسجيل دخول — الرابط محفوظ، تقدر ترفع صورة أو تلصق سكرين شوت (Ctrl+V).');
+      } else if (gotAny) {
+        setMediaNotice('تم جلب بيانات الرابط تلقائياً ✓');
+      } else {
+        setMediaNotice('الرابط محفوظ — لم نجد صورة متاحة، تقدر ترفع صورة أو تلصق سكرين شوت.');
+      }
+    } finally {
+      setFetchingVideoMeta(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!creating || !initialShare?.sourceUrl || sharePreviewFetchedRef.current) return;
+    sharePreviewFetchedRef.current = true;
+    void runLinkPreview(initialShare.sourceUrl);
+  }, [creating, initialShare?.sourceUrl]);
 
   const handleVideoUrlChange = (nextUrl: string) => {
     latestVideoUrlRef.current = nextUrl;
@@ -454,6 +553,21 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
                       placeholder="https://youtu.be/… أو رابط Facebook / TikTok"
                     />
                   </label>
+                  {draft.videoUrl.trim() && !extractYouTubeVideoId(draft.videoUrl) && (
+                    <button
+                      type="button"
+                      disabled={fetchingVideoMeta}
+                      onClick={() => void runLinkPreview(draft.videoUrl)}
+                      className="inline-flex min-h-9 self-start items-center gap-1.5 rounded-xl border border-border-default bg-bg-subtle px-3 text-xs font-bold text-text-secondary transition-colors hover:border-space-border hover:text-space-text disabled:opacity-60 cursor-pointer"
+                    >
+                      {fetchingVideoMeta ? (
+                        <Loader2 className="size-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <Sparkles className="size-3.5 shrink-0 text-space-text" />
+                      )}
+                      <span>{fetchingVideoMeta ? 'جارٍ الجلب…' : 'جلب الصورة والعنوان تلقائياً'}</span>
+                    </button>
+                  )}
 
                   {/* Upload Compressed WebP Button + Hidden File Input */}
                   <div className="flex flex-wrap items-center gap-2">
