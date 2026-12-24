@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { triggerHaptic } from '../utils/haptics';
 
 export interface SwipeGestureOptions {
   onSwipeLeft?: () => void;
@@ -128,11 +129,7 @@ export function useSwipeGesture({
 
       if (elapsed <= maxDuration && (isDistanceReached || isQuickFlick) && absX > absY * 1.15) {
         // Micro-haptic tactile feedback for instant physical confirmation
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          try {
-            navigator.vibrate(10);
-          } catch {}
-        }
+        triggerHaptic(10);
 
         if (deltaX < 0) {
           onSwipeLeft?.();

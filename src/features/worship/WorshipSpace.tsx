@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import React, { useMemo, useState, type ReactNode } from 'react';
 import { Routes, Route, Navigate, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Dropdown, Select, Tooltip, type MenuProps } from 'antd';
+import { Dropdown, Tooltip, type MenuProps } from 'antd';
 import {
   ArrowRight,
   BarChart3,
+  BellRing,
   BookOpen,
   Clock,
   GraduationCap,
@@ -13,8 +14,11 @@ import {
   Plus,
   Sparkles,
   Sun,
+  Vibrate,
+  VibrateOff,
 } from 'lucide-react';
-import { MihrabIcon, TasbeehIcon } from './components/WorshipIcons';
+import { triggerHaptic, useHapticsEnabled } from '../../utils/haptics';
+import { IslamicPatternBg, MihrabIcon, TasbeehIcon } from './components/WorshipIcons';
 import { WorshipUIProvider, useWorshipData } from './WorshipUIProvider';
 import { AzkarHubView } from './azkar/AzkarHubView';
 import { WorshipProgress } from './progress/WorshipProgress';
@@ -23,22 +27,24 @@ import { ZenTasbeehTab } from './components/ZenTasbeehTab';
 import { QuranHifzTab } from './components/QuranHifzTab';
 import { LearningCoursesTab } from './components/LearningCoursesTab';
 import { PrayerTimesDrawer } from './components/PrayerTimesDrawer';
-import { WorshipBottomSheet } from './components/WorshipBottomSheet';
-import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
 import {
+  addBulkMemorizedSurahs,
   addQuranHifzSegment,
   batchRateQuranReview,
   createLearningItem,
   createWirdTarget,
   deleteLearningItem,
   deleteWirdTarget,
+  jumpQuranBookmarkToPage,
   logLearningProgress,
   logWirdCompletion,
   rateQuranHifzReview,
   recordQuranTilawah,
-  setActiveWorshipSeason,
+  setLearningCompletedUnits,
+  toggleAllSunnah12,
   togglePrayerLog,
   toggleSimpleWirdToday,
+  updateLearningItemDailyPace,
   updateWirdTarget,
   updateWorshipSettings,
 } from './data/worshipRepository';
@@ -109,16 +115,16 @@ const SECONDARY_NAV: NavItem[] = [
 
 function getPageMeta(pathname: string): { title: string; subtitle: string } {
   if (pathname === '/worship' || pathname === '/worship/') {
-    return { title: 'يومي المرتب', subtitle: 'السنن الـ 12 ركعة وأوراد اليوم بهدوء' };
+    return { title: 'يومي المرتب', subtitle: 'إدارة السنن والأوراد والقرآن والعلم في شاشة واحدة' };
   }
   if (pathname.startsWith('/worship/tasbeeh')) {
     return { title: 'السبحة الذكية', subtitle: 'وضع الخرز المتحرك والسبحة الرقمية بملء الشاشة' };
   }
   if (pathname.startsWith('/worship/quran')) {
-    return { title: 'القرآن والحفظ الذكي', subtitle: 'المراجعة المتباعدة وخريطة الإتقان وختمة الموسم' };
+    return { title: 'القرآن وحلقة الحفظ', subtitle: 'واجب حلقة الشيخ، رادار المراجعة، وفاصل المصحف' };
   }
   if (pathname.startsWith('/worship/learning')) {
-    return { title: 'الدورات والكتب والفوائد', subtitle: 'متابعة الدورات الشرعية وتثبيت الفوائد' };
+    return { title: 'الدورات والكتب', subtitle: 'المحطات الأسبوعية الذكية وفاصل القراءة والفوائد' };
   }
   if (pathname.startsWith('/worship/progress')) {
     return { title: 'التقدم والإحصائيات', subtitle: 'تقويم الالتزام والرسوم البيانية لكل عبادة' };
@@ -129,7 +135,13 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
   return { title: 'مساحة العبادة', subtitle: '' };
 }
 
-function WorshipTodayRoute() {
+function WorshipTodayRoute({
+  demoPreview,
+  onExitDemoPreview,
+}: {
+  demoPreview: boolean;
+  onExitDemoPreview: () => void;
+}) {
   const navigate = useNavigate();
   const { snapshot, refresh } = useWorshipData();
 
@@ -174,12 +186,43 @@ function WorshipTodayRoute() {
       wirdLogs={snapshot.wirdLogs}
       learningItems={snapshot.learningItems}
       learningLogs={snapshot.learningLogs}
+      hifzTrackers={snapshot.hifzTrackers}
+      quranLogs={snapshot.quranLogs}
+      demoPreview={demoPreview}
+      onExitDemoPreview={onExitDemoPreview}
       onTogglePrayer={async (code) => {
         await togglePrayerLog(code, snapshot.todayStr);
         await refresh();
       }}
+      onToggleAllSunnah12={async (markComplete) => {
+        await toggleAllSunnah12(snapshot.todayStr, markComplete);
+        await refresh();
+      }}
       onOpenAzkarSession={(cat) => navigate(`/worship/azkar?session=${cat}`)}
       onOpenTasbeehForWird={(wirdId) => navigate(`/worship/tasbeeh?wird=${wirdId}`)}
+      onOpenTasbeehHub={() => navigate('/worship/tasbeeh')}
+      onOpenQuran={() => navigate('/worship/quran')}
+      onOpenLearning={() => navigate('/worship/learning')}
+      onRecordTilawah={async (pagesCount) => {
+        await recordQuranTilawah({
+          pagesCount,
+          seasonId: snapshot.activeSeason?.id ?? null,
+          logDate: snapshot.todayStr,
+        });
+        await refresh();
+      }}
+      onLogLearningProgress={async (learningItemId, unitsCompleted) => {
+        await logLearningProgress({
+          learningItemId,
+          unitsCompleted,
+          logDate: snapshot.todayStr,
+        });
+        await refresh();
+      }}
+      onRateQuranReview={async (trackerId) => {
+        await rateQuranHifzReview(trackerId, 'good', snapshot.todayStr);
+        await refresh();
+      }}
       onToggleWird={async (target, extra) => {
         await toggleSimpleWirdToday(target, snapshot.todayStr, extra);
         await refresh();
@@ -250,11 +293,18 @@ function WorshipTasbeehRoute() {
         await refresh();
       }}
       onOpenStats={() => navigate('/worship/progress?filter=tasbeeh')}
+      onExitToToday={() => navigate('/worship')}
     />
   );
 }
 
-function WorshipQuranRoute() {
+function WorshipQuranRoute({
+  demoPreview,
+  onExitDemoPreview,
+}: {
+  demoPreview: boolean;
+  onExitDemoPreview: () => void;
+}) {
   const { snapshot, refresh } = useWorshipData();
   if (!snapshot) return null;
 
@@ -265,6 +315,8 @@ function WorshipQuranRoute() {
       activeSeason={snapshot.activeSeason}
       hifzTrackers={snapshot.hifzTrackers}
       quranLogs={snapshot.quranLogs}
+      demoPreview={demoPreview}
+      onExitDemoPreview={onExitDemoPreview}
       onRateReview={async (trackerId, rating) => {
         await rateQuranHifzReview(trackerId, rating, snapshot.todayStr);
         await refresh();
@@ -277,6 +329,11 @@ function WorshipQuranRoute() {
         await addQuranHifzSegment({ ...input, logDate: snapshot.todayStr });
         await refresh();
       }}
+      onBulkAddSurahs={async (surahNumbers) => {
+        const count = await addBulkMemorizedSurahs(surahNumbers, snapshot.todayStr);
+        await refresh();
+        return count;
+      }}
       onRecordTilawah={async (pagesCount) => {
         await recordQuranTilawah({
           pagesCount,
@@ -284,6 +341,16 @@ function WorshipQuranRoute() {
           logDate: snapshot.todayStr,
         });
         await refresh();
+      }}
+      onJumpBookmarkToPage={async (input) => {
+        const res = await jumpQuranBookmarkToPage({
+          targetPage: input.targetPage,
+          logDifferenceAsTilawah: input.logDifferenceAsTilawah,
+          seasonId: snapshot.activeSeason?.id ?? null,
+          logDate: snapshot.todayStr,
+        });
+        await refresh();
+        return res;
       }}
       onUpdateDailyGoal={async (pages) => {
         await updateWorshipSettings({ quranDailyGoalPages: pages });
@@ -293,20 +360,38 @@ function WorshipQuranRoute() {
   );
 }
 
-function WorshipLearningRoute() {
+function WorshipLearningRoute({
+  demoPreview,
+  onExitDemoPreview,
+}: {
+  demoPreview: boolean;
+  onExitDemoPreview: () => void;
+}) {
   const { snapshot, refresh } = useWorshipData();
   if (!snapshot) return null;
 
   return (
     <LearningCoursesTab
       todayStr={snapshot.todayStr}
+      settings={snapshot.settings}
       learningItems={snapshot.learningItems}
+      demoPreview={demoPreview}
+      onExitDemoPreview={onExitDemoPreview}
       onCreateItem={async (input) => {
-        await createLearningItem({ ...input, spaceId: 'worship' });
+        const created = await createLearningItem({ ...input, spaceId: 'worship' });
         await refresh();
+        return created;
       }}
       onLogProgress={async (input) => {
         await logLearningProgress({ ...input, logDate: snapshot.todayStr });
+        await refresh();
+      }}
+      onSetCompletedUnits={async (learningItemId, completedUnits) => {
+        await setLearningCompletedUnits({ learningItemId, completedUnits, logDate: snapshot.todayStr });
+        await refresh();
+      }}
+      onUpdateDailyPace={async (learningItemId, targetDailyUnits) => {
+        await updateLearningItemDailyPace(learningItemId, targetDailyUnits);
         await refresh();
       }}
       onDeleteItem={async (id) => {
@@ -320,7 +405,7 @@ function WorshipLearningRoute() {
 function WorshipSpaceShell() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { snapshot, refresh, palette, togglePalette } = useWorshipData();
+  const { snapshot, palette, togglePalette } = useWorshipData();
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -330,91 +415,14 @@ function WorshipSpaceShell() {
     }
   });
   const [prayerDrawerOpen, setPrayerDrawerOpen] = useState(false);
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [azkarSessionActive, setAzkarSessionActive] = useState(
-    () => typeof document !== 'undefined' && document.body.classList.contains('azkar-session-active')
-  );
+  const [demoAlertsPreview, setDemoAlertsPreview] = useState(false);
+  const [hapticsEnabled, setHapticsEnabled] = useHapticsEnabled();
 
-  useEffect(() => {
-    setQuickAddOpen(false);
-    setAzkarSessionActive(
-      typeof document !== 'undefined' && document.body.classList.contains('azkar-session-active')
-    );
-
-    const handleSessionChange = (e: Event) => {
-      const detail = (e as CustomEvent<{ active?: boolean }>).detail;
-      if (detail?.active !== undefined) {
-        setAzkarSessionActive(detail.active);
-      } else if (typeof document !== 'undefined') {
-        setAzkarSessionActive(document.body.classList.contains('azkar-session-active'));
-      }
-    };
-
-    window.addEventListener('azkar-session-change', handleSessionChange);
-    return () => {
-      window.removeEventListener('azkar-session-change', handleSessionChange);
-    };
-  }, [pathname]);
-
-  const worshipNavStyle = {
-    '--background': 'var(--w-bg)',
-    '--card': 'var(--w-panel)',
-    '--foreground': 'var(--w-text)',
-    '--muted-foreground': 'var(--w-text-muted)',
-    '--border': 'var(--w-border)',
-    '--primary': 'var(--w-emerald)',
-    '--primary-foreground': 'var(--space-primary-fg)',
-  } as CSSProperties;
-
-  const worshipNavTabs: BottomNavTab[] = [
-    { id: '/worship', label: 'يومي', icon: Sun },
-    { id: '/worship/tasbeeh', label: 'السبحة', icon: TasbeehIcon },
-    { id: '/worship/quran', label: 'القرآن', icon: BookOpen },
-    { id: '/worship/learning', label: 'العلم', icon: GraduationCap },
-  ];
-
-  const worshipQuickActions = [
-    {
-      to: '/worship/tasbeeh',
-      title: 'بدء التسبيح الآن',
-      subtitle: 'السبحة الذكية بملء الشاشة',
-      icon: TasbeehIcon,
-      bg: 'var(--w-gold-soft)',
-      color: 'var(--w-gold-ink)',
-    },
-    {
-      to: '/worship/quran',
-      title: 'تسجيل حفظ أو تلاوة قرآن',
-      subtitle: 'المراجعة المتباعدة وختمة الموسم',
-      icon: BookOpen,
-      bg: 'var(--w-emerald-soft)',
-      color: 'var(--w-emerald-ink)',
-    },
-    {
-      to: '/worship/learning',
-      title: 'إضافة دورة أو كتاب',
-      subtitle: 'متابعة الدورات الشرعية والفوائد',
-      icon: GraduationCap,
-      bg: 'var(--w-indigo-soft)',
-      color: 'var(--w-indigo-ink)',
-    },
-    {
-      to: '/worship/azkar',
-      title: 'أذكار الصباح والمساء',
-      subtitle: 'مجمع الأذكار وحصن المسلم',
-      icon: Sun,
-      bg: 'var(--w-gold-soft)',
-      color: 'var(--w-gold-ink)',
-    },
-    {
-      to: '/worship/progress',
-      title: 'التقدم والإحصائيات',
-      subtitle: 'تقويم الالتزام والرسوم البيانية',
-      icon: BarChart3,
-      bg: 'var(--w-emerald-soft)',
-      color: 'var(--w-emerald-ink)',
-    },
-  ];
+  const toggleHaptics = () => {
+    const next = !hapticsEnabled;
+    setHapticsEnabled(next);
+    if (next) triggerHaptic(18);
+  };
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -443,32 +451,32 @@ function WorshipSpaceShell() {
     items: [
       {
         key: 'tasbeeh',
-        icon: <Sparkles size={15} className="text-warning-text" />,
+        icon: <Sparkles size={15} className="text-amber-500" />,
         label: 'بدء التسبيح الآن',
         onClick: () => navigate('/worship/tasbeeh'),
       },
       {
         key: 'quran',
-        icon: <BookOpen size={15} className="text-space-text" />,
+        icon: <BookOpen size={15} className="text-emerald-500" />,
         label: 'تسجيل حفظ أو تلاوة قرآن',
         onClick: () => navigate('/worship/quran'),
       },
       {
         key: 'learning',
-        icon: <GraduationCap size={15} className="text-info-text" />,
+        icon: <GraduationCap size={15} className="text-indigo-500" />,
         label: 'إضافة دورة أو كتاب',
         onClick: () => navigate('/worship/learning'),
       },
       { type: 'divider' },
       {
         key: 'azkar',
-        icon: <Sun size={15} className="text-warning-text" />,
+        icon: <Sun size={15} className="text-amber-400" />,
         label: 'أذكار الصباح والمساء',
         onClick: () => navigate('/worship/azkar'),
       },
       {
         key: 'progress',
-        icon: <BarChart3 size={15} className="text-success-text" />,
+        icon: <BarChart3 size={15} className="text-teal-500" />,
         label: 'التقدم والإحصائيات',
         onClick: () => navigate('/worship/progress'),
       },
@@ -489,7 +497,7 @@ function WorshipSpaceShell() {
         }`}
         style={{
           background: active ? 'var(--w-emerald-soft)' : 'transparent',
-          color: active ? 'var(--w-emerald-ink)' : 'var(--w-text-secondary)',
+          color: active ? 'var(--w-text)' : 'var(--w-text-secondary)',
           border: `1px solid ${active ? 'var(--w-emerald-border)' : 'transparent'}`,
         }}
       >
@@ -508,10 +516,10 @@ function WorshipSpaceShell() {
 
   return (
     <div
-      className="min-w-0 overflow-clip rounded-[24px] max-[600px]:rounded-[18px] shadow-sm"
+      className="min-w-0 overflow-clip rounded-none border-0 shadow-none md:rounded-[24px] md:border md:shadow-sm"
       style={{
         background: 'var(--w-bg)',
-        border: '1px solid var(--w-border)',
+        borderColor: 'var(--w-border)',
         color: 'var(--w-text)',
       }}
       dir="rtl"
@@ -535,8 +543,7 @@ function WorshipSpaceShell() {
               <Tooltip title="العودة إلى المساحات" placement="left">
                 <Link
                   to="/spaces"
-                  className="grid size-9 shrink-0 place-items-center rounded-xl text-on-accent no-underline shadow-xs"
-                  style={{ background: 'var(--w-emerald)' }}
+                  className="worship-btn-primary grid size-9 shrink-0 place-items-center rounded-xl no-underline shadow-xs"
                 >
                   <MihrabIcon size={18} />
                 </Link>
@@ -571,12 +578,11 @@ function WorshipSpaceShell() {
           <Dropdown menu={quickAddMenu} trigger={['click']} placement="bottomLeft">
             <button
               type="button"
-              className={`mb-4 flex h-10 items-center justify-center gap-2 rounded-xl font-bold text-on-accent shadow-xs cursor-pointer transition-opacity hover:opacity-95 ${
+              className={`worship-btn-primary mb-4 flex h-10 items-center justify-center gap-2 rounded-xl font-bold shadow-xs cursor-pointer transition-all ${
                 collapsed ? 'mx-auto w-10 px-0' : 'w-full px-3 text-sm'
               }`}
-              style={{ background: 'var(--w-emerald)' }}
             >
-              <Plus size={18} />
+              <Plus size={18} strokeWidth={2} />
               {!collapsed && <span>إضافة سريعة</span>}
             </button>
           </Dropdown>
@@ -595,8 +601,34 @@ function WorshipSpaceShell() {
             {SECONDARY_NAV.map(renderSideLink)}
           </nav>
 
-          {/* Palette Switcher Footer */}
-          <div className="mt-auto pt-3 border-t" style={{ borderColor: 'var(--w-border)' }}>
+          {/* Palette & Haptics Footer */}
+          <div className="mt-auto pt-3 border-t space-y-1" style={{ borderColor: 'var(--w-border)' }}>
+            <Tooltip
+              title={hapticsEnabled ? 'الاهتزاز مُفعّل — اضغط للإيقاف' : 'الاهتزاز مُغلق — اضغط للتفعيل'}
+              placement="left"
+            >
+              <button
+                type="button"
+                onClick={toggleHaptics}
+                aria-label={hapticsEnabled ? 'إيقاف الاهتزاز' : 'تفعيل الاهتزاز'}
+                className={`flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-xs font-bold cursor-pointer transition-colors ${
+                  collapsed ? 'justify-center px-0' : ''
+                }`}
+                style={{ color: hapticsEnabled ? 'var(--w-emerald-ink)' : 'var(--w-text-muted)' }}
+              >
+                {hapticsEnabled ? (
+                  <Vibrate size={16} style={{ color: 'var(--w-emerald)' }} className="shrink-0" />
+                ) : (
+                  <VibrateOff size={16} style={{ color: 'var(--w-text-muted)' }} className="shrink-0" />
+                )}
+                {!collapsed && (
+                  <span className="truncate">
+                    {hapticsEnabled ? 'الاهتزاز: مُفعّل' : 'الاهتزاز: مُغلق'}
+                  </span>
+                )}
+              </button>
+            </Tooltip>
+
             <Tooltip
               title={palette === 'olive' ? 'التبديل لثيم السكينة الزمردية' : 'التبديل لثيم ورق المصحف الدافئ'}
               placement="left"
@@ -622,15 +654,16 @@ function WorshipSpaceShell() {
 
         {/* ================= MAIN CONTENT AREA ================= */}
         <div className="flex min-w-0 flex-col" style={{ background: 'var(--w-bg)' }}>
-          {/* Clean Sticky Top Bar */}
+          {/* Clean Single-Row Sticky Top Bar with subtle Islamic lattice watermark */}
           <header
-            className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 backdrop-blur-md sm:px-5"
+            className="sticky top-0 z-20 relative overflow-hidden flex items-center justify-between gap-2 px-3.5 py-2.5 backdrop-blur-md sm:px-5 sm:py-3"
             style={{
               background: 'var(--w-panel)',
               borderBottom: '1px solid var(--w-border)',
             }}
           >
-            <div className="flex min-w-0 items-center gap-2.5">
+            <IslamicPatternBg patternId="worship-header-geo" className="opacity-[0.045]" />
+            <div className="relative z-10 flex min-w-0 items-center gap-2.5">
               {/* Mobile Back to Spaces (restores global system bottom bar!) */}
               <Tooltip title="الرجوع لجميع المساحات">
                 <button
@@ -660,7 +693,38 @@ function WorshipSpaceShell() {
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="relative z-10 flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {/* Live Smart Alerts Preview Button (تجربة شكل التنبيهات الذكية) */}
+              {(pathname === '/worship' ||
+                pathname === '/worship/' ||
+                pathname.startsWith('/worship/quran') ||
+                pathname.startsWith('/worship/learning')) && (
+                <Tooltip
+                  title={
+                    demoAlertsPreview
+                      ? 'إغلاق معاينة التنبيهات'
+                      : 'معاينة شكل التنبيهات الذكية عند التأخر عن الحلقة أو الورد أو الدورات'
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDemoAlertsPreview((v) => !v)}
+                    aria-label="تجربة التنبيهات الذكية"
+                    className="h-9 px-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                    style={{
+                      background: demoAlertsPreview ? 'var(--w-gold)' : 'var(--w-gold-soft)',
+                      border: `1px solid ${demoAlertsPreview ? 'var(--w-gold)' : 'var(--w-gold-border)'}`,
+                      color: demoAlertsPreview ? '#ffffff' : 'var(--w-gold-ink)',
+                    }}
+                  >
+                    <BellRing size={14} strokeWidth={1.85} />
+                    <span className="hidden sm:inline">
+                      {demoAlertsPreview ? 'إغلاق المعاينة' : 'تجربة التنبيهات'}
+                    </span>
+                  </button>
+                </Tooltip>
+              )}
+
               {/* Next Prayer Pill -> Opens Drawer */}
               {nextPrayer && (
                 <button
@@ -685,25 +749,22 @@ function WorshipSpaceShell() {
                 </button>
               )}
 
-              {/* Season Switcher */}
-              {snapshot && (
-                <Select
-                  size="small"
-                  style={{ minWidth: 126 }}
-                  value={snapshot.activeSeason?.id ?? 'normal'}
-                  onChange={async (val) => {
-                    await setActiveWorshipSeason(val === 'normal' ? null : val);
-                    await refresh();
+              {/* Global Haptics / Vibration Quick Toggle */}
+              <Tooltip title={hapticsEnabled ? 'الاهتزاز مُفعّل — اضغط للإيقاف' : 'الاهتزاز مُغلق — اضغط للتفعيل'}>
+                <button
+                  type="button"
+                  onClick={toggleHaptics}
+                  aria-label={hapticsEnabled ? 'إيقاف الاهتزاز' : 'تفعيل الاهتزاز'}
+                  className="grid size-9 place-items-center rounded-xl cursor-pointer transition-colors"
+                  style={{
+                    background: hapticsEnabled ? 'var(--w-emerald-soft)' : 'var(--w-surface-inset)',
+                    border: `1px solid ${hapticsEnabled ? 'var(--w-emerald-border)' : 'var(--w-border)'}`,
+                    color: hapticsEnabled ? 'var(--w-emerald-ink)' : 'var(--w-text-muted)',
                   }}
-                  options={[
-                    { value: 'normal', label: 'الأيام العادية' },
-                    ...snapshot.seasons.map((s) => ({
-                      value: s.id,
-                      label: s.name,
-                    })),
-                  ]}
-                />
-              )}
+                >
+                  {hapticsEnabled ? <Vibrate size={16} /> : <VibrateOff size={16} />}
+                </button>
+              </Tooltip>
 
               {/* Mobile Palette Switcher */}
               <Tooltip title="تبديل ألوان المساحة">
@@ -748,15 +809,39 @@ function WorshipSpaceShell() {
           <div
             className={
               pathname.startsWith('/worship/tasbeeh')
-                ? 'flex-1 px-2 pt-2 pb-20 sm:px-5 sm:pt-3 md:pb-4 max-w-4xl w-full mx-auto overflow-hidden'
-                : 'flex-1 px-3.5 pt-4 pb-24 sm:px-5 md:px-6 md:pb-8 max-w-4xl w-full mx-auto'
+                ? 'flex-1 px-3 pt-2 pb-[70px] sm:px-5 sm:pt-3 md:pb-4 max-w-4xl w-full mx-auto overflow-hidden'
+                : 'flex-1 px-3.5 pt-3.5 pb-24 sm:px-5 md:px-6 md:pt-4 md:pb-8 max-w-4xl w-full mx-auto'
             }
           >
             <Routes>
-              <Route index element={<WorshipTodayRoute />} />
+              <Route
+                index
+                element={
+                  <WorshipTodayRoute
+                    demoPreview={demoAlertsPreview}
+                    onExitDemoPreview={() => setDemoAlertsPreview(false)}
+                  />
+                }
+              />
               <Route path="tasbeeh" element={<WorshipTasbeehRoute />} />
-              <Route path="quran" element={<WorshipQuranRoute />} />
-              <Route path="learning" element={<WorshipLearningRoute />} />
+              <Route
+                path="quran"
+                element={
+                  <WorshipQuranRoute
+                    demoPreview={demoAlertsPreview}
+                    onExitDemoPreview={() => setDemoAlertsPreview(false)}
+                  />
+                }
+              />
+              <Route
+                path="learning"
+                element={
+                  <WorshipLearningRoute
+                    demoPreview={demoAlertsPreview}
+                    onExitDemoPreview={() => setDemoAlertsPreview(false)}
+                  />
+                }
+              />
               <Route path="progress" element={<WorshipProgress />} />
               <Route path="azkar" element={<AzkarHubView />} />
               <Route path="prayers" element={<Navigate to="/worship" replace />} />
@@ -767,63 +852,67 @@ function WorshipSpaceShell() {
       </div>
 
       {/* ================= DEDICATED MOBILE BOTTOM NAVIGATION BAR (WITH CENTER +) ================= */}
-      <BottomNavBar
-        ariaLabel="التنقل السريع للعبادة"
-        dir="rtl"
-        tabs={worshipNavTabs}
-        activeTab={PRIMARY_NAV.find((item) => item.match(pathname))?.to ?? ''}
-        onTabChange={(to) => navigate(to)}
-        onAddTask={() => setQuickAddOpen(true)}
-        addButtonLabel="إضافة سريعة للعبادة"
-        hidden={azkarSessionActive}
-        style={worshipNavStyle}
-      />
-
-      <WorshipBottomSheet
-        open={quickAddOpen}
-        onClose={() => setQuickAddOpen(false)}
-        title="إضافة وانتقال سريع"
+      <nav
+        aria-label="التنقل السريع للعبادة"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-center px-2 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
+        style={{
+          background: 'var(--w-panel)',
+          borderTop: '1px solid var(--w-border)',
+          boxShadow: '0 -4px 20px rgba(0,0,0,0.12)',
+        }}
       >
-        <div className="grid grid-cols-1 gap-2.5">
-          {worshipQuickActions.map((action) => {
-            const Icon = action.icon;
-            return (
-              <button
-                key={action.to}
-                type="button"
-                onClick={() => {
-                  setQuickAddOpen(false);
-                  navigate(action.to);
-                }}
-                className="flex min-h-[56px] w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-start transition-transform duration-150 ease-out active:scale-[0.98]"
-                style={{
-                  background: 'var(--w-surface)',
-                  border: '1px solid var(--w-border)',
-                  color: 'var(--w-text)',
-                }}
+        {PRIMARY_NAV.slice(0, 2).map((item) => {
+          const active = item.match(pathname);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline"
+              style={{ color: active ? 'var(--w-text)' : 'var(--w-text-muted)' }}
+            >
+              <span
+                className="grid h-7 w-11 place-items-center rounded-full"
+                style={{ background: active ? 'var(--w-emerald-soft)' : 'transparent' }}
               >
-                <span
-                  className="grid size-10 shrink-0 place-items-center rounded-xl"
-                  style={{
-                    background: action.bg,
-                    color: action.color,
-                  }}
-                >
-                  <Icon size={20} strokeWidth={2} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-bold" style={{ color: 'var(--w-text)' }}>
-                    {action.title}
-                  </div>
-                  <div className="truncate text-xs" style={{ color: 'var(--w-text-muted)' }}>
-                    {action.subtitle}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+                {item.icon}
+              </span>
+              <span>{item.short}</span>
+            </Link>
+          );
+        })}
+
+        <div className="flex justify-center">
+          <Dropdown menu={quickAddMenu} trigger={['click']} placement="top">
+            <button
+              type="button"
+              aria-label="إضافة سريعة"
+              className="worship-btn-primary grid size-12 -translate-y-2 place-items-center rounded-2xl shadow-md cursor-pointer transition-transform active:scale-95"
+            >
+              <Plus size={22} strokeWidth={2} />
+            </button>
+          </Dropdown>
         </div>
-      </WorshipBottomSheet>
+
+        {PRIMARY_NAV.slice(2, 4).map((item) => {
+          const active = item.match(pathname);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline"
+              style={{ color: active ? 'var(--w-text)' : 'var(--w-text-muted)' }}
+            >
+              <span
+                className="grid h-7 w-11 place-items-center rounded-full"
+                style={{ background: active ? 'var(--w-emerald-soft)' : 'transparent' }}
+              >
+                {item.icon}
+              </span>
+              <span>{item.short}</span>
+            </Link>
+          );
+        })}
+      </nav>
 
       <PrayerTimesDrawer open={prayerDrawerOpen} onClose={() => setPrayerDrawerOpen(false)} />
     </div>

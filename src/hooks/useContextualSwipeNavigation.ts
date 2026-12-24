@@ -30,13 +30,15 @@ export function useContextualSwipeNavigation({
   const navigate = useNavigate();
   const currentPath = location.pathname;
 
-  // 1. Check if Azkar session is active
+  // 1. Check if inside Worship space, Azkar session, or Workout
+  const isWorshipSpace = currentPath === '/worship' || currentPath.startsWith('/worship/');
+
   const isAzkarSessionActive =
     (typeof document !== 'undefined' && document.body.classList.contains('azkar-session-active')) ||
     (currentPath.startsWith('/worship/azkar') && location.search.includes('session'));
 
-  // Disable global contextual navigation if workout or azkar session is active
-  const isEnabled = enabled && !isAzkarSessionActive && !isWorkoutActive;
+  // Disable global contextual navigation inside Worship space, workout, or azkar session
+  const isEnabled = enabled && !isWorshipSpace && !isAzkarSessionActive && !isWorkoutActive;
 
   // Ultra-smooth native view transition navigation
   const smoothNavigate = useCallback(

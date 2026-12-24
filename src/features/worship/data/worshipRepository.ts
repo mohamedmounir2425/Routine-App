@@ -24,9 +24,11 @@ import type {
   WorshipSeasonType,
   WorshipSettings,
 } from '../types';
-import { computeSpacedRepetitionNext } from './worshipCalc';
+import { SUNNAH_12_SLOTS, computeSpacedRepetitionNext } from './worshipCalc';
 import { WORSHIP_SETTINGS_ID, createDefaultWorshipSettings } from './worshipDefaults';
 import { ensureWorshipV2Ready } from './worshipMigration';
+import { getSurahByNumber, getSurahForPage } from './surahMeta';
+import { deleteLearningPacingPlan } from './worshipCompanionStore';
 
 function getCurrentUserId(): string | null {
   if (CURRENT_WORKSPACE.startsWith('user:')) {
@@ -225,6 +227,39 @@ export async function togglePrayerLog(
   await db.prayerDailyLogs.put(next);
   await enqueueCloudSync('prayer_daily_logs', next, 'upsert');
   return next;
+}
+
+/**
+ * Marks all 5 Sunnah-12 prayers as completed for the given date,
+ * or clears them if all 5 are already completed.
+ */
+export async function toggleAllSunnah12(
+  logDate: string = getLocalDateString(),
+  markComplete: boolean
+): Promise<void> {
+  await ensureWorshipV2Ready();
+  const nowIso = new Date().toISOString();
+
+  for (const slot of SUNNAH_12_SLOTS) {
+    const id = `prayer_${logDate}_${slot.code}`;
+    const existing = await db.prayerDailyLogs.get(id);
+    if (markComplete) {
+      if (!existing || existing.status === 'missed') {
+        const next: PrayerDailyLog = {
+          id,
+          logDate,
+          prayerCode: slot.code,
+          status: 'on_time',
+          completedAt: nowIso,
+        };
+        await db.prayerDailyLogs.put(next);
+        await enqueueCloudSync('prayer_daily_logs', next, 'upsert');
+      }
+    } else if (existing && existing.status !== 'missed') {
+      await db.prayerDailyLogs.delete(id);
+      await enqueueCloudSync('prayer_daily_logs', existing, 'delete');
+    }
+  }
 }
 
 export async function setPrayerLogStatus(
@@ -562,14 +597,115 @@ export async function recordQuranTilawah(input: {
   await db.quranLogs.put(log);
   await enqueueCloudSync('quran_logs', log, 'upsert');
 
-  // Advance Mushaf bookmark automatically
+  // Advance Mushaf bookmark automatically with accurate Surah tracking
   const nextPage = endPage >= 604 ? 1 : endPage + 1;
+  const nextSurah = input.surahNumber ?? getSurahForPage(nextPage).number;
   await updateWorshipSettings({
     quranCurrentPage: nextPage,
-    ...(input.surahNumber ? { quranCurrentSurah: input.surahNumber } : {}),
+    quranCurrentSurah: nextSurah,
   });
 
   return log;
+}
+
+/**
+ * Updates the Mushaf bookmark directly to `targetPage` ("وصلت لصفحة ___").
+ * When `logDifferenceAsTilawah` is true (default) and `targetPage > currentPage`,
+ * automatically logs the read pages for today!
+ */
+export async function jumpQuranBookmarkToPage(input: {
+  targetPage: number;
+  logDifferenceAsTilawah?: boolean;
+  seasonId?: string | null;
+  logDate?: string;
+}): Promise<{ loggedPages: number; newBookmarkPage: number }> {
+  await ensureWorshipV2Ready();
+  const clampedTarget = Math.max(1, Math.min(604, Math.round(input.targetPage)));
+  const settings = (await db.worshipSettings.get(WORSHIP_SETTINGS_ID)) ?? createDefaultWorshipSettings();
+  const currentPage = Math.max(1, Math.min(604, settings.quranCurrentPage || 1));
+  const shouldLog = input.logDifferenceAsTilawah !== false && clampedTarget > currentPage;
+
+  if (shouldLog) {
+    const pagesRead = clampedTarget - currentPage;
+    const todayStr = input.logDate ?? getLocalDateString();
+    const log: QuranLog = {
+      id: `qlog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      seasonId: input.seasonId ?? null,
+      hifzTrackerId: null,
+      logDate: todayStr,
+      activityType: 'tilawah',
+      surahNumber: getSurahForPage(currentPage).number,
+      fromAyah: null,
+      toAyah: null,
+      fromPage: currentPage,
+      toPage: clampedTarget - 1,
+      pagesCount: pagesRead,
+      qualityRating: null,
+      note: `تحديث فاصل المصحف إلى صفحة ${clampedTarget}`,
+      createdAt: new Date().toISOString(),
+    };
+    await db.quranLogs.put(log);
+    await enqueueCloudSync('quran_logs', log, 'upsert');
+  }
+
+  const targetSurah = getSurahForPage(clampedTarget).number;
+  await updateWorshipSettings({
+    quranCurrentPage: clampedTarget,
+    quranCurrentSurah: targetSurah,
+  });
+
+  return {
+    loggedPages: shouldLog ? clampedTarget - currentPage : 0,
+    newBookmarkPage: clampedTarget,
+  };
+}
+
+/**
+ * Bulk-registers already memorized Surahs (e.g., Juz 30 / Juz 29 / selected Surahs) in 1 tap,
+ * skipping Surahs that are already tracked in full.
+ */
+export async function addBulkMemorizedSurahs(
+  surahNumbers: number[],
+  logDate: string = getLocalDateString()
+): Promise<number> {
+  await ensureWorshipV2Ready();
+  const existing = await db.quranHifzTracker.toArray();
+  const nowIso = new Date().toISOString();
+  let addedCount = 0;
+
+  for (let i = 0; i < surahNumbers.length; i++) {
+    const num = surahNumbers[i];
+    const surah = getSurahByNumber(num);
+    const alreadyCovered = existing.some(
+      (t) => t.surahNumber === surah.number && t.fromAyah <= 1 && t.toAyah >= surah.ayahs
+    );
+    if (alreadyCovered) continue;
+
+    // Stagger initial review dates across 3..12 days so they don't all pile up on one day
+    const staggerDays = 3 + (i % 10);
+    const nextDate = new Date(`${logDate}T00:00:00`);
+    nextDate.setDate(nextDate.getDate() + staggerDays);
+    const nextReviewDate = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}-${String(nextDate.getDate()).padStart(2, '0')}`;
+
+    const tracker: QuranHifzTracker = {
+      id: `hifz_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+      surahNumber: surah.number,
+      fromAyah: 1,
+      toAyah: surah.ayahs,
+      fromPage: surah.startPage,
+      toPage: surah.endPage,
+      strengthLevel: 4,
+      intervalDays: staggerDays,
+      lastReviewedAt: nowIso,
+      nextReviewDate,
+      memorizedAt: logDate,
+    };
+    await db.quranHifzTracker.put(tracker);
+    await enqueueCloudSync('quran_hifz_tracker', tracker, 'upsert');
+    addedCount++;
+  }
+
+  return addedCount;
 }
 
 // ==========================================
@@ -609,7 +745,29 @@ export async function createLearningItem(input: {
 
   await db.learningItems.put(item);
   await enqueueCloudSync('learning_items', item, 'upsert');
+
+  if ((input.spaceId ?? 'worship') === 'worship' && item.status === 'active') {
+    enableCourseInToday(item.id);
+  }
+
   return item;
+}
+
+export async function updateLearningItemDailyPace(
+  learningItemId: string,
+  targetDailyUnits: number
+): Promise<LearningItem | null> {
+  await ensureWorshipV2Ready();
+  const existing = await db.learningItems.get(learningItemId);
+  if (!existing) return null;
+  const updated: LearningItem = {
+    ...existing,
+    targetDailyUnits: Math.max(1, Math.round(targetDailyUnits)),
+    updatedAt: new Date().toISOString(),
+  };
+  await db.learningItems.put(updated);
+  await enqueueCloudSync('learning_items', updated, 'upsert');
+  return updated;
 }
 
 export async function logLearningProgress(input: {
@@ -655,6 +813,95 @@ export async function logLearningProgress(input: {
   return { item: updatedItem, log };
 }
 
+/**
+ * Sets exact completed units for an episode/unit grid click (supports both advancing and unmarking).
+ */
+export async function setLearningCompletedUnits(input: {
+  learningItemId: string;
+  completedUnits: number;
+  logDate?: string;
+}): Promise<LearningItem | null> {
+  await ensureWorshipV2Ready();
+  const existing = await db.learningItems.get(input.learningItemId);
+  if (!existing) return null;
+
+  const nowIso = new Date().toISOString();
+  const todayStr = input.logDate ?? getLocalDateString();
+  const clamped = Math.min(existing.totalUnits, Math.max(0, input.completedUnits));
+  const delta = clamped - existing.completedUnits;
+
+  const updatedItem: LearningItem = {
+    ...existing,
+    completedUnits: clamped,
+    status: clamped >= existing.totalUnits ? 'completed' : 'active',
+    lastStudiedAt: delta > 0 ? nowIso : existing.lastStudiedAt,
+    updatedAt: nowIso,
+  };
+
+  if (delta > 0) {
+    const log: LearningLog = {
+      id: `llog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      learningItemId: existing.id,
+      logDate: todayStr,
+      unitsCompleted: delta,
+      reflectionNote: null,
+      loggedAt: nowIso,
+    };
+    await db.transaction('rw', [db.learningItems, db.learningLogs], async () => {
+      await db.learningItems.put(updatedItem);
+      await db.learningLogs.put(log);
+    });
+    await enqueueCloudSync('learning_items', updatedItem, 'upsert');
+    await enqueueCloudSync('learning_logs', log, 'upsert');
+  } else {
+    await db.learningItems.put(updatedItem);
+    await enqueueCloudSync('learning_items', updatedItem, 'upsert');
+  }
+
+  return updatedItem;
+}
+
+const COURSES_IN_TODAY_KEY = 'worship_courses_in_today_v1';
+
+export function getCoursesShownInToday(): string[] {
+  try {
+    const raw = localStorage.getItem(COURSES_IN_TODAY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function enableCourseInToday(courseId: string): string[] {
+  const current = new Set(getCoursesShownInToday());
+  current.add(courseId);
+  const next = Array.from(current);
+  try {
+    localStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+export function toggleCourseShownInToday(courseId: string): string[] {
+  const current = new Set(getCoursesShownInToday());
+  if (current.has(courseId)) {
+    current.delete(courseId);
+  } else {
+    current.add(courseId);
+  }
+  const next = Array.from(current);
+  try {
+    localStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
 export async function deleteLearningItem(id: string): Promise<void> {
   const existing = await db.learningItems.get(id);
   if (!existing) return;
@@ -671,4 +918,5 @@ export async function deleteLearningItem(id: string): Promise<void> {
   for (const log of logs) {
     await enqueueCloudSync('learning_logs', log, 'delete');
   }
+  deleteLearningPacingPlan(id);
 }

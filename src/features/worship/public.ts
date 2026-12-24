@@ -30,3 +30,6 @@ export { calculatePrayerTimes, getSavedLocation, getNextPrayerInfo } from './pra
 export type { PrayerTimesResult } from './prayers/prayerTimesEngine';
 export { getTodayTasbeehCount } from './tasbeeh/tasbeehQueries';
 export { calcWorshipDailyProgress } from './progress/worshipProgressCalc';
+export { getQuickAzkarShortcutForNow, getCurrentWorshipTimeSlot } from './data/worshipCalc';
+export type { QuickAzkarShortcutInfo } from './data/worshipCalc';
+export { getCoursesShownInToday, logLearningProgress } from './data/worshipRepository';

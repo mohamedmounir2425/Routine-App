@@ -8,6 +8,7 @@ import { executeToggleTask, executeTogglePrayer, executeCompleteProjectAction, e
 import { getSavedTodayPreferences, saveTodayPreferences } from './todayPreferencesService';
 import { NutritionCard } from '../health/ui';
 import { TodayHeader } from './components/TodayHeader';
+import { TodayAzkarShortcut } from './components/TodayAzkarShortcut';
 import { TodaySectionList } from './components/TodaySectionList';
 import { TodayDecisionPanel } from './components/TodayDecisionPanel';
 import { DayPlanningDialog } from './components/DayPlanningDialog';
@@ -23,6 +24,7 @@ import {
 } from './todayPlanningService';
 import { getLocalDateString } from '../../utils/dateUtils';
 import { startTaskFocus, pauseActiveFocus, completeTaskWithFocus, captureAndStartInterruption, getPersistedActiveFocusState } from '../work/public';
+import { logLearningProgress } from '../worship/public';
 import { TodayQuickAddModal } from './components/TodayQuickAddModal';
 import { TodayPreferencesModal } from './components/TodayPreferencesModal';
 import { TodayWorkoutModal } from './components/TodayWorkoutModal';
@@ -127,8 +129,22 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
         else navigate('/health');
         break;
       case 'log_prayer': executeTogglePrayer(item.sourceId); break;
-      case 'open_azkar': navigate('/worship/azkar'); break;
+      case 'open_azkar': {
+        const cat = item.actionPayload?.categoryKey;
+        navigate(cat ? `/worship/azkar?session=${cat}` : '/worship/azkar');
+        break;
+      }
       case 'open_quran': navigate('/worship/quran'); break;
+      case 'log_learning':
+        if (item.actionPayload?.learningItemId) {
+          await logLearningProgress({
+            learningItemId: String(item.actionPayload.learningItemId),
+            unitsCompleted: Number(item.actionPayload.unitsCompleted) || 1,
+          });
+        } else {
+          navigate('/worship/learning');
+        }
+        break;
       case 'start_focus': navigate('/work/focus'); break;
       case 'complete_project_step':
         if (!item.actionPayload?.projectId || !item.actionPayload?.stepId) throw new Error('Missing project action');
@@ -268,6 +284,7 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
 
   return <div className="today-dashboard">
     <TodayHeader totalCount={decision.essentials.length} completedCount={decision.essentialCompleted} completionRate={decision.essentials.length ? Math.round(decision.essentialCompleted / decision.essentials.length * 100) : 0} spaceBreakdown={data?.spaceBreakdown || { worship: { total:0, completed:0 }, health: { total:0, completed:0 }, work: { total:0, completed:0 }, home: { total:0, completed:0 }, plans: { total:0, completed:0 } }} onOpenQuickAdd={addTask} onOpenPreferences={() => setIsPreferencesOpen(true)} />
+    {preferences.showWorship && (!insights || insights.enabledSpaces.includes('worship')) && <TodayAzkarShortcut ar={ar} />}
     {preferences.showHealth && <NutritionCard/>}
     {error && <div role="alert" className="today-alert"><span>{error}</span><button onClick={() => void loadFeed()}>{ar ? 'إعادة المحاولة' : 'Retry'}</button></div>}
     {notice && <div role="status" className="today-panel flex items-center justify-between gap-3 text-sm text-success-text font-bold"><span>{notice}</span><button onClick={() => setNotice('')} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl hover:bg-bg-subtle text-text-muted hover:text-text-primary transition-colors shrink-0" aria-label={ar ? 'إخفاء التنبيه' : 'Dismiss notification'}>×</button></div>}

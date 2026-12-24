@@ -35,6 +35,7 @@ import {
   calculatePrayerTimes,
   getSavedLocation,
   getNextPrayerInfo,
+  getCoursesShownInToday,
   PrayerTimesResult,
 } from '../worship/public';
 import {
@@ -385,6 +386,59 @@ export async function aggregateTodayFeed(
         },
         sortKey: quranSortKey,
       });
+    }
+
+    // C2. Worship Courses / Books pinned to Today by the user
+    const pinnedCourseIds = getCoursesShownInToday();
+    if (pinnedCourseIds.length > 0) {
+      const pinnedSet = new Set(pinnedCourseIds);
+      const [worshipCourses, todayLearningLogs] = await Promise.all([
+        db.learningItems.where('spaceId').equals('worship').toArray(),
+        db.learningLogs.where('logDate').equals(targetDateStr).toArray(),
+      ]);
+      const loggedTodayIds = new Set(todayLearningLogs.map((l) => l.learningItemId));
+
+      for (const course of worshipCourses) {
+        if (!pinnedSet.has(course.id) || course.status === 'archived') continue;
+        if (course.completedUnits >= course.totalUnits && !loggedTodayIds.has(course.id)) continue;
+
+        const isDoneToday = loggedTodayIds.has(course.id) || course.completedUnits >= course.totalUnits;
+        const nextUnit = Math.min(course.totalUnits, course.completedUnits + 1);
+        const unitLabelAr =
+          course.unitLabel === 'page'
+            ? 'صفحة'
+            : course.unitLabel === 'lecture'
+              ? 'محاضرة'
+              : course.unitLabel === 'chapter'
+                ? 'فصل'
+                : 'درس';
+        const courseTag: TodayItemTimeTag = isDoneToday ? 'completed' : 'flexible';
+        const courseStatus = deriveItemStatus(isDoneToday, courseTag);
+        const courseSortKey = computeTodaySortKey(courseTag, isDoneToday, 'medium', 'worship_task');
+
+        rawItems.push({
+          id: `worship_course_${course.id}_${targetDateStr}`,
+          sourceId: course.id,
+          type: 'worship_task',
+          space: 'worship',
+          title: `${course.title} (${unitLabelAr} ${nextUnit})`,
+          subtitle: isDoneToday
+            ? `أنجزت ورد اليوم (${course.completedUnits}/${course.totalUnits} ${unitLabelAr}) ✓`
+            : `التقدم: ${course.completedUnits}/${course.totalUnits} ${unitLabelAr} — اضغط لتسجيل الإنجاز`,
+          categoryLabel: course.itemType === 'course' ? 'دورة شرعية' : 'كتاب شرعي',
+          estimatedMinutes: 20,
+          priority: 'medium',
+          timeTag: courseTag,
+          status: courseStatus,
+          isCompleted: isDoneToday,
+          actionType: 'log_learning',
+          actionPayload: {
+            learningItemId: course.id,
+            unitsCompleted: course.unitLabel === 'page' ? Math.max(1, course.targetDailyUnits || 10) : 1,
+          },
+          sortKey: courseSortKey,
+        });
+      }
     }
 
     // D. Worship Activities (LifeTask with spaceId === 'worship')

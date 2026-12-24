@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Dhikr } from '../../types';
-import { Copy, Check, Headphones } from 'lucide-react';
+import { Copy, Check, Headphones, RotateCcw } from 'lucide-react';
+import { triggerHaptic } from '../../../../utils/haptics';
 
 interface Props {
   dhikr: Dhikr;
@@ -10,6 +11,7 @@ interface Props {
 export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
   const [copied, setCopied] = useState(false);
   const [countLeft, setCountLeft] = useState(dhikr.count);
+  const isDone = countLeft === 0;
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -21,53 +23,91 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
   const handleCountClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (countLeft > 0) {
-      if ('vibrate' in navigator) {
-        navigator.vibrate(40);
-      }
+      triggerHaptic(40);
       setCountLeft((prev) => prev - 1);
     }
   };
 
   return (
-    <div className="worship-card rounded-3xl p-5 sm:p-6 border border-border-default hover:border-space-border shadow-[var(--shadow-card)] transition-all font-['Tajawal'] relative group">
+    <div
+      className="rounded-3xl p-5 sm:p-6 transition-all font-['Tajawal'] relative"
+      style={{
+        background: 'var(--w-surface)',
+        border: `1px solid ${isDone ? 'var(--w-gold-border)' : 'var(--w-border)'}`,
+        color: 'var(--w-text)',
+      }}
+    >
       {/* Top Meta Bar */}
-      <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-border-subtle text-xs text-text-muted">
-        <span className="px-2.5 py-1 rounded-xl bg-bg-subtle border border-border-default font-bold text-text-secondary">
+      <div
+        className="flex items-center justify-between gap-2 pb-3 mb-4 border-b text-xs"
+        style={{ borderColor: 'var(--w-border)', color: 'var(--w-text-muted)' }}
+      >
+        <span
+          className="px-2.5 py-1 rounded-xl font-bold"
+          style={{
+            background: 'var(--w-surface-inset)',
+            border: '1px solid var(--w-border)',
+            color: 'var(--w-text-secondary)',
+          }}
+        >
           {dhikr.categoryArabic}
         </span>
 
         <div className="flex items-center gap-2">
           {onStartSingle && (
             <button
+              type="button"
               onClick={() => onStartSingle(dhikr)}
-              className="min-h-10 min-w-10 px-2.5 py-1.5 rounded-lg bg-bg-subtle border border-border-default text-text-secondary hover:text-space-text transition-colors flex items-center justify-center gap-1 text-[11px] cursor-pointer"
+              className="p-1.5 px-2.5 rounded-xl transition-colors flex items-center gap-1 text-[11px] font-bold cursor-pointer"
+              style={{
+                background: 'var(--w-surface-inset)',
+                border: '1px solid var(--w-border)',
+                color: 'var(--w-text-secondary)',
+              }}
               title="فتح في وضع التلاوة"
             >
-              <Headphones className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline font-bold">تلاوة</span>
+              <Headphones size={14} strokeWidth={1.75} />
+              <span className="hidden sm:inline">تلاوة</span>
             </button>
           )}
 
           <button
+            type="button"
             onClick={handleCopy}
-            className="min-h-10 min-w-10 p-1.5 rounded-lg bg-bg-subtle border border-border-default text-text-secondary hover:text-space-text transition-colors flex items-center justify-center cursor-pointer"
+            className="p-1.5 rounded-xl transition-colors cursor-pointer"
+            style={{
+              background: 'var(--w-surface-inset)',
+              border: '1px solid var(--w-border)',
+              color: copied ? 'var(--w-emerald-ink)' : 'var(--w-text-secondary)',
+            }}
             title="نسخ الذكر"
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-success-text" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? (
+              <Check size={14} strokeWidth={2} />
+            ) : (
+              <Copy size={14} strokeWidth={1.75} />
+            )}
           </button>
 
-          <span className="px-2 py-0.5 rounded-full bg-space-soft text-space-text border border-space-border font-bold">
+          <span
+            className="px-2.5 py-0.5 rounded-full font-bold font-mono text-[11px]"
+            style={{
+              background: isDone ? 'var(--w-gold-soft)' : 'var(--w-emerald-soft)',
+              color: isDone ? 'var(--w-gold-ink)' : 'var(--w-emerald-ink)',
+            }}
+          >
             التكرار: {dhikr.count}
           </span>
         </div>
       </div>
 
-      {/* Main Dhikr Text */}
+      {/* Main Dhikr Text — Solid background, high contrast, generous line-height for tashkeel */}
       <div className="my-4 text-center px-1">
         {dhikr.paragraphs.map((p, idx) => (
           <p
             key={idx}
-            className="dhikr-text text-lg sm:text-xl md:text-2xl text-text-primary mb-3 last:mb-0 leading-[2.2] select-text"
+            className="dhikr-text text-lg sm:text-xl md:text-[22px] mb-3 last:mb-0 leading-[2] select-text"
+            style={{ color: 'var(--w-text)' }}
           >
             {p}
           </p>
@@ -76,55 +116,85 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
 
       {/* Description / Virtue */}
       {dhikr.description && (
-        <div className="p-3 rounded-2xl bg-space-soft border border-space-border text-xs text-space-text text-center my-3 leading-relaxed">
-          <span className="font-bold">الفضل: </span>
+        <div
+          className="p-3 rounded-2xl text-xs text-center my-3 leading-relaxed"
+          style={{
+            background: 'var(--w-surface-inset)',
+            border: '1px solid var(--w-border)',
+            color: 'var(--w-text-secondary)',
+          }}
+        >
+          <span className="font-bold" style={{ color: 'var(--w-emerald-ink)' }}>
+            الفضل:{' '}
+          </span>
           <span>{dhikr.description}</span>
         </div>
       )}
 
-      {/* Reference & Accordion */}
+      {/* Reference */}
       {dhikr.reference && (
-        <div className="text-[11px] text-text-muted text-center mt-2">
+        <div className="text-[11px] text-center mt-2" style={{ color: 'var(--w-text-muted)' }}>
           {dhikr.reference}
         </div>
       )}
 
-      {/* Interactive Quick Counter Button */}
-      <div className="mt-4 pt-3 border-t border-border-subtle flex items-center justify-between gap-3">
+      {/* Interactive Quick Counter Button — Primary when counting, Gold Accent on completion */}
+      <div
+        className="mt-4 pt-3 border-t flex items-center justify-between gap-2.5"
+        style={{ borderColor: 'var(--w-border)' }}
+      >
         <button
+          type="button"
           onClick={handleCountClick}
-          disabled={countLeft === 0}
-          className={`min-h-11 flex-1 py-2.5 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-            countLeft === 0
-              ? 'bg-success-soft border border-success-border text-success-text'
-              : 'bg-space-primary hover:bg-space-primary-hover text-space-primary-fg shadow-sm hover:scale-[1.02] active:scale-[0.98]'
+          disabled={isDone}
+          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] ${
+            isDone ? '' : 'worship-btn-primary'
           }`}
+          style={
+            isDone
+              ? {
+                  background: 'var(--w-gold-soft)',
+                  border: '1px solid var(--w-gold-border)',
+                  color: 'var(--w-gold-ink)',
+                }
+              : undefined
+          }
         >
-          {countLeft === 0 ? (
+          {isDone ? (
             <>
-              <Check className="w-4 h-4 stroke-[3]" />
-              <span>تم الإكمال</span>
+              <Check size={15} strokeWidth={2.25} />
+              <span>تم الإكمال ({dhikr.count}/{dhikr.count})</span>
             </>
           ) : (
             <>
               <span>اضغط للعد</span>
-              <span className="px-2 py-0.5 rounded-full bg-black/15 text-current font-black">
+              <span
+                className="px-2 py-0.5 rounded-full font-mono font-black text-[11px]"
+                style={{ background: 'rgba(0, 0, 0, 0.16)', color: 'var(--w-on-primary)' }}
+              >
                 {countLeft} متبقي
               </span>
             </>
           )}
         </button>
 
-        {countLeft < dhikr.count && countLeft > 0 && (
+        {countLeft < dhikr.count && (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               setCountLeft(dhikr.count);
             }}
-            className="min-h-11 px-3 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-muted hover:text-text-primary cursor-pointer"
+            className="h-9 px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+            style={{
+              background: 'var(--w-surface-inset)',
+              border: '1px solid var(--w-border)',
+              color: 'var(--w-text-secondary)',
+            }}
             title="إعادة ضبط العداد"
           >
-            إعادة
+            <RotateCcw size={13} strokeWidth={1.75} />
+            <span>إعادة</span>
           </button>
         )}
       </div>

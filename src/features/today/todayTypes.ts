@@ -34,6 +34,7 @@ export type TodayActionType =
   | 'start_workout'
   | 'open_azkar'
   | 'open_quran'
+  | 'log_learning'
   | 'toggle_task'
   | 'complete_project_step'
   | 'start_focus';

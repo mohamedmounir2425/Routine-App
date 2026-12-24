@@ -1,8 +1,15 @@
 import { workspaceStorage } from '../../../../db/workspaceScope';
+import { getLocalDateString } from '../../../../utils/dateUtils';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Dhikr, AzkarCategoryKey } from '../../types';
-import { sounds } from '../../../../utils/audio';
+import {
+  TASBEEH_SOUND_PROFILES,
+  getTasbeehSoundProfile,
+  setTasbeehSoundProfile,
+  tasbeehAudio,
+  type TasbeehSoundProfile,
+} from '../../tasbeeh/tasbeehAudio';
 import confetti from 'canvas-confetti';
 import { 
   X, 
@@ -11,21 +18,25 @@ import {
   RotateCcw, 
   Sparkles, 
   Check, 
-  Volume2, 
-  VolumeX, 
-  Copy,
+  Volume2,
+  VolumeX,
   Settings,
   Eye,
   EyeOff,
-  ChevronDown,
-  ChevronUp,
   Compass,
-  Heart
+  Heart,
+  Moon
 } from 'lucide-react';
 import { useSwipeGesture } from '../../../../hooks/useSwipeGesture';
+import { triggerHaptic } from '../../../../utils/haptics';
 import { DHIKR_THEMES, DhikrThemeId, getDefaultThemeForCategory } from '../../../../theme/dhikrThemes';
-import { IslamicPatternBg, TasbeehIcon } from '../../components/WorshipIcons';
+import {
+  IslamicArchOrnament,
+  IslamicPatternBg,
+  TasbeehIcon,
+} from '../../components/WorshipIcons';
 import { InlineTasbeehOverlay } from '../../components/InlineTasbeehOverlay';
+import { OledBatterySaverOverlay } from '../../components/OledBatterySaverOverlay';
 
 interface Props {
   dhikrList: Dhikr[];
@@ -46,8 +57,12 @@ export const AzkarPlayer: React.FC<Props> = ({
   const [dhikrCounts, setDhikrCounts] = useState<Record<number, number>>({});
   const [, setAdvancedIndices] = useState<Record<number, boolean>>({});
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [fontSizeMultiplier, setFontSizeMultiplier] = useState<number>(1); // 0.85, 1, 1.2
+  const [fontSizeMultiplier, setFontSizeMultiplier] = useState<number>(1);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundProfile, setSoundProfileState] = useState<TasbeehSoundProfile>(() =>
+    getTasbeehSoundProfile()
+  );
+  const [batterySaverMode, setBatterySaverMode] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState<boolean>(() => {
     try {
       return workspaceStorage.getItem('azkar_auto_advance') === 'true';
@@ -56,7 +71,25 @@ export const AzkarPlayer: React.FC<Props> = ({
     }
   });
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'dhikr' | 'display'>('dhikr');
+
+  // Auto-save & Resume Draft per categoryKey + local date
+  const draftStorageKey = `azkar_progress_${getLocalDateString()}_${categoryKey}`;
+  const [pendingResumeDraft, setPendingResumeDraft] = useState<{
+    currentIndex: number;
+    dhikrCounts: Record<number, number>;
+  } | null>(() => {
+    try {
+      const raw = workspaceStorage.getItem(draftStorageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { currentIndex?: number; dhikrCounts?: Record<number, number> };
+      const idx = typeof parsed.currentIndex === 'number' ? parsed.currentIndex : 0;
+      const counts = parsed.dhikrCounts && typeof parsed.dhikrCounts === 'object' ? parsed.dhikrCounts : {};
+      const hasAnyProgress = idx > 0 || Object.values(counts).some((c) => Number(c) > 0);
+      return hasAnyProgress ? { currentIndex: idx, dhikrCounts: counts } : null;
+    } catch {
+      return null;
+    }
+  });
   const [continuousAutoScroll, setContinuousAutoScroll] = useState<boolean>(() => {
     try {
       return workspaceStorage.getItem('azkar_continuous_autoscroll') !== 'false';
@@ -78,7 +111,6 @@ export const AzkarPlayer: React.FC<Props> = ({
       return false;
     }
   });
-  const [showTadabbur, setShowTadabbur] = useState(false);
   const [selectedCompanionDhikr, setSelectedCompanionDhikr] = useState<number | null>(() => {
     try {
       const saved = workspaceStorage.getItem('azkar_companion_dhikr');
@@ -89,13 +121,55 @@ export const AzkarPlayer: React.FC<Props> = ({
   });
   const [showCompanionPicker, setShowCompanionPicker] = useState(false);
   const [inlineTasbeehIndex, setInlineTasbeehIndex] = useState<number | null>(null);
-  const [expandedContinuousTadabbur, setExpandedContinuousTadabbur] = useState<Record<number, boolean>>({});
   const continuousItemRefs = useRef<(HTMLDivElement | null)[]>([]);
   const continuousFeedRef = useRef<HTMLElement | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const [isFinished, setIsFinished] = useState(false);
-  const [copied, setCopied] = useState(false);
   const startTimeRef = useRef<number>(Date.now());
+  const [tapSparks, setTapSparks] = useState<
+    Array<{ id: number; x: number; y: number; text: string; isMilestone: boolean }>
+  >([]);
+  const tapSparkIdRef = useRef(0);
+
+  const spawnAzkarSpark = (
+    e: React.MouseEvent | undefined,
+    dhikr: Dhikr | undefined,
+    nextCount: number,
+    target: number
+  ) => {
+    const x =
+      e && e.clientX > 0
+        ? e.clientX
+        : typeof window !== 'undefined'
+          ? window.innerWidth / 2
+          : 180;
+    const y =
+      e && e.clientY > 0
+        ? e.clientY
+        : typeof window !== 'undefined'
+          ? window.innerHeight * 0.55
+          : 320;
+    const isDoneNow = nextCount >= target;
+    const raw = (dhikr?.text || '').replace(/[()﴿﴾«»]/g, '').trim();
+    const words = raw.split(/\s+/).filter(Boolean);
+    const isShort = words.length > 0 && words.length <= 4 && raw.length <= 32;
+
+    const text = isShort
+      ? isDoneNow && target > 1
+        ? `${raw} ✦`
+        : raw
+      : isDoneNow
+        ? target === 1
+          ? 'تقبّل الله ✦'
+          : `${target}/${target} ✦`
+        : `${nextCount}/${target} ✦`;
+
+    const id = ++tapSparkIdRef.current;
+    setTapSparks((prev) => [...prev.slice(-8), { id, x, y, text, isMilestone: isDoneNow }]);
+    window.setTimeout(() => {
+      setTapSparks((prev) => prev.filter((sp) => sp.id !== id));
+    }, 880);
+  };
 
   // Local Swipe Navigation for Azkar session view modes:
   // Swipe LEFT -> Cards
@@ -135,26 +209,33 @@ export const AzkarPlayer: React.FC<Props> = ({
 
   const [sessionTheme, setSessionTheme] = useState<DhikrThemeId>(() => {
     try {
-      const saved = workspaceStorage.getItem('azkar_session_theme');
+      const appIsLight =
+        typeof document !== 'undefined' && document.documentElement.classList.contains('light');
+      const saved = workspaceStorage.getItem(
+        appIsLight ? 'azkar_session_theme_light' : 'azkar_session_theme_dark'
+      );
       if (saved && saved in DHIKR_THEMES) {
         return saved as DhikrThemeId;
       }
       return getDefaultThemeForCategory(categoryKey);
     } catch {
-      return 'mushaf_olive';
+      return getDefaultThemeForCategory(categoryKey);
     }
   });
 
   const handleSelectTheme = (themeId: DhikrThemeId) => {
     setSessionTheme(themeId);
     try {
-      workspaceStorage.setItem('azkar_session_theme', themeId);
+      const appIsLight =
+        typeof document !== 'undefined' && document.documentElement.classList.contains('light');
+      workspaceStorage.setItem(
+        appIsLight ? 'azkar_session_theme_light' : 'azkar_session_theme_dark',
+        themeId
+      );
     } catch {}
   };
 
   const theme = DHIKR_THEMES[sessionTheme] || DHIKR_THEMES.serenity;
-  const chromePillClass = `border border-current/15 bg-current/[0.06] hover:bg-current/[0.12] ${theme.primaryTextColor}`;
-  const chromeSubtleClass = `bg-current/[0.06] border border-current/15`;
 
   const isTahlilDhikr = (d?: Dhikr) => {
     if (!d) return false;
@@ -210,6 +291,68 @@ export const AzkarPlayer: React.FC<Props> = ({
     }
   }, [effectiveDhikrList.length, currentIndex]);
 
+  const afterPrayerStripRef = useRef<HTMLDivElement | null>(null);
+  const afterPrayerBadgeRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    if (categoryKey !== 'after_prayer') return;
+    const rafId = requestAnimationFrame(() => {
+      const container = afterPrayerStripRef.current;
+      const badge = afterPrayerBadgeRefs.current[currentIndex];
+      if (!container || !badge) return;
+      const containerRect = container.getBoundingClientRect();
+      const badgeRect = badge.getBoundingClientRect();
+      const rightPadding = parseFloat(window.getComputedStyle(container).paddingRight) || 12;
+      const delta = badgeRect.right - (containerRect.right - rightPadding);
+      if (Math.abs(delta) > 1) {
+        container.scrollBy({ left: delta, behavior: 'smooth' });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [categoryKey, currentIndex, effectiveDhikrList.length]);
+
+  // Persist live progress whenever user taps or navigates (only when not awaiting Resume prompt)
+  useEffect(() => {
+    if (pendingResumeDraft) return;
+    if (isFinished) {
+      try {
+        workspaceStorage.removeItem(draftStorageKey);
+      } catch {}
+      return;
+    }
+    const hasProgress = currentIndex > 0 || Object.values(dhikrCounts).some((c) => c > 0);
+    if (!hasProgress) return;
+    try {
+      workspaceStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({ currentIndex, dhikrCounts, updatedAt: Date.now() })
+      );
+    } catch {}
+  }, [currentIndex, dhikrCounts, isFinished, pendingResumeDraft, draftStorageKey]);
+
+  const handleResumeDraft = () => {
+    if (!pendingResumeDraft) return;
+    const clampedIdx = Math.min(
+      Math.max(0, pendingResumeDraft.currentIndex),
+      Math.max(0, effectiveDhikrList.length - 1)
+    );
+    setDhikrCounts(pendingResumeDraft.dhikrCounts);
+    setCurrentIndex(clampedIdx);
+    setPendingResumeDraft(null);
+    if (viewMode === 'continuous') {
+      setTimeout(() => scrollToContinuousItem(clampedIdx, true), 120);
+    }
+  };
+
+  const handleResetDraftAndStartFresh = () => {
+    try {
+      workspaceStorage.removeItem(draftStorageKey);
+    } catch {}
+    setDhikrCounts({});
+    setCurrentIndex(0);
+    setPendingResumeDraft(null);
+  };
+
   const handleToggleContinuousAutoScroll = (val: boolean) => {
     setContinuousAutoScroll(val);
     try {
@@ -241,17 +384,6 @@ export const AzkarPlayer: React.FC<Props> = ({
       }
     } catch {}
   };
-
-  const toggleContinuousTadabbur = (idx: number, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setExpandedContinuousTadabbur((prev) => ({ ...prev, [idx]: !prev[idx] }));
-  };
-
-
-
-  useEffect(() => {
-    setShowTadabbur(false);
-  }, [currentIndex]);
 
   useEffect(() => {
     document.body.classList.add('azkar-session-active');
@@ -372,7 +504,7 @@ export const AzkarPlayer: React.FC<Props> = ({
   const segmentNames = ['المقطع الأول', 'المقطع الثاني', 'المقطع الثالث', 'المقطع الرابع'];
   const currentSegmentName = segmentNames[currentSegment - 1] || `المقطع ${currentSegment}`;
 
-  // Helper to scroll continuous feed smoothly to a specific dhikr index
+  // Helper to scroll continuous feed smoothly so active dhikr rests in thumb-friendly lower-center zone
   const scrollToContinuousItem = (idx: number, smooth = true) => {
     const container = continuousFeedRef.current;
     const targetEl = continuousItemRefs.current[idx];
@@ -380,7 +512,8 @@ export const AzkarPlayer: React.FC<Props> = ({
       const containerRect = container.getBoundingClientRect();
       const elRect = targetEl.getBoundingClientRect();
       const scrollOffset = elRect.top - containerRect.top;
-      const targetTop = container.scrollTop + scrollOffset - 16;
+      const desiredOffset = Math.max(24, (containerRect.height - elRect.height) * 0.55);
+      const targetTop = container.scrollTop + scrollOffset - desiredOffset;
 
       container.scrollTo({
         top: Math.max(0, targetTop),
@@ -497,9 +630,7 @@ export const AzkarPlayer: React.FC<Props> = ({
       }
 
       // Haptic vibration
-      if ('vibrate' in navigator) {
-        navigator.vibrate(35);
-      }
+      triggerHaptic(35);
 
       const nextCount = Math.min(maxRounds, count + 1);
       const updatedCounts = { ...dhikrCounts, [currentIndex]: nextCount };
@@ -510,8 +641,8 @@ export const AzkarPlayer: React.FC<Props> = ({
                          (updatedCounts[nasIndex] || 0) >= maxRounds;
 
       if (nowAllDone) {
-        if (soundEnabled) sounds.playGoChime();
-        if ('vibrate' in navigator) navigator.vibrate([40, 40, 70]);
+        if (soundEnabled) tasbeehAudio.playCompletionHarmony();
+        triggerHaptic([55, 45, 85]);
 
         setAdvancedIndices((prev) => ({ 
           ...prev, 
@@ -539,7 +670,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         // If !autoAdvance: all 3 reached max, button prompts to advance to next dhikr
       } else {
         if (soundEnabled) {
-          sounds.playCountdownTick();
+          tasbeehAudio.playBeadTap(soundProfile);
         }
         const nextTarget = getNextMuawwidhatTarget(currentIndex, updatedCounts);
         setCurrentIndex(nextTarget);
@@ -575,26 +706,23 @@ export const AzkarPlayer: React.FC<Props> = ({
     }
 
     // Haptic vibration
-    if ('vibrate' in navigator) {
-      navigator.vibrate(35);
-    }
+    triggerHaptic(35);
 
     const nextCount = count + 1;
     setDhikrCounts((prev) => ({ ...prev, [currentIndex]: nextCount }));
 
     if (nextCount >= targetCount) {
       if (soundEnabled) {
-        sounds.playGoChime();
+        tasbeehAudio.playCompletionHarmony();
       }
-      if ('vibrate' in navigator) {
-        navigator.vibrate([40, 40, 70]);
-      }
+      triggerHaptic([55, 45, 85]);
 
-      if (autoAdvance) {
-        // Mode 1: Auto-advance directly without requiring extra tap
+      if (autoAdvance || batterySaverMode) {
+        // Mode 1 (or Eyes-Free OLED Battery Saver): Auto-advance directly without requiring extra tap
         setAdvancedIndices((prev) => ({ ...prev, [currentIndex]: true }));
         if (currentIndex >= totalDhikrs - 1) {
           const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
+          setBatterySaverMode(false);
           setIsFinished(true);
           try {
             confetti({
@@ -611,7 +739,8 @@ export const AzkarPlayer: React.FC<Props> = ({
       // Mode 2: Keep current dhikr visible, user taps once more when ready to advance
     } else {
       if (soundEnabled) {
-        sounds.playCountdownTick();
+        if (nextCount % 33 === 0) tasbeehAudio.playWitnessMilestone();
+        else tasbeehAudio.playBeadTap(soundProfile);
       }
     }
   };
@@ -667,9 +796,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         return;
       }
 
-      if ('vibrate' in navigator) {
-        navigator.vibrate(35);
-      }
+      triggerHaptic(35);
 
       const next = Math.min(maxRounds, count + 1);
       const updatedCounts = { ...dhikrCounts, [index]: next };
@@ -680,8 +807,8 @@ export const AzkarPlayer: React.FC<Props> = ({
                          (updatedCounts[nasIndex] || 0) >= maxRounds;
 
       if (nowAllDone) {
-        if (soundEnabled) sounds.playGoChime();
-        if ('vibrate' in navigator) navigator.vibrate([40, 40, 70]);
+        if (soundEnabled) tasbeehAudio.playCompletionHarmony();
+        triggerHaptic([55, 45, 85]);
 
         setAdvancedIndices((prev) => ({ 
           ...prev, 
@@ -710,7 +837,7 @@ export const AzkarPlayer: React.FC<Props> = ({
           }
         }
       } else {
-        if (soundEnabled) sounds.playCountdownTick();
+        if (soundEnabled) tasbeehAudio.playBeadTap(soundProfile);
         const nextTarget = getNextMuawwidhatTarget(index, updatedCounts);
         setCurrentIndex(nextTarget);
         if (continuousAutoScroll) {
@@ -748,16 +875,14 @@ export const AzkarPlayer: React.FC<Props> = ({
       return;
     }
 
-    if ('vibrate' in navigator) {
-      navigator.vibrate(35);
-    }
+    triggerHaptic(35);
 
     const next = count + 1;
     setDhikrCounts((prev) => ({ ...prev, [index]: next }));
 
     if (next >= target) {
-      if (soundEnabled) sounds.playGoChime();
-      if ('vibrate' in navigator) navigator.vibrate([40, 40, 70]);
+      if (soundEnabled) tasbeehAudio.playCompletionHarmony();
+      triggerHaptic([55, 45, 85]);
 
       // Check if all items completed
       const allDone = effectiveDhikrList.every((d, i) => {
@@ -791,7 +916,10 @@ export const AzkarPlayer: React.FC<Props> = ({
         // The user must press once more to advance to next or finish.
       }
     } else {
-      if (soundEnabled) sounds.playCountdownTick();
+      if (soundEnabled) {
+        if (next % 33 === 0) tasbeehAudio.playWitnessMilestone();
+        else tasbeehAudio.playBeadTap(soundProfile);
+      }
     }
   };
 
@@ -834,224 +962,354 @@ export const AzkarPlayer: React.FC<Props> = ({
     handleResetDhikr(currentIndex, e);
   };
 
-  const handleCopy = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (currentDhikr) {
-      navigator.clipboard.writeText(currentDhikr.text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
-  const toggleFontSize = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setFontSizeMultiplier((prev) => (prev === 1 ? 1.2 : prev === 1.2 ? 0.9 : 1));
-  };
-
   if (!currentDhikr) return null;
 
   return createPortal(
     <div 
       ref={playerContainerRef}
       dir="rtl"
-      className={`fixed inset-0 top-0 left-0 right-0 bottom-0 w-full h-[100dvh] max-h-[100dvh] z-[var(--z-overlay)] flex flex-col backdrop-blur-2xl ${theme.primaryTextColor} font-['Tajawal'] select-none overflow-hidden animate-in fade-in duration-300`}
-      style={{ backgroundColor: theme.sessionBgHex }}
+      className="fixed inset-0 top-0 left-0 right-0 bottom-0 w-full h-[100dvh] max-h-[100dvh] z-[100] flex flex-col backdrop-blur-2xl text-slate-100 font-['Tajawal'] select-none overflow-hidden animate-in fade-in duration-300"
+      style={{
+        backgroundColor: theme.sessionBgHex,
+        backgroundImage: theme.sessionBgGradient,
+      }}
     >
       {/* Top Ambient Orbs */}
       <div className={`absolute -top-20 -right-20 w-80 h-80 ${theme.ambientOrb1Class} rounded-full blur-[100px] pointer-events-none transition-all duration-700 ${focusMode ? 'opacity-20' : 'opacity-100'}`} />
       <div className={`absolute -bottom-20 -left-20 w-80 h-80 ${theme.ambientOrb2Class} rounded-full blur-[100px] pointer-events-none transition-all duration-700 ${focusMode ? 'opacity-20' : 'opacity-100'}`} />
 
-      {/* Top Header Bar — rigidly locked to top */}
-      <header 
-        className={`sticky top-0 z-30 shrink-0 w-full flex flex-col sm:flex-row sm:items-center sm:justify-between px-3 sm:px-6 py-2.5 sm:py-3 border-b backdrop-blur-xl gap-2 transition-colors duration-300 ${theme.headerBgStyle}`}
-        style={{ backgroundColor: `${theme.sessionBgHex}f2` }}
+      {/* Single-Row Clean Top Header Bar (Theme-isolated so html.light never clashes with player theme) */}
+      <header
+        className="azkar-player-header sticky top-0 z-30 shrink-0 w-full flex items-center justify-between px-3 sm:px-5 py-2.5 border-b backdrop-blur-xl gap-2 transition-colors duration-300"
+        style={
+          {
+            '--azkar-header-bg': `${theme.sessionBgHex}eb`,
+            '--azkar-header-border': theme.isLight
+              ? 'rgba(31,36,27,0.12)'
+              : 'rgba(248,250,252,0.12)',
+            backgroundColor: `${theme.sessionBgHex}eb`,
+            borderColor: theme.isLight ? 'rgba(31,36,27,0.12)' : 'rgba(248,250,252,0.12)',
+            color: theme.arabicTextColor,
+          } as React.CSSProperties
+        }
       >
-        <div className="flex items-center justify-between gap-2 w-full sm:w-auto min-w-0">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <button
-              onClick={onClose}
-              className={`min-w-10 min-h-10 p-2 rounded-xl ${chromePillClass} transition-colors shrink-0 cursor-pointer flex items-center justify-center`}
-              title="إغلاق والعودة"
-            >
-              <X className="w-5 h-5" />
-            </button>
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-xl transition-colors shrink-0 flex items-center justify-center cursor-pointer"
+            style={{
+              backgroundColor: theme.isLight ? 'rgba(31,36,27,0.07)' : 'rgba(255,255,255,0.08)',
+              border: `1px solid ${theme.isLight ? 'rgba(31,36,27,0.14)' : 'rgba(255,255,255,0.14)'}`,
+              color: theme.arabicTextColor,
+            }}
+            title="إغلاق والعودة"
+          >
+            <X className="w-4 h-4" />
+          </button>
 
-            <div className="min-w-0 flex-1">
-              <h2 className={`text-sm sm:text-base font-black truncate leading-snug m-0 ${theme.primaryTextColor}`}>
-                {title}
-              </h2>
-              <p className={`text-[11px] whitespace-nowrap m-0 ${theme.secondaryTextColor}`}>
-                {viewMode === 'cards'
-                  ? `الذكر ${currentIndex + 1} من ${totalDhikrs}`
-                  : `تم إنجاز ${continuousCompletedCount} من ${totalDhikrs}`}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:hidden shrink-0">
-            <button
-              onClick={() => setSoundEnabled(!soundEnabled)}
-              className={`min-w-10 min-h-10 p-2 rounded-xl ${chromePillClass} transition-all cursor-pointer flex items-center justify-center`}
-              title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
+          <div className="min-w-0 flex-1">
+            <h2
+              className="text-xs sm:text-sm font-black truncate leading-tight m-0"
+              style={{ color: theme.arabicTextColor }}
             >
-              {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className={`w-4 h-4 ${theme.secondaryTextColor} opacity-60`} />}
-            </button>
-            <button
-              onClick={() => setShowSettingsModal(true)}
-              className={`min-w-10 min-h-10 p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${
-                showSettingsModal ? `${theme.badgeClass}` : chromePillClass
-              }`}
-              title="إعدادات جلسة الأذكار والثيمات"
+              {title}
+            </h2>
+            <p
+              className="text-[10px] sm:text-[11px] whitespace-nowrap m-0"
+              style={{
+                color: theme.isLight ? 'rgba(31,36,27,0.68)' : 'rgba(248,250,252,0.68)',
+              }}
             >
-              <Settings className="w-4 h-4" />
-            </button>
+              {viewMode === 'cards'
+                ? `${currentIndex + 1} / ${totalDhikrs}`
+                : `${continuousCompletedCount} / ${totalDhikrs}`}
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
-          <div className={`flex items-center p-0.5 rounded-xl ${chromeSubtleClass} text-xs shrink-0`}>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className="flex items-center p-0.5 rounded-xl text-xs shrink-0"
+            style={{
+              backgroundColor: theme.isLight ? 'rgba(31,36,27,0.07)' : 'rgba(255,255,255,0.07)',
+              border: `1px solid ${theme.isLight ? 'rgba(31,36,27,0.12)' : 'rgba(255,255,255,0.12)'}`,
+            }}
+          >
             <button
               type="button"
               onClick={() => setViewMode('cards')}
-              className={`min-h-9 px-3 py-1.5 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap ${
+              className="px-2.5 py-1 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap"
+              style={
                 viewMode === 'cards'
-                  ? `${theme.badgeClass} shadow-sm`
-                  : `${theme.secondaryTextColor} hover:opacity-100`
-              }`}
+                  ? {
+                      backgroundColor: theme.isLight ? '#567330' : 'rgba(124,160,79,0.28)',
+                      color: theme.isLight ? '#ffffff' : '#f8fafc',
+                      border: `1px solid ${theme.isLight ? '#567330' : 'rgba(124,160,79,0.5)'}`,
+                    }
+                  : {
+                      backgroundColor: 'transparent',
+                      color: theme.isLight ? 'rgba(31,36,27,0.72)' : 'rgba(248,250,252,0.72)',
+                      border: '1px solid transparent',
+                    }
+              }
             >
               بطاقات
             </button>
             <button
               type="button"
               onClick={() => setViewMode('continuous')}
-              className={`min-h-9 px-3 py-1.5 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap ${
+              className="px-2.5 py-1 rounded-lg font-bold transition-all text-[11px] cursor-pointer whitespace-nowrap"
+              style={
                 viewMode === 'continuous'
-                  ? `${theme.badgeClass} shadow-sm`
-                  : `${theme.secondaryTextColor} hover:opacity-100`
-              }`}
+                  ? {
+                      backgroundColor: theme.isLight ? '#567330' : 'rgba(124,160,79,0.28)',
+                      color: theme.isLight ? '#ffffff' : '#f8fafc',
+                      border: `1px solid ${theme.isLight ? '#567330' : 'rgba(124,160,79,0.5)'}`,
+                    }
+                  : {
+                      backgroundColor: 'transparent',
+                      color: theme.isLight ? 'rgba(31,36,27,0.72)' : 'rgba(248,250,252,0.72)',
+                      border: '1px solid transparent',
+                    }
+              }
             >
-              قراءة متواصلة
+              متواصل
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={toggleFontSize}
-              className={`min-h-10 min-w-10 px-2.5 py-1.5 rounded-xl ${chromePillClass} text-xs transition-all font-bold cursor-pointer flex items-center justify-center`}
-              title="تغيير حجم الخط"
-            >
-              A{fontSizeMultiplier > 1 ? '+' : fontSizeMultiplier < 1 ? '-' : ''}
-            </button>
+          <button
+            type="button"
+            onClick={() => setBatterySaverMode(true)}
+            className="w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer shrink-0"
+            style={{
+              backgroundColor: theme.isLight
+                ? 'rgba(166,124,46,0.12)'
+                : 'rgba(212,173,84,0.16)',
+              border: `1px solid ${
+                theme.isLight ? 'rgba(166,124,46,0.32)' : 'rgba(212,173,84,0.38)'
+              }`,
+              color: theme.isLight ? '#85611e' : '#ecd086',
+            }}
+            title="وضع توفير البطارية (قراءة بدون نظر للشاشة)"
+          >
+            <Moon className="w-4 h-4" />
+          </button>
 
-            {viewMode === 'cards' && (
-              <button
-                onClick={handleCopy}
-                className={`min-h-10 min-w-10 p-2 rounded-xl ${chromePillClass} transition-all cursor-pointer flex items-center justify-center`}
-                title="نسخ الذكر"
-              >
-                {copied ? <Check className={`w-4 h-4 ${theme.accentPrimary}`} /> : <Copy className="w-4 h-4" />}
-              </button>
-            )}
-
-            <button
-              onClick={() => setSoundEnabled(!soundEnabled)}
-              className={`hidden sm:flex min-h-10 min-w-10 p-2 rounded-xl ${chromePillClass} transition-all cursor-pointer items-center justify-center`}
-              title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
-            >
-              {soundEnabled ? <Volume2 className={`w-4 h-4 ${theme.accentPrimary}`} /> : <VolumeX className={`w-4 h-4 ${theme.secondaryTextColor} opacity-60`} />}
-            </button>
-
-            <button
-              onClick={() => handleToggleFocusMode(!focusMode)}
-              className={`min-h-10 min-w-10 p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${
+          <button
+            type="button"
+            onClick={() => handleToggleFocusMode(!focusMode)}
+            className="w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer shrink-0"
+            style={{
+              backgroundColor: focusMode
+                ? theme.isLight
+                  ? 'rgba(86,115,48,0.16)'
+                  : 'rgba(124,160,79,0.26)'
+                : theme.isLight
+                  ? 'rgba(31,36,27,0.07)'
+                  : 'rgba(255,255,255,0.08)',
+              border: `1px solid ${
                 focusMode
-                  ? `${theme.badgeFocusClass} shadow-sm`
-                  : chromePillClass
-              }`}
-              title={focusMode ? 'وضع التركيز والتدبر: مفعّل (انقر للتعطيل)' : 'تفعيل وضع التركيز والتدبر (خلو من المشتتات)'}
-            >
-              {focusMode ? <Eye className={`w-4 h-4 ${theme.accentPrimary}`} /> : <EyeOff className="w-4 h-4" />}
-            </button>
+                  ? theme.isLight
+                    ? 'rgba(86,115,48,0.4)'
+                    : 'rgba(124,160,79,0.5)'
+                  : theme.isLight
+                    ? 'rgba(31,36,27,0.14)'
+                    : 'rgba(255,255,255,0.14)'
+              }`,
+              color: focusMode
+                ? theme.isLight
+                  ? '#3f5721'
+                  : '#d4ad54'
+                : theme.arabicTextColor,
+            }}
+            title={focusMode ? 'وضع التركيز مفعّل' : 'تفعيل وضع التركيز'}
+          >
+            {focusMode ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+          </button>
 
-            <button
-              onClick={() => setShowSettingsModal(true)}
-              className={`hidden sm:flex min-h-10 min-w-10 p-2 rounded-xl transition-all cursor-pointer items-center justify-center ${
-                showSettingsModal ? `${theme.badgeClass}` : chromePillClass
-              }`}
-              title="إعدادات جلسة الأذكار (المظهر / الانتقال / وضع التركيز)"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowSettingsModal(true)}
+            className="w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer shrink-0"
+            style={{
+              backgroundColor: showSettingsModal
+                ? theme.isLight
+                  ? 'rgba(86,115,48,0.16)'
+                  : 'rgba(124,160,79,0.26)'
+                : theme.isLight
+                  ? 'rgba(31,36,27,0.07)'
+                  : 'rgba(255,255,255,0.08)',
+              border: `1px solid ${theme.isLight ? 'rgba(31,36,27,0.14)' : 'rgba(255,255,255,0.14)'}`,
+              color: theme.arabicTextColor,
+            }}
+            title="إعدادات جلسة الأذكار والثيمات"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
         </div>
       </header>
 
       {/* Subtle Islamic Geometric Pattern matching Tasbeeh & Worship Space */}
-      <div className={theme.accentPrimary}>
-        <IslamicPatternBg />
+      <div className={theme.isLight ? 'text-[#226451]' : 'text-[#efece4]'}>
+        <IslamicPatternBg patternId="azkar-player-geo" className="opacity-[0.055]" />
+        <IslamicArchOrnament className="w-40 h-48 fixed bottom-20 left-3 pointer-events-none opacity-[0.06]" />
       </div>
 
-      {/* Overall Progress Line */}
-      <div className={`w-full ${theme.progressBarTrack} h-1.5 relative overflow-hidden transition-colors`}>
+      {/* Clear Progress Line */}
+      <div
+        className="w-full h-1 relative overflow-hidden transition-colors"
+        style={{
+          backgroundColor: theme.isLight ? 'rgba(22,36,32,0.12)' : 'rgba(255,255,255,0.12)',
+        }}
+      >
         <div
-          className={`h-full ${theme.progressBarFill} transition-all duration-300`}
-          style={{ width: `${viewMode === 'continuous' ? continuousProgressPercent : overallProgressPercent}%` }}
+          className="h-full transition-all duration-300 rounded-full"
+          style={{
+            width: `${viewMode === 'continuous' ? continuousProgressPercent : overallProgressPercent}%`,
+            background: theme.isLight
+              ? 'linear-gradient(90deg, #567330, #a67c2e)'
+              : 'linear-gradient(90deg, #7ca04f, #d4ad54)',
+          }}
         />
       </div>
 
+      {/* Dedicated After-Prayer Counter Sequence Strip (helpful for 33/33/33 + Ayah al-Kursi flow) */}
+      {categoryKey === 'after_prayer' && (
+        <div
+          ref={afterPrayerStripRef}
+          className="relative z-20 px-3 sm:px-6 py-2 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+          style={{
+            borderColor: theme.isLight ? 'rgba(22,36,32,0.1)' : 'rgba(239,236,228,0.08)',
+            backgroundColor: theme.isLight ? 'rgba(246,243,236,0.75)' : 'rgba(17,24,22,0.55)',
+          }}
+        >
+          {effectiveDhikrList.map((d, idx) => {
+            const c = dhikrCounts[idx] || 0;
+            const tgt = d.count || 1;
+            const stepDone = c >= tgt;
+            const isActive = idx === currentIndex;
+            return (
+              <button
+                key={idx}
+                ref={(el) => {
+                  afterPrayerBadgeRefs.current[idx] = el;
+                }}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCurrentIndex(idx);
+                  if (viewMode === 'continuous') {
+                    scrollToContinuousItem(idx, true);
+                  }
+                }}
+                className="shrink-0 h-7 px-2.5 rounded-full text-[11px] font-bold font-mono flex items-center gap-1 transition-all cursor-pointer"
+                style={{
+                  background: stepDone
+                    ? theme.isLight
+                      ? 'rgba(190,138,59,0.18)'
+                      : 'rgba(214,161,77,0.2)'
+                    : isActive
+                      ? theme.isLight
+                        ? '#226451'
+                        : '#439a7e'
+                      : theme.isLight
+                        ? 'rgba(22,36,32,0.06)'
+                        : 'rgba(239,236,228,0.07)',
+                  color: stepDone
+                    ? theme.isLight
+                      ? '#8a6020'
+                      : '#e8c078'
+                    : isActive
+                      ? theme.isLight
+                        ? '#f6f3ec'
+                        : '#111816'
+                      : theme.isLight
+                        ? '#4e5e59'
+                        : '#c5c2b8',
+                }}
+              >
+                {stepDone && <Check size={11} strokeWidth={2.5} />}
+                <span>{idx + 1}</span>
+                {tgt > 1 && <span className="opacity-80">({c}/{tgt})</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {viewMode === 'cards' ? (
         <>
-          {/* Main Reading Area — clicking anywhere in the reading space counts +1 */}
+          {/* Main Reading Area — Tasbeeh-style open fullscreen canvas (no boxed card!), tap anywhere to count */}
           <main
-            onClick={handleCountTap}
+            onClick={(e) => {
+              if (currentCount < targetCount) {
+                spawnAzkarSpark(e, currentDhikr, currentCount + 1, targetCount);
+              }
+              handleCountTap();
+            }}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === ' ' || e.key === 'Enter') {
                 e.preventDefault();
+                if (currentCount < targetCount) {
+                  spawnAzkarSpark(undefined, currentDhikr, currentCount + 1, targetCount);
+                }
                 handleCountTap();
               }
             }}
-            className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 flex flex-col items-center justify-start relative z-10 no-scrollbar cursor-pointer select-none active:scale-[0.998] transition-transform"
+            className="azkar-player-main flex-1 overflow-y-auto px-6 sm:px-10 py-6 flex flex-col items-center justify-center relative z-10 no-scrollbar cursor-pointer select-none active:scale-[0.998] transition-transform"
             title="اضغط في أي مكان في مساحة الذكر للعد (+1)"
           >
-            <div className={`max-w-2xl w-full mx-auto text-center space-y-5 pointer-events-none p-5 sm:p-7 rounded-3xl border transition-all ${
-              focusMode
-                ? `${theme.cardBorderFocus} ${theme.cardBgFocus}`
-                : `${theme.cardBorderNormal} ${theme.cardBgNormal}`
-            } shadow-xl`}>
-              {/* Header inside card: Focus Journey Milestones or Normal Category */}
+            <div className="max-w-2xl w-full mx-auto text-center space-y-5 pointer-events-none">
+              {/* Header inside canvas: Focus Journey Milestones (fixed high-contrast bar!) or Subtle Category */}
               {focusMode ? (
-                <div className="space-y-2 select-none">
-                  <div className="flex items-center justify-center gap-2 text-xs font-medium">
-                    <Compass className={`w-3.5 h-3.5 ${theme.accentPrimary}`} />
-                    <span className={`font-bold ${theme.accentPrimary}`}>{currentSegmentName}</span>
-                    <span className="opacity-30">•</span>
-                    <span className={theme.secondaryTextColor}>الذكر {currentIndex + 1} من {totalDhikrs}</span>
+                <div className="space-y-2.5 select-none">
+                  <div className="flex items-center justify-center gap-2 text-xs font-bold">
+                    <Compass className="w-3.5 h-3.5" style={{ color: '#d4ad54' }} />
+                    <span style={{ color: '#ecd086' }}>{currentSegmentName}</span>
+                    <span className="opacity-35">•</span>
+                    <span style={{ color: theme.arabicTextColor }}>
+                      الذكر {currentIndex + 1} من {totalDhikrs}
+                    </span>
                   </div>
 
-                  {/* Stage Milestones Journey Bar: ●────●────○────○ */}
+                  {/* High-contrast Stage Milestones Progress Bar */}
                   <div className="flex items-center justify-center gap-1.5 py-0.5">
                     {Array.from({ length: segmentCount }).map((_, sIdx) => {
-                      const isPastOrCurrent = sIdx + 1 <= currentSegment;
+                      const isPast = sIdx + 1 < currentSegment;
                       const isExactCurrent = sIdx + 1 === currentSegment;
                       return (
                         <React.Fragment key={sIdx}>
                           <span
-                            className={`w-2.5 h-2.5 rounded-full transition-all ${
-                              isExactCurrent
-                                ? `${theme.accentPrimary} bg-current ring-4 ring-current/20 scale-110`
-                                : isPastOrCurrent
-                                  ? `${theme.accentPrimary} bg-current opacity-60`
-                                  : 'bg-current opacity-20'
-                            }`}
+                            className="rounded-full transition-all"
+                            style={{
+                              width: isExactCurrent ? 12 : 9,
+                              height: isExactCurrent ? 12 : 9,
+                              backgroundColor: isExactCurrent
+                                ? '#d4ad54'
+                                : isPast
+                                  ? '#7ca04f'
+                                  : theme.isLight
+                                    ? 'rgba(22,36,32,0.2)'
+                                    : 'rgba(255,255,255,0.24)',
+                              boxShadow: isExactCurrent
+                                ? '0 0 0 4px rgba(212, 173, 84, 0.28)'
+                                : 'none',
+                            }}
                             title={`المقطع ${sIdx + 1}`}
                           />
                           {sIdx < segmentCount - 1 && (
                             <span
-                              className={`w-7 sm:w-10 h-[1.5px] rounded-full transition-colors ${
-                                sIdx + 1 < currentSegment ? 'bg-current opacity-40' : 'bg-current opacity-15'
-                              }`}
+                              className="w-8 sm:w-12 h-[2.5px] rounded-full transition-colors"
+                              style={{
+                                backgroundColor: isPast
+                                  ? '#7ca04f'
+                                  : theme.isLight
+                                    ? 'rgba(22,36,32,0.16)'
+                                    : 'rgba(255,255,255,0.18)',
+                              }}
                             />
                           )}
                         </React.Fragment>
@@ -1068,15 +1326,14 @@ export const AzkarPlayer: React.FC<Props> = ({
                           e.stopPropagation();
                           handleToggleCycleMuawwidhat(!cycleMuawwidhat);
                         }}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer select-none ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold transition-all cursor-pointer select-none ${
                           cycleMuawwidhat
-                            ? 'bg-info-soft text-info-text border border-info-border hover:opacity-90'
-                            : `${chromeSubtleClass} ${theme.secondaryTextColor}`
+                            ? 'bg-amber-400/20 text-amber-200 border border-amber-400/40'
+                            : 'bg-white/5 text-slate-300 border border-white/10 hover:text-white'
                         }`}
                       >
-                        <span>🔄</span>
                         <span>
-                          {cycleMuawwidhat 
+                          {cycleMuawwidhat
                             ? `دورة متناوبة (${currentMuawwidhatRound} من ${muawwidhatGroup?.maxRounds})`
                             : 'قراءة متناوبة: معطّل'}
                         </span>
@@ -1085,9 +1342,9 @@ export const AzkarPlayer: React.FC<Props> = ({
                   )}
                 </div>
               ) : (
-                /* Subtitle / Category & Mu'awwidhat badge */
+                /* Subtle Category & Mu'awwidhat badge */
                 <div className="flex items-center justify-center gap-2 flex-wrap">
-                  <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold ${theme.badgeClass}`}>
+                  <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${theme.badgeClass}`}>
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>{currentDhikr.categoryArabic}</span>
                   </div>
@@ -1100,14 +1357,13 @@ export const AzkarPlayer: React.FC<Props> = ({
                       }}
                       className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer pointer-events-auto select-none ${
                         cycleMuawwidhat
-                          ? 'bg-info-soft text-info-text border border-info-border hover:opacity-90 shadow-sm'
-                          : `${chromeSubtleClass} ${theme.secondaryTextColor}`
+                          ? 'bg-amber-400/20 text-amber-200 border border-amber-400/40'
+                          : 'bg-white/5 text-slate-300 border border-white/10 hover:text-white'
                       }`}
                       title="التبديل بين القراءة المتناوبة دورة دورة أو التكرار المعتاد 3 مرات"
                     >
-                      <span>🔄</span>
                       <span>
-                        {cycleMuawwidhat 
+                        {cycleMuawwidhat
                           ? `دورة متناوبة (${currentMuawwidhatRound} من ${muawwidhatGroup?.maxRounds})`
                           : 'قراءة متناوبة: معطّل'}
                       </span>
@@ -1119,19 +1375,18 @@ export const AzkarPlayer: React.FC<Props> = ({
               {/* Tahlil count 10 vs 100 inline switcher */}
               {isTahlilDhikr(currentDhikr) && (
                 <div className="flex items-center justify-center pt-1 pointer-events-auto">
-                  <div className={`inline-flex items-center p-1 rounded-full ${chromeSubtleClass} text-xs select-none gap-1 shadow-sm`}>
+                  <div className="inline-flex items-center p-1 rounded-full bg-white/5 border border-white/10 text-xs select-none gap-1 shadow-sm">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleToggleTahlilCount(10);
                       }}
-                      className={`min-h-8 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                         tahlilCount === 10
-                          ? `${theme.accentGradient} shadow-sm`
-                          : `${theme.secondaryTextColor} hover:opacity-100`
+                          ? 'bg-amber-400 text-slate-950 shadow-sm'
+                          : 'text-slate-300 hover:text-white'
                       }`}
-                      title="السنة الميسرة في الصباح والمساء (10 مرات)"
                     >
                       10 مرات (ميسر)
                     </button>
@@ -1141,12 +1396,11 @@ export const AzkarPlayer: React.FC<Props> = ({
                         e.stopPropagation();
                         handleToggleTahlilCount(100);
                       }}
-                      className={`min-h-8 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                         tahlilCount === 100
-                          ? `${theme.accentGradient} shadow-sm`
-                          : `${theme.secondaryTextColor} hover:opacity-100`
+                          ? 'bg-amber-400 text-slate-950 shadow-sm'
+                          : 'text-slate-300 hover:text-white'
                       }`}
-                      title="الأصل اليومي (100 مرة)"
                     >
                       100 مرة
                     </button>
@@ -1154,209 +1408,195 @@ export const AzkarPlayer: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Dhikr Paragraphs */}
-              <div className="py-2 px-2">
+              {/* Dhikr Paragraphs — Pure & centered directly on Tasbeeh canvas (no Tadabbur button in tap zone) */}
+              <div className="py-3 px-1">
                 {currentDhikr.paragraphs.map((para, i) => (
                   <p
                     key={i}
-                    className="dhikr-text text-center leading-[2.3] mb-4 last:mb-0 transition-all duration-200 font-['Tajawal']"
+                    className="dhikr-text text-center leading-[2.25] mb-4 last:mb-0 transition-all duration-200 font-['Tajawal']"
                     style={{
                       color: theme.arabicTextColor,
-                      fontSize: fontSizeMultiplier === 1.2 ? '1.55rem' : fontSizeMultiplier === 0.9 ? '1.15rem' : '1.35rem',
+                      fontSize: fontSizeMultiplier === 1.2 ? '1.6rem' : fontSizeMultiplier === 0.9 ? '1.2rem' : '1.42rem',
                     }}
                   >
                     {para}
                   </p>
                 ))}
               </div>
-
-              {/* In Focus Mode: Collapsible Tadabbur & Meaning */}
-              {focusMode ? (
-                (currentDhikr.description || currentDhikr.reference) && (
-                  <div className="pt-2 pointer-events-auto">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setShowTadabbur((prev) => !prev);
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium ${theme.tadabburButtonFocus} transition-all cursor-pointer shadow-sm`}
-                    >
-                      <span>تدبّر والمعنى</span>
-                      {showTadabbur ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                    </button>
-
-                    {showTadabbur && (
-                      <div className={`mt-3 p-4 rounded-2xl ${theme.tadabburDrawerFocus} text-xs sm:text-sm max-w-lg mx-auto leading-relaxed text-right animate-in fade-in zoom-in-95 duration-200 space-y-2`}>
-                        {currentDhikr.description && (
-                          <div>
-                            <span className={`font-bold ${theme.primaryTextColor}`}>المعنى والفضل: </span>
-                            <span className={theme.secondaryTextColor}>{currentDhikr.description}</span>
-                          </div>
-                        )}
-                        {currentDhikr.reference && (
-                          <p className={`text-[11px] opacity-75 pt-1.5 border-t border-current/10 ${theme.secondaryTextColor}`}>
-                            {currentDhikr.reference}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              ) : (
-                /* Standard Description & Reference */
-                <>
-                  {currentDhikr.description && (
-                    <div className={`p-3 sm:p-4 rounded-2xl ${theme.tadabburDrawerNormal} text-xs sm:text-sm max-w-lg mx-auto leading-relaxed`}>
-                      <span className="font-bold">الفضل: </span>
-                      <span>{currentDhikr.description}</span>
-                    </div>
-                  )}
-
-                  {currentDhikr.reference && (
-                    <p className={`text-xs ${theme.secondaryTextColor} opacity-80`}>
-                      {currentDhikr.reference}
-                    </p>
-                  )}
-                </>
-              )}
             </div>
           </main>
 
-          {/* Bottom Counter Dock — safe-area aware */}
-          <footer 
-            className={`relative z-20 px-4 sm:px-6 pt-4 border-t backdrop-blur-xl transition-colors duration-300 ${theme.dockBgStyle}`}
-            style={{ 
-              backgroundColor: `${theme.sessionBgHex}ea`,
-              paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' 
+          {/* Bottom Counter Dock — Serene Tasbeeh-inspired Thumb Zone */}
+          <footer
+            className={`relative z-20 px-4 sm:px-6 pt-3 border-t backdrop-blur-xl transition-colors duration-300 ${theme.dockBgStyle}`}
+            style={{
+              backgroundColor: `${theme.sessionBgHex}e8`,
+              paddingBottom: 'max(0.9rem, env(safe-area-inset-bottom))',
             }}
           >
-            <div className="max-w-md mx-auto flex items-center justify-between gap-3">
-              {/* Previous Dhikr Button */}
+            <div className="max-w-md mx-auto flex items-center justify-between gap-2.5">
+              {/* Previous Dhikr */}
               <button
+                type="button"
                 onClick={handlePrev}
                 disabled={currentIndex === 0}
-                className={`min-w-11 min-h-11 p-3 rounded-2xl ${chromePillClass} disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer flex items-center justify-center`}
+                className="w-11 h-11 rounded-2xl flex items-center justify-center disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer active:scale-95"
+                style={{
+                  background: theme.isLight ? 'rgba(22,36,32,0.06)' : 'rgba(239,236,228,0.07)',
+                  border: `1px solid ${theme.isLight ? 'rgba(22,36,32,0.12)' : 'rgba(239,236,228,0.12)'}`,
+                  color: theme.arabicTextColor,
+                }}
                 title="الذكر السابق"
               >
-                <ChevronRight className="w-5 h-5 rtl:scale-x-100" />
+                <ChevronRight size={19} strokeWidth={1.75} />
               </button>
 
-              {/* Center Counter Button: Quiet Serene Counter in Focus Mode vs Gradient Button in Regular */}
-              {focusMode ? (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCountTap();
-                  }}
-                  className={`min-h-12 flex-1 py-3 px-4 rounded-2xl border active:scale-98 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer select-none ${theme.cardBgFocus} ${theme.cardBorderFocus}`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xl font-bold font-mono tracking-tight ${theme.primaryTextColor}`}>
-                      {currentCount} <span className={`${theme.secondaryTextColor} opacity-75 font-normal text-sm`}>/ {targetCount}</span>
-                    </span>
-                    {/* Quiet repetition dots */}
-                    {targetCount > 1 && targetCount <= 10 && (
-                      <div className="flex items-center gap-1 mr-2">
-                        {Array.from({ length: targetCount }).map((_, i) => (
-                          <span
-                            key={i}
-                            className={`w-1.5 h-1.5 rounded-full transition-all ${
-                              i < currentCount ? `${theme.accentPrimary} bg-current scale-110` : 'bg-current opacity-20'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className={`text-[11px] ${theme.secondaryTextColor} font-medium`}>
-                    {muawwidhatStatusText || (
-                      remainingInCurrent > 0 
-                        ? `متبقي ${remainingInCurrent} • انقر للعد` 
-                        : currentIndex < totalDhikrs - 1 
-                          ? 'اكتمل الذكر ✓ انقر للمتابعة' 
-                          : 'اكتمل الذكر ✓ انقر للختام'
-                    )}
-                  </div>
-                </button>
-              ) : (
-                /* Giant Center Counter Button */
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCountTap();
-                  }}
-                  className={`min-h-12 flex-1 py-3.5 px-5 rounded-2xl ${theme.accentGradient} active:scale-95 transition-all flex items-center justify-center gap-3 cursor-pointer shadow-lg`}
-                >
-                  <div className="text-right">
-                    <div className={`text-lg font-black tracking-tight ${theme.accentText}`}>
-                      {currentCount} / {targetCount}
-                    </div>
-                    <div className={`text-[10px] ${theme.accentText} opacity-90 font-bold`}>
-                      {muawwidhatStatusText || (
-                        remainingInCurrent > 0 
-                          ? `متبقي ${remainingInCurrent} - اضغط للعد` 
-                          : currentIndex < totalDhikrs - 1 
-                            ? 'اكتمل الذكر ✓ اضغط للتالي ⬅' 
-                            : 'اكتمل الذكر ✓ اضغط للإنهاء 🎉'
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Visual Dots for repetition if target <= 10 */}
-                  {targetCount > 1 && targetCount <= 10 && (
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: targetCount }).map((_, i) => (
-                        <span
-                          key={i}
-                          className={`w-2 h-2 rounded-full transition-all ${
-                            i < currentCount ? 'bg-current scale-110' : 'bg-current/30'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </button>
-              )}
-
-              {/* Inline Smart Tasbeeh Button (for multi-count dhikr like 3, 7, 10, 33, 100) */}
-              {targetCount > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setInlineTasbeehIndex(currentIndex)}
-                  className={`min-w-11 min-h-11 p-3 rounded-2xl ${theme.tadabburButtonNormal} transition-all cursor-pointer active:scale-95 flex items-center justify-center`}
-                  title="عدّ هذا الذكر بالمسبحة الذكية"
-                >
-                  <TasbeehIcon size={20} />
-                </button>
-              )}
-
-              {/* Reset Current Count Button */}
+              {/* Reset (subtle icon) */}
               <button
+                type="button"
                 onClick={handleResetCurrent}
                 disabled={currentCount === 0}
-                className={`min-w-11 min-h-11 p-3 rounded-2xl ${chromePillClass} transition-all flex items-center justify-center ${
-                  currentCount === 0 ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer active:scale-95'
-                }`}
+                className="w-10 h-10 rounded-2xl flex items-center justify-center disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer active:scale-95"
+                style={{
+                  background: theme.isLight ? 'rgba(22,36,32,0.05)' : 'rgba(239,236,228,0.06)',
+                  color: theme.arabicTextColor,
+                }}
                 title="إعادة ضبط عداد الذكر الحالي"
               >
-                <RotateCcw className="w-5 h-5" />
+                <RotateCcw size={16} strokeWidth={1.75} />
               </button>
 
-              {/* Next Dhikr / Finish Button */}
+              {/* Center Serene Circular Counter Ring */}
+              {(() => {
+                const ringR = 26;
+                const ringC = 2 * Math.PI * ringR;
+                const ratio = Math.min(1, currentCount / Math.max(1, targetCount));
+                const isRingDone = currentCount >= targetCount;
+                return (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (currentCount < targetCount) {
+                        spawnAzkarSpark(e, currentDhikr, currentCount + 1, targetCount);
+                      }
+                      handleCountTap();
+                    }}
+                    className="flex-1 max-w-[210px] h-16 px-4 rounded-3xl flex items-center justify-center gap-3 cursor-pointer select-none transition-all active:scale-95"
+                    style={{
+                      background: isRingDone
+                        ? theme.isLight
+                          ? 'rgba(190,138,59,0.16)'
+                          : 'rgba(214,161,77,0.18)'
+                        : theme.isLight
+                          ? '#226451'
+                          : '#439a7e',
+                      color: isRingDone
+                        ? theme.isLight
+                          ? '#8a6020'
+                          : '#e8c078'
+                        : theme.isLight
+                          ? '#f6f3ec'
+                          : '#111816',
+                      border: `1px solid ${
+                        isRingDone
+                          ? theme.isLight
+                            ? 'rgba(190,138,59,0.45)'
+                            : 'rgba(214,161,77,0.45)'
+                          : 'transparent'
+                      }`,
+                    }}
+                  >
+                    <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
+                      <svg className="w-12 h-12 -rotate-90" viewBox="0 0 60 60">
+                        <circle
+                          cx="30"
+                          cy="30"
+                          r={ringR}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeOpacity="0.22"
+                          strokeWidth="3.5"
+                        />
+                        <circle
+                          cx="30"
+                          cy="30"
+                          r={ringR}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="3.5"
+                          strokeLinecap="round"
+                          strokeDasharray={ringC}
+                          strokeDashoffset={ringC * (1 - ratio)}
+                          className="transition-all duration-300"
+                        />
+                      </svg>
+                      <span className="absolute text-sm font-black font-mono">
+                        {isRingDone ? <Check size={17} strokeWidth={2.5} /> : currentCount}
+                      </span>
+                    </div>
+
+                    <div className="text-right min-w-0">
+                      <div className="text-sm font-black font-mono leading-tight">
+                        {currentCount} / {targetCount}
+                      </div>
+                      <div className="text-[11px] font-bold opacity-85 truncate max-w-[110px]">
+                        {muawwidhatStatusText
+                          ? 'دورة متناوبة'
+                          : remainingInCurrent > 0
+                            ? `متبقي ${remainingInCurrent}`
+                            : currentIndex < totalDhikrs - 1
+                              ? 'اضغط للتالي'
+                              : 'اضغط للختام'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })()}
+
+              {/* Inline Smart Tasbeeh Button (always available for every dhikr, even 1x!) */}
               <button
+                type="button"
+                onClick={() => setInlineTasbeehIndex(currentIndex)}
+                className="w-10 h-10 rounded-2xl flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                style={{
+                  background: theme.isLight ? 'rgba(166,124,46,0.14)' : 'rgba(212,173,84,0.16)',
+                  border: `1px solid ${theme.isLight ? 'rgba(166,124,46,0.35)' : 'rgba(212,173,84,0.35)'}`,
+                  color: theme.isLight ? '#85611e' : '#ecd086',
+                }}
+                title="فتح السبحة الذكية لهذا الذكر"
+              >
+                <TasbeehIcon size={18} />
+              </button>
+
+              {/* Next Dhikr / Finish */}
+              <button
+                type="button"
                 onClick={handleNext}
-                className={`min-w-11 min-h-11 p-3 rounded-2xl transition-all cursor-pointer flex items-center justify-center ${
-                  currentIndex === totalDhikrs - 1
-                    ? `${theme.completedBadge}`
-                    : chromePillClass
-                }`}
-                title={currentIndex < totalDhikrs - 1 ? 'الذكر التالي' : 'إنهاء الجلسة 🤍'}
+                className="w-11 h-11 rounded-2xl flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                style={{
+                  background:
+                    currentIndex === totalDhikrs - 1
+                      ? theme.isLight
+                        ? 'rgba(190,138,59,0.18)'
+                        : 'rgba(214,161,77,0.2)'
+                      : theme.isLight
+                        ? 'rgba(22,36,32,0.06)'
+                        : 'rgba(239,236,228,0.07)',
+                  border: `1px solid ${theme.isLight ? 'rgba(22,36,32,0.12)' : 'rgba(239,236,228,0.12)'}`,
+                  color:
+                    currentIndex === totalDhikrs - 1
+                      ? theme.isLight
+                        ? '#8a6020'
+                        : '#e8c078'
+                      : theme.arabicTextColor,
+                }}
+                title={currentIndex < totalDhikrs - 1 ? 'الذكر التالي' : 'إنهاء الجلسة'}
               >
                 {currentIndex < totalDhikrs - 1 ? (
-                  <ChevronLeft className="w-5 h-5 rtl:scale-x-100" />
+                  <ChevronLeft size={19} strokeWidth={1.75} />
                 ) : (
-                  <Check className={`w-5 h-5 ${theme.completedText}`} />
+                  <Check size={19} strokeWidth={2.25} />
                 )}
               </button>
             </div>
@@ -1367,7 +1607,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         <main
           ref={continuousFeedRef}
           onScroll={handleContinuousScroll}
-          className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-6 space-y-6 overflow-y-auto pb-28 no-scrollbar"
+          className="azkar-player-main flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-5 space-y-5 overflow-y-auto pb-28 no-scrollbar"
         >
           {effectiveDhikrList.map((item, idx) => {
             const count = dhikrCounts[idx] || 0;
@@ -1383,8 +1623,13 @@ export const AzkarPlayer: React.FC<Props> = ({
                 ref={(el) => {
                   continuousItemRefs.current[idx] = el;
                 }}
-                onClick={() => handleContinuousCount(idx)}
-                className={`rounded-3xl p-5 sm:p-7 border shadow-lg transition-all text-right space-y-4 select-none scroll-mt-4 sm:scroll-mt-6 ${
+                onClick={(e) => {
+                  if (!isDone) {
+                    spawnAzkarSpark(e, item, count + 1, target);
+                  }
+                  handleContinuousCount(idx);
+                }}
+                className={`rounded-3xl p-5 sm:p-6 border transition-all text-right space-y-4 select-none cursor-pointer active:scale-[0.995] ${
                   isWaitingForExtraTap
                     ? theme.cardBorderWaiting
                     : isDone
@@ -1393,6 +1638,9 @@ export const AzkarPlayer: React.FC<Props> = ({
                         ? `${theme.cardBorderFocus} ${theme.cardBgFocus}`
                         : `${theme.cardBorderNormal} ${theme.cardBgNormal}`
                 }`}
+                style={{
+                  backgroundColor: theme.isLight ? '#fbf9f4' : undefined,
+                }}
                 title={
                   isWaitingForExtraTap
                     ? (allDone ? 'اكتملت الأذكار! اضغط في أي مكان للإنهاء' : 'اكتمل الذكر! اضغط في أي مكان للمتابعة للذكر التالي')
@@ -1401,113 +1649,116 @@ export const AzkarPlayer: React.FC<Props> = ({
                       : 'اضغط في أي مكان داخل البطاقة للعد (+1)'
                 }
               >
-                {/* Item Header */}
-                {focusMode ? (
-                  <div className="flex items-center justify-between border-b border-current/10 pb-2.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-xs font-bold ${theme.accentPrimary}`}>
-                        {segmentNames[Math.min(segmentCount - 1, Math.floor(idx / segmentSize))]}
-                      </span>
-                      <span className="opacity-30">•</span>
-                      <span className={`text-xs ${theme.secondaryTextColor} font-medium`}>
-                        الذكر {idx + 1} من {totalDhikrs}
-                      </span>
-                      {cycleMuawwidhat && muawwidhatGroup && (idx === muawwidhatGroup.ikhlasIndex || idx === muawwidhatGroup.falaqIndex || idx === muawwidhatGroup.nasIndex) && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-info-soft text-info-text font-bold border border-info-border">
-                          🔄 دورة متناوبة
-                        </span>
-                      )}
-                      {isTahlilDhikr(item) && (
-                        <div className={`inline-flex items-center p-0.5 rounded-full ${chromeSubtleClass} text-xs select-none`}>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleTahlilCount(10);
-                            }}
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
-                              tahlilCount === 10
-                                ? `${theme.accentGradient} shadow-sm`
-                                : `${theme.secondaryTextColor} hover:opacity-100`
-                            }`}
-                          >
-                            10 مرات
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleTahlilCount(100);
-                            }}
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
-                              tahlilCount === 100
-                                ? `${theme.accentGradient} shadow-sm`
-                                : `${theme.secondaryTextColor} hover:opacity-100`
-                            }`}
-                          >
-                            100 مرة
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <span className={`text-xs font-mono font-bold ${theme.secondaryTextColor}`}>
-                      {count} / {target}
+                {/* Item Header — Secondary tools (Tasbeeh & Reset) moved cleanly to TOP away from thumb tap zone */}
+                <div
+                  className="flex items-center justify-between gap-2 pb-2.5 border-b"
+                  style={{ borderColor: theme.isLight ? 'rgba(22,36,32,0.09)' : 'rgba(239,236,228,0.08)' }}
+                >
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${theme.badgeClass}`}>
+                      {idx + 1} / {totalDhikrs}
                     </span>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between border-b border-current/10 pb-3">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${theme.badgeClass}`}>
-                        الذكر {idx + 1} من {totalDhikrs}
-                      </span>
-                      <span className={`text-xs ${theme.secondaryTextColor} font-medium`}>
+                    {!focusMode && (
+                      <span className={`text-[11px] font-medium truncate ${theme.secondaryTextColor}`}>
                         {item.categoryArabic}
                       </span>
-                      {cycleMuawwidhat && muawwidhatGroup && (idx === muawwidhatGroup.ikhlasIndex || idx === muawwidhatGroup.falaqIndex || idx === muawwidhatGroup.nasIndex) && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-info-soft text-info-text font-bold border border-info-border">
-                          🔄 دورة متناوبة
-                        </span>
-                      )}
-                      {isTahlilDhikr(item) && (
-                        <div className={`inline-flex items-center p-0.5 rounded-full ${chromeSubtleClass} text-xs select-none`}>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleTahlilCount(10);
-                            }}
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
-                              tahlilCount === 10
-                                ? `${theme.accentGradient} shadow-sm`
-                                : `${theme.secondaryTextColor} hover:opacity-100`
-                            }`}
-                          >
-                            10 مرات (ميسر)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleTahlilCount(100);
-                            }}
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
-                              tahlilCount === 100
-                                ? `${theme.accentGradient} shadow-sm`
-                                : `${theme.secondaryTextColor} hover:opacity-100`
-                            }`}
-                          >
-                            100 مرة
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                    )}
+                    {cycleMuawwidhat && muawwidhatGroup && (idx === muawwidhatGroup.ikhlasIndex || idx === muawwidhatGroup.falaqIndex || idx === muawwidhatGroup.nasIndex) && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
+                        دورة متناوبة
+                      </span>
+                    )}
+                    {isTahlilDhikr(item) && (
+                      <div className="inline-flex items-center p-0.5 rounded-full bg-white/5 border border-white/10 text-xs select-none">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleTahlilCount(10);
+                          }}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
+                            tahlilCount === 10
+                              ? 'bg-amber-400 text-slate-950 shadow-sm'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          10 مرات
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleTahlilCount(100);
+                          }}
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
+                            tahlilCount === 100
+                              ? 'bg-amber-400 text-slate-950 shadow-sm'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          100 مرة
+                        </button>
+                      </div>
+                    )}
+                  </div>
 
-                    <span className={`text-xs font-mono font-bold ${theme.secondaryTextColor}`}>
-                      الهدف: {target}
+                  {/* Top-left tools (out of bottom thumb tap zone — Tasbeeh always visible!) */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isDone && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInlineTasbeehIndex(idx);
+                        }}
+                        className="w-8 h-8 rounded-xl flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                        style={{
+                          background: theme.isLight ? 'rgba(166,124,46,0.14)' : 'rgba(212,173,84,0.16)',
+                          color: theme.isLight ? '#85611e' : '#ecd086',
+                        }}
+                        title="فتح السبحة الذكية لهذا الذكر"
+                      >
+                        <TasbeehIcon size={15} />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={(e) => handleResetDhikr(idx, e)}
+                      disabled={count === 0}
+                      className="w-8 h-8 rounded-xl flex items-center justify-center transition-all disabled:opacity-25 disabled:pointer-events-none cursor-pointer active:scale-95"
+                      style={{
+                        background: theme.isLight ? 'rgba(22,36,32,0.06)' : 'rgba(239,236,228,0.07)',
+                        color: theme.arabicTextColor,
+                      }}
+                      title="إعادة ضبط عداد هذا الذكر"
+                    >
+                      <RotateCcw size={14} strokeWidth={1.75} />
+                    </button>
+
+                    <span
+                      className="px-2.5 py-1 rounded-xl font-mono text-xs font-black"
+                      style={{
+                        background: isDone
+                          ? theme.isLight
+                            ? 'rgba(190,138,59,0.16)'
+                            : 'rgba(214,161,77,0.18)'
+                          : theme.isLight
+                            ? 'rgba(34,100,81,0.12)'
+                            : 'rgba(67,154,126,0.16)',
+                        color: isDone
+                          ? theme.isLight
+                            ? '#8a6020'
+                            : '#e8c078'
+                          : theme.isLight
+                            ? '#1a5241'
+                            : '#6ec4a7',
+                      }}
+                    >
+                      {count}/{target}
                     </span>
                   </div>
-                )}
+                </div>
 
                 {/* Paragraphs */}
                 <div className="space-y-3 py-1">
@@ -1525,139 +1776,50 @@ export const AzkarPlayer: React.FC<Props> = ({
                   ))}
                 </div>
 
-                {/* Virtue / Reference */}
-                {focusMode ? (
-                  (item.description || item.reference) && (
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={(e) => toggleContinuousTadabbur(idx, e)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium ${theme.tadabburButtonFocus} transition-all cursor-pointer`}
-                      >
-                        <span>تدبّر والمعنى</span>
-                        {expandedContinuousTadabbur[idx] ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                      </button>
+                {/* Virtue / Reference removed from tap zone for distraction-free counting */}
 
-                      {expandedContinuousTadabbur[idx] && (
-                        <div className={`mt-2.5 p-3.5 rounded-2xl ${theme.tadabburDrawerFocus} text-xs leading-relaxed text-right space-y-1.5 animate-in fade-in zoom-in-95 duration-150`}>
-                          {item.description && (
-                            <div>
-                              <span className={`font-bold ${theme.primaryTextColor}`}>المعنى والفضل: </span>
-                              <span className={theme.secondaryTextColor}>{item.description}</span>
-                            </div>
-                          )}
-                          {item.reference && (
-                            <p className={`text-[10px] opacity-75 pt-1 border-t border-current/10 ${theme.secondaryTextColor}`}>
-                              {item.reference}
-                            </p>
-                          )}
-                        </div>
-                      )}
+                {/* Clean Bottom Tap Hint (no cluttered buttons in thumb tap area!) */}
+                <div
+                  className="pt-2.5 border-t flex items-center justify-between gap-2 text-xs font-bold"
+                  style={{ borderColor: theme.isLight ? 'rgba(22,36,32,0.08)' : 'rgba(239,236,228,0.08)' }}
+                >
+                  {isWaitingForExtraTap ? (
+                    <span className={`${theme.completedText} flex items-center gap-1.5`}>
+                      <Check size={14} strokeWidth={2.5} />
+                      <span>{allDone ? 'اكتملت الأذكار — انقر للختام' : 'اكتمل الذكر — انقر للانتقال للتالي'}</span>
+                    </span>
+                  ) : isDone ? (
+                    <span className={`${theme.completedText} flex items-center gap-1.5`}>
+                      <Check size={14} strokeWidth={2.5} />
+                      <span>مكتمل ({target}/{target})</span>
+                    </span>
+                  ) : (
+                    <span className={theme.secondaryTextColor}>
+                      انقر في أي مكان بالبطاقة للعد · متبقي{' '}
+                      <strong className={`${theme.accentPrimary} font-mono`}>{remaining}</strong>
+                    </span>
+                  )}
+
+                  {target > 1 && target <= 7 && (
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: target }).map((_, dotIdx) => (
+                        <span
+                          key={dotIdx}
+                          className="w-2 h-2 rounded-full transition-all"
+                          style={{
+                            background:
+                              dotIdx < count
+                                ? theme.isLight
+                                  ? '#226451'
+                                  : '#439a7e'
+                                : theme.isLight
+                                  ? 'rgba(22,36,32,0.16)'
+                                  : 'rgba(239,236,228,0.18)',
+                          }}
+                        />
+                      ))}
                     </div>
-                  )
-                ) : (
-                  <>
-                    {item.description && (
-                      <div className={`p-3 rounded-2xl ${theme.tadabburDrawerNormal} text-xs leading-relaxed`}>
-                        <span className="font-bold">الفضل: </span>
-                        <span>{item.description}</span>
-                      </div>
-                    )}
-
-                    {item.reference && (
-                      <p className={`text-[11px] ${theme.secondaryTextColor} opacity-80`}>
-                        {item.reference}
-                      </p>
-                    )}
-                  </>
-                )}
-
-                {/* Counter control row — explicit button only, scrolling never increments */}
-                <div className="pt-3 border-t border-current/10 flex items-center justify-between gap-3 flex-wrap">
-                  <div className="text-xs font-bold">
-                    {isDone ? (
-                      <span className={`${theme.completedText} flex items-center gap-1`}>
-                        <Check className="w-4 h-4" /> مكتمل ({target}/{target})
-                      </span>
-                    ) : (
-                      <span className={theme.secondaryTextColor}>
-                        متبقي: <strong className={`${theme.accentPrimary} font-mono text-sm`}>{remaining}</strong> من {target}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {/* Reset Button for this dhikr */}
-                    {target > 1 && !isDone && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setInlineTasbeehIndex(idx);
-                        }}
-                        className={`min-w-10 min-h-10 p-2.5 rounded-2xl ${theme.tadabburButtonNormal} transition-all select-none shrink-0 cursor-pointer active:scale-95 flex items-center justify-center`}
-                        title="عدّ هذا الذكر بالمسبحة الذكية"
-                      >
-                        <TasbeehIcon size={16} />
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={(e) => handleResetDhikr(idx, e)}
-                      disabled={count === 0}
-                      className={`min-w-10 min-h-10 p-2.5 rounded-2xl transition-all select-none shrink-0 flex items-center justify-center ${
-                        count > 0
-                          ? `${chromePillClass} cursor-pointer active:scale-95`
-                          : 'opacity-25 cursor-not-allowed border border-transparent'
-                      }`}
-                      title={count > 0 ? 'إعادة ضبط عداد هذا الذكر' : 'العداد عند الصفر'}
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleContinuousCount(idx);
-                      }}
-                      disabled={isDone && !isWaitingForExtraTap && idx >= totalDhikrs - 1}
-                      className={`min-h-11 px-5 py-2.5 rounded-2xl font-black text-xs transition-all flex items-center gap-2 cursor-pointer select-none ${
-                        isWaitingForExtraTap
-                          ? `${theme.accentGradient} ${theme.accentRingWaiting} active:scale-95 animate-pulse`
-                          : isDone
-                            ? theme.completedBadge
-                            : `${focusMode ? theme.accentGradientFocus : theme.accentGradient} active:scale-95 hover:brightness-110`
-                      }`}
-                    >
-                      {isWaitingForExtraTap ? (
-                        allDone ? (
-                          <>
-                            <Sparkles className="w-4 h-4" />
-                            <span>اكتمل الذكر ✓ اضغط للإنهاء 🎉</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>اكتمل الذكر ✓ اضغط للتالي ⬅</span>
-                          </>
-                        )
-                      ) : isDone ? (
-                        <>
-                          <Check className="w-4 h-4 stroke-[3]" />
-                          <span>اكتمل الذكر ✓</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>
-                            {cycleMuawwidhat && muawwidhatGroup && (idx === muawwidhatGroup.ikhlasIndex || idx === muawwidhatGroup.falaqIndex || idx === muawwidhatGroup.nasIndex)
-                              ? `اضغط للعد والتنقل (${count} / ${target})`
-                              : `اضغط للعد (${count} / ${target})`}
-                          </span>
-                        </>
-                      )}
-                    </button>
-                  </div>
+                  )}
                 </div>
               </div>
             );
@@ -1668,7 +1830,7 @@ export const AzkarPlayer: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleFinishSession}
-              className={`min-h-11 w-full max-w-sm mx-auto py-3.5 px-6 rounded-2xl ${chromePillClass} ${theme.accentPrimary} font-bold text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2`}
+              className={`w-full max-w-sm mx-auto py-3.5 px-6 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 ${theme.accentPrimary} font-bold text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2`}
             >
               <Check className={`w-4 h-4 ${theme.completedText}`} />
               <span>إنهاء وختام الجلسة 🤍</span>
@@ -1677,427 +1839,297 @@ export const AzkarPlayer: React.FC<Props> = ({
         </main>
       )}
 
-      {/* Session Settings Modal */}
-      {showSettingsModal && (
-        <div 
-          className="fixed inset-0 z-[var(--z-modal)] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[var(--bg-overlay)] backdrop-blur-md animate-in fade-in duration-200 select-none"
-          onClick={() => setShowSettingsModal(false)}
-        >
-          <div 
-            className="w-full sm:max-w-lg max-h-[88vh] rounded-t-3xl sm:rounded-3xl bg-bg-surface border border-border-default shadow-[var(--shadow-elevated)] text-text-primary flex flex-col overflow-hidden text-right font-['Tajawal'] animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
+      {/* Clean, Simple, Theme-Harmonized Session Settings Modal */}
+      {showSettingsModal && (() => {
+        const isL = Boolean(theme.isLight);
+        const modalBg = isL ? '#fbf8f1' : '#121b15';
+        const cardBg = isL ? '#f0ebe0' : 'rgba(255, 250, 238, 0.05)';
+        const borderCol = isL ? 'rgba(94, 84, 62, 0.16)' : 'rgba(235, 226, 204, 0.12)';
+        const inkMain = isL ? '#1f241b' : '#f8fafc';
+        const inkMuted = isL ? '#6b6a5e' : '#a6aba4';
+        const primaryCol = isL ? '#567330' : '#7ca04f';
+        const onPrimaryCol = '#ffffff';
+        const coreThemes: DhikrThemeId[] = ['mushaf_olive', 'mushaf_light', 'sanctuary_teal', 'serenity'];
+
+        const renderToggleRow = (
+          label: string,
+          desc: string,
+          checked: boolean,
+          onToggle: () => void,
+          icon?: React.ReactNode
+        ) => (
+          <div
+            className="p-3 rounded-2xl flex items-center justify-between gap-3"
+            style={{ backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
           >
-            {/* Modal Header */}
-            <div className="px-5 pt-4 pb-3 border-b border-border-default shrink-0 bg-bg-subtle/50">
-              <div className="flex items-center justify-between gap-3 mb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-2xl bg-space-soft border border-space-border flex items-center justify-center text-space-text shrink-0">
-                    <Settings className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm sm:text-base font-bold text-text-primary leading-tight">إعدادات جلسة الأذكار</h3>
-                    <p className="text-[11px] text-text-muted">تخصيص أسلوب القراءة والتكرار والواجهة</p>
-                  </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold flex items-center gap-1.5" style={{ color: inkMain }}>
+                {icon}
+                <span>{label}</span>
+              </div>
+              <p className="text-[11px] m-0 mt-0.5 leading-snug" style={{ color: inkMuted }}>
+                {desc}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={checked}
+              onClick={onToggle}
+              className="relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0"
+              style={{
+                backgroundColor: checked ? primaryCol : isL ? 'rgba(31,36,27,0.16)' : 'rgba(255,255,255,0.14)',
+              }}
+            >
+              <span
+                className="absolute top-0.5 w-5 h-5 rounded-full transition-all duration-200 shadow-sm"
+                style={{
+                  right: checked ? '2px' : '22px',
+                  backgroundColor: '#ffffff',
+                }}
+              />
+            </button>
+          </div>
+        );
+
+        return (
+          <div
+            className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150 select-none"
+            onClick={() => setShowSettingsModal(false)}
+          >
+            <div
+              className="w-full sm:max-w-md max-h-[86vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden text-right font-['Tajawal']"
+              style={{ backgroundColor: modalBg, border: `1px solid ${borderCol}`, color: inkMain }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                className="px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
+                style={{ borderColor: borderCol }}
+              >
+                <div className="flex items-center gap-2">
+                  <Settings size={17} strokeWidth={1.75} style={{ color: primaryCol }} />
+                  <h3 className="text-sm font-black m-0" style={{ color: inkMain }}>
+                    إعدادات الجلسة
+                  </h3>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowSettingsModal(false)}
-                  className="min-w-11 min-h-11 rounded-2xl bg-bg-subtle border border-border-default text-text-muted hover:text-text-primary transition-colors cursor-pointer flex items-center justify-center"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer"
+                  style={{ backgroundColor: cardBg, color: inkMain }}
                   title="إغلاق"
                 >
-                  <X className="w-4 h-4" />
+                  <X size={16} />
                 </button>
               </div>
 
-              {/* Segmented Category Tabs */}
-              <div className="grid grid-cols-2 p-1 rounded-2xl bg-bg-subtle border border-border-default">
-                <button
-                  type="button"
-                  onClick={() => setSettingsTab('dhikr')}
-                  className={`min-h-11 py-2 px-3 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-2 ${
-                    settingsTab === 'dhikr'
-                      ? 'bg-space-primary text-space-primary-fg shadow-sm'
-                      : 'text-text-muted hover:text-text-primary'
-                  }`}
-                >
-                  <span>📿</span>
-                  <span>الورد والعدد</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettingsTab('display')}
-                  className={`min-h-11 py-2 px-3 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-2 ${
-                    settingsTab === 'display'
-                      ? 'bg-space-primary text-space-primary-fg shadow-sm'
-                      : 'text-text-muted hover:text-text-primary'
-                  }`}
-                >
-                  <span>🎨</span>
-                  <span>العرض والتجربة</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Body - Scrollable */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5 no-scrollbar">
-              {settingsTab === 'dhikr' ? (
-                <>
-                  {/* Advance Mode Section */}
-                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-text-primary">الانتقال بعد اكتمال العداد:</span>
-                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-space-soft text-space-text border border-space-border">
-                        {!autoAdvance ? 'يدوي بتأكيد' : 'تلقائي فوري'}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleAutoAdvance(false)}
-                        className={`min-h-11 p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 select-none ${
-                          !autoAdvance
-                            ? 'border-space-border bg-space-soft text-space-text shadow-sm'
-                            : 'border-border-default bg-bg-surface text-text-secondary hover:border-border-strong'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <span className="text-xs font-bold text-text-primary">ضغطة إضافية</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-space-soft text-space-text font-bold">موصى به</span>
-                        </div>
-                        <span className="text-[10px] text-text-muted leading-relaxed">يبقى الذكر أمامك حتى تضغط للمتابعة براحتك</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleAutoAdvance(true)}
-                        className={`min-h-11 p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 select-none ${
-                          autoAdvance
-                            ? 'border-space-border bg-space-soft text-space-text shadow-sm'
-                            : 'border-border-default bg-bg-surface text-text-secondary hover:border-border-strong'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <span className="text-xs font-bold text-text-primary">انتقال فوري</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-bg-subtle text-text-secondary font-bold">سريع</span>
-                        </div>
-                        <span className="text-[10px] text-text-muted leading-relaxed">ينتقل للذكر التالي فور اكتمال العدد</span>
-                      </button>
-                    </div>
+              <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 no-scrollbar">
+                <div className="space-y-2">
+                  <div className="text-xs font-bold" style={{ color: inkMuted }}>
+                    مظهر القراءة
                   </div>
-
-                  {/* Tahlil count */}
-                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div>
-                        <div className="text-xs font-bold text-text-primary">
-                          تكرار التهليل (لا إله إلا الله...)
-                        </div>
-                        <p className="text-[10px] text-text-muted">
-                          الذكر الختامي المائة
-                        </p>
-                      </div>
-                      <div className="inline-flex items-center p-0.5 rounded-xl bg-bg-surface border border-border-default text-xs select-none">
+                  <div className="grid grid-cols-2 gap-2">
+                    {coreThemes.map((thId) => {
+                      const th = DHIKR_THEMES[thId];
+                      const active = sessionTheme === thId;
+                      return (
                         <button
+                          key={thId}
                           type="button"
-                          onClick={() => handleToggleTahlilCount(10)}
-                          className={`min-h-9 px-3 py-1.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${
-                            tahlilCount === 10 ? 'bg-warning-base text-on-accent shadow-sm' : 'text-text-muted hover:text-text-primary'
-                          }`}
+                          onClick={() => handleSelectTheme(thId)}
+                          className="p-2.5 rounded-2xl text-right flex items-center gap-2.5 cursor-pointer transition-all"
+                          style={{
+                            backgroundColor: cardBg,
+                            border: `1.5px solid ${active ? primaryCol : borderCol}`,
+                          }}
                         >
-                          10 مرات (سنة ميسرة)
+                          <span
+                            className="w-7 h-7 rounded-xl shrink-0 border flex items-center justify-center text-[10px] font-bold"
+                            style={{
+                              backgroundColor: th.preview.bgHex,
+                              borderColor: th.preview.borderHex,
+                              color: th.preview.textHex,
+                            }}
+                          >
+                            {active ? <Check size={13} strokeWidth={2.5} /> : 'ذ'}
+                          </span>
+                          <span className="text-xs font-bold truncate" style={{ color: inkMain }}>
+                            {th.nameArabic}
+                          </span>
                         </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-bold" style={{ color: inkMuted }}>
+                    حجم الخط
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { val: 0.9, label: 'صغير' },
+                      { val: 1, label: 'عادي' },
+                      { val: 1.2, label: 'كبير' },
+                    ].map((opt) => {
+                      const active = fontSizeMultiplier === opt.val;
+                      return (
                         <button
+                          key={opt.val}
                           type="button"
-                          onClick={() => handleToggleTahlilCount(100)}
-                          className={`min-h-9 px-3 py-1.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${
-                            tahlilCount === 100 ? 'bg-warning-base text-on-accent shadow-sm' : 'text-text-muted hover:text-text-primary'
-                          }`}
+                          onClick={() => setFontSizeMultiplier(opt.val)}
+                          className="h-9 rounded-xl text-xs font-bold cursor-pointer transition-all"
+                          style={{
+                            backgroundColor: active ? primaryCol : cardBg,
+                            color: active ? onPrimaryCol : inkMain,
+                            border: `1px solid ${active ? primaryCol : borderCol}`,
+                          }}
                         >
-                          100 مرة (الأصل)
+                          {opt.label}
                         </button>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-text-muted leading-relaxed border-t border-border-subtle pt-2">
-                      10 مرات سنة ميسرة ثابتة في الصباح والمساء في سنن أبي داود والنسائي، و100 مرة لمن اتسع وقته.
-                    </p>
+                      );
+                    })}
                   </div>
+                </div>
 
-                  {/* Istighfar inclusion */}
-                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="text-xs font-bold text-text-primary">
-                        إدراج الاستغفار اليومي (100 مرة)
-                      </div>
-                      <p className="text-[11px] text-text-muted leading-relaxed">
-                        يمكنك استبعاده من الجلسة لتخفيف وقت الورد وقراءته في أي وقت آخر من اليوم.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={includeIstighfar}
-                      onClick={() => handleToggleIncludeIstighfar(!includeIstighfar)}
-                      className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                        includeIstighfar ? 'bg-space-primary shadow-sm' : 'bg-border-strong'
-                      }`}
-                    >
-                      <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
-                          includeIstighfar ? 'right-[2px]' : 'right-[26px]'
-                        }`}
-                      />
-                    </button>
-                  </div>
+                <div className="space-y-2">
+                  {renderToggleRow(
+                    'أصوات النقر',
+                    'صوت خرز طبيعي هادئ عند العدّ وعند اكتمال الذكر',
+                    soundEnabled,
+                    () => setSoundEnabled((v) => !v),
+                    soundEnabled ? <Volume2 size={14} style={{ color: primaryCol }} /> : <VolumeX size={14} style={{ color: inkMuted }} />
+                  )}
 
-                  {/* Muawwidhat Alternating Cycle */}
-                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-text-primary">
-                          قراءة المعوذتين والإخلاص بالتناوب
-                        </span>
-                        <span className="text-[9px] px-2 py-0.5 rounded-full bg-info-soft text-info-text font-bold border border-info-border">دورة دورة</span>
-                      </div>
-                      <p className="text-[11px] text-text-muted leading-relaxed">
-                        الإخلاص ثم الفلق ثم الناس وتكرارها 3 مرات (السنة النبوية)، بدلاً من تكرار كل سورة 3 مرات متتالية.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={cycleMuawwidhat}
-                      onClick={() => handleToggleCycleMuawwidhat(!cycleMuawwidhat)}
-                      className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                        cycleMuawwidhat ? 'bg-info-base shadow-sm' : 'bg-border-strong'
-                      }`}
-                    >
-                      <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
-                          cycleMuawwidhat ? 'right-[2px]' : 'right-[26px]'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  {/* Theme Picker Setting Option */}
-                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-base">🎨</span>
-                        <div>
-                          <div className="text-xs font-bold text-text-primary">مظهر جلسة الأذكار</div>
-                          <p className="text-[10px] text-text-muted">اختر الأجواء التي تساعدك على القراءة بهدوء.</p>
-                        </div>
-                      </div>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${theme.badgeClass}`}>
-                        {theme.icon} {theme.nameArabic}
-                      </span>
-                    </div>
-
-                    {/* Theme Grid Cards — all 9 DHIKR_THEMES preserved intact */}
-                    <div className="grid grid-cols-2 gap-2.5 pt-1">
-                      {(Object.keys(DHIKR_THEMES) as DhikrThemeId[]).map((thId) => {
-                        const th = DHIKR_THEMES[thId];
-                        const isSelected = sessionTheme === thId;
-
+                  {soundEnabled && (
+                    <div className="grid grid-cols-3 gap-1.5 pb-1">
+                      {TASBEEH_SOUND_PROFILES.map((p) => {
+                        const active = soundProfile === p.id;
                         return (
                           <button
-                            key={thId}
+                            key={p.id}
                             type="button"
-                            onClick={() => handleSelectTheme(thId)}
-                            className={`group relative p-2.5 sm:p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-2 overflow-hidden select-none ${
-                              isSelected
-                                ? 'border-space-primary ring-2 ring-space-primary/50 shadow-lg scale-[1.02]'
-                                : 'border-border-default hover:border-border-strong hover:scale-[1.01]'
-                            }`}
-                            style={{ backgroundColor: th.preview.bgHex }}
+                            onClick={() => {
+                              setSoundProfileState(p.id);
+                              setTasbeehSoundProfile(p.id);
+                              tasbeehAudio.playBeadTap(p.id);
+                            }}
+                            className="h-8 px-2 rounded-xl text-[11px] font-bold cursor-pointer transition-all"
+                            style={{
+                              backgroundColor: active ? primaryCol : cardBg,
+                              color: active ? onPrimaryCol : inkMain,
+                              border: `1px solid ${active ? primaryCol : borderCol}`,
+                            }}
                           >
-                            {/* Mini Dhikr Card simulation inside preview */}
-                            <div
-                              className="p-2 sm:p-2.5 rounded-xl border flex flex-col justify-between h-18 transition-all"
-                              style={{
-                                backgroundColor: th.preview.cardBgHex,
-                                borderColor: `${th.preview.borderHex}40`,
-                              }}
-                            >
-                              {/* Mini badge & dot */}
-                              <div className="flex items-center justify-between">
-                                <div
-                                  className="w-2 h-2 rounded-full shadow-sm"
-                                  style={{ backgroundColor: th.preview.accentHex }}
-                                />
-                                <span
-                                  className="text-[9px] font-bold px-1.5 py-0.2 rounded"
-                                  style={{
-                                    backgroundColor: `${th.preview.accentHex}20`,
-                                    color: th.preview.accentHex,
-                                  }}
-                                >
-                                  {th.icon}
-                                </span>
-                              </div>
-
-                              {/* Sample Arabic Dhikr line */}
-                              <div
-                                className="text-[11px] font-['Tajawal'] font-bold text-center leading-snug truncate"
-                                style={{ color: th.preview.textHex }}
-                              >
-                                {th.preview.sampleSnippet}
-                              </div>
-
-                              {/* Mini Counter bar */}
-                              <div
-                                className="w-full h-1 rounded-full overflow-hidden"
-                                style={{ backgroundColor: `${th.preview.borderHex}28` }}
-                              >
-                                <div
-                                  className="h-full rounded-full"
-                                  style={{
-                                    width: '65%',
-                                    backgroundColor: th.preview.accentHex,
-                                  }}
-                                />
-                              </div>
-                            </div>
-
-                            {/* Theme Name & Subtitle */}
-                            <div className="flex items-center justify-between gap-1 pt-0.5">
-                              <div className="min-w-0">
-                                <span
-                                  className="text-xs font-bold block leading-tight"
-                                  style={{ color: th.preview.textHex }}
-                                >
-                                  {th.nameArabic}
-                                </span>
-                                <span
-                                  className="text-[9px] block truncate opacity-75"
-                                  style={{ color: th.preview.textHex }}
-                                >
-                                  {th.subtitleArabic}
-                                </span>
-                              </div>
-                              {isSelected && (
-                                <div
-                                  className="w-4 h-4 rounded-full flex items-center justify-center font-bold shrink-0 shadow-sm"
-                                  style={{
-                                    backgroundColor: th.preview.accentHex,
-                                    color: th.preview.bgHex,
-                                  }}
-                                >
-                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                </div>
-                              )}
-                            </div>
+                            {p.label}
                           </button>
                         );
                       })}
                     </div>
-                  </div>
+                  )}
+                  {renderToggleRow(
+                    'انتقال تلقائي للذكر التالي',
+                    'ينتقل مباشرة فور اكتمال العدد المطلوب',
+                    autoAdvance,
+                    () => handleToggleAutoAdvance(!autoAdvance)
+                  )}
+                  {renderToggleRow(
+                    'تمرير تلقائي في الوضع المتواصل',
+                    'يثبت الذكر التالي تلقائياً في مكان مريح للإبهام',
+                    continuousAutoScroll,
+                    () => handleToggleContinuousAutoScroll(!continuousAutoScroll)
+                  )}
+                  {renderToggleRow(
+                    'المعوذات والإخلاص بالتناوب',
+                    'قراءة الإخلاص ثم الفلق ثم الناس دورة دورة',
+                    cycleMuawwidhat,
+                    () => handleToggleCycleMuawwidhat(!cycleMuawwidhat)
+                  )}
+                  {renderToggleRow(
+                    'إدراج الاستغفار اليومي (100 مرة)',
+                    'تضمين الاستغفار ضمن جلسة الصباح والمساء',
+                    includeIstighfar,
+                    () => handleToggleIncludeIstighfar(!includeIstighfar)
+                  )}
+                </div>
+              </div>
 
-                  {/* Focus Mode Card */}
-                  <div className="p-4 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-xl">🧘</span>
-                        <div>
-                          <div className="text-xs font-bold text-space-text">
-                            وضع التركيز
-                          </div>
-                          <span className="text-[10px] text-text-muted font-medium">تجربة أكثر هدوءًا وأقل تشتيتًا.</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={focusMode}
-                        onClick={() => handleToggleFocusMode(!focusMode)}
-                        className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                          focusMode ? 'bg-space-primary shadow-sm' : 'bg-border-strong'
-                        }`}
-                      >
-                        <span
-                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
-                            focusMode ? 'right-[2px]' : 'right-[26px]'
-                          }`}
-                        />
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-text-secondary leading-relaxed border-t border-border-subtle pt-2">
-                      يخفي الزخارف والمشتتات، ويقسم الأذكار لمحطات تدبرية قصيرة، ويجعل نص الذكر هو البطل الأساسي مع إظهار المعاني والفضائل عند الطلب فقط.
-                    </p>
-                  </div>
+              <div className="px-5 py-3 border-t shrink-0" style={{ borderColor: borderCol }}>
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsModal(false)}
+                  className="w-full h-10 rounded-2xl text-xs font-black cursor-pointer flex items-center justify-center gap-1.5"
+                  style={{ backgroundColor: primaryCol, color: onPrimaryCol }}
+                >
+                  <Check size={15} strokeWidth={2.5} />
+                  <span>تم</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
-                  {/* Continuous Auto-Scroll */}
-                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="text-xs font-bold text-text-primary">
-                        التمرير التلقائي (القراءة المتواصلة)
-                      </div>
-                      <p className="text-[11px] text-text-muted leading-relaxed">
-                        تمرير الشاشة بنعومة وتلقائية إلى الذكر التالي فور اكتمال عدد الذكر الحالي.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={continuousAutoScroll}
-                      onClick={() => handleToggleContinuousAutoScroll(!continuousAutoScroll)}
-                      className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                        continuousAutoScroll ? 'bg-space-primary shadow-sm' : 'bg-border-strong'
-                      }`}
-                    >
-                      <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
-                          continuousAutoScroll ? 'right-[2px]' : 'right-[26px]'
-                        }`}
-                      />
-                    </button>
-                  </div>
-
-                  {/* Sound Toggle */}
-                  <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-text-primary">
-                          أصوات التفاعل والنقر
-                        </span>
-                        {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-space-text" /> : <VolumeX className="w-3.5 h-3.5 text-text-muted" />}
-                      </div>
-                      <p className="text-[11px] text-text-muted leading-relaxed">
-                        نبض صوتي خفيف عند كل نقرة للعد، ونغمة إنجاز هادئة عند ختام الجلسة.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={soundEnabled}
-                      onClick={() => setSoundEnabled(!soundEnabled)}
-                      className={`relative w-12 h-6 rounded-full transition-colors duration-200 cursor-pointer shrink-0 ${
-                        soundEnabled ? 'bg-space-primary shadow-sm' : 'bg-border-strong'
-                      }`}
-                    >
-                      <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-bg-surface shadow-sm transition-all duration-200 ${
-                          soundEnabled ? 'right-[2px]' : 'right-[26px]'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </>
-              )}
+      {/* Resume Previous Session Prompt */}
+      {pendingResumeDraft && !isFinished && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-in fade-in duration-200">
+          <div
+            className="w-full max-w-sm rounded-3xl p-6 text-center space-y-4 shadow-2xl font-['Tajawal']"
+            style={{
+              backgroundColor: theme.isLight ? '#fbf8f1' : '#121b15',
+              border: `1px solid ${theme.isLight ? 'rgba(94,84,62,0.2)' : 'rgba(212,173,84,0.35)'}`,
+              color: theme.arabicTextColor,
+            }}
+          >
+            <div
+              className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center"
+              style={{
+                backgroundColor: theme.isLight ? 'rgba(86,115,48,0.12)' : 'rgba(124,160,79,0.18)',
+                color: theme.isLight ? '#567330' : '#d4ad54',
+              }}
+            >
+              <RotateCcw size={22} />
             </div>
 
-            {/* Modal Footer */}
-            <div className="px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-border-default shrink-0 bg-bg-subtle/50">
+            <div className="space-y-1">
+              <h3 className="text-base font-black m-0" style={{ color: theme.arabicTextColor }}>
+                متابعة الجلسة السابقة؟
+              </h3>
+              <p
+                className="text-xs m-0 leading-relaxed"
+                style={{ color: theme.isLight ? '#6b6a5e' : '#a6aba4' }}
+              >
+                توقفت عند الذكر{' '}
+                <strong style={{ color: theme.isLight ? '#567330' : '#ecd086' }}>
+                  {Math.min(pendingResumeDraft.currentIndex + 1, totalDhikrs)}
+                </strong>{' '}
+                من {totalDhikrs} في «{title}»
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-1">
               <button
                 type="button"
-                onClick={() => setShowSettingsModal(false)}
-                className="min-h-11 w-full py-3 px-4 rounded-2xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs shadow-sm active:scale-98 transition-all cursor-pointer flex items-center justify-center gap-2"
+                onClick={handleResumeDraft}
+                className="w-full h-11 rounded-2xl text-sm font-black cursor-pointer transition-all active:scale-95"
+                style={{
+                  backgroundColor: theme.isLight ? '#567330' : '#7ca04f',
+                  color: '#ffffff',
+                }}
               >
-                <Check className="w-4 h-4 stroke-[3]" />
-                <span>تم وحفظ الإعدادات</span>
+                متابعة من حيث توقفت
+              </button>
+              <button
+                type="button"
+                onClick={handleResetDraftAndStartFresh}
+                className="w-full h-10 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-95"
+                style={{
+                  backgroundColor: theme.isLight ? '#f0ebe0' : 'rgba(255,255,255,0.08)',
+                  border: `1px solid ${theme.isLight ? 'rgba(94,84,62,0.16)' : 'rgba(255,255,255,0.14)'}`,
+                  color: theme.arabicTextColor,
+                }}
+              >
+                البدء من جديد (إعادة ضبط)
               </button>
             </div>
           </div>
@@ -2106,64 +2138,64 @@ export const AzkarPlayer: React.FC<Props> = ({
 
       {/* Completion Modal */}
       {isFinished && (
-        <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-[var(--bg-overlay)] backdrop-blur-2xl animate-in fade-in duration-300">
-          <div className="relative w-full max-w-md bg-bg-surface border border-border-default rounded-3xl p-6 sm:p-7 shadow-[var(--shadow-elevated)] text-text-primary text-center font-['Tajawal'] space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-bg-subtle border border-border-default mx-auto flex items-center justify-center text-2xl shadow-inner">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-2xl animate-in fade-in duration-300">
+          <div className="relative w-full max-w-md liquid-glass-card rounded-3xl p-6 sm:p-7 shadow-2xl border-white/15 text-center font-['Tajawal'] space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 mx-auto flex items-center justify-center text-2xl shadow-inner">
               🤍
             </div>
 
             <div>
-              <h3 className="text-2xl font-black text-text-primary">الحمد لله 🤍</h3>
-              <p className="text-sm text-space-text font-bold mt-1">أتممت {title}</p>
+              <h3 className="text-2xl font-black text-white">الحمد لله 🤍</h3>
+              <p className={`text-sm ${theme.accentPrimary} font-bold mt-1`}>أتممت {title}</p>
             </div>
 
             {/* Stats: Count & Duration */}
             <div className="grid grid-cols-2 gap-3 my-2">
-              <div className="p-3 rounded-2xl bg-bg-subtle border border-border-default">
-                <div className="text-lg font-black text-space-text">{totalDhikrs}</div>
-                <div className="text-[11px] text-text-muted">إجمالي الأذكار</div>
+              <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+                <div className={`text-lg font-black ${theme.accentPrimary}`}>{totalDhikrs}</div>
+                <div className="text-[11px] text-slate-400">إجمالي الأذكار</div>
               </div>
-              <div className="p-3 rounded-2xl bg-bg-subtle border border-border-default">
-                <div className="text-lg font-black text-space-text">
+              <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+                <div className={`text-lg font-black ${theme.accentPrimary}`}>
                   {Math.round((Date.now() - startTimeRef.current) / 1000) < 60
                     ? `${Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000))} ثانية`
                     : `${Math.round((Date.now() - startTimeRef.current) / 60000)} دقيقة`}
                 </div>
-                <div className="text-[11px] text-text-muted">المدة المستغرقة</div>
+                <div className="text-[11px] text-slate-400">المدة المستغرقة</div>
               </div>
             </div>
 
             {/* Reflection / Companion Dhikr (ذكر رافقني اليوم) */}
-            <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default text-right space-y-2.5">
+            <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 text-right space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-text-primary flex items-center gap-1.5">
-                  <Heart className="w-3.5 h-3.5 text-danger-text fill-danger-soft" />
+                <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                  <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400/20" />
                   <span>ذكر رافق قلبك اليوم</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowCompanionPicker((prev) => !prev)}
-                  className="text-[11px] text-space-text hover:opacity-80 underline cursor-pointer"
+                  className={`text-[11px] ${theme.accentPrimary} hover:opacity-80 underline cursor-pointer`}
                 >
                   {selectedCompanionDhikr !== null ? 'تغيير الذكر' : 'اختر ذكرًا'}
                 </button>
               </div>
 
               {selectedCompanionDhikr !== null && effectiveDhikrList[selectedCompanionDhikr] ? (
-                <div className="p-2.5 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary leading-relaxed">
+                <div className="p-2.5 rounded-xl bg-white/5 border border-white/15 text-xs text-slate-200 leading-relaxed">
                   <p className="font-semibold line-clamp-3">
                     « {effectiveDhikrList[selectedCompanionDhikr].text} »
                   </p>
                 </div>
               ) : (
-                <p className="text-[11px] text-text-muted">
+                <p className="text-[11px] text-slate-400">
                   هل استوقفك ذكر في هذه الجلسة وتود استصحابه في يومك؟
                 </p>
               )}
 
               {/* Companion Picker Dropdown / List */}
               {showCompanionPicker && (
-                <div className="max-h-44 overflow-y-auto space-y-1.5 pt-2 border-t border-border-subtle no-scrollbar">
+                <div className="max-h-44 overflow-y-auto space-y-1.5 pt-2 border-t border-white/10 no-scrollbar">
                   {effectiveDhikrList.map((d, dIdx) => (
                     <button
                       key={dIdx}
@@ -2172,13 +2204,13 @@ export const AzkarPlayer: React.FC<Props> = ({
                         handleSelectCompanionDhikr(dIdx);
                         setShowCompanionPicker(false);
                       }}
-                      className={`min-h-10 w-full text-right p-2 rounded-xl text-xs transition-all flex items-start gap-2 cursor-pointer border ${
+                      className={`w-full text-right p-2 rounded-xl text-xs transition-all flex items-start gap-2 cursor-pointer ${
                         selectedCompanionDhikr === dIdx
-                          ? 'bg-space-soft border-space-border text-space-text font-bold'
-                          : 'border-transparent hover:bg-bg-surface-elevated text-text-secondary'
+                          ? `${theme.badgeClass} font-bold border`
+                          : 'hover:bg-white/5 text-slate-300'
                       }`}
                     >
-                      <span className="text-[10px] text-text-muted shrink-0 font-mono">#{dIdx + 1}</span>
+                      <span className="text-[10px] text-slate-500 shrink-0 font-mono">#{dIdx + 1}</span>
                       <span className="truncate">{d.text}</span>
                     </button>
                   ))}
@@ -2189,7 +2221,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                         handleSelectCompanionDhikr(null);
                         setShowCompanionPicker(false);
                       }}
-                      className="min-h-9 w-full text-center py-1 text-[11px] text-text-muted hover:text-text-primary cursor-pointer"
+                      className="w-full text-center py-1 text-[11px] text-slate-500 hover:text-slate-300"
                     >
                       إلغاء التحديد
                     </button>
@@ -2200,13 +2232,50 @@ export const AzkarPlayer: React.FC<Props> = ({
 
             <button
               onClick={onClose}
-              className="min-h-11 w-full py-3 px-6 rounded-2xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-sm shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+              className={`w-full py-3 px-6 rounded-2xl ${theme.accentGradient} text-slate-950 font-black text-sm shadow-lg hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer`}
             >
               إنهاء
             </button>
           </div>
         </div>
       )}
+
+      {/* Floating Dhikr Sparks for AzkarPlayer */}
+      {tapSparks.length > 0 && (
+        <div className="fixed inset-0 z-[130] pointer-events-none overflow-hidden" dir="rtl">
+          {tapSparks.map((sp) => (
+            <span
+              key={sp.id}
+              className="worship-dhikr-spark fixed font-['Tajawal'] font-black whitespace-nowrap select-none"
+              style={{
+                left: `${sp.x}px`,
+                top: `${sp.y - 14}px`,
+                fontSize: sp.isMilestone ? '1.12rem' : '0.95rem',
+                color: theme.isLight
+                  ? sp.isMilestone
+                    ? '#85611e'
+                    : '#567330'
+                  : sp.isMilestone
+                    ? '#fde68a'
+                    : '#ecd086',
+              }}
+            >
+              {sp.text}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* OLED Battery Saver / Eyes-Free Blind-Tap Overlay for Adhkar Session */}
+      <OledBatterySaverOverlay
+        open={batterySaverMode && !isFinished}
+        dhikrText={currentDhikr.text}
+        subtitleLabel={`${title} · ${currentIndex + 1} / ${totalDhikrs}`}
+        currentCount={currentCount}
+        targetCount={targetCount}
+        onTap={() => handleCountTap()}
+        onExit={() => setBatterySaverMode(false)}
+      />
 
       {/* Inline Smart Tasbeeh Overlay */}
       {inlineTasbeehIndex !== null && effectiveDhikrList[inlineTasbeehIndex] && (
@@ -2224,20 +2293,21 @@ export const AzkarPlayer: React.FC<Props> = ({
             const idx = inlineTasbeehIndex;
             const itemTarget = effectiveDhikrList[idx]?.count || 1;
             setDhikrCounts((prev) => ({ ...prev, [idx]: itemTarget }));
-            setInlineTasbeehIndex(null);
-            if (viewMode === 'cards' && autoAdvance) {
-              if (idx >= totalDhikrs - 1) {
-                const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
-                setIsFinished(true);
-                try {
-                  confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-                } catch {}
-                onComplete(durationSec);
-              } else {
-                setCurrentIndex(idx + 1);
+            if (idx < totalDhikrs - 1) {
+              const nextIdx = idx + 1;
+              setCurrentIndex(nextIdx);
+              setInlineTasbeehIndex(nextIdx);
+              if (viewMode === 'continuous' && continuousAutoScroll) {
+                setTimeout(() => scrollToContinuousItem(nextIdx, true), 200);
               }
-            } else if (viewMode === 'continuous' && continuousAutoScroll && idx < totalDhikrs - 1) {
-              setTimeout(() => scrollToContinuousItem(idx + 1, true), 200);
+            } else {
+              setInlineTasbeehIndex(null);
+              const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
+              setIsFinished(true);
+              try {
+                confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+              } catch {}
+              onComplete(durationSec);
             }
           }}
           onClose={() => setInlineTasbeehIndex(null)}
