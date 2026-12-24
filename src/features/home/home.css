@@ -199,7 +199,7 @@ html.light .home-theme .text-amber-300, html.light .home-theme .text-amber-400 {
   color: var(--home-text) !important;
 }
 .home-navbar nav button[aria-current=page] {
-  color: #ffffff !important;
+  color: var(--space-primary-fg) !important;
 }
 .home-navbar .text-slate-400 {
   color: var(--home-muted) !important;
@@ -244,8 +244,11 @@ html.light .home-navbar .liquid-glass-dock, html.light .home-navbar .liquid-glas
   --tw-shadow: 0 0 #0000 !important;
   box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow) !important;
 }
-html.light .home-navbar nav button[aria-current=page], html.light .home-mobile-dock button[aria-current=page] {
-  color: var(--home-accent) !important;
+html.light .home-navbar nav button[aria-current=page] {
+  color: var(--space-primary-fg) !important;
+}
+html.light .home-mobile-dock button[aria-current=page] {
+  color: var(--space-text) !important;
 }
 @property --tw-border-style {
   syntax: "*";

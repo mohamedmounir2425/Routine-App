@@ -134,7 +134,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="hidden md:flex items-center gap-1 px-2 py-1.5 rounded-2xl relative border border-border-default bg-bg-subtle shadow-sm transition-colors"
           >
             <div
-              className="nav-active-indicator absolute top-1.5 bottom-1.5 rounded-xl bg-space-primary shadow-md pointer-events-none transition-all duration-350 ease-[cubic-bezier(0.25,1,0.5,1)]"
+              className="nav-active-indicator absolute top-1.5 bottom-1.5 z-0 rounded-xl bg-space-primary shadow-md pointer-events-none transition-all duration-350 ease-[cubic-bezier(0.25,1,0.5,1)]"
               style={{
                 left: `${desktopIndicator.left}px`,
                 width: `${desktopIndicator.width}px`,
@@ -153,7 +153,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onClick={() => navigate(tab.path)}
                   aria-label={t(tab.labelKey)}
                   aria-current={isActive ? "page" : undefined}
-                  className={`relative z-[var(--z-base)] flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-sm transition-colors duration-200 cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-space-primary/40 ${
+                  className={`relative z-[1] flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-sm transition-colors duration-200 cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-space-primary/40 ${
                     isActive
                       ? 'text-space-primary-fg font-bold'
                       : 'text-text-muted hover:text-text-primary font-medium hover:bg-bg-surface/60'

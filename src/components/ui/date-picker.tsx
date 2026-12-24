@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useMemo, useState } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { cn } from '../../lib/utils';
@@ -19,6 +19,7 @@ export interface DatePickerProps {
 const WEEKDAYS_AR = ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];
 
 const EXPIRY_PRESETS = [
+  { label: '+ 3 أيام', days: 3 },
   { label: '+ أسبوع', days: 7 },
   { label: '+ شهر', months: 1 },
   { label: '+ 3 شهور', months: 3 },
@@ -244,7 +245,8 @@ function CalendarPanel({ value, onSelect, showExpiryPresets }: CalendarPanelProp
  * Reusable Arabic RTL Date Picker.
  * Keeps quick expiry preset chips visible directly below the trigger.
  * Opens the calendar in a `shadcn Popover` on desktop (`>= 768px`) and a
- * portaled bottom sheet on mobile (`< 768px`) so it never expands inline inside forms.
+ * nested Radix `Dialog` bottom sheet on mobile (`< 768px`) so it stacks cleanly
+ * above `vaul` Drawers without click-through or blocked interactions.
  */
 export function DatePicker({
   value,
@@ -257,18 +259,6 @@ export function DatePicker({
 }: DatePickerProps) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    if (!isMobile || !open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isMobile, open]);
 
   const parsed = parseIsoDate(value);
   const labelText = parsed ? displayFormatter.format(parsed) : placeholder;
@@ -359,48 +349,41 @@ export function DatePicker({
       <div className="flex flex-col" data-vaul-no-drag>
         {triggerButton}
         {presetStrip}
-        {open &&
-          typeof document !== 'undefined' &&
-          createPortal(
-            <div
+        <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay
+              data-vaul-no-drag
+              className="fixed inset-0 z-[var(--z-popover)] pointer-events-auto bg-[var(--bg-overlay)] backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+            />
+            <DialogPrimitive.Content
               dir="rtl"
               data-vaul-no-drag
-              onPointerDown={e => e.stopPropagation()}
-              onClick={() => setOpen(false)}
-              className="fixed inset-0 z-[var(--z-popover)] flex items-end justify-center bg-[var(--bg-overlay)] backdrop-blur-[2px]"
+              aria-describedby={undefined}
+              className="fixed inset-x-0 bottom-0 z-[calc(var(--z-popover)+1)] mx-auto w-full max-w-md pointer-events-auto rounded-t-3xl border-t border-border-default bg-popover p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-popover-foreground shadow-[var(--shadow-elevated)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-4 data-[state=open]:slide-in-from-bottom-4 duration-200"
             >
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={ariaLabel || 'اختر التاريخ'}
-                data-vaul-no-drag
-                onPointerDown={e => e.stopPropagation()}
-                onClick={e => e.stopPropagation()}
-                className="w-full max-w-md rounded-t-3xl border-t border-border-default bg-popover p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-popover-foreground shadow-[var(--shadow-elevated)] animate-in slide-in-from-bottom-4 duration-200"
-              >
-                <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-border-default" />
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <span className="text-sm font-extrabold text-text-primary">
-                    {ariaLabel || 'اختر التاريخ'}
-                  </span>
+              <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-border-default" />
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <DialogPrimitive.Title className="text-sm font-extrabold text-text-primary">
+                  {ariaLabel || 'اختر التاريخ'}
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Close asChild>
                   <button
                     type="button"
                     aria-label="إغلاق التقويم"
-                    onClick={() => setOpen(false)}
                     className="grid min-h-[40px] min-w-[40px] place-items-center rounded-xl border border-border-default bg-bg-subtle text-text-secondary transition-colors hover:text-text-primary cursor-pointer"
                   >
                     <X className="size-4" />
                   </button>
-                </div>
-                <CalendarPanel
-                  value={value}
-                  onSelect={handleSelect}
-                  showExpiryPresets={false}
-                />
+                </DialogPrimitive.Close>
               </div>
-            </div>,
-            document.body
-          )}
+              <CalendarPanel
+                value={value}
+                onSelect={handleSelect}
+                showExpiryPresets={false}
+              />
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
       </div>
     );
   }

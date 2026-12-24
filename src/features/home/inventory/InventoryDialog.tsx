@@ -48,6 +48,17 @@ const CATEGORY_SUGGESTIONS = [
   'منظفات',
 ];
 
+const LOW_THRESHOLD_PRESETS = [0.5, 1, 2, 3, 5] as const;
+const PAR_LEVEL_PRESETS = [1, 2, 3, 4, 6, 10] as const;
+const PACKAGE_PRESETS = [
+  { label: '250 جم', size: 250, unit: 'جرام' },
+  { label: '500 جم', size: 500, unit: 'جرام' },
+  { label: '1 كيلو', size: 1, unit: 'كيلو' },
+  { label: '500 مل', size: 500, unit: 'مل' },
+  { label: '1 لتر', size: 1, unit: 'لتر' },
+] as const;
+const PRICE_PRESETS = [25, 50, 75, 100, 150, 200, 300] as const;
+
 const STATE_OPTIONS = [
   { value: 'unknown', label: 'غير معروفة' },
   { value: 'available', label: 'متوفر' },
@@ -72,6 +83,12 @@ export function InventoryDialog({
   const [mode, setMode] = useState<InventoryMode>('count');
   const [showExtra, setShowExtra] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [brandSuggestions, setBrandSuggestions] = useState<string[]>([]);
+  const [customCategoryOpen, setCustomCategoryOpen] = useState(false);
+  const [customLowOpen, setCustomLowOpen] = useState(false);
+  const [customParOpen, setCustomParOpen] = useState(false);
+  const [customPkgOpen, setCustomPkgOpen] = useState(false);
+  const [customPriceOpen, setCustomPriceOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<'close' | 'delete' | null>(null);
@@ -105,7 +122,87 @@ export function InventoryDialog({
 
   useEffect(() => {
     setShowExtra(false);
+    setCustomCategoryOpen(false);
+    setCustomLowOpen(false);
+    setCustomParOpen(false);
+    setCustomPkgOpen(false);
+    setCustomPriceOpen(false);
   }, [original?.id]);
+
+  useEffect(() => {
+    let active = true;
+    db.inventoryItems
+      .toArray()
+      .then(items => {
+        if (!active) return;
+        const counts = new Map<string, number>();
+        for (const item of items) {
+          const b = item.brand?.trim();
+          if (b) counts.set(b, (counts.get(b) ?? 0) + 1);
+        }
+        const top = [...counts.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8)
+          .map(([name]) => name);
+        setBrandSuggestions(top);
+      })
+      .catch(() => {
+        // Non-critical convenience suggestions
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const parsedCurrentQty = (() => {
+    const raw = quantity.trim();
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  })();
+
+  const parsedParValue = (() => {
+    const raw = targetQuantityText.trim();
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  })();
+
+  const parsedPriceValue = (() => {
+    const raw = unitPriceText.trim();
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  })();
+
+  const matchesPackagePreset = (p: (typeof PACKAGE_PRESETS)[number]) =>
+    draft.packageSize === p.size && draft.packageUnit.trim() === p.unit;
+
+  const isCustomCategory =
+    customCategoryOpen ||
+    (Boolean(draft.category.trim()) &&
+      !CATEGORY_SUGGESTIONS.includes(draft.category.trim()));
+
+  const isCustomLow =
+    customLowOpen ||
+    (draft.lowThreshold !== null &&
+      !(LOW_THRESHOLD_PRESETS as readonly number[]).includes(draft.lowThreshold));
+
+  const isCustomPar =
+    customParOpen ||
+    (parsedParValue !== null &&
+      !(PAR_LEVEL_PRESETS as readonly number[]).includes(parsedParValue) &&
+      parsedParValue !== parsedCurrentQty);
+
+  const isCustomPkg =
+    customPkgOpen ||
+    ((draft.packageSize !== null || Boolean(draft.packageUnit.trim())) &&
+      !PACKAGE_PRESETS.some(matchesPackagePreset));
+
+  const isCustomPrice =
+    customPriceOpen ||
+    (parsedPriceValue !== null &&
+      !(PRICE_PRESETS as readonly number[]).includes(parsedPriceValue));
 
   const optionalFilledCount = [
     draft.brand?.trim(),
@@ -448,29 +545,11 @@ export function InventoryDialog({
             </button>
 
             {showExtra && (
-              <div className="flex flex-col gap-3.5 border-t border-border-default p-4">
+              <div className="flex flex-col gap-4 border-t border-border-default p-4">
+                {/* Smart Category Chip Picker */}
                 <div className="flex flex-col gap-1.5">
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                      <span>الماركة</span>
-                      <Input
-                        maxLength={120}
-                        value={draft.brand ?? ''}
-                        onChange={e => update('brand', e.target.value)}
-                        placeholder="جهينة، المراعي…"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                      <span>التصنيف</span>
-                      <Input
-                        maxLength={120}
-                        value={draft.category}
-                        onChange={e => update('category', e.target.value)}
-                        placeholder="ألبان، بقالة…"
-                      />
-                    </label>
-                  </div>
-                  <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
+                  <span className="text-xs font-bold text-text-primary">التصنيف</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {CATEGORY_SUGGESTIONS.map(cat => {
                       const vis = getCategoryVisual(cat);
                       const CatIcon = vis.icon;
@@ -479,9 +558,12 @@ export function InventoryDialog({
                         <button
                           key={cat}
                           type="button"
-                          onClick={() => update('category', cat)}
+                          onClick={() => {
+                            update('category', active ? '' : cat);
+                            setCustomCategoryOpen(false);
+                          }}
                           className={cn(
-                            'snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                            'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer',
                             active
                               ? vis.chipActiveClass
                               : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
@@ -492,9 +574,31 @@ export function InventoryDialog({
                         </button>
                       );
                     })}
+                    <button
+                      type="button"
+                      onClick={() => setCustomCategoryOpen(v => !v)}
+                      className={cn(
+                        'inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        isCustomCategory
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      <span>+ تصنيف آخر</span>
+                    </button>
                   </div>
+                  {isCustomCategory && (
+                    <Input
+                      className="mt-1"
+                      maxLength={120}
+                      value={draft.category}
+                      onChange={e => update('category', e.target.value)}
+                      placeholder="اكتب اسم التصنيف…"
+                    />
+                  )}
                 </div>
 
+                {/* Expiry Date with 1-tap Presets + Mobile Sheet */}
                 <div className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
                   <span className="inline-flex items-center gap-1.5">
                     <Calendar className="size-3.5 text-text-muted" />
@@ -508,10 +612,67 @@ export function InventoryDialog({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                    <span>التنبيه عند كمية</span>
+                {/* Smart Low-Stock Alert Presets */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-text-primary">
+                    التنبيه عند كمية
+                    {draft.unit.trim() ? (
+                      <span className="ms-1 text-[11px] font-medium text-text-muted">({draft.unit.trim()})</span>
+                    ) : null}
+                  </span>
+                  <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        update('lowThreshold', null);
+                        setCustomLowOpen(false);
+                      }}
+                      className={cn(
+                        'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        draft.lowThreshold === null && !customLowOpen
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      بدون
+                    </button>
+                    {LOW_THRESHOLD_PRESETS.map(val => {
+                      const active = draft.lowThreshold === val && !customLowOpen;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => {
+                            update('lowThreshold', val);
+                            setCustomLowOpen(false);
+                          }}
+                          className={cn(
+                            'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold tabular-nums transition-colors cursor-pointer',
+                            active
+                              ? 'border-space-border bg-space-soft text-space-text'
+                              : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                          )}
+                        >
+                          {val}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setCustomLowOpen(true)}
+                      className={cn(
+                        'snap-start shrink-0 rounded-full border border-dashed px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        isCustomLow
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      مخصص
+                    </button>
+                  </div>
+                  {isCustomLow && (
                     <Input
+                      className="mt-1"
                       inputMode="decimal"
                       value={draft.lowThreshold ?? ''}
                       onChange={e => {
@@ -523,78 +684,306 @@ export function InventoryDialog({
                         const num = Number(raw);
                         if (!Number.isNaN(num) && num >= 0) update('lowThreshold', num);
                       }}
-                      placeholder="بنفس الوحدة"
+                      placeholder="أدخل كمية التنبيه…"
                     />
-                  </label>
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                    <span>حد الكفاية (Par Level)</span>
+                  )}
+                </div>
+
+                {/* Smart Par Level Presets */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-text-primary">
+                    حد الكفاية في البيت (Par Level)
+                  </span>
+                  <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetQuantityText('');
+                        setCustomParOpen(false);
+                        setDirty(true);
+                      }}
+                      className={cn(
+                        'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        !targetQuantityText.trim() && !customParOpen
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      بدون
+                    </button>
+                    {parsedCurrentQty !== null && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetQuantityText(String(parsedCurrentQty));
+                          setCustomParOpen(false);
+                          setDirty(true);
+                        }}
+                        className={cn(
+                          'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold tabular-nums transition-colors cursor-pointer',
+                          parsedParValue === parsedCurrentQty && !customParOpen
+                            ? 'border-space-border bg-space-soft text-space-text'
+                            : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                        )}
+                      >
+                        نفس الكمية ({parsedCurrentQty})
+                      </button>
+                    )}
+                    {PAR_LEVEL_PRESETS.map(val => {
+                      const active = parsedParValue === val && !customParOpen;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => {
+                            setTargetQuantityText(String(val));
+                            setCustomParOpen(false);
+                            setDirty(true);
+                          }}
+                          className={cn(
+                            'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold tabular-nums transition-colors cursor-pointer',
+                            active
+                              ? 'border-space-border bg-space-soft text-space-text'
+                              : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                          )}
+                        >
+                          {val}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setCustomParOpen(true)}
+                      className={cn(
+                        'snap-start shrink-0 rounded-full border border-dashed px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        isCustomPar
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      مخصص
+                    </button>
+                  </div>
+                  {isCustomPar && (
                     <Input
+                      className="mt-1"
                       inputMode="decimal"
                       value={targetQuantityText}
                       onChange={e => {
                         setTargetQuantityText(e.target.value);
                         setDirty(true);
                       }}
-                      placeholder="المتوافر دائمًا"
+                      placeholder="المتوافر دائمًا في البيت…"
                     />
-                  </label>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                    <span>حجم العبوة</span>
+                {/* Smart Package Size + Unit Presets */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-text-primary">حجم العبوة</span>
+                  <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        update('packageSize', null);
+                        update('packageUnit', '');
+                        setCustomPkgOpen(false);
+                      }}
+                      className={cn(
+                        'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        draft.packageSize === null && !draft.packageUnit.trim() && !customPkgOpen
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      بدون
+                    </button>
+                    {PACKAGE_PRESETS.map(preset => {
+                      const active = matchesPackagePreset(preset) && !customPkgOpen;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            update('packageSize', preset.size);
+                            update('packageUnit', preset.unit);
+                            setCustomPkgOpen(false);
+                          }}
+                          className={cn(
+                            'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold tabular-nums transition-colors cursor-pointer',
+                            active
+                              ? 'border-space-border bg-space-soft text-space-text'
+                              : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                          )}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setCustomPkgOpen(true)}
+                      className={cn(
+                        'snap-start shrink-0 rounded-full border border-dashed px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        isCustomPkg
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      مخصص
+                    </button>
+                  </div>
+                  {isCustomPkg && (
+                    <div className="mt-1 grid grid-cols-2 gap-3">
+                      <label className="flex flex-col gap-1 text-[11px] font-bold text-text-secondary">
+                        <span>الرقم</span>
+                        <Input
+                          type="number"
+                          min={0.001}
+                          step="any"
+                          value={draft.packageSize ?? ''}
+                          onChange={e =>
+                            update(
+                              'packageSize',
+                              e.target.value === '' ? null : Number(e.target.value)
+                            )
+                          }
+                          placeholder="مثال: 0.5"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-[11px] font-bold text-text-secondary">
+                        <span>الوحدة</span>
+                        <Input
+                          maxLength={120}
+                          value={draft.packageUnit}
+                          onChange={e => update('packageUnit', e.target.value)}
+                          placeholder="كيلو، لتر…"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Smart Estimated Price Presets */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-text-primary">
+                    السعر التقديري للوحدة (ج.م)
+                  </span>
+                  <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUnitPriceText('');
+                        setCustomPriceOpen(false);
+                        setDirty(true);
+                      }}
+                      className={cn(
+                        'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        !unitPriceText.trim() && !customPriceOpen
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      بدون
+                    </button>
+                    {PRICE_PRESETS.map(val => {
+                      const active = parsedPriceValue === val && !customPriceOpen;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => {
+                            setUnitPriceText(String(val));
+                            setCustomPriceOpen(false);
+                            setDirty(true);
+                          }}
+                          className={cn(
+                            'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold tabular-nums transition-colors cursor-pointer',
+                            active
+                              ? 'border-space-border bg-space-soft text-space-text'
+                              : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                          )}
+                        >
+                          {val}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setCustomPriceOpen(true)}
+                      className={cn(
+                        'snap-start shrink-0 rounded-full border border-dashed px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        isCustomPrice
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      مخصص
+                    </button>
+                  </div>
+                  {isCustomPrice && (
                     <Input
-                      type="number"
-                      min={0.001}
-                      step="any"
-                      value={draft.packageSize ?? ''}
-                      onChange={e =>
-                        update(
-                          'packageSize',
-                          e.target.value === '' ? null : Number(e.target.value)
-                        )
-                      }
-                      placeholder="مثال: 0.5"
+                      className="mt-1"
+                      inputMode="decimal"
+                      value={unitPriceText}
+                      onChange={e => {
+                        setUnitPriceText(e.target.value);
+                        setDirty(true);
+                      }}
+                      placeholder="أدخل السعر التقديري بالجنيه…"
                     />
-                  </label>
+                  )}
+                </div>
+
+                {/* Brand with Smart Existing-Brand Suggestions */}
+                <div className="flex flex-col gap-1.5">
                   <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                    <span>وحدة العبوة</span>
+                    <span>الماركة</span>
                     <Input
                       maxLength={120}
-                      value={draft.packageUnit}
-                      onChange={e => update('packageUnit', e.target.value)}
-                      placeholder="كيلو، لتر…"
+                      value={draft.brand ?? ''}
+                      onChange={e => update('brand', e.target.value)}
+                      placeholder="جهينة، المراعي…"
                     />
                   </label>
+                  {brandSuggestions.length > 0 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
+                      {brandSuggestions.map(b => {
+                        const active = (draft.brand ?? '').trim() === b;
+                        return (
+                          <button
+                            key={b}
+                            type="button"
+                            onClick={() => update('brand', active ? '' : b)}
+                            className={cn(
+                              'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                              active
+                                ? 'border-space-border bg-space-soft text-space-text'
+                                : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                            )}
+                          >
+                            {b}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
-                <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                  <span>السعر التقديري للوحدة (ج.م)</span>
-                  <Input
-                    inputMode="decimal"
-                    value={unitPriceText}
-                    onChange={e => {
-                      setUnitPriceText(e.target.value);
-                      setDirty(true);
-                    }}
-                    placeholder="لتقدير تكلفة النواقص"
-                  />
-                </label>
-
                 {/* Tactile Boolean Toggles */}
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     aria-pressed={draft.useFirst}
                     onClick={() => update('useFirst', !draft.useFirst)}
                     className={cn(
-                      'inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-all cursor-pointer',
+                      'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-bold transition-all cursor-pointer',
                       draft.useFirst
                         ? 'border-warning-border bg-warning-soft text-warning-text'
                         : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
                     )}
                   >
-                    <Flame className="size-3.5" />
+                    <Flame className="size-3.5 shrink-0" />
                     <span>استخدم أولًا</span>
                   </button>
                   <button
@@ -602,13 +991,13 @@ export function InventoryDialog({
                     aria-pressed={draft.approximate}
                     onClick={() => update('approximate', !draft.approximate)}
                     className={cn(
-                      'inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-all cursor-pointer',
+                      'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-bold transition-all cursor-pointer',
                       draft.approximate
                         ? 'border-space-border bg-space-soft text-space-text'
                         : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
                     )}
                   >
-                    <Check className="size-3.5" />
+                    <Check className="size-3.5 shrink-0" />
                     <span>الكمية تقريبية</span>
                   </button>
                 </div>

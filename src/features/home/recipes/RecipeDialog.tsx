@@ -6,7 +6,7 @@ import { liveQuery } from 'dexie';
 import { db } from '../../../db/database';
 import type { HouseholdItem } from '../inventory/householdItemModel';
 import { HomeModal } from '../components/HomeModal';
-import { ChevronDown, Clock3, ExternalLink, Plus, Trash2, Users, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, Clock3, ExternalLink, Plus, Trash2, Users, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { MEAL_TYPES, emptyRecipe, normalizeFoodText, safeMediaUrl, type Recipe, type RecipeDraft } from './recipeModel';
 import { deleteRecipe, saveRecipe } from './recipeRepository';
@@ -197,8 +197,50 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
           {video && <a href={video} target="_blank" rel="noopener noreferrer" className="recipe-secondary rounded-home-control p-[8px_16px] min-h-10 inline-flex items-center justify-center gap-2 font-bold text-[13px] no-underline border border-solid whitespace-nowrap [transition:all_.15s_ease] border-[var(--recipe-border)] bg-home-panel text-[var(--recipe-ink)] [&:hover:not(:disabled)]:bg-home-raised [&:hover:not(:disabled)]:border-home-accent [&.is-active-filter]:bg-home-raised [&.is-active-filter]:border-home-accent"><ExternalLink size={16} /> مشاهدة الفيديو على YouTube</a>}
         </div>}
         <footer className="recipe-dialog-footer border-t border-solid border-t-home-border p-[12px_20px] bg-home-panel shrink-0">
-          {error && <p className="recipe-error text-home-error-text bg-home-error-bg rounded-[8px] p-[8px_12px] text-[13px] mb-2" role="alert">{error}</p>}
-          {confirm ? <div className="recipe-confirm flex items-center justify-between gap-3 bg-danger-soft border border-solid border-danger-border p-[8px_12px] rounded-[10px] [&_p]:m-0 [&_p]:text-[12.5px] [&_p]:font-bold" role="alert"><p>{confirm === 'delete' ? 'هل تريد حذف هذه الوصفة؟' : 'لديك تغييرات غير محفوظة. هل تريد تجاهلها؟'}</p><div className="recipe-chips flex items-center gap-[5px] flex-wrap mb-1.5"><HomeButton variant="danger" disabled={busy} type="button" className="recipe-danger rounded-home-control p-[8px_16px] min-h-10 inline-flex items-center justify-center gap-2 font-bold text-[13px] no-underline border border-solid border-transparent whitespace-nowrap [transition:all_.15s_ease] bg-danger-base text-on-accent [&:hover:not(:disabled)]:bg-danger-base/90" onClick={() => confirm === 'delete' ? void remove() : onClose()}>{confirm === 'delete' ? 'تأكيد الحذف' : 'تجاهل التعديلات'}</HomeButton><HomeButton variant="secondary" type="button" disabled={busy} className="recipe-secondary rounded-home-control p-[8px_16px] min-h-10 inline-flex items-center justify-center gap-2 font-bold text-[13px] no-underline border border-solid whitespace-nowrap [transition:all_.15s_ease] border-[var(--recipe-border)] bg-home-panel text-[var(--recipe-ink)] [&:hover:not(:disabled)]:bg-home-raised [&:hover:not(:disabled)]:border-home-accent [&.is-active-filter]:bg-home-raised [&.is-active-filter]:border-home-accent" onClick={() => setConfirm(null)}>رجوع</HomeButton></div></div> : <div className="recipe-footer-actions flex gap-2.5 items-center">
+          {error && (
+            <div
+              role="alert"
+              className="mb-2.5 flex items-center gap-2 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs font-bold text-danger-text"
+            >
+              <AlertCircle className="size-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+          {confirm ? (
+            <div
+              role="alert"
+              className="recipe-confirm flex flex-col gap-3 rounded-2xl border border-danger-border bg-danger-soft p-3.5 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-start gap-2 text-danger-text">
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <p className="m-0 text-xs sm:text-[13px] font-bold leading-relaxed text-text-primary">
+                  {confirm === 'delete'
+                    ? 'هل تريد حذف هذه الوصفة؟'
+                    : 'لديك تغييرات غير محفوظة. هل تريد تجاهلها؟'}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
+                <HomeButton
+                  variant="danger"
+                  disabled={busy}
+                  type="button"
+                  className="recipe-danger w-full sm:w-auto min-h-10 justify-center rounded-home-control px-4 text-xs font-bold bg-danger-base text-text-on-accent border border-transparent hover:bg-danger-base/90"
+                  onClick={() => (confirm === 'delete' ? void remove() : onClose())}
+                >
+                  {confirm === 'delete' ? 'تأكيد الحذف' : 'تجاهل التعديلات'}
+                </HomeButton>
+                <HomeButton
+                  variant="secondary"
+                  type="button"
+                  disabled={busy}
+                  className="recipe-secondary w-full sm:w-auto min-h-10 justify-center rounded-home-control px-4 text-xs font-bold border border-border-default bg-bg-surface text-text-primary hover:bg-bg-subtle"
+                  onClick={() => setConfirm(null)}
+                >
+                  رجوع
+                </HomeButton>
+              </div>
+            </div>
+          ) : <div className="recipe-footer-actions flex gap-2.5 items-center">
             {editing ? <><HomeButton variant="primary" key="save-recipe" type="submit" form="recipe-form" disabled={busy} className="recipe-primary rounded-home-control p-[8px_16px] min-h-10 inline-flex items-center justify-center gap-2 font-bold text-[13px] no-underline border border-solid border-transparent whitespace-nowrap [transition:all_.15s_ease] bg-home-button text-home-button-text [box-shadow:0_1px_3px_rgba(0,0,0,0.06)] [&:hover:not(:disabled)]:bg-home-button-hover [&:hover:not(:disabled)]:[transform:translateY(-1px)] max-[600.01px]:p-[7px_12px] max-[600.01px]:text-[12px] max-[600.01px]:min-h-10">{busy ? 'جاري الحفظ…' : 'حفظ الوصفة'}</HomeButton><span className="recipe-shortcut text-[11px] opacity-[.8]">Ctrl + Enter للحفظ</span><HomeButton variant="secondary" type="button" disabled={busy} className="recipe-secondary rounded-home-control p-[8px_16px] min-h-10 inline-flex items-center justify-center gap-2 font-bold text-[13px] no-underline border border-solid whitespace-nowrap [transition:all_.15s_ease] border-[var(--recipe-border)] bg-home-panel text-[var(--recipe-ink)] [&:hover:not(:disabled)]:bg-home-raised [&:hover:not(:disabled)]:border-home-accent [&.is-active-filter]:bg-home-raised [&.is-active-filter]:border-home-accent" onClick={close}>إلغاء</HomeButton></> : <><HomeButton variant="primary" key="edit-recipe" autoFocus type="button" className="recipe-primary rounded-home-control p-[8px_16px] min-h-10 inline-flex items-center justify-center gap-2 font-bold text-[13px] no-underline border border-solid border-transparent whitespace-nowrap [transition:all_.15s_ease] bg-home-button text-home-button-text [box-shadow:0_1px_3px_rgba(0,0,0,0.06)] [&:hover:not(:disabled)]:bg-home-button-hover [&:hover:not(:disabled)]:[transform:translateY(-1px)] max-[600.01px]:p-[7px_12px] max-[600.01px]:text-[12px] max-[600.01px]:min-h-10" onClick={event => { event.preventDefault(); setEditing(true); }}>تعديل الوصفة</HomeButton><HomeButton icon={<Trash2 size={19} />} type="button" className="recipe-icon-button recipe-delete size-10 min-h-10 min-w-10 inline-flex items-center justify-center border border-solid border-border-default rounded-[10px] bg-home-input text-danger-text [transition:all_.15s_ease] hover:border-danger-border hover:bg-danger-soft [.recipe-footer-actions_&]:ms-auto" aria-label="حذف الوصفة" onClick={() => setConfirm('delete')}></HomeButton></>}
           </div>}
         </footer>
