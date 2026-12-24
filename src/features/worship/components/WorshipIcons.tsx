@@ -1,19 +1,20 @@
 import React from 'react';
 
 interface IconProps {
-  size?: number;
+  size?: number | string;
+  strokeWidth?: number | string;
   className?: string;
 }
 
 /** Custom Mihrab / Mosque Dome SVG Icon */
-export const MihrabIcon: React.FC<IconProps> = ({ size = 18, className }) => (
+export const MihrabIcon: React.FC<IconProps> = ({ size = 18, strokeWidth = 1.75, className }) => (
   <svg
     width={size}
     height={size}
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.75"
+    strokeWidth={strokeWidth}
     strokeLinecap="round"
     strokeLinejoin="round"
     className={className}
@@ -26,14 +27,14 @@ export const MihrabIcon: React.FC<IconProps> = ({ size = 18, className }) => (
 );
 
 /** Custom Tasbeeh Beads SVG Icon */
-export const TasbeehIcon: React.FC<IconProps> = ({ size = 18, className }) => (
+export const TasbeehIcon: React.FC<IconProps> = ({ size = 18, strokeWidth = 1.75, className }) => (
   <svg
     width={size}
     height={size}
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.75"
+    strokeWidth={strokeWidth}
     strokeLinecap="round"
     strokeLinejoin="round"
     className={className}

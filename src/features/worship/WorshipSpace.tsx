@@ -1,4 +1,4 @@
-import React, { useMemo, useState, type ReactNode } from 'react';
+import React, { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Routes, Route, Navigate, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Dropdown, Select, Tooltip, type MenuProps } from 'antd';
 import {
@@ -23,6 +23,8 @@ import { ZenTasbeehTab } from './components/ZenTasbeehTab';
 import { QuranHifzTab } from './components/QuranHifzTab';
 import { LearningCoursesTab } from './components/LearningCoursesTab';
 import { PrayerTimesDrawer } from './components/PrayerTimesDrawer';
+import { WorshipBottomSheet } from './components/WorshipBottomSheet';
+import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
 import {
   addQuranHifzSegment,
   batchRateQuranReview,
@@ -328,6 +330,91 @@ function WorshipSpaceShell() {
     }
   });
   const [prayerDrawerOpen, setPrayerDrawerOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [azkarSessionActive, setAzkarSessionActive] = useState(
+    () => typeof document !== 'undefined' && document.body.classList.contains('azkar-session-active')
+  );
+
+  useEffect(() => {
+    setQuickAddOpen(false);
+    setAzkarSessionActive(
+      typeof document !== 'undefined' && document.body.classList.contains('azkar-session-active')
+    );
+
+    const handleSessionChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ active?: boolean }>).detail;
+      if (detail?.active !== undefined) {
+        setAzkarSessionActive(detail.active);
+      } else if (typeof document !== 'undefined') {
+        setAzkarSessionActive(document.body.classList.contains('azkar-session-active'));
+      }
+    };
+
+    window.addEventListener('azkar-session-change', handleSessionChange);
+    return () => {
+      window.removeEventListener('azkar-session-change', handleSessionChange);
+    };
+  }, [pathname]);
+
+  const worshipNavStyle = {
+    '--background': 'var(--w-bg)',
+    '--card': 'var(--w-panel)',
+    '--foreground': 'var(--w-text)',
+    '--muted-foreground': 'var(--w-text-muted)',
+    '--border': 'var(--w-border)',
+    '--primary': 'var(--w-emerald)',
+    '--primary-foreground': '#ffffff',
+  } as CSSProperties;
+
+  const worshipNavTabs: BottomNavTab[] = [
+    { id: '/worship', label: 'يومي', icon: Sun },
+    { id: '/worship/tasbeeh', label: 'السبحة', icon: TasbeehIcon },
+    { id: '/worship/quran', label: 'القرآن', icon: BookOpen },
+    { id: '/worship/learning', label: 'العلم', icon: GraduationCap },
+  ];
+
+  const worshipQuickActions = [
+    {
+      to: '/worship/tasbeeh',
+      title: 'بدء التسبيح الآن',
+      subtitle: 'السبحة الذكية بملء الشاشة',
+      icon: TasbeehIcon,
+      bg: 'var(--w-gold-soft)',
+      color: 'var(--w-gold-ink)',
+    },
+    {
+      to: '/worship/quran',
+      title: 'تسجيل حفظ أو تلاوة قرآن',
+      subtitle: 'المراجعة المتباعدة وختمة الموسم',
+      icon: BookOpen,
+      bg: 'var(--w-emerald-soft)',
+      color: 'var(--w-emerald-ink)',
+    },
+    {
+      to: '/worship/learning',
+      title: 'إضافة دورة أو كتاب',
+      subtitle: 'متابعة الدورات الشرعية والفوائد',
+      icon: GraduationCap,
+      bg: 'var(--w-indigo-soft)',
+      color: 'var(--w-indigo-ink)',
+    },
+    {
+      to: '/worship/azkar',
+      title: 'أذكار الصباح والمساء',
+      subtitle: 'مجمع الأذكار وحصن المسلم',
+      icon: Sun,
+      bg: 'var(--w-gold-soft)',
+      color: 'var(--w-gold-ink)',
+    },
+    {
+      to: '/worship/progress',
+      title: 'التقدم والإحصائيات',
+      subtitle: 'تقويم الالتزام والرسوم البيانية',
+      icon: BarChart3,
+      bg: 'var(--w-emerald-soft)',
+      color: 'var(--w-emerald-ink)',
+    },
+  ];
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -661,7 +748,7 @@ function WorshipSpaceShell() {
           <div
             className={
               pathname.startsWith('/worship/tasbeeh')
-                ? 'flex-1 px-2 pt-2 pb-[70px] sm:px-5 sm:pt-3 md:pb-4 max-w-4xl w-full mx-auto overflow-hidden'
+                ? 'flex-1 px-2 pt-2 pb-20 sm:px-5 sm:pt-3 md:pb-4 max-w-4xl w-full mx-auto overflow-hidden'
                 : 'flex-1 px-3.5 pt-4 pb-24 sm:px-5 md:px-6 md:pb-8 max-w-4xl w-full mx-auto'
             }
           >
@@ -680,68 +767,63 @@ function WorshipSpaceShell() {
       </div>
 
       {/* ================= DEDICATED MOBILE BOTTOM NAVIGATION BAR (WITH CENTER +) ================= */}
-      <nav
-        aria-label="التنقل السريع للعبادة"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-center px-2 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
-        style={{
-          background: 'var(--w-panel)',
-          borderTop: '1px solid var(--w-border)',
-          boxShadow: '0 -4px 20px rgba(0,0,0,0.12)',
-        }}
+      <BottomNavBar
+        ariaLabel="التنقل السريع للعبادة"
+        dir="rtl"
+        tabs={worshipNavTabs}
+        activeTab={PRIMARY_NAV.find((item) => item.match(pathname))?.to ?? ''}
+        onTabChange={(to) => navigate(to)}
+        onAddTask={() => setQuickAddOpen(true)}
+        addButtonLabel="إضافة سريعة للعبادة"
+        hidden={azkarSessionActive}
+        style={worshipNavStyle}
+      />
+
+      <WorshipBottomSheet
+        open={quickAddOpen}
+        onClose={() => setQuickAddOpen(false)}
+        title="إضافة وانتقال سريع"
       >
-        {PRIMARY_NAV.slice(0, 2).map((item) => {
-          const active = item.match(pathname);
-          return (
-            <Link
-              key={item.to}
-              to={item.to}
-              className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline"
-              style={{ color: active ? 'var(--w-emerald-ink)' : 'var(--w-text-muted)' }}
-            >
-              <span
-                className="grid h-7 w-11 place-items-center rounded-full"
-                style={{ background: active ? 'var(--w-emerald-soft)' : 'transparent' }}
+        <div className="grid grid-cols-1 gap-2.5">
+          {worshipQuickActions.map((action) => {
+            const Icon = action.icon;
+            return (
+              <button
+                key={action.to}
+                type="button"
+                onClick={() => {
+                  setQuickAddOpen(false);
+                  navigate(action.to);
+                }}
+                className="flex min-h-[56px] w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-start transition-transform duration-150 ease-out active:scale-[0.98]"
+                style={{
+                  background: 'var(--w-surface)',
+                  border: '1px solid var(--w-border)',
+                  color: 'var(--w-text)',
+                }}
               >
-                {item.icon}
-              </span>
-              <span>{item.short}</span>
-            </Link>
-          );
-        })}
-
-        <div className="flex justify-center">
-          <Dropdown menu={quickAddMenu} trigger={['click']} placement="top">
-            <button
-              type="button"
-              aria-label="إضافة سريعة"
-              className="grid size-12 -translate-y-2 place-items-center rounded-2xl text-white shadow-md cursor-pointer transition-transform active:scale-95"
-              style={{ background: 'var(--w-emerald)' }}
-            >
-              <Plus size={22} />
-            </button>
-          </Dropdown>
+                <span
+                  className="grid size-10 shrink-0 place-items-center rounded-xl"
+                  style={{
+                    background: action.bg,
+                    color: action.color,
+                  }}
+                >
+                  <Icon size={20} strokeWidth={2} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-bold" style={{ color: 'var(--w-text)' }}>
+                    {action.title}
+                  </div>
+                  <div className="truncate text-xs" style={{ color: 'var(--w-text-muted)' }}>
+                    {action.subtitle}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
-
-        {PRIMARY_NAV.slice(2, 4).map((item) => {
-          const active = item.match(pathname);
-          return (
-            <Link
-              key={item.to}
-              to={item.to}
-              className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline"
-              style={{ color: active ? 'var(--w-emerald-ink)' : 'var(--w-text-muted)' }}
-            >
-              <span
-                className="grid h-7 w-11 place-items-center rounded-full"
-                style={{ background: active ? 'var(--w-emerald-soft)' : 'transparent' }}
-              >
-                {item.icon}
-              </span>
-              <span>{item.short}</span>
-            </Link>
-          );
-        })}
-      </nav>
+      </WorshipBottomSheet>
 
       <PrayerTimesDrawer open={prayerDrawerOpen} onClose={() => setPrayerDrawerOpen(false)} />
     </div>

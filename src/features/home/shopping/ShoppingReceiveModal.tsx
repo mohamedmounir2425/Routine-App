@@ -1,7 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { AutoComplete, Checkbox, DatePicker, Input, Select } from 'antd';
-import dayjs from 'dayjs';
-import { PackageCheck, X, AlertCircle, Layers } from 'lucide-react';
+import {
+  AlertCircle,
+  Calendar,
+  Check,
+  Layers,
+  PackageCheck,
+} from 'lucide-react';
+import { cn } from '../../../lib/utils';
+import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button';
+import { DatePicker } from '../../../components/ui/date-picker';
+import { Input } from '../../../components/ui/input';
+import { IconBadge } from '../../../components/ui/MotionPrimitives';
+import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import {
   INVENTORY_LOCATIONS,
   numericInput,
@@ -25,6 +36,8 @@ interface ShoppingReceiveModalProps {
   onSuccess?: (message: string) => void;
 }
 
+const COMMON_UNITS = ['كيلو', 'جرام', 'لتر', 'كيس', 'قطعة', 'علبة', 'برطمان', 'زجاجة'];
+
 const makeOperationId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -39,6 +52,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   const { user } = useAuth();
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
   const { isViewingShared, activeSharedOwnerId, currentActorName, mutateSharedRow } = useSharedHome();
+
   const linkedBatch = useMemo(() => {
     if (item.sourceInventoryItemId) {
       const byId = inventoryItems.find(inv => inv.id === item.sourceInventoryItemId);
@@ -58,7 +72,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   const [quantityInput, setQuantityInput] = useState(defaultQty);
   const [unit, setUnit] = useState(item.unit || linkedBatch?.unit || 'قطعة');
   const [location, setLocation] = useState(linkedBatch?.location || 'التموين');
-  const [expiresOn, setExpiresOn] = useState(linkedBatch?.expiresOn || '');
+  const [expiresOn, setExpiresOn] = useState<string | null>(linkedBatch?.expiresOn || null);
   const [brand, setBrand] = useState(linkedBatch?.brand || '');
   const [totalCostInput, setTotalCostInput] = useState('');
   const [createNewBatch, setCreateNewBatch] = useState(
@@ -68,9 +82,14 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const locationChoices = useMemo(
+    () => [...new Set([...INVENTORY_LOCATIONS, location].filter(Boolean))],
+    [location]
+  );
+
   const batchWillSplitAutomatically = useMemo(() => {
     if (!linkedBatch || createNewBatch) return false;
-    const normExp = expiresOn.trim() || null;
+    const normExp = expiresOn?.trim() || null;
     return (
       linkedBatch.location.trim() !== location.trim() ||
       (linkedBatch.expiresOn ?? null) !== normExp
@@ -95,7 +114,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
         return;
       }
       if (!unit.trim()) {
-        setError('حدد وحدة الكمية (مثل: كجم، لتر، عبوة، قطعة).');
+        setError('حدد وحدة الكمية (مثل: كيلو، لتر، علبة، كيس).');
         return;
       }
       const parsedCost = totalCostInput.trim() ? numericInput(totalCostInput) : null;
@@ -103,7 +122,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
 
       if (isViewingShared) {
         const now = new Date().toISOString();
-        const normExp = expiresOn.trim() || null;
+        const normExp = expiresOn?.trim() || null;
         const shouldCreateNew =
           !linkedBatch ||
           createNewBatch ||
@@ -238,7 +257,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
         quantityAdded: parsedQty,
         unit: unit.trim(),
         location: location.trim() || 'غير محدد',
-        expiresOn: expiresOn.trim() || null,
+        expiresOn: expiresOn?.trim() || null,
         brand: brand.trim() || undefined,
         totalCost: parsedCost,
         targetInventoryItemId: linkedBatch?.id ?? null,
@@ -275,192 +294,214 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-      dir="rtl"
-    >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">
-              <PackageCheck size={20} />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                إدخال للمخزون: {item.title}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                مراجعة الكمية الفعلية ومكان التخزين وتاريخ الصلاحية قبل تحديث الخزين
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
-            aria-label="إغلاق"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {linkedBatch ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/50">
-              <div className="flex items-center justify-between font-semibold text-slate-700 dark:text-slate-200">
-                <span>دفعة موجودة في الخزين: {linkedBatch.name}</span>
-                <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] dark:bg-slate-700">
-                  {linkedBatch.location}
-                </span>
-              </div>
-              <p className="mt-1 text-slate-500 dark:text-slate-400">
-                الرصيد الحالي:{' '}
-                {linkedBatch.quantity === null
-                  ? 'غير محدد (سيتم إنشاء دفعة جديدة بأرقام مؤكدة)'
-                  : `${linkedBatch.quantity} ${linkedBatch.unit}`}
-                {linkedBatch.expiresOn ? ` • صلاحية: ${linkedBatch.expiresOn}` : ''}
-              </p>
-              {batchWillSplitAutomatically && (
-                <p className="mt-1.5 flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
-                  <Layers size={13} />
-                  نظراً لاختلاف المكان أو تاريخ الصلاحية، سيتم إنشاء دفعة مستقلة تلقائياً.
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
-              سيتم إنشاء دفعة جديدة لهذا الصنف في الخزين وتسجيل عملية الاستلام تلقائياً.
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-home-muted">
-                الكمية المشتراة للمخزون *
-              </label>
-              <Input
-                inputMode="decimal"
-                value={quantityInput}
-                onChange={e => setQuantityInput(e.target.value)}
-                placeholder="مثال: 2"
-                required
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-home-muted">
-                الوحدة *
-              </label>
-              <AutoComplete
-                className="w-full"
-                value={unit}
-                onChange={setUnit}
-                options={['كيلو', 'جرام', 'لتر', 'كيس', 'قطعة', 'علبة', 'برطمان', 'زجاجة'].map(value => ({ value }))}
-                placeholder="كجم / لتر / علبة / كيس"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-home-muted">
-                مكان التخزين
-              </label>
-              <Select
-                className="w-full"
-                value={location}
-                onChange={setLocation}
-                options={[...new Set([...INVENTORY_LOCATIONS, location])].map(loc => ({
-                  value: loc,
-                  label: loc,
-                }))}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-home-muted">
-                تاريخ الصلاحية (اختياري)
-              </label>
-              <DatePicker
-                className="w-full"
-                format="YYYY-MM-DD"
-                placeholder="اختر التاريخ"
-                value={expiresOn ? dayjs(expiresOn, 'YYYY-MM-DD') : null}
-                onChange={d => setExpiresOn(d ? d.format('YYYY-MM-DD') : '')}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-home-muted">
-                الماركة (اختياري)
-              </label>
-              <Input
-                value={brand}
-                onChange={e => setBrand(e.target.value)}
-                placeholder="مثال: جهينة، المراعي…"
-                maxLength={120}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-home-muted">
-                التكلفة الإجمالية (ج.م — اختياري)
-              </label>
-              <Input
-                inputMode="decimal"
-                value={totalCostInput}
-                onChange={e => setTotalCostInput(e.target.value)}
-                placeholder="مثال: 85"
-              />
-            </div>
-          </div>
-
-          {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
-            <Checkbox
-              checked={createNewBatch}
-              onChange={e => setCreateNewBatch(e.target.checked)}
-              className="text-xs!"
-            >
-              إنشاء دفعة منفصلة في الخزين بدلاً من الإضافة للدفعة الحالية
-            </Checkbox>
-          )}
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-home-muted">
-              ملاحظة الجرد (اختياري)
-            </label>
-            <Input
-              value={note}
-              onChange={e => setNote(e.target.value)}
-              placeholder="مثال: عبوة عرض العيلة"
-            />
-          </div>
-
+    <ResponsiveOverlay
+      open
+      onOpenChange={next => {
+        if (!next && !submitting) onClose();
+      }}
+      title={`إدخال للخزين: ${item.title}`}
+      description="راجع الكمية ومكان التخزين وتاريخ الصلاحية قبل تحديث خزين البيت."
+      icon={
+        <IconBadge tone="primary" size="md">
+          <PackageCheck />
+        </IconBadge>
+      }
+      desktopClassName="max-w-xl"
+      footer={
+        <div dir="rtl" className="flex w-full flex-col gap-2.5">
           {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
-              <AlertCircle size={15} className="shrink-0" />
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs font-semibold text-destructive"
+            >
+              <AlertCircle className="size-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
+          <div className="flex items-center justify-end gap-2">
+            <Button
               type="button"
+              variant="outline"
+              disabled={submitting}
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="h-11"
             >
               إلغاء
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              form="shopping-receive-form"
               disabled={submitting}
-              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+              className="h-11 flex-1 sm:flex-none sm:px-6"
             >
-              <PackageCheck size={15} />
-              <span>{submitting ? 'جارٍ الإدخال...' : 'تأكيد الإدخال للمخزون'}</span>
-            </button>
+              <PackageCheck className="size-4" />
+              <span>{submitting ? 'جارٍ الإدخال…' : 'تأكيد الإدخال للخزين'}</span>
+            </Button>
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+      }
+    >
+      <form id="shopping-receive-form" onSubmit={handleSubmit} className="flex flex-col gap-4" data-vaul-no-drag>
+        {linkedBatch ? (
+          <div className="rounded-2xl border border-border bg-muted/40 p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-foreground">
+              <span>دفعة موجودة في الخزين: {linkedBatch.name}</span>
+              <Badge variant="secondary">{linkedBatch.location}</Badge>
+            </div>
+            <p className="mt-1 text-muted-foreground">
+              الرصيد الحالي:{' '}
+              {linkedBatch.quantity === null
+                ? 'غير محدد (سيتم إنشاء دفعة جديدة بأرقام مؤكدة)'
+                : `${linkedBatch.quantity} ${linkedBatch.unit}`}
+              {linkedBatch.expiresOn ? ` · صلاحية: ${linkedBatch.expiresOn}` : ''}
+            </p>
+            {batchWillSplitAutomatically && (
+              <p className="mt-1.5 flex items-center gap-1.5 font-semibold text-warning">
+                <Layers className="size-3.5 shrink-0" />
+                <span>نظرًا لاختلاف المكان أو تاريخ الصلاحية، سيتم إنشاء دفعة مستقلة تلقائيًا.</span>
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-primary/25 bg-primary/8 px-3.5 py-3 text-xs font-semibold text-primary">
+            سيتم إنشاء دفعة جديدة لهذا الصنف في الخزين وتسجيل عملية الاستلام تلقائيًا.
+          </div>
+        )}
+
+        {/* Quantity & Unit */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+            <span>الكمية المشتراة للمخزون *</span>
+            <Input
+              inputMode="decimal"
+              value={quantityInput}
+              onChange={e => setQuantityInput(e.target.value)}
+              placeholder="مثال: 2"
+              required
+            />
+          </label>
+          <div className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+              <span>الوحدة *</span>
+              <Input
+                value={unit}
+                onChange={e => setUnit(e.target.value)}
+                placeholder="كيلو / لتر / علبة"
+              />
+            </label>
+            <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
+              {COMMON_UNITS.map(u => {
+                const active = unit.trim() === u;
+                return (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => setUnit(u)}
+                    className={cn(
+                      'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                      active
+                        ? 'border-primary/40 bg-primary/12 text-primary'
+                        : 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {u}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Storage Location Chips */}
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-bold text-foreground">مكان التخزين</span>
+          <div className="flex items-center gap-2 overflow-x-auto snap-x no-scrollbar pb-0.5">
+            {locationChoices.map(loc => {
+              const active = location === loc;
+              return (
+                <button
+                  key={loc}
+                  type="button"
+                  onClick={() => setLocation(loc)}
+                  className={cn(
+                    'snap-start min-h-10 shrink-0 rounded-full border px-3.5 text-xs font-bold transition-all active:scale-[0.97] cursor-pointer',
+                    active
+                      ? 'border-primary bg-primary/12 text-primary shadow-2xs'
+                      : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {loc}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Expiry Arabic DatePicker */}
+        <div className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <Calendar className="size-3.5 text-muted-foreground" />
+            تاريخ الصلاحية (اختياري)
+          </span>
+          <DatePicker
+            ariaLabel="تاريخ الصلاحية"
+            value={expiresOn}
+            onChange={setExpiresOn}
+            placeholder="اختر تاريخ الصلاحية…"
+          />
+        </div>
+
+        {/* Brand & Cost */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+            <span>الماركة (اختياري)</span>
+            <Input
+              value={brand}
+              onChange={e => setBrand(e.target.value)}
+              placeholder="مثال: جهينة، المراعي…"
+              maxLength={120}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+            <span>التكلفة الإجمالية (ج.م — اختياري)</span>
+            <Input
+              inputMode="decimal"
+              value={totalCostInput}
+              onChange={e => setTotalCostInput(e.target.value)}
+              placeholder="مثال: 85"
+            />
+          </label>
+        </div>
+
+        {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
+          <button
+            type="button"
+            onClick={() => setCreateNewBatch(v => !v)}
+            className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-muted/30 px-3.5 py-2.5 text-start text-xs font-semibold text-foreground transition-colors hover:border-primary/35 cursor-pointer"
+          >
+            <span
+              className={cn(
+                'grid size-6 shrink-0 place-items-center rounded-lg border transition-colors',
+                createNewBatch
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-card text-transparent'
+              )}
+            >
+              <Check className="size-3.5" />
+            </span>
+            <span>إنشاء دفعة منفصلة في الخزين بدلاً من الإضافة للدفعة الحالية</span>
+          </button>
+        )}
+
+        <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+          <span>ملاحظة الجرد (اختياري)</span>
+          <Input
+            value={note}
+            onChange={e => setNote(e.target.value)}
+            placeholder="مثال: عبوة عرض العيلة"
+          />
+        </label>
+      </form>
+    </ResponsiveOverlay>
   );
 };

@@ -180,6 +180,27 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   const addTask = () => {
     setEditingTask(null); setIsQuickAddOpen(true);
   };
+
+  useEffect(() => {
+    const openQuickAdd = () => {
+      setEditingTask(null);
+      setIsQuickAddOpen(true);
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('new') === '1') {
+      openQuickAdd();
+      params.delete('new');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+
+    window.addEventListener('today:open-quick-add', openQuickAdd);
+    return () => {
+      window.removeEventListener('today:open-quick-add', openQuickAdd);
+    };
+  }, []);
   const spaceConfig = LIFE_SPACES_CONFIG.find(space => space.id === selectedSpace);
   const sections = useMemo(() => {
     const q = query.trim().toLocaleLowerCase();

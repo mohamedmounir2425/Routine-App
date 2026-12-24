@@ -1,27 +1,70 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { liveQuery } from 'dexie';
-import { App, AutoComplete, Dropdown, Input, InputNumber, Popconfirm, Select, Tooltip } from 'antd';
+import { useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { toast } from 'sonner';
 import {
   Archive,
   ArrowLeft,
+  ArrowUpDown,
+  Carrot,
   Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Ellipsis,
+  Flag,
+  Home,
+  LayoutGrid,
+  List,
   PackageCheck,
   PackagePlus,
+  Pill,
   Plus,
   Search,
   Share2,
   ShoppingBasket,
+  ShoppingCart,
   SlidersHorizontal,
+  Store,
+  Tag,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import { db } from '../../../db/database';
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
 import { getLocalDateString } from '../../../utils/dateUtils';
-import { inventoryFlags, type InventoryItem } from '../inventory/inventoryModel';
+import { cn } from '../../../lib/utils';
+import { AmbientPattern } from '../../../components/ui/AmbientPattern';
+import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button';
+import { Card } from '../../../components/ui/card';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu';
+import { Input } from '../../../components/ui/input';
+import {
+  FadeIn,
+  IconBadge,
+  StaggerContainer,
+  StaggerItem,
+} from '../../../components/ui/MotionPrimitives';
+import {
+  ConfirmOverlay,
+  ResponsiveOverlay,
+} from '../../../components/ui/ResponsiveOverlay';
+import { Skeleton } from '../../../components/ui/skeleton';
+import { Textarea } from '../../../components/ui/textarea';
+import { inventoryFlags, numericInput, type InventoryItem } from '../inventory/inventoryModel';
+import {
+  SHOPPING_CATEGORIES,
   SHOPPING_STORE_CONTEXTS,
   canReceiveShoppingItem,
   deriveShoppingState,
@@ -33,6 +76,14 @@ import {
   type ShoppingPriority,
   type ShoppingStoreContext,
 } from './shoppingModel';
+import {
+  CategoryIconTile,
+  getCategoryDisplayLabel,
+  getCategoryVisual,
+  inferShoppingCategoryId,
+  SHOPPING_PRIORITY_ICONS,
+  SHOPPING_SORT_ICONS,
+} from '../components/HomeCategoryVisuals';
 import {
   addShortagesFromInventoryToShopping,
   clearCompletedShoppingItems,
@@ -48,11 +99,132 @@ import { emitHomeCollabEvent } from '../sharing/homeRealtimeService';
 import { useAuth } from '../../../context/AuthContext';
 
 type ShoppingTab = 'needed' | 'pending_stock' | 'stocked';
+type ShoppingSort = 'priority' | 'recent' | 'name';
+type PriorityFilter = 'all' | ShoppingPriority;
+type ViewMode = 'list' | 'cards';
 
+const VIEW_STORAGE_KEY = 'lifeos_shopping_view_v1';
+const PAGE_SIZE = 24;
 const COMMON_UNITS = ['كيلو', 'جرام', 'لتر', 'كيس', 'قطعة', 'علبة', 'برطمان', 'زجاجة', 'شريط'];
 
+const SORT_OPTIONS: Array<{ value: ShoppingSort; label: string }> = [
+  { value: 'priority', label: 'الأولوية والأحدث' },
+  { value: 'recent', label: 'الأحدث إضافة' },
+  { value: 'name', label: 'الأبجدي (أ-ي)' },
+];
+
+const PRIORITY_OPTIONS: Array<{ value: ShoppingPriority; label: string }> = [
+  { value: 'high', label: 'ضروري' },
+  { value: 'medium', label: 'عادي' },
+  { value: 'low', label: 'غير عاجل' },
+];
+
+function getStoreMeta(storeId: ShoppingStoreContext): {
+  icon: ReactNode;
+  tone: 'primary' | 'secondary' | 'warning' | 'muted';
+} {
+  switch (storeId) {
+    case 'supermarket':
+      return { icon: <Store />, tone: 'primary' };
+    case 'greengrocer':
+      return { icon: <Carrot />, tone: 'warning' };
+    case 'pharmacy':
+      return { icon: <Pill />, tone: 'secondary' };
+    case 'family_visit':
+      return { icon: <Home />, tone: 'secondary' };
+    case 'any':
+    default:
+      return { icon: <ShoppingCart />, tone: 'muted' };
+  }
+}
+
+function getStoreLabel(storeId: ShoppingStoreContext): string {
+  return SHOPPING_STORE_CONTEXTS.find(s => s.id === storeId)?.label ?? 'المشتريات';
+}
+
+function ShoppingSkeleton() {
+  return (
+    <div className="flex flex-col gap-3" aria-busy="true" aria-label="جارٍ تحميل المشتريات">
+      <div className="grid grid-cols-3 gap-2">
+        {[0, 1, 2].map(i => (
+          <Card key={i} className="flex items-center justify-between px-3 py-2.5">
+            <Skeleton className="h-4 w-14" />
+            <Skeleton className="h-5 w-7" />
+          </Card>
+        ))}
+      </div>
+      <Card className="divide-y divide-border overflow-hidden">
+        {[0, 1, 2, 3, 4].map(i => (
+          <div key={i} className="flex items-center gap-3 px-4 py-3.5">
+            <Skeleton className="size-6 rounded-full shrink-0" />
+            <div className="flex-1 space-y-1.5">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+            <Skeleton className="h-8 w-16 rounded-xl" />
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
+function ShoppingEmptyIllustration() {
+  return (
+    <div className="relative mx-auto flex size-24 items-center justify-center">
+      <div className="absolute inset-0 rounded-3xl bg-primary/10 blur-xl" />
+      <svg
+        viewBox="0 0 96 96"
+        fill="none"
+        className="relative size-22 text-primary"
+        aria-hidden="true"
+      >
+        <path
+          d="M22 38H74L68 74C67.5 77.3 64.7 79.8 61.3 79.8H34.7C31.3 79.8 28.5 77.3 28 74L22 38Z"
+          className="fill-card stroke-border"
+          strokeWidth="2"
+        />
+        <path
+          d="M34 38L42 22M62 38L54 22"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+        <rect
+          x="16"
+          y="33"
+          width="64"
+          height="10"
+          rx="5"
+          fill="currentColor"
+          fillOpacity="0.18"
+          stroke="currentColor"
+          strokeWidth="1.75"
+        />
+        <rect
+          x="36"
+          y="52"
+          width="24"
+          height="6"
+          rx="3"
+          className="fill-secondary-accent/35"
+        />
+        <rect
+          x="40"
+          y="63"
+          width="16"
+          height="6"
+          rx="3"
+          fill="currentColor"
+          fillOpacity="0.3"
+        />
+      </svg>
+    </div>
+  );
+}
+
 export const ShoppingView: React.FC = () => {
-  const { message } = App.useApp();
+  const [params, setParams] = useSearchParams();
   const today = getLocalDateString();
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
   const { user } = useAuth();
@@ -71,25 +243,71 @@ export const ShoppingView: React.FC = () => {
   const canEditInventory = !isViewingShared || sectionPermission('kitchen_inventory') === 'edit';
 
   // Quick composer state
-  const [titleInput, setTitleInput] = useState('');
-  const [showMoreOptions, setShowMoreOptions] = useState(false);
-  const [qtyNum, setQtyNum] = useState<number | null>(null);
-  const [unitInput, setUnitInput] = useState('');
-  const [storeInput, setStoreInput] = useState<ShoppingStoreContext>('supermarket');
-  const [priorityInput, setPriorityInput] = useState<ShoppingPriority>('medium');
+  const [quickTitle, setQuickTitle] = useState('');
+  const [showMobileQuickAdd, setShowMobileQuickAdd] = useState(false);
 
-  // Filtering state
+  // Add Item Sheet state
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftQty, setDraftQty] = useState('');
+  const [draftUnit, setDraftUnit] = useState('');
+  const [draftStore, setDraftStore] = useState<ShoppingStoreContext>('supermarket');
+  const [draftCategory, setDraftCategory] = useState<string>('general');
+  const [draftPriority, setDraftPriority] = useState<ShoppingPriority>('medium');
+  const [draftNotes, setDraftNotes] = useState('');
+
+  // Filtering, Sorting, View & Pagination
   const [activeTab, setActiveTab] = useState<ShoppingTab>('needed');
   const [storeFilter, setStoreFilter] = useState<ShoppingStoreContext | 'all'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>('all');
+  const [sortBy, setSortBy] = useState<ShoppingSort>('priority');
+  const [searchQuery, setSearchQuery] = useState(() => params.get('q') ?? '');
+  const lastUrlQRef = useRef<string | null>(params.get('q'));
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      return localStorage.getItem(VIEW_STORAGE_KEY) === 'cards' ? 'cards' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+  const [page, setPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
+
+  // Overlays state
   const [receivingItem, setReceivingItem] = useState<ShoppingItem | null>(null);
+  const [detailsItemId, setDetailsItemId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ShoppingItem | null>(null);
   const [busyId, setBusyId] = useState('');
 
   // Live data
   const [localShoppingItems, setLocalShoppingItems] = useState<ShoppingItem[]>([]);
   const [localInventoryItems, setLocalInventoryItems] = useState<InventoryItem[]>([]);
   const [localLoading, setLocalLoading] = useState(true);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, viewMode);
+    } catch {
+      /* ignore */
+    }
+  }, [viewMode]);
+
+  // Sync URL ?q= externally (never clobber active typing)
+  useEffect(() => {
+    const qParam = params.get('q');
+    if (qParam !== lastUrlQRef.current) {
+      lastUrlQRef.current = qParam;
+      setSearchQuery(qParam ?? '');
+    }
+  }, [params]);
+
+  useEffect(() => {
+    setPage(1);
+    setShowAll(false);
+  }, [activeTab, storeFilter, categoryFilter, priorityFilter, sortBy, searchQuery]);
 
   useEffect(() => {
     void migrateLegacyShoppingTasks();
@@ -111,12 +329,12 @@ export const ShoppingView: React.FC = () => {
         setLocalLoading(false);
       },
       error: () => {
-        message.error('تعذر تحميل قائمة المشتريات.');
+        toast.error('تعذر تحميل قائمة المشتريات.');
         setLocalLoading(false);
       },
     });
     return () => sub.unsubscribe();
-  }, [message]);
+  }, []);
 
   const shoppingItems = useMemo(
     () =>
@@ -127,7 +345,10 @@ export const ShoppingView: React.FC = () => {
         : localShoppingItems,
     [isViewingShared, sharedData, localShoppingItems]
   );
-  const inventoryItems = isViewingShared ? (sharedData?.inventoryItems ?? []) : localInventoryItems;
+  const inventoryItems = useMemo(
+    () => (isViewingShared ? (sharedData?.inventoryItems ?? []) : localInventoryItems),
+    [isViewingShared, sharedData?.inventoryItems, localInventoryItems]
+  );
   const loading = isViewingShared ? loadingShared && !sharedData : localLoading;
   const canEditShopping = !isViewingShared || sharedData?.permissions.shopping === 'edit';
 
@@ -144,115 +365,282 @@ export const ShoppingView: React.FC = () => {
     return { needed, pendingStock, stocked };
   }, [shoppingItems]);
 
-  const filteredItems = useMemo(() => {
-    const q = normalizeShoppingKey(searchQuery);
-    return shoppingItems
-      .filter(item => {
-        if (storeFilter !== 'all' && item.storeContext !== storeFilter) return false;
-        if (q && !normalizeShoppingKey(`${item.title} ${item.notes} ${item.quantityText}`).includes(q)) {
-          return false;
-        }
+  const tabItems = useMemo(
+    () =>
+      shoppingItems.filter(item => {
         const st = deriveShoppingState(item);
         if (activeTab === 'needed') return st === 'needed' || st === 'partially_bought';
         if (activeTab === 'pending_stock') return canReceiveShoppingItem(item);
         return st === 'stocked';
-      })
-      .sort(
-        (a, b) =>
-          ({ high: 0, medium: 1, low: 2 }[a.priority] - { high: 0, medium: 1, low: 2 }[b.priority]) ||
-          b.updatedAt.localeCompare(a.updatedAt)
-      );
-  }, [shoppingItems, storeFilter, searchQuery, activeTab]);
+      }),
+    [shoppingItems, activeTab]
+  );
 
-  // Group items by store context when viewing all stores
+  const storeCounts = useMemo(() => {
+    const map = new Map<ShoppingStoreContext, number>();
+    for (const item of tabItems) {
+      map.set(item.storeContext, (map.get(item.storeContext) ?? 0) + 1);
+    }
+    return map;
+  }, [tabItems]);
+
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of tabItems) {
+      const effectiveCat =
+        item.category && item.category !== 'general' && item.category !== 'عام'
+          ? item.category
+          : inferShoppingCategoryId(item.title, item.storeContext);
+      if (effectiveCat && effectiveCat !== 'general') {
+        map.set(effectiveCat, (map.get(effectiveCat) ?? 0) + 1);
+      }
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1]);
+  }, [tabItems]);
+
+  const filteredItems = useMemo(() => {
+    const q = normalizeShoppingKey(searchQuery);
+    const list = tabItems.filter(item => {
+      if (storeFilter !== 'all' && item.storeContext !== storeFilter) return false;
+      if (categoryFilter !== 'all') {
+        const effectiveCat =
+          item.category && item.category !== 'general' && item.category !== 'عام'
+            ? item.category
+            : inferShoppingCategoryId(item.title, item.storeContext);
+        if (effectiveCat !== categoryFilter) return false;
+      }
+      if (priorityFilter !== 'all' && item.priority !== priorityFilter) return false;
+      if (
+        q &&
+        !normalizeShoppingKey(`${item.title} ${item.notes} ${item.quantityText}`).includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    return list.sort((a, b) => {
+      if (sortBy === 'name') return a.title.localeCompare(b.title, 'ar');
+      if (sortBy === 'recent') return b.updatedAt.localeCompare(a.updatedAt);
+      const prDiff =
+        { high: 0, medium: 1, low: 2 }[a.priority] -
+        { high: 0, medium: 1, low: 2 }[b.priority];
+      return prDiff || b.updatedAt.localeCompare(a.updatedAt);
+    });
+  }, [tabItems, storeFilter, categoryFilter, priorityFilter, searchQuery, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedItems = useMemo(() => {
+    if (showAll || filteredItems.length <= PAGE_SIZE) return filteredItems;
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredItems.slice(start, start + PAGE_SIZE);
+  }, [filteredItems, safePage, showAll]);
+
+  const rangeStart = filteredItems.length === 0 ? 0 : showAll ? 1 : (safePage - 1) * PAGE_SIZE + 1;
+  const rangeEnd = showAll
+    ? filteredItems.length
+    : Math.min(safePage * PAGE_SIZE, filteredItems.length);
+
+  // Group paginated items by store context for compact list view
   const groupedByStore = useMemo(() => {
     if (storeFilter !== 'all') {
-      const st = SHOPPING_STORE_CONTEXTS.find(s => s.id === storeFilter);
-      return filteredItems.length
-        ? [{ id: storeFilter, label: st?.label ?? 'المشتريات', items: filteredItems }]
+      return paginatedItems.length
+        ? [{ id: storeFilter, label: getStoreLabel(storeFilter), items: paginatedItems }]
         : [];
     }
     return SHOPPING_STORE_CONTEXTS.map(st => ({
       id: st.id,
       label: st.label,
-      items: filteredItems.filter(i => i.storeContext === st.id),
+      items: paginatedItems.filter(i => i.storeContext === st.id),
     })).filter(g => g.items.length > 0);
-  }, [filteredItems, storeFilter]);
+  }, [paginatedItems, storeFilter]);
 
-  const availableStores = useMemo(() => {
-    const tabItems = shoppingItems.filter(item => {
-      const st = deriveShoppingState(item);
-      if (activeTab === 'needed') return st === 'needed' || st === 'partially_bought';
-      if (activeTab === 'pending_stock') return canReceiveShoppingItem(item);
-      return st === 'stocked';
-    });
-    const present = new Set(tabItems.map(i => i.storeContext));
-    return SHOPPING_STORE_CONTEXTS.filter(s => present.has(s.id));
-  }, [shoppingItems, activeTab]);
+  const sheetFilterCount =
+    (storeFilter !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'all' ? 1 : 0) +
+    (priorityFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'priority' ? 1 : 0);
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || sheetFilterCount > 0;
+
+  // Publish live filter count & listen for open-filters from HomeSpace floating search pill
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('home:filter-count', { detail: { count: sheetFilterCount } })
+    );
+  }, [sheetFilterCount]);
+
+  useEffect(() => {
+    const onOpenFilters = () => setFiltersOpen(true);
+    window.addEventListener('home:open-filters', onOpenFilters);
+    return () => window.removeEventListener('home:open-filters', onOpenFilters);
+  }, []);
+
+  const handleSearchChange = (val: string) => {
+    setSearchQuery(val);
+    lastUrlQRef.current = val ? val : null;
+    setParams(
+      curr => {
+        const next = new URLSearchParams(curr);
+        if (val) next.set('q', val);
+        else next.delete('q');
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const clearSheetFilters = () => {
+    setStoreFilter('all');
+    setCategoryFilter('all');
+    setPriorityFilter('all');
+    setSortBy('priority');
+  };
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    lastUrlQRef.current = null;
+    clearSheetFilters();
+    if (params.get('q')) {
+      setParams(
+        curr => {
+          const next = new URLSearchParams(curr);
+          next.delete('q');
+          return next;
+        },
+        { replace: true }
+      );
+    }
+  };
+
+  const detailsItem = useMemo(
+    () => (detailsItemId ? shoppingItems.find(i => i.id === detailsItemId) ?? null : null),
+    [detailsItemId, shoppingItems]
+  );
+
+  const activeSortLabel = SORT_OPTIONS.find(o => o.value === sortBy)?.label ?? 'ترتيب';
+  const activePriorityLabel =
+    PRIORITY_OPTIONS.find(o => o.value === priorityFilter)?.label ?? '';
+
+  const createShoppingItem = async (payload: {
+    rawTitle: string;
+    qtyNumber: number | null;
+    unit: string;
+    store: ShoppingStoreContext;
+    category?: string;
+    priority: ShoppingPriority;
+    notes?: string;
+  }) => {
+    const parsed = parseShoppingTitle(payload.rawTitle);
+    const resolvedCategory =
+      payload.category && payload.category !== 'general'
+        ? payload.category
+        : inferShoppingCategoryId(parsed.title, payload.store);
+    const draft = {
+      ...emptyShoppingDraft(),
+      title: parsed.title,
+      category: resolvedCategory,
+      quantityText: payload.qtyNumber === null ? parsed.quantityText : '',
+      quantityNeeded: payload.qtyNumber,
+      unit: payload.unit.trim(),
+      storeContext: payload.store,
+      priority: payload.priority,
+      notes: (payload.notes ?? '').trim(),
+      sourceType: 'manual' as const,
+    };
+    if (isViewingShared) {
+      const now = new Date().toISOString();
+      const id = crypto.randomUUID();
+      const row: ShoppingItem = {
+        ...draft,
+        id,
+        quantityStocked: 0,
+        boughtAt: null,
+        archivedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await mutateSharedRow('shopping_items', id, 'upsert', row as unknown as Record<string, unknown>);
+    } else {
+      await saveShoppingItem(draft);
+    }
+    if (user?.id) {
+      emitHomeCollabEvent(
+        {
+          actorUserId: user.id,
+          actorName,
+          kind: 'shopping_added',
+          title: payload.priority === 'high' ? 'طلب عاجل في المشتريات' : 'قائمة المشتريات',
+          detail:
+            payload.priority === 'high'
+              ? `أضاف طلبًا عاجلًا «${parsed.title}» إلى المشتريات`
+              : `أضاف «${parsed.title}» إلى المشتريات`,
+          entityType: 'shopping',
+          targetRoute: '/home/shopping',
+          itemName: parsed.title,
+          priority: payload.priority === 'high' ? 'urgent' : 'normal',
+        },
+        activeSharedOwnerId ?? user.id
+      );
+    }
+    setActiveTab('needed');
+    toast.success(`أُضيف «${parsed.title}» للمشتريات`);
+  };
 
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    const raw = titleInput.trim();
+    const raw = quickTitle.trim();
     if (!raw || busyId) return;
     if (!canEditShopping) {
-      message.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
+      toast.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
       return;
     }
     setBusyId('add');
     try {
-      const parsed = parseShoppingTitle(raw);
-      const draft = {
-        ...emptyShoppingDraft(),
-        title: parsed.title,
-        quantityText: qtyNum === null ? parsed.quantityText : '',
-        quantityNeeded: qtyNum,
-        unit: unitInput.trim(),
-        storeContext: storeInput,
-        priority: priorityInput,
-        sourceType: 'manual' as const,
-      };
-      if (isViewingShared) {
-        const now = new Date().toISOString();
-        const id = crypto.randomUUID();
-        const row: ShoppingItem = {
-          ...draft,
-          id,
-          quantityStocked: 0,
-          boughtAt: null,
-          archivedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        };
-        await mutateSharedRow('shopping_items', id, 'upsert', row as unknown as Record<string, unknown>);
-      } else {
-        await saveShoppingItem(draft);
-      }
-      if (user?.id) {
-        emitHomeCollabEvent(
-          {
-            actorUserId: user.id,
-            actorName,
-            kind: 'shopping_added',
-            title: priorityInput === 'high' ? 'طلب عاجل في المشتريات' : 'قائمة المشتريات',
-            detail:
-              priorityInput === 'high'
-                ? `أضاف طلباً عاجلاً «${parsed.title}» إلى المشتريات`
-                : `أضاف «${parsed.title}» إلى المشتريات`,
-            entityType: 'shopping',
-            targetRoute: '/home/shopping',
-            itemName: parsed.title,
-            priority: priorityInput === 'high' ? 'urgent' : 'normal',
-          },
-          activeSharedOwnerId ?? user.id
-        );
-      }
-      setTitleInput('');
-      setQtyNum(null);
-      setUnitInput('');
-      setActiveTab('needed');
-      message.success(`أُضيف «${parsed.title}» للمشتريات`);
+      await createShoppingItem({
+        rawTitle: raw,
+        qtyNumber: null,
+        unit: '',
+        store: storeFilter !== 'all' ? storeFilter : 'supermarket',
+        priority: 'medium',
+      });
+      setQuickTitle('');
     } catch (err) {
-      message.error(err instanceof Error ? err.message : 'تعذر إضافة الصنف.');
+      toast.error(err instanceof Error ? err.message : 'تعذر إضافة الصنف.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleAddSheetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = draftTitle.trim();
+    if (!raw || busyId) return;
+    if (!canEditShopping) {
+      toast.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
+      return;
+    }
+    setBusyId('sheet-add');
+    try {
+      const parsedQty = draftQty.trim() ? numericInput(draftQty) : null;
+      await createShoppingItem({
+        rawTitle: raw,
+        qtyNumber: parsedQty,
+        unit: draftUnit,
+        store: draftStore,
+        category: draftCategory,
+        priority: draftPriority,
+        notes: draftNotes,
+      });
+      setDraftTitle('');
+      setDraftQty('');
+      setDraftUnit('');
+      setDraftNotes('');
+      setDraftCategory('general');
+      setDraftPriority('medium');
+      setAddSheetOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'تعذر إضافة الصنف.');
     } finally {
       setBusyId('');
     }
@@ -261,7 +649,7 @@ export const ShoppingView: React.FC = () => {
   const handleToggleBought = async (item: ShoppingItem) => {
     if (busyId) return;
     if (!canEditShopping) {
-      message.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
+      toast.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
       return;
     }
     setBusyId(item.id);
@@ -294,7 +682,7 @@ export const ShoppingView: React.FC = () => {
             activeSharedOwnerId ?? user.id
           );
         }
-        message.success(
+        toast.success(
           nextIsBought ? `تم شراء «${item.title}»` : `أُعيد «${item.title}» للمطلوب`
         );
       } else {
@@ -315,12 +703,12 @@ export const ShoppingView: React.FC = () => {
             user.id
           );
         }
-        message.success(
+        toast.success(
           updated.isBought ? `تم شراء «${item.title}» — يمكنك إدخاله للخزين` : `أُعيد «${item.title}» للمطلوب`
         );
       }
     } catch {
-      message.error('تعذر تحديث الصنف.');
+      toast.error('تعذر تحديث الصنف.');
     } finally {
       setBusyId('');
     }
@@ -329,7 +717,7 @@ export const ShoppingView: React.FC = () => {
   const handleDelete = async (item: ShoppingItem) => {
     if (busyId) return;
     if (!canEditShopping) {
-      message.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
+      toast.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
       return;
     }
     setBusyId(item.id);
@@ -355,9 +743,11 @@ export const ShoppingView: React.FC = () => {
           activeSharedOwnerId ?? user.id
         );
       }
-      message.success(`تم حذف «${item.title}»`);
+      if (detailsItemId === item.id) setDetailsItemId(null);
+      setDeleteTarget(null);
+      toast.success(`تم حذف «${item.title}»`);
     } catch {
-      message.error('تعذر حذف الصنف.');
+      toast.error('تعذر حذف الصنف.');
     } finally {
       setBusyId('');
     }
@@ -401,21 +791,21 @@ export const ShoppingView: React.FC = () => {
         }
         if (added > 0) {
           setActiveTab('needed');
-          message.success(`تم استيراد ${added} أصناف ناقصة من الخزين`);
+          toast.success(`تم استيراد ${added} أصناف ناقصة من الخزين`);
         } else {
-          message.info('كل نواقص الخزين موجودة بالفعل في القائمة.');
+          toast.info('كل نواقص الخزين موجودة بالفعل في القائمة.');
         }
         return;
       }
       const { added } = await addShortagesFromInventoryToShopping(inventoryItems, today);
       if (added > 0) {
         setActiveTab('needed');
-        message.success(`تم استيراد ${added} أصناف ناقصة من الخزين`);
+        toast.success(`تم استيراد ${added} أصناف ناقصة من الخزين`);
       } else {
-        message.info('كل نواقص الخزين موجودة بالفعل في القائمة.');
+        toast.info('كل نواقص الخزين موجودة بالفعل في القائمة.');
       }
     } catch {
-      message.error('تعذر استيراد النواقص.');
+      toast.error('تعذر استيراد النواقص.');
     } finally {
       setBusyId('');
     }
@@ -427,11 +817,11 @@ export const ShoppingView: React.FC = () => {
       return st === 'needed' || st === 'partially_bought';
     });
     if (!needed.length) {
-      message.info('لا توجد أصناف مطلوبة للنسخ.');
+      toast.info('لا توجد أصناف مطلوبة للنسخ.');
       return;
     }
     const text =
-      '🛒 قائمة المشتريات:\n' +
+      'قائمة المشتريات:\n' +
       needed
         .map(i => {
           const q = formatShoppingQuantityBadge(i);
@@ -441,9 +831,9 @@ export const ShoppingView: React.FC = () => {
         .join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      message.success('تم نسخ قائمة المشتريات');
+      toast.success('تم نسخ قائمة المشتريات');
     } catch {
-      message.error('تعذر النسخ.');
+      toast.error('تعذر النسخ.');
     }
   };
 
@@ -452,7 +842,7 @@ export const ShoppingView: React.FC = () => {
     if (isViewingShared) {
       const done = shoppingItems.filter(i => i.isBought || deriveShoppingState(i) === 'stocked');
       if (!done.length) {
-        message.info('لا توجد أصناف مكتملة للأرشفة.');
+        toast.info('لا توجد أصناف مكتملة للأرشفة.');
         return;
       }
       const now = new Date().toISOString();
@@ -463,426 +853,1521 @@ export const ShoppingView: React.FC = () => {
           updatedAt: now,
         } as unknown as Record<string, unknown>);
       }
-      message.success(`تمت أرشفة ${done.length} صنف مكتمل`);
+      toast.success(`تمت أرشفة ${done.length} صنف مكتمل`);
       return;
     }
     const count = await clearCompletedShoppingItems();
-    if (count > 0) message.success(`تمت أرشفة ${count} صنف مكتمل`);
-    else message.info('لا توجد أصناف مكتملة للأرشفة.');
+    if (count > 0) toast.success(`تمت أرشفة ${count} صنف مكتمل`);
+    else toast.info('لا توجد أصناف مكتملة للأرشفة.');
   };
+
+  const progressTotal = shoppingItems.length;
+  const progressDone = progressTotal - counts.needed;
+  const progressPct = progressTotal ? Math.round((progressDone / progressTotal) * 100) : 0;
 
   return (
     <SharedSectionGate section="shopping" title="قائمة المشتريات">
-    <section className="flex min-w-0 flex-col gap-3 text-home-text" dir="rtl">
-      {!canEditShopping && <ReadOnlyBanner sectionLabel="قائمة المشتريات" />}
-      {/* ================= 1. COMPACT QUICK COMPOSER + OVERFLOW MENU ================= */}
-      <div className="flex items-center gap-2">
-        {canEditShopping && (
-          <form
-            onSubmit={e => void handleQuickAdd(e)}
-            className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-home-border bg-home-panel px-2.5 shadow-2xs transition-colors focus-within:border-home-accent"
-          >
-            <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-home-accent-soft text-home-accent">
-              <Plus size={16} strokeWidth={2.4} />
-            </span>
-            <input
-              value={titleInput}
-              onChange={e => setTitleInput(e.target.value)}
-              maxLength={160}
-              placeholder="أضف صنفاً… مثال: 2 كيلو طماطم"
-              className="min-w-0 flex-1 bg-transparent text-sm font-medium text-home-text outline-none placeholder:text-home-muted"
-            />
+      <section className="flex min-w-0 flex-col gap-3 text-foreground" dir="rtl">
+        {!canEditShopping && <ReadOnlyBanner sectionLabel="قائمة المشتريات" />}
+
+        {/* ================= 1. COMPACT PROPORTIONAL HERO HEADER ================= */}
+        <FadeIn direction="up" distance={8}>
+          <Card className="relative overflow-hidden p-3.5 md:p-5">
+            <AmbientPattern variant="hero" tone="mixed" />
+
+            <div className="relative z-10 flex flex-col gap-3">
+              {/* Row 1: Title + Proportional Compact Actions */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <IconBadge tone="primary" size="md" className="shadow-2xs">
+                    <ShoppingBasket />
+                  </IconBadge>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h1 className="truncate text-base font-black tracking-tight text-foreground sm:text-lg">
+                        قائمة المشتريات
+                      </h1>
+                      {shoppingItems.length > 0 && (
+                        <Badge variant="soft" className="px-2 py-0 text-[11px] tabular-nums">
+                          {shoppingItems.length}
+                        </Badge>
+                      )}
+                      {isViewingShared && (
+                        <Badge variant="accent" className="px-2 py-0 text-[10px]">
+                          مشترك
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="hidden text-xs text-muted-foreground sm:block">
+                      {counts.needed === 0
+                        ? 'القائمة مكتملة — أضف احتياجاتك أو استورد النواقص من الخزين'
+                        : `متبقي ${counts.needed} صنف للشراء · نظّمها حسب الجهة وانقلها للخزين بلمسة`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {canEditShopping && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={() => setShowMobileQuickAdd(v => !v)}
+                      aria-expanded={showMobileQuickAdd}
+                      aria-label="إضافة سريعة"
+                      title="إضافة سريعة بالنص"
+                      className={cn(
+                        'size-9 rounded-xl md:hidden',
+                        showMobileQuickAdd && 'border-primary/40 bg-primary/10 text-primary'
+                      )}
+                    >
+                      <PackagePlus className="size-4" />
+                    </Button>
+                  )}
+
+                  {canEditShopping && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setAddSheetOpen(true)}
+                      className="h-9 rounded-xl px-3 text-xs font-bold"
+                    >
+                      <Plus className="size-3.5" />
+                      <span>إضافة</span>
+                    </Button>
+                  )}
+
+                  <DropdownMenu dir="rtl">
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-9 rounded-xl"
+                        aria-label="خيارات المشتريات"
+                      >
+                        <Ellipsis className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-60">
+                      <DropdownMenuLabel>أدوات المشتريات</DropdownMenuLabel>
+                      {canEditShopping && (
+                        <DropdownMenuItem
+                          disabled={busyId === 'import'}
+                          onSelect={() => void handleImportShortages()}
+                        >
+                          <PackagePlus className="text-primary" />
+                          <span>استيراد نواقص الخزين</span>
+                        </DropdownMenuItem>
+                      )}
+                      {!isViewingShared && (
+                        <DropdownMenuItem
+                          onSelect={() => openQuickShare({ preselectedScope: 'shopping' })}
+                        >
+                          <Share2 className="text-secondary-accent" />
+                          <span>مشاركة قائمة المشتريات</span>
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => void handleCopyList()}>
+                        <Copy className="text-muted-foreground" />
+                        <span>نسخ القائمة للمشاركة</span>
+                      </DropdownMenuItem>
+                      {canEditShopping && (
+                        <DropdownMenuItem
+                          disabled={counts.pendingStock === 0 && counts.stocked === 0}
+                          onSelect={() => void handleArchiveCompleted()}
+                        >
+                          <Archive className="text-muted-foreground" />
+                          <span>أرشفة المكتمل</span>
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+
+              {/* Row 2: Noon-Style Unified Search Bar with Embedded Filter Icon + Quick Add */}
+              <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
+                <div className="flex h-10.5 items-center gap-1.5 rounded-xl border border-input bg-background/90 px-2.5 shadow-2xs transition-colors lg:col-span-6">
+                  <Search className="size-4 shrink-0 text-muted-foreground" />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    enterKeyHint="search"
+                    value={searchQuery}
+                    onChange={e => handleSearchChange(e.target.value)}
+                    placeholder="ابحث في قائمة المشتريات…"
+                    aria-label="ابحث في المشتريات"
+                    className="input-bare min-w-0 flex-1 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSearchChange('');
+                        searchRef.current?.focus();
+                      }}
+                      aria-label="مسح البحث"
+                      className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen(true)}
+                    aria-expanded={filtersOpen}
+                    aria-label="إظهار الفلاتر والجهات والترتيب"
+                    title="جهات الشراء والأولوية والترتيب"
+                    className={cn(
+                      'relative grid size-8 shrink-0 place-items-center rounded-lg border transition-colors cursor-pointer',
+                      filtersOpen || sheetFilterCount > 0
+                        ? 'border-primary/35 bg-primary/14 text-primary'
+                        : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'
+                    )}
+                  >
+                    <SlidersHorizontal className="size-4" />
+                    {sheetFilterCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1 -start-1 grid size-4 place-items-center rounded-full bg-primary text-[9px] font-black tabular-nums text-primary-foreground"
+                      >
+                        {sheetFilterCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {canEditShopping && (
+                  <form
+                    onSubmit={e => void handleQuickAdd(e)}
+                    className={cn(
+                      'items-center gap-2 lg:col-span-6',
+                      showMobileQuickAdd ? 'flex' : 'hidden md:flex'
+                    )}
+                  >
+                    <div className="relative min-w-0 flex-1">
+                      <PackagePlus className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-primary" />
+                      <Input
+                        value={quickTitle}
+                        onChange={e => setQuickTitle(e.target.value)}
+                        maxLength={160}
+                        placeholder="أضف سريعًا… مثال: 2 كيلو طماطم"
+                        className="h-10.5 bg-background/85 ps-9.5 text-sm backdrop-blur-xs"
+                      />
+                    </div>
+                    {quickTitle.trim() && (
+                      <Button
+                        type="submit"
+                        disabled={busyId === 'add'}
+                        className="h-10.5 shrink-0 px-3.5 text-xs"
+                      >
+                        إضافة
+                      </Button>
+                    )}
+                  </form>
+                )}
+              </div>
+
+              {/* Slim Progress Bar inside Hero */}
+              {shoppingItems.length > 0 && (
+                <div className="flex items-center gap-3 pt-0.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-muted-foreground">
+                        {counts.needed === 0
+                          ? 'تم شراء كل المطلوب'
+                          : `متبقي ${counts.needed} للشراء`}
+                      </span>
+                      <span className="font-extrabold tabular-nums text-primary">
+                        {progressPct}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary transition-[width] duration-300"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                  {counts.pendingStock > 0 && activeTab !== 'pending_stock' && (
+                    <Button
+                      type="button"
+                      variant="soft"
+                      size="sm"
+                      onClick={() => setActiveTab('pending_stock')}
+                      className="h-7.5 shrink-0 rounded-full px-2.5 text-[11px]"
+                    >
+                      <span>تخزين ({counts.pendingStock})</span>
+                      <ArrowLeft className="size-3" />
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </Card>
+        </FadeIn>
+
+        {/* ================= 2. COMPACT SINGLE-ROW 3-COLUMN INTERACTIVE KPI TABS ================= */}
+        {!loading && shoppingItems.length > 0 && (
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2" role="tablist" aria-label="حالة المشتريات">
             <button
               type="button"
-              onClick={() => setShowMoreOptions(v => !v)}
-              aria-expanded={showMoreOptions}
-              aria-label="خيارات إضافية"
-              className={`grid size-8 shrink-0 place-items-center rounded-xl transition-colors ${
-                showMoreOptions
-                  ? 'bg-home-selection text-home-selection-text'
-                  : 'text-home-muted hover:bg-home-raised hover:text-home-text'
-              }`}
+              role="tab"
+              aria-selected={activeTab === 'needed'}
+              onClick={() => setActiveTab('needed')}
+              className={cn(
+                'flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2 py-2 sm:px-3 sm:py-2.5 text-start transition-all active:scale-[0.98] cursor-pointer',
+                activeTab === 'needed'
+                  ? 'border-primary/50 bg-primary/10 shadow-2xs ring-1 ring-primary/25'
+                  : 'border-border bg-card hover:border-primary/30'
+              )}
             >
-              <SlidersHorizontal size={15} />
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-primary/12 text-primary sm:size-7">
+                  <ShoppingBasket className="size-3.5" />
+                </span>
+                <span className="truncate text-[11px] font-bold text-muted-foreground sm:text-xs">
+                  مطلوب
+                </span>
+              </span>
+              <strong className="shrink-0 text-sm font-black tabular-nums text-foreground sm:text-base">
+                {counts.needed}
+              </strong>
             </button>
+
             <button
-              type="submit"
-              disabled={!titleInput.trim() || busyId === 'add'}
-              className="h-8 shrink-0 rounded-xl bg-home-button px-3 text-xs font-extrabold text-home-button-text transition-all hover:bg-home-button-hover active:scale-[0.98] disabled:opacity-40"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'pending_stock'}
+              onClick={() => setActiveTab('pending_stock')}
+              className={cn(
+                'flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2 py-2 sm:px-3 sm:py-2.5 text-start transition-all active:scale-[0.98] cursor-pointer',
+                activeTab === 'pending_stock'
+                  ? 'border-warning/50 bg-warning/12 shadow-2xs ring-1 ring-warning/25'
+                  : 'border-border bg-card hover:border-warning/35'
+              )}
             >
-              إضافة
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span
+                  className={cn(
+                    'grid size-6 shrink-0 place-items-center rounded-lg sm:size-7',
+                    counts.pendingStock > 0
+                      ? 'bg-warning/15 text-warning'
+                      : 'bg-muted text-muted-foreground'
+                  )}
+                >
+                  <PackageCheck className="size-3.5" />
+                </span>
+                <span className="truncate text-[11px] font-bold text-muted-foreground sm:text-xs">
+                  للخزين
+                </span>
+              </span>
+              <strong className="shrink-0 text-sm font-black tabular-nums text-foreground sm:text-base">
+                {counts.pendingStock}
+              </strong>
             </button>
-          </form>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'stocked'}
+              onClick={() => setActiveTab('stocked')}
+              className={cn(
+                'flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2 py-2 sm:px-3 sm:py-2.5 text-start transition-all active:scale-[0.98] cursor-pointer',
+                activeTab === 'stocked'
+                  ? 'border-secondary-accent/50 bg-secondary-accent/12 shadow-2xs ring-1 ring-secondary-accent/25'
+                  : 'border-border bg-card hover:border-secondary-accent/35'
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-secondary-accent/12 text-secondary-accent sm:size-7">
+                  <CheckCircle2 className="size-3.5" />
+                </span>
+                <span className="truncate text-[11px] font-bold text-muted-foreground sm:text-xs">
+                  مُخزَّن
+                </span>
+              </span>
+              <strong className="shrink-0 text-sm font-black tabular-nums text-foreground sm:text-base">
+                {counts.stocked}
+              </strong>
+            </button>
+          </div>
         )}
 
-        <Dropdown
-          trigger={['click']}
-          placement="bottomLeft"
-          menu={{
-            items: [
-              ...(canEditShopping
-                ? [
-                    {
-                      key: 'import-shortages',
-                      icon: <PackagePlus size={15} className="text-home-accent" />,
-                      label: 'استيراد نواقص الخزين',
-                      disabled: busyId === 'import',
-                      onClick: () => void handleImportShortages(),
-                    },
-                  ]
-                : []),
-              ...(!isViewingShared
-                ? [
-                    {
-                      key: 'share-list',
-                      icon: <Share2 size={15} className="text-home-accent" />,
-                      label: 'مشاركة قائمة المشتريات',
-                      onClick: () => openQuickShare({ preselectedScope: 'shopping' }),
-                    },
-                  ]
-                : []),
-              { type: 'divider' as const },
-              {
-                key: 'copy',
-                icon: <Copy size={15} />,
-                label: 'نسخ القائمة للمشاركة',
-                onClick: () => void handleCopyList(),
-              },
-              ...(canEditShopping
-                ? [
-                    {
-                      key: 'archive',
-                      icon: <Archive size={15} />,
-                      label: 'أرشفة المكتمل',
-                      disabled: counts.pendingStock === 0 && counts.stocked === 0,
-                      onClick: () => void handleArchiveCompleted(),
-                    },
-                  ]
-                : []),
-            ],
-          }}
-        >
-          <button
-            type="button"
-            aria-label="خيارات المشتريات"
-            className="grid size-11 shrink-0 place-items-center rounded-2xl border border-home-border bg-home-panel text-home-muted transition-colors hover:border-home-accent hover:text-home-text"
-          >
-            <Ellipsis size={18} />
-          </button>
-        </Dropdown>
-      </div>
+        {/* ================= 3. RESULTS COUNTER + REMOVABLE CHIPS + VIEW SWITCHER ================= */}
+        {!loading && shoppingItems.length > 0 && filteredItems.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="font-semibold">
+                عرض{' '}
+                <strong className="tabular-nums text-foreground">
+                  {rangeStart}–{rangeEnd}
+                </strong>{' '}
+                من{' '}
+                <strong className="tabular-nums text-foreground">
+                  {filteredItems.length}
+                </strong>{' '}
+                صنف
+                {!showAll && totalPages > 1 && (
+                  <span className="ms-1 opacity-80">
+                    (صفحة {safePage}/{totalPages})
+                  </span>
+                )}
+              </span>
 
-      {canEditShopping && showMoreOptions && (
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-home-border bg-home-panel p-3 sm:grid-cols-4">
-          <InputNumber
-            className="w-full!"
-            min={0}
-            step={0.5}
-            value={qtyNum}
-            onChange={v => setQtyNum(typeof v === 'number' ? v : null)}
-            placeholder="الكمية (رقم)"
-          />
-          <AutoComplete
-            className="w-full"
-            value={unitInput}
-            onChange={setUnitInput}
-            options={COMMON_UNITS.map(value => ({ value }))}
-            placeholder="الوحدة"
-          />
-          <Select
-            className="w-full"
-            value={storeInput}
-            onChange={setStoreInput}
-            options={SHOPPING_STORE_CONTEXTS.map(s => ({ value: s.id, label: s.label }))}
-          />
-          <Select
-            className="w-full"
-            value={priorityInput}
-            onChange={setPriorityInput}
-            options={[
-              { value: 'medium', label: 'أولوية عادية' },
-              { value: 'high', label: 'ضروري' },
-              { value: 'low', label: 'غير عاجل' },
-            ]}
-          />
-        </div>
-      )}
+              {storeFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setStoreFilter('all')}
+                  className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary cursor-pointer"
+                >
+                  <span className="[&_svg]:size-3">{getStoreMeta(storeFilter).icon}</span>
+                  <span>{getStoreLabel(storeFilter)}</span>
+                  <X className="size-3" />
+                </button>
+              )}
 
-      {/* ================= 1B. THIN SINGLE-LINE PROGRESS BAR ================= */}
-      {shoppingItems.length > 0 && (() => {
-        const total = shoppingItems.length;
-        const done = total - counts.needed;
-        const pct = total ? Math.round((done / total) * 100) : 0;
-        return (
-          <div className="flex items-center gap-3 px-1">
-            <div className="min-w-0 flex-1">
-              <div className="mb-1 flex items-center justify-between text-[11px]">
-                <span className="font-bold text-home-muted">
-                  {counts.needed === 0 ? 'تم شراء الكل' : `متبقي ${counts.needed} للشراء`}
-                </span>
-                <span className="font-extrabold tabular-nums text-home-accent">{pct}%</span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-home-raised">
-                <div
-                  className="h-full rounded-full bg-gradient-to-l from-emerald-400 to-teal-500 transition-[width] duration-400"
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
+              {categoryFilter !== 'all' && (() => {
+                const catVis = getCategoryVisual(categoryFilter);
+                const CatIcon = catVis.icon;
+                const catLabel = getCategoryDisplayLabel(categoryFilter) || catVis.label;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter('all')}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold cursor-pointer',
+                      catVis.chipActiveClass
+                    )}
+                  >
+                    <CatIcon className="size-3" />
+                    <span>{catLabel}</span>
+                    <X className="size-3" />
+                  </button>
+                );
+              })()}
+
+              {priorityFilter !== 'all' && (() => {
+                const prVis = SHOPPING_PRIORITY_ICONS[priorityFilter];
+                const PrIcon = prVis.icon;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setPriorityFilter('all')}
+                    className="inline-flex items-center gap-1 rounded-full border border-warning/35 bg-warning/12 px-2.5 py-0.5 text-[11px] font-bold text-warning cursor-pointer"
+                  >
+                    <PrIcon className={cn('size-3', prVis.colorClass)} />
+                    <span>{activePriorityLabel}</span>
+                    <X className="size-3" />
+                  </button>
+                );
+              })()}
+
+              {sortBy !== 'priority' && (() => {
+                const sortVis = SHOPPING_SORT_ICONS[sortBy];
+                const SortIcon = sortVis.icon;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setSortBy('priority')}
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-bold text-foreground cursor-pointer"
+                  >
+                    <SortIcon className={cn('size-3', sortVis.colorClass)} />
+                    <span>{activeSortLabel}</span>
+                    <X className="size-3" />
+                  </button>
+                );
+              })()}
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold text-foreground hover:bg-primary/12 hover:text-primary cursor-pointer"
+                >
+                  <X className="size-3" />
+                  <span>مسح</span>
+                </button>
+              )}
             </div>
-            {counts.pendingStock > 0 && activeTab !== 'pending_stock' && (
+
+            <div
+              className="inline-flex items-center gap-0.5 rounded-xl border border-border bg-muted/60 p-0.5"
+              role="group"
+              aria-label="طريقة عرض المشتريات"
+            >
               <button
                 type="button"
-                onClick={() => setActiveTab('pending_stock')}
-                className="inline-flex h-7.5 shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 text-[11px] font-bold text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11.5px] font-bold transition-all cursor-pointer',
+                  viewMode === 'list'
+                    ? 'bg-card text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+                title="عرض قائمة مدمجة"
               >
-                <span>تخزين ({counts.pendingStock})</span>
-                <ArrowLeft size={11} />
+                <List className="size-3.5" />
+                <span className="hidden sm:inline">قائمة</span>
               </button>
-            )}
+              <button
+                type="button"
+                aria-pressed={viewMode === 'cards'}
+                onClick={() => setViewMode('cards')}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11.5px] font-bold transition-all cursor-pointer',
+                  viewMode === 'cards'
+                    ? 'bg-card text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+                title="عرض الكروت"
+              >
+                <LayoutGrid className="size-3.5" />
+                <span className="hidden sm:inline">كروت</span>
+              </button>
+            </div>
           </div>
-        );
-      })()}
+        )}
 
-      {/* ================= 2. SINGLE-ROW TABS + EXPANDABLE SEARCH ================= */}
-      <div className="flex items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-xl bg-home-raised p-1 [scrollbar-width:none]">
-          {(
-            [
-              { id: 'needed', label: 'مطلوب', count: counts.needed },
-              { id: 'pending_stock', label: 'للخزين', count: counts.pendingStock },
-              { id: 'stocked', label: 'تم التخزين', count: counts.stocked },
-            ] as const
-          ).map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`shrink-0 flex-1 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all ${
-                activeTab === tab.id
-                  ? 'bg-home-panel text-home-text shadow-2xs'
-                  : 'text-home-muted hover:text-home-text'
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span className="ms-1 tabular-nums opacity-65">{tab.count}</span>
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            if (searchOpen && searchQuery) setSearchQuery('');
-            setSearchOpen(v => !v);
-          }}
-          aria-label="بحث في المشتريات"
-          className={`grid size-9.5 shrink-0 place-items-center rounded-xl border transition-colors ${
-            searchOpen || searchQuery
-              ? 'border-home-accent bg-home-selection text-home-selection-text'
-              : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
-          }`}
-        >
-          {searchOpen ? <X size={15} /> : <Search size={15} />}
-        </button>
-      </div>
-
-      {searchOpen && (
-        <Input
-          autoFocus
-          allowClear
-          prefix={<Search size={14} className="text-home-muted" />}
-          value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
-          placeholder="ابحث في قائمة المشتريات…"
-          className="h-10!"
-        />
-      )}
-
-      {/* Dynamic store chips — only rendered when more than 1 store exists */}
-      {availableStores.length > 1 && (
-        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-          <button
-            type="button"
-            onClick={() => setStoreFilter('all')}
-            className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${
-              storeFilter === 'all'
-                ? 'border-home-accent bg-home-selection text-home-selection-text'
-                : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
-            }`}
-          >
-            كل الجهات
-          </button>
-          {availableStores.map(st => (
-            <button
-              key={st.id}
-              type="button"
-              onClick={() => setStoreFilter(st.id)}
-              className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${
-                storeFilter === st.id
-                  ? 'border-home-accent bg-home-selection text-home-selection-text'
-                  : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
-              }`}
-            >
-              {st.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* ================= 3. CLEAN GROUPED SHOPPING LIST ================= */}
-      {loading ? (
-        <div className="flex flex-col gap-2.5">
-          <div className="h-14 animate-pulse rounded-2xl bg-home-raised/70" />
-          <div className="h-14 animate-pulse rounded-2xl bg-home-raised/60" />
-          <div className="h-14 animate-pulse rounded-2xl bg-home-raised/50" />
-        </div>
-      ) : groupedByStore.length === 0 ? (
-        <div className="home-card-shadow flex flex-col items-center gap-3 rounded-2xl border border-home-border bg-home-panel px-6 py-14 text-center">
-          <span className="grid size-14 place-items-center rounded-2xl bg-rose-500/12 text-rose-500">
-            <ShoppingBasket size={26} />
-          </span>
-          <h3 className="text-base font-black text-home-text">
-            {activeTab === 'needed'
-              ? 'لا توجد نواقص مطلوبة حاليًا'
-              : activeTab === 'pending_stock'
-                ? 'لا توجد مشتريات بانتظار الإدخال للخزين'
-                : 'لا توجد أصناف مخزّنة بعد'}
-          </h3>
-          <p className="max-w-xs text-xs text-home-muted">
-            {activeTab === 'needed'
-              ? 'اكتب أي صنف في خانة الإضافة بالأعلى أو استورد النواقص مباشرة من خزين البيت.'
-              : 'الأصناف التي تشتريها تظهر هنا لنقلها إلى خزين البيت بضغطة زر.'}
-          </p>
-          {activeTab === 'needed' && (
-            <button
-              type="button"
-              onClick={() => void handleImportShortages()}
-              className="mt-1 inline-flex h-9.5 items-center gap-1.5 rounded-xl border border-home-border bg-home-raised px-4 text-xs font-bold text-home-accent transition-colors hover:border-home-accent"
-            >
-              <PackagePlus size={15} />
-              <span>استيراد نواقص الخزين</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-5">
-          {groupedByStore.map(group => (
-            <div key={group.id}>
-              <div className="mb-2 flex items-center gap-2 px-1 text-xs font-extrabold text-home-muted">
-                <span>{group.label}</span>
-                <span className="rounded-full bg-home-raised px-2 py-0.5 text-[11px] tabular-nums">
-                  {group.items.length}
-                </span>
-              </div>
-
-              <ul className="home-card-shadow divide-y divide-home-border overflow-hidden rounded-2xl border border-home-border bg-home-panel">
-                {group.items.map(item => {
-                  const st = deriveShoppingState(item);
-                  const checked = item.isBought || st === 'stocked';
-                  const qty = formatShoppingQuantityBadge(item);
-                  const receivable = canReceiveShoppingItem(item);
-                  return (
-                    <li
-                      key={item.id}
-                      className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-home-raised/45"
+        {/* ================= 4. SKELETON / EMPTY STATE / LIST OR CARDS ================= */}
+        {loading ? (
+          <ShoppingSkeleton />
+        ) : filteredItems.length === 0 ? (
+          <FadeIn direction="up">
+            <Card className="relative flex flex-col items-center gap-4 overflow-hidden px-6 py-12 text-center md:py-16">
+              <AmbientPattern variant="dots" tone={hasActiveFilters ? 'secondary' : 'primary'} />
+              <div className="relative z-10 flex max-w-sm flex-col items-center gap-3">
+                {hasActiveFilters ? (
+                  <IconBadge tone="secondary" size="lg">
+                    <Search />
+                  </IconBadge>
+                ) : (
+                  <ShoppingEmptyIllustration />
+                )}
+                <h2 className="text-lg font-black text-foreground">
+                  {hasActiveFilters
+                    ? 'لا توجد أصناف مطابقة للبحث أو الفلاتر'
+                    : activeTab === 'needed'
+                      ? 'لا توجد نواقص مطلوبة حاليًا'
+                      : activeTab === 'pending_stock'
+                        ? 'لا توجد مشتريات بانتظار التخزين'
+                        : 'لا توجد أصناف مُخزّنة بعد'}
+                </h2>
+                <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                  {hasActiveFilters
+                    ? 'جرّب تغيير كلمة البحث أو مسح الفلاتر لعرض القائمة كاملة.'
+                    : activeTab === 'needed'
+                      ? 'أضف أول صنف أو استورد نواقص خزين البيت تلقائيًا بضغطة واحدة.'
+                      : 'الأصناف التي تشتريها تظهر هنا لنقلها إلى خزين البيت بضغطة زر.'}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                  {hasActiveFilters ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={clearAllFilters}
+                      className="h-10 px-5 text-xs"
                     >
-                      <button
-                        type="button"
-                        disabled={busyId === item.id || !canEditShopping}
-                        onClick={() => void handleToggleBought(item)}
-                        aria-label={item.title}
-                        className={`grid size-6 shrink-0 place-items-center rounded-full border-2 transition-all ${
-                          checked
-                            ? 'border-emerald-500 bg-emerald-500 text-white'
-                            : canEditShopping
-                              ? 'border-home-border-strong text-transparent hover:scale-105 hover:border-emerald-500 hover:bg-emerald-500/10'
-                              : 'cursor-not-allowed border-home-border/50 text-transparent opacity-60'
-                        }`}
-                      >
-                        <Check size={13} strokeWidth={3} />
-                      </button>
+                      مسح الفلاتر
+                    </Button>
+                  ) : (
+                    activeTab === 'needed' &&
+                    canEditShopping && (
+                      <>
+                        <Button
+                          type="button"
+                          onClick={() => setAddSheetOpen(true)}
+                          className="h-10 px-4 text-xs"
+                        >
+                          <Plus className="size-4" />
+                          <span>إضافة صنف</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void handleImportShortages()}
+                          className="h-10 px-4 text-xs"
+                        >
+                          <PackagePlus className="size-4 text-primary" />
+                          <span>استيراد نواقص الخزين</span>
+                        </Button>
+                      </>
+                    )
+                  )}
+                </div>
+              </div>
+            </Card>
+          </FadeIn>
+        ) : viewMode === 'list' ? (
+          /* High-Density Grouped Compact List View */
+          <div className="flex flex-col gap-4">
+            {groupedByStore.map(group => {
+              const storeMeta = getStoreMeta(group.id);
+              return (
+                <div key={group.id}>
+                  <div className="mb-2 flex items-center gap-2 px-1 text-xs font-extrabold text-muted-foreground">
+                    <span className="[&_svg]:size-3.5 text-primary">{storeMeta.icon}</span>
+                    <span>{group.label}</span>
+                    <Badge variant="secondary" className="px-2 py-0 text-[10.5px] tabular-nums">
+                      {group.items.length}
+                    </Badge>
+                  </div>
 
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`text-sm font-bold ${
-                              checked ? 'text-home-muted line-through' : 'text-home-text'
-                            }`}
+                  <Card className="overflow-hidden">
+                    <ul className="divide-y divide-border">
+                      {group.items.map(item => {
+                        const st = deriveShoppingState(item);
+                        const checked = item.isBought || st === 'stocked';
+                        const qty = formatShoppingQuantityBadge(item);
+                        const receivable = canReceiveShoppingItem(item);
+                        const catVisual = getCategoryVisual(item.category, item.title, item.storeContext);
+                        const catLabel = getCategoryDisplayLabel(item.category) || (catVisual.key !== 'default' ? catVisual.label : '');
+                        return (
+                          <li
+                            key={item.id}
+                            onClick={() => setDetailsItemId(item.id)}
+                            className="flex items-center gap-2.5 px-3.5 py-3 transition-colors hover:bg-muted/35 sm:gap-3 sm:px-4 cursor-pointer"
+                          >
+                            <button
+                              type="button"
+                              disabled={busyId === item.id || !canEditShopping}
+                              onClick={e => {
+                                e.stopPropagation();
+                                void handleToggleBought(item);
+                              }}
+                              aria-label={item.title}
+                              className={cn(
+                                'grid size-7 shrink-0 place-items-center rounded-full border-2 transition-all active:scale-90 cursor-pointer',
+                                checked
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : canEditShopping
+                                    ? 'border-input text-transparent hover:border-primary hover:bg-primary/10'
+                                    : 'cursor-not-allowed border-border text-transparent opacity-50'
+                              )}
+                            >
+                              <Check className="size-3.5" strokeWidth={3} />
+                            </button>
+
+                            <CategoryIconTile
+                              visual={catVisual}
+                              size="sm"
+                              title={catLabel || catVisual.label}
+                              className={cn(checked && 'opacity-55')}
+                            />
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    'text-sm font-bold',
+                                    checked
+                                      ? 'text-muted-foreground line-through'
+                                      : 'text-foreground'
+                                  )}
+                                >
+                                  {item.title}
+                                </span>
+                                {qty && (
+                                  <Badge variant="secondary" className="px-2 py-0 text-[10.5px] tabular-nums">
+                                    {qty}
+                                  </Badge>
+                                )}
+                                {item.priority === 'high' && !checked && (
+                                  <Badge variant="destructive" className="gap-1 px-2 py-0 text-[10px]">
+                                    <Zap className="size-3" />
+                                    <span>ضروري</span>
+                                  </Badge>
+                                )}
+                                {checked && item.boughtByUserId && (
+                                  <Badge variant="soft" className="px-2 py-0 text-[10px]">
+                                    {currentUserId && item.boughtByUserId === currentUserId
+                                      ? 'اشتريته'
+                                      : `اشتراه ${participantProfiles[item.boughtByUserId] || 'عضو مشارك'}`}
+                                  </Badge>
+                                )}
+                              </div>
+                              {(catLabel || item.notes) && (
+                                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                  {[catLabel, item.notes].filter(Boolean).join(' · ')}
+                                </p>
+                              )}
+                            </div>
+
+                            <div
+                              className="flex shrink-0 items-center gap-1"
+                              onClick={e => e.stopPropagation()}
+                            >
+                              {receivable && canEditShopping && canEditInventory && (
+                                <Button
+                                  type="button"
+                                  variant="soft"
+                                  size="sm"
+                                  onClick={() => setReceivingItem(item)}
+                                  className="h-8.5 px-2.5 text-xs"
+                                >
+                                  <PackageCheck className="size-3.5" />
+                                  <span>للخزين</span>
+                                </Button>
+                              )}
+                              {canEditShopping && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => setDeleteTarget(item)}
+                                  aria-label={`حذف ${item.title}`}
+                                  className="hidden size-8.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:inline-flex"
+                                >
+                                  <Trash2 className="size-4" />
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setDetailsItemId(item.id)}
+                                aria-label={`تفاصيل ${item.title}`}
+                                className="size-8.5 text-muted-foreground"
+                              >
+                                <ChevronLeft className="size-4" />
+                              </Button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </Card>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          /* Bento Cards Grid View */
+          <StaggerContainer
+            key={`${activeTab}-${storeFilter}-${categoryFilter}-${priorityFilter}-${sortBy}-${safePage}-${showAll ? 'all' : 'paged'}`}
+            className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
+          >
+            {paginatedItems.map(item => {
+              const st = deriveShoppingState(item);
+              const checked = item.isBought || st === 'stocked';
+              const qty = formatShoppingQuantityBadge(item);
+              const receivable = canReceiveShoppingItem(item);
+              const storeMeta = getStoreMeta(item.storeContext);
+              const catVisual = getCategoryVisual(item.category, item.title, item.storeContext);
+              const catLabel = getCategoryDisplayLabel(item.category) || (catVisual.key !== 'default' ? catVisual.label : '');
+
+              return (
+                <StaggerItem key={item.id}>
+                  <motion.article
+                    whileTap={{ scale: 0.99 }}
+                    onClick={() => setDetailsItemId(item.id)}
+                    className="group relative flex h-full flex-col justify-between gap-3 overflow-hidden rounded-2xl border border-border bg-card p-3.5 text-card-foreground shadow-[var(--shadow-card)] transition-all hover:border-primary/35 cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex min-w-0 items-start gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === item.id || !canEditShopping}
+                          onClick={e => {
+                            e.stopPropagation();
+                            void handleToggleBought(item);
+                          }}
+                          aria-label={item.title}
+                          className={cn(
+                            'mt-1 grid size-7 shrink-0 place-items-center rounded-full border-2 transition-all active:scale-90 cursor-pointer',
+                            checked
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : canEditShopping
+                                ? 'border-input text-transparent hover:border-primary hover:bg-primary/10'
+                                : 'cursor-not-allowed border-border text-transparent opacity-50'
+                          )}
+                        >
+                          <Check className="size-3.5" strokeWidth={3} />
+                        </button>
+                        <CategoryIconTile
+                          visual={catVisual}
+                          size="sm"
+                          title={catLabel || catVisual.label}
+                          className={cn('mt-0.5', checked && 'opacity-55')}
+                        />
+                        <div className="min-w-0">
+                          <h3
+                            className={cn(
+                              'truncate text-sm font-extrabold sm:text-[15px]',
+                              checked
+                                ? 'text-muted-foreground line-through'
+                                : 'text-foreground group-hover:text-primary'
+                            )}
                           >
                             {item.title}
-                          </span>
-                          {qty && (
-                            <span className="rounded-lg bg-home-raised px-2 py-0.5 text-[11px] font-bold tabular-nums text-home-muted">
-                              {qty}
+                          </h3>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                            <span className="inline-flex items-center gap-1 [&_svg]:size-3">
+                              {storeMeta.icon}
+                              <span>{getStoreLabel(item.storeContext)}</span>
                             </span>
-                          )}
-                          {item.priority === 'high' && !checked && (
-                            <span className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-500">
-                              ضروري
-                            </span>
-                          )}
-                          {checked && item.boughtByUserId && (
-                            <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                              {currentUserId && item.boughtByUserId === currentUserId
-                                ? 'اشتريته'
-                                : `اشتراه ${participantProfiles[item.boughtByUserId] || 'عضو مشارك'}`}
-                            </span>
-                          )}
+                            {catLabel && <span>· {catLabel}</span>}
+                            {qty && (
+                              <Badge variant="secondary" className="px-2 py-0 text-[10.5px] tabular-nums">
+                                {qty}
+                              </Badge>
+                            )}
+                          </div>
                         </div>
-                        {item.notes && (
-                          <div className="mt-0.5 truncate text-[11.5px] text-home-muted">{item.notes}</div>
-                        )}
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {receivable && canEditShopping && canEditInventory && (
-                          <button
+                      {item.priority === 'high' && !checked && (
+                        <Badge variant="destructive" className="shrink-0 gap-1 text-[10px]">
+                          <Zap className="size-3" />
+                          <span>ضروري</span>
+                        </Badge>
+                      )}
+                    </div>
+
+                    {item.notes && (
+                      <p className="line-clamp-2 rounded-xl bg-muted/45 px-3 py-2 text-xs text-muted-foreground">
+                        {item.notes}
+                      </p>
+                    )}
+
+                    <div
+                      className="flex items-center justify-between gap-2 border-t border-border/60 pt-2"
+                      onClick={e => e.stopPropagation()}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {receivable && canEditShopping && canEditInventory ? (
+                          <Button
                             type="button"
+                            variant="soft"
+                            size="sm"
                             onClick={() => setReceivingItem(item)}
-                            className="inline-flex h-8.5 items-center gap-1.5 rounded-xl bg-home-selection px-3 text-xs font-bold text-home-selection-text transition-all hover:brightness-95"
+                            className="h-8.5 px-3 text-xs"
                           >
-                            <PackageCheck size={14} />
-                            <span>للخزين</span>
-                          </button>
-                        )}
-
-                        {canEditShopping && (
-                          <Popconfirm
-                            title={`حذف «${item.title}»؟`}
-                            okText="حذف"
-                            cancelText="إلغاء"
-                            okButtonProps={{ danger: true }}
-                            onConfirm={() => void handleDelete(item)}
-                          >
-                            <Tooltip title="حذف الصنف">
-                              <button
-                                type="button"
-                                aria-label={`حذف ${item.title}`}
-                                className="grid size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-rose-500/10 hover:text-rose-500"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </Tooltip>
-                          </Popconfirm>
+                            <PackageCheck className="size-3.5" />
+                            <span>إدخال للخزين</span>
+                          </Button>
+                        ) : (
+                          <Badge variant={checked ? 'soft' : 'outline'} className="text-[10.5px]">
+                            {checked ? 'تم الشراء' : 'مطلوب'}
+                          </Badge>
                         )}
                       </div>
-                    </li>
+
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {canEditShopping && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setDeleteTarget(item)}
+                            aria-label={`حذف ${item.title}`}
+                            className="size-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDetailsItemId(item.id)}
+                          aria-label={`تفاصيل ${item.title}`}
+                          className="size-9 text-muted-foreground"
+                        >
+                          <ChevronLeft className="size-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  </motion.article>
+                </StaggerItem>
+              );
+            })}
+          </StaggerContainer>
+        )}
+
+        {/* ================= 5. PAGINATION BAR ================= */}
+        {!loading && filteredItems.length > PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5">
+            {showAll ? (
+              <>
+                <span className="text-xs font-semibold text-muted-foreground">
+                  يُعرض الآن كل الأصناف ({filteredItems.length})
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowAll(false)}
+                  className="h-8 text-xs"
+                >
+                  عرض على صفحات
+                </Button>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage <= 1}
+                    onClick={() => {
+                      setPage(p => Math.max(1, p - 1));
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="h-8 px-2.5 text-xs"
+                  >
+                    <ChevronRight className="size-3.5" />
+                    <span>السابق</span>
+                  </Button>
+                  <span className="px-2 text-xs font-bold tabular-nums text-foreground">
+                    {safePage} / {totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage >= totalPages}
+                    onClick={() => {
+                      setPage(p => Math.min(totalPages, p + 1));
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="h-8 px-2.5 text-xs"
+                  >
+                    <span>التالي</span>
+                    <ChevronLeft className="size-3.5" />
+                  </Button>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowAll(true)}
+                  className="h-8 text-xs font-bold text-primary"
+                >
+                  عرض الكل ({filteredItems.length})
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ================= 6. UNIFIED FILTER & SORT BOTTOM SHEET ================= */}
+        <ResponsiveOverlay
+          open={filtersOpen}
+          onOpenChange={setFiltersOpen}
+          title="تصفية وترتيب المشتريات"
+          description="اختر جهة الشراء أو الأولوية أو طريقة الترتيب"
+          icon={
+            <IconBadge tone="primary" size="md">
+              <SlidersHorizontal />
+            </IconBadge>
+          }
+          desktopClassName="max-w-lg"
+          footer={
+            <div dir="rtl" className="flex w-full items-center gap-2">
+              {sheetFilterCount > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={clearSheetFilters}
+                  className="h-11"
+                >
+                  مسح الكل
+                </Button>
+              )}
+              <Button
+                type="button"
+                onClick={() => setFiltersOpen(false)}
+                className="h-11 flex-1"
+              >
+                عرض النتائج ({filteredItems.length} صنف)
+              </Button>
+            </div>
+          }
+        >
+          <div dir="rtl" className="flex flex-col gap-5" data-vaul-no-drag>
+            {/* Store Context Grid */}
+            <div className="flex flex-col gap-2.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+                <Store className="size-3.5 text-primary" />
+                <span>جهة الشراء</span>
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={storeFilter === 'all'}
+                  onClick={() => setStoreFilter('all')}
+                  className={cn(
+                    'flex min-h-12 items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-start transition-all active:scale-[0.98] cursor-pointer',
+                    storeFilter === 'all'
+                      ? 'border-primary/50 bg-primary/10 text-primary shadow-2xs'
+                      : 'border-border bg-muted/35 text-foreground hover:border-primary/30'
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={cn(
+                        'grid size-8 shrink-0 place-items-center rounded-xl [&_svg]:size-4',
+                        storeFilter === 'all'
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-card text-muted-foreground'
+                      )}
+                    >
+                      <ShoppingBasket />
+                    </span>
+                    <span className="truncate text-xs font-bold">كل الجهات</span>
+                  </span>
+                  <span
+                    className={cn(
+                      'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums',
+                      storeFilter === 'all'
+                        ? 'bg-primary/15 text-primary'
+                        : 'bg-card text-muted-foreground'
+                    )}
+                  >
+                    {tabItems.length}
+                  </span>
+                </button>
+
+                {SHOPPING_STORE_CONTEXTS.map(st => {
+                  const active = storeFilter === st.id;
+                  const count = storeCounts.get(st.id) ?? 0;
+                  const meta = getStoreMeta(st.id);
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setStoreFilter(st.id)}
+                      className={cn(
+                        'flex min-h-12 items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-start transition-all active:scale-[0.98] cursor-pointer',
+                        active
+                          ? 'border-primary/50 bg-primary/10 text-primary shadow-2xs'
+                          : 'border-border bg-muted/35 text-foreground hover:border-primary/30'
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={cn(
+                            'grid size-8 shrink-0 place-items-center rounded-xl [&_svg]:size-4',
+                            active
+                              ? 'bg-primary/15 text-primary'
+                              : 'bg-card text-muted-foreground'
+                          )}
+                        >
+                          {meta.icon}
+                        </span>
+                        <span className="truncate text-xs font-bold">{st.label}</span>
+                      </span>
+                      <span
+                        className={cn(
+                          'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums',
+                          active
+                            ? 'bg-primary/15 text-primary'
+                            : 'bg-card text-muted-foreground'
+                        )}
+                      >
+                        {count}
+                      </span>
+                    </button>
                   );
                 })}
-              </ul>
+              </div>
             </div>
-          ))}
-        </div>
-      )}
 
-      {receivingItem && (
-        <ShoppingReceiveModal
-          item={receivingItem}
-          inventoryItems={inventoryItems}
-          onClose={() => setReceivingItem(null)}
-          onSuccess={msg => message.success(msg)}
+            {/* Quick Categories Filter */}
+            {categoryOptions.length > 0 && (
+              <div className="flex flex-col gap-2.5 border-t border-border/70 pt-4">
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+                  <Tag className="size-3.5 text-secondary-accent" />
+                  <span>التصنيفات السريعة</span>
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={categoryFilter === 'all'}
+                    onClick={() => setCategoryFilter('all')}
+                    className={cn(
+                      'inline-flex min-h-10 items-center rounded-full border px-4 text-xs font-bold transition-colors cursor-pointer',
+                      categoryFilter === 'all'
+                        ? 'border-secondary-accent/50 bg-secondary-accent/14 text-secondary-accent'
+                        : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    الكل
+                  </button>
+                  {categoryOptions.map(([cat, count]) => {
+                    const active = categoryFilter === cat;
+                    const catVis = getCategoryVisual(cat);
+                    const CatIcon = catVis.icon;
+                    const label = getCategoryDisplayLabel(cat) || catVis.label;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setCategoryFilter(active ? 'all' : cat)}
+                        className={cn(
+                          'inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors cursor-pointer',
+                          active
+                            ? catVis.chipActiveClass
+                            : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+                        )}
+                      >
+                        <CatIcon className={cn('size-3.5 shrink-0', !active && catVis.iconClass)} />
+                        <span>{label}</span>
+                        <span className="tabular-nums opacity-75">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Priority Filter */}
+            <div className="flex flex-col gap-2.5 border-t border-border/70 pt-4">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+                <Flag className="size-3.5 text-warning" />
+                <span>الأولوية</span>
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  aria-pressed={priorityFilter === 'all'}
+                  onClick={() => setPriorityFilter('all')}
+                  className={cn(
+                    'inline-flex min-h-10 items-center rounded-full border px-4 text-xs font-bold transition-colors cursor-pointer',
+                    priorityFilter === 'all'
+                      ? 'border-warning/50 bg-warning/14 text-warning'
+                      : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  الكل
+                </button>
+                {PRIORITY_OPTIONS.map(opt => {
+                  const active = priorityFilter === opt.value;
+                  const prVis = SHOPPING_PRIORITY_ICONS[opt.value];
+                  const PrIcon = prVis.icon;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setPriorityFilter(opt.value)}
+                      className={cn(
+                        'inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 text-xs font-bold transition-colors cursor-pointer',
+                        active
+                          ? 'border-warning/50 bg-warning/14 text-warning'
+                          : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <PrIcon className={cn('size-3.5 shrink-0', !active && prVis.colorClass)} />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Sort Options */}
+            <div className="flex flex-col gap-2.5 border-t border-border/70 pt-4">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+                <ArrowUpDown className="size-3.5 text-primary" />
+                <span>ترتيب القائمة</span>
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {SORT_OPTIONS.map(opt => {
+                  const active = sortBy === opt.value;
+                  const sortVis = SHOPPING_SORT_ICONS[opt.value];
+                  const SortIcon = sortVis.icon;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSortBy(opt.value)}
+                      className={cn(
+                        'inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 text-xs font-bold transition-colors cursor-pointer',
+                        active
+                          ? 'border-primary/50 bg-primary/14 text-primary'
+                          : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <SortIcon
+                        className={cn('size-3.5 shrink-0', active ? 'text-primary' : sortVis.colorClass)}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </ResponsiveOverlay>
+
+        {/* ================= 7. ADD SHOPPING ITEM BOTTOM SHEET ================= */}
+        <ResponsiveOverlay
+          open={addSheetOpen}
+          onOpenChange={next => {
+            if (!next && busyId !== 'sheet-add') setAddSheetOpen(false);
+          }}
+          title="إضافة صنف للمشتريات"
+          description="أضف الاسم والكمية والجهة والأولوية بسرعة."
+          icon={
+            <IconBadge tone="primary" size="md">
+              <Plus />
+            </IconBadge>
+          }
+          desktopClassName="max-w-lg"
+          footer={
+            <div dir="rtl" className="flex w-full items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busyId === 'sheet-add'}
+                onClick={() => setAddSheetOpen(false)}
+                className="h-11"
+              >
+                إلغاء
+              </Button>
+              <Button
+                type="submit"
+                form="shopping-add-sheet-form"
+                disabled={!draftTitle.trim() || busyId === 'sheet-add'}
+                className="h-11 flex-1"
+              >
+                <Check className="size-4" />
+                <span>{busyId === 'sheet-add' ? 'جارٍ الإضافة…' : 'إضافة للقائمة'}</span>
+              </Button>
+            </div>
+          }
+        >
+          <form
+            id="shopping-add-sheet-form"
+            onSubmit={e => void handleAddSheetSubmit(e)}
+            className="flex flex-col gap-4"
+            data-vaul-no-drag
+          >
+            <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+              <span>اسم الصنف *</span>
+              <Input
+                autoFocus
+                required
+                maxLength={160}
+                value={draftTitle}
+                onChange={e => setDraftTitle(e.target.value)}
+                placeholder="مثال: طماطم، لبن، جبنة شيدر…"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+                <span>الكمية (اختياري)</span>
+                <Input
+                  inputMode="decimal"
+                  value={draftQty}
+                  onChange={e => setDraftQty(e.target.value)}
+                  placeholder="مثال: 2"
+                />
+              </label>
+              <div className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+                  <span>الوحدة</span>
+                  <Input
+                    value={draftUnit}
+                    onChange={e => setDraftUnit(e.target.value)}
+                    placeholder="كيلو، كيس، علبة…"
+                  />
+                </label>
+                <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
+                  {COMMON_UNITS.map(u => {
+                    const active = draftUnit.trim() === u;
+                    return (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => setDraftUnit(u)}
+                        className={cn(
+                          'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                          active
+                            ? 'border-primary/40 bg-primary/12 text-primary'
+                            : 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
+                        )}
+                      >
+                        {u}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-bold text-foreground">جهة الشراء</span>
+              <div className="grid grid-cols-2 gap-2">
+                {SHOPPING_STORE_CONTEXTS.map(st => {
+                  const active = draftStore === st.id;
+                  const meta = getStoreMeta(st.id);
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setDraftStore(st.id)}
+                      className={cn(
+                        'flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-bold transition-all cursor-pointer',
+                        active
+                          ? 'border-primary bg-primary/12 text-primary'
+                          : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <span className="[&_svg]:size-3.5">{meta.icon}</span>
+                      <span className="truncate">{st.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-bold text-foreground">التصنيف (اختياري)</span>
+              <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+                {SHOPPING_CATEGORIES.map(cat => {
+                  const active = draftCategory === cat.id;
+                  const vis = getCategoryVisual(cat.id);
+                  const CatIcon = vis.icon;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setDraftCategory(cat.id)}
+                      className={cn(
+                        'snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                        active
+                          ? vis.chipActiveClass
+                          : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <CatIcon className={cn('size-3.5 shrink-0', !active && vis.iconClass)} />
+                      <span>{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-bold text-foreground">الأولوية</span>
+              <div className="grid grid-cols-3 gap-2">
+                {PRIORITY_OPTIONS.map(opt => {
+                  const active = draftPriority === opt.value;
+                  const prVis = SHOPPING_PRIORITY_ICONS[opt.value];
+                  const PrIcon = prVis.icon;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setDraftPriority(opt.value)}
+                      className={cn(
+                        'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer',
+                        active
+                          ? 'border-warning/50 bg-warning/14 text-warning'
+                          : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <PrIcon className={cn('size-3.5 shrink-0', !active && prVis.colorClass)} />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+              <span>ملاحظات (اختياري)</span>
+              <Textarea
+                rows={2}
+                maxLength={2000}
+                value={draftNotes}
+                onChange={e => setDraftNotes(e.target.value)}
+                placeholder="ماركة مفضلة أو تفاصيل إضافية…"
+              />
+            </label>
+          </form>
+        </ResponsiveOverlay>
+
+        {/* ================= 8. ITEM DETAILS DRAWER ================= */}
+        <ResponsiveOverlay
+          open={Boolean(detailsItem)}
+          onOpenChange={next => {
+            if (!next) setDetailsItemId(null);
+          }}
+          desktopVariant="side"
+          title={detailsItem?.title ?? ''}
+          description={detailsItem ? getStoreLabel(detailsItem.storeContext) : undefined}
+          icon={
+            detailsItem ? (
+              <CategoryIconTile
+                visual={getCategoryVisual(
+                  detailsItem.category,
+                  detailsItem.title,
+                  detailsItem.storeContext
+                )}
+                size="md"
+              />
+            ) : undefined
+          }
+          footer={
+            detailsItem && canEditShopping ? (
+              <div dir="rtl" className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  disabled={busyId === detailsItem.id}
+                  onClick={() => void handleToggleBought(detailsItem)}
+                  className="h-10 flex-1"
+                >
+                  <Check className="size-4" />
+                  <span>
+                    {detailsItem.isBought || deriveShoppingState(detailsItem) === 'stocked'
+                      ? 'إعادة للمطلوب'
+                      : 'تحديد كمُشترى'}
+                  </span>
+                </Button>
+                {canReceiveShoppingItem(detailsItem) && canEditInventory && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const target = detailsItem;
+                      setDetailsItemId(null);
+                      setReceivingItem(target);
+                    }}
+                    className="h-10"
+                  >
+                    <PackageCheck className="size-4 text-primary" />
+                    <span>للخزين</span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setDeleteTarget(detailsItem)}
+                  aria-label="حذف الصنف"
+                  className="size-10 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            ) : undefined
+          }
+        >
+          {detailsItem && (() => {
+            const st = deriveShoppingState(detailsItem);
+            const qty = formatShoppingQuantityBadge(detailsItem);
+            const prLabel =
+              PRIORITY_OPTIONS.find(p => p.value === detailsItem.priority)?.label ?? 'عادي';
+            return (
+              <div dir="rtl" className="flex flex-col gap-3.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={detailsItem.isBought || st === 'stocked' ? 'soft' : 'outline'}>
+                    {st === 'stocked'
+                      ? 'تم التخزين'
+                      : detailsItem.isBought
+                        ? 'تم الشراء (بانتظار التخزين)'
+                        : 'مطلوب للشراء'}
+                  </Badge>
+                  {detailsItem.priority === 'high' && (
+                    <Badge variant="destructive" className="gap-1">
+                      <Zap className="size-3" />
+                      <span>ضروري</span>
+                    </Badge>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
+                    <span className="block text-[11px] font-semibold text-muted-foreground">
+                      الكمية
+                    </span>
+                    <strong className="mt-0.5 block text-sm font-bold text-foreground">
+                      {qty || '—'}
+                    </strong>
+                  </div>
+                  <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
+                    <span className="block text-[11px] font-semibold text-muted-foreground">
+                      جهة الشراء
+                    </span>
+                    <strong className="mt-0.5 block text-sm font-bold text-foreground">
+                      {getStoreLabel(detailsItem.storeContext)}
+                    </strong>
+                  </div>
+                  <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
+                    <span className="block text-[11px] font-semibold text-muted-foreground">
+                      الأولوية
+                    </span>
+                    <strong className="mt-0.5 block text-sm font-bold text-foreground">
+                      {prLabel}
+                    </strong>
+                  </div>
+                  <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
+                    <span className="block text-[11px] font-semibold text-muted-foreground">
+                      حالة التخزين
+                    </span>
+                    <strong className="mt-0.5 block text-sm font-bold tabular-nums text-foreground">
+                      {detailsItem.quantityStocked > 0
+                        ? `تم إدخال ${detailsItem.quantityStocked} ${detailsItem.unit}`
+                        : 'لم يُخزَّن بعد'}
+                    </strong>
+                  </div>
+                </div>
+
+                {detailsItem.boughtByUserId && (
+                  <div className="rounded-2xl border border-primary/20 bg-primary/8 px-3.5 py-2.5 text-xs font-semibold text-primary">
+                    {currentUserId && detailsItem.boughtByUserId === currentUserId
+                      ? 'تم شراؤه بواسطتك'
+                      : `اشتراه ${participantProfiles[detailsItem.boughtByUserId] || 'عضو مشارك'}`}
+                  </div>
+                )}
+
+                {detailsItem.notes && (
+                  <div className="rounded-2xl border border-warning/25 bg-warning/10 p-3 text-xs leading-relaxed text-foreground">
+                    {detailsItem.notes}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </ResponsiveOverlay>
+
+        {/* Delete Confirmation */}
+        <ConfirmOverlay
+          open={Boolean(deleteTarget)}
+          title={deleteTarget ? `حذف «${deleteTarget.title}»؟` : 'حذف الصنف'}
+          description="سيُحذف الصنف نهائيًا من قائمة المشتريات."
+          confirmLabel="حذف نهائيًا"
+          cancelLabel="تراجع"
+          destructive
+          busy={Boolean(busyId)}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            if (deleteTarget) void handleDelete(deleteTarget);
+          }}
         />
-      )}
-    </section>
+
+        {receivingItem && (
+          <ShoppingReceiveModal
+            item={receivingItem}
+            inventoryItems={inventoryItems}
+            onClose={() => setReceivingItem(null)}
+            onSuccess={msg => toast.success(msg)}
+          />
+        )}
+      </section>
     </SharedSectionGate>
   );
 };

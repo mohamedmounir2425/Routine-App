@@ -38,9 +38,15 @@ html .home-theme .ant-input-affix-wrapper input.ant-input, html .home-theme .ant
 .home-theme .ant-input-affix-wrapper input.ant-input:focus-visible, .home-theme .ant-select input:focus-visible {
   outline: none !important;
 }
-html .home-theme :focus-visible {
+html .home-theme :focus-visible:not(input):not(textarea):not(.input-bare) {
   outline: 2px solid var(--home-accent) !important;
   outline-offset: 2px !important;
+}
+html .home-theme input:focus,
+html .home-theme input:focus-visible,
+html .home-theme textarea:focus,
+html .home-theme textarea:focus-visible {
+  outline: none !important;
 }
 html .home-theme .ant-input-affix-wrapper input.ant-input:focus-visible, html .home-theme .ant-select input:focus-visible {
   outline: none !important;
@@ -81,7 +87,7 @@ html .home-theme .ant-input-affix-wrapper input.ant-input:focus-visible, html .h
   cursor: wait;
   opacity: .55;
 }
-.home-theme :focus-visible {
+.home-theme :focus-visible:not(input):not(textarea):not(.input-bare) {
   outline: 3px solid var(--home-accent);
   outline-offset: 3px;
 }

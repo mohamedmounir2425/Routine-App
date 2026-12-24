@@ -1,12 +1,29 @@
 import { useState } from 'react';
-import { AutoComplete, InputNumber, Popover } from 'antd';
 import { Check, Minus, Pencil, Plus, X } from 'lucide-react';
-import type { InventoryItem } from './inventoryModel';
+import { Button } from '../../../components/ui/button';
+import { Input } from '../../../components/ui/input';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '../../../components/ui/popover';
+import { cn } from '../../../lib/utils';
+import { numericInput, type InventoryItem } from './inventoryModel';
 import { formatInventoryQuantity } from './inventoryPresentation';
 
-const COMMON_UNITS = ['كيلو', 'جرام', 'لتر', 'كيس', 'قطعة', 'علبة', 'برطمان', 'زجاجة', 'شريط'];
+const COMMON_UNITS = [
+  'كيلو',
+  'جرام',
+  'لتر',
+  'كيس',
+  'قطعة',
+  'علبة',
+  'برطمان',
+  'زجاجة',
+  'شريط',
+];
 
-export function getStepSize(item: InventoryItem): number {
+function computeStepSize(item: InventoryItem): number {
   if (
     ['كيلو', 'لتر'].includes(item.unit) &&
     item.quantity !== null &&
@@ -17,198 +34,313 @@ export function getStepSize(item: InventoryItem): number {
   return 1;
 }
 
-interface HybridQuantityStepperProps {
+export interface HybridQuantityStepperProps {
   item: InventoryItem;
   busy?: boolean;
   disabled?: boolean;
   size?: 'sm' | 'md';
+  /**
+   * - `popover` (default): Opens a compact Popover editor next to the pill (for cards/list rows).
+   * - `inline`: Renders the editor directly below inside flow (ZERO nested portals inside `vaul` Drawers).
+   */
+  editorMode?: 'popover' | 'inline';
   onCommit: (nextQty: number | null, nextUnit: string) => Promise<void> | void;
 }
 
 /**
- * Hybrid Stepper:
- * - `-` / `+` buttons for 1-click adjustment
- * - Click the center number/unit to edit quantity & unit directly inline (Enter to save)
+ * Tactile Hybrid Stepper built with `shadcn/ui` primitives:
+ * - Soft rose `-` / soft emerald `+` buttons inspired by modern consumer apps
+ * - Center crisp pill to edit exact quantity & unit (inline inside Drawers, Popover on lists/cards)
  */
 export function HybridQuantityStepper({
   item,
   busy = false,
   disabled = false,
   size = 'sm',
+  editorMode = 'popover',
   onCommit,
 }: HybridQuantityStepperProps) {
   const [editing, setEditing] = useState(false);
-  const [qtyDraft, setQtyDraft] = useState<number | null>(item.quantity);
+  const [qtyText, setQtyText] = useState<string>(
+    item.quantity !== null ? String(item.quantity) : ''
+  );
   const [unitDraft, setUnitDraft] = useState(item.unit);
+  const [localError, setLocalError] = useState('');
 
   const openEditor = () => {
-    setQtyDraft(item.quantity);
+    setQtyText(item.quantity !== null ? String(item.quantity) : '');
     setUnitDraft(item.unit);
+    setLocalError('');
     setEditing(true);
   };
 
+  const toggleInline = () => {
+    if (editing) setEditing(false);
+    else openEditor();
+  };
+
   const saveEdit = async () => {
-    setEditing(false);
-    const trimmedUnit = unitDraft.trim();
-    if (qtyDraft === item.quantity && trimmedUnit === item.unit) return;
-    await onCommit(qtyDraft, trimmedUnit);
+    try {
+      const parsed = qtyText.trim() === '' ? null : numericInput(qtyText);
+      const trimmedUnit = unitDraft.trim();
+      setLocalError('');
+      setEditing(false);
+      if (parsed === item.quantity && trimmedUnit === item.unit) return;
+      await onCommit(parsed, trimmedUnit);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'أدخل رقمًا صحيحًا.');
+    }
   };
 
   const step = async (delta: -1 | 1) => {
     if (busy || item.quantity === null) return;
-    const stepSize = getStepSize(item);
+    const stepSize = computeStepSize(item);
     const next = Math.max(0, Math.round((item.quantity + delta * stepSize) * 1000) / 1000);
     if (next === item.quantity) return;
     await onCommit(next, item.unit);
   };
 
-  const editorPopover = (
-    <div
+  const editorForm = (
+    <form
       dir="rtl"
-      className="home-theme flex w-[228px] flex-col gap-2.5 rounded-2xl border border-home-border bg-home-panel p-3 text-home-text shadow-xl"
+      data-vaul-no-drag
+      onPointerDown={e => e.stopPropagation()}
       onClick={e => e.stopPropagation()}
-      onKeyDown={e => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          setEditing(false);
-        }
+      className="flex flex-col gap-2.5"
+      onSubmit={e => {
+        e.preventDefault();
+        void saveEdit();
       }}
     >
-      <div className="text-[11px] font-extrabold text-home-muted">تعديل كمية «{item.name}»</div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-xs font-bold text-foreground">
+          كمية «{item.name}»
+        </span>
+        <span className="text-[11px] text-muted-foreground">الرقم والوحدة</span>
+      </div>
+
       <div className="grid grid-cols-2 gap-2">
-        <InputNumber
+        <Input
           autoFocus
-          size="middle"
-          min={0}
-          step={0.25}
-          value={qtyDraft}
-          onChange={v => setQtyDraft(typeof v === 'number' ? v : null)}
-          onPressEnter={() => void saveEdit()}
+          inputMode="decimal"
+          value={qtyText}
+          onChange={e => setQtyText(e.target.value)}
           placeholder="الكمية"
-          className="w-full!"
           aria-label="الكمية"
+          className="h-9.5 text-center font-bold tabular-nums"
         />
-        <AutoComplete
-          size="middle"
+        <Input
           value={unitDraft}
-          onChange={setUnitDraft}
-          options={COMMON_UNITS.map(value => ({ value }))}
+          onChange={e => setUnitDraft(e.target.value)}
           placeholder="الوحدة"
-          className="w-full!"
-          onKeyDown={e => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void saveEdit();
-            }
-          }}
+          aria-label="الوحدة"
+          className="h-9.5"
         />
       </div>
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void saveEdit()}
-          aria-label="حفظ الكمية"
-          className="inline-flex h-8.5 flex-1 items-center justify-center gap-1 rounded-xl bg-home-button text-xs font-bold text-home-button-text hover:bg-home-button-hover"
-        >
-          <Check size={14} />
+
+      {/* Snap-scroll quick unit pills for effortless mobile selection */}
+      <div
+        data-vaul-no-drag
+        className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5"
+      >
+        {COMMON_UNITS.map(u => {
+          const active = unitDraft.trim() === u;
+          return (
+            <button
+              key={u}
+              type="button"
+              onClick={() => setUnitDraft(u)}
+              className={cn(
+                'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                active
+                  ? 'border-primary/40 bg-primary/12 text-primary'
+                  : 'border-border bg-muted/60 text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {u}
+            </button>
+          );
+        })}
+      </div>
+
+      {localError && (
+        <p role="alert" className="text-[11px] font-semibold text-destructive">
+          {localError}
+        </p>
+      )}
+
+      <div className="flex items-center gap-2">
+        <Button type="submit" size="sm" disabled={busy} className="h-9 flex-1">
+          <Check className="size-3.5" />
           <span>حفظ</span>
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={() => setEditing(false)}
           aria-label="إلغاء"
-          className="inline-flex h-8.5 items-center justify-center rounded-xl border border-home-border bg-home-raised px-3 text-xs font-bold text-home-muted hover:text-home-text"
+          className="h-9 px-3"
         >
-          <X size={14} />
-        </button>
+          <X className="size-3.5" />
+        </Button>
       </div>
-    </div>
+    </form>
   );
 
   if (disabled) {
     return (
-      <span className="inline-flex h-8 items-center rounded-xl border border-home-border bg-home-raised/60 px-3 text-xs font-extrabold tabular-nums text-home-text">
+      <span className="inline-flex h-9 items-center rounded-xl border border-border bg-muted/50 px-3 text-xs font-bold tabular-nums text-foreground">
         {formatInventoryQuantity(item)}
       </span>
     );
   }
 
-  if (item.quantity === null) {
-    return (
-      <Popover
-        open={editing}
-        onOpenChange={next => (next ? openEditor() : setEditing(false))}
-        trigger="click"
-        placement="bottom"
-        arrow={false}
-        autoAdjustOverflow
-        zIndex={1400}
-        styles={{ container: { padding: 0, background: 'transparent', boxShadow: 'none' } }}
-        content={editorPopover}
-      >
-        <button
+  const containerHeight = size === 'md' ? 'h-10' : 'h-9';
+  const stepBtnSize = size === 'md' ? 'size-8' : 'size-7';
+
+  const stepperControl =
+    item.quantity === null ? (
+      editorMode === 'inline' ? (
+        <Button
           type="button"
-          onClick={e => e.stopPropagation()}
-          className="inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-dashed border-home-border-strong bg-home-raised/60 px-2.5 text-xs font-bold text-home-muted transition-colors hover:border-home-accent hover:text-home-accent"
+          variant="outline"
+          data-vaul-no-drag
+          onPointerDown={e => e.stopPropagation()}
+          onClick={e => {
+            e.stopPropagation();
+            toggleInline();
+          }}
+          className={cn(
+            'gap-1.5 border-dashed border-border px-3 text-xs font-bold text-muted-foreground hover:border-primary/50 hover:text-primary',
+            containerHeight
+          )}
           title="اضغط لتحديد الكمية والوحدة"
         >
           <span>{formatInventoryQuantity(item)}</span>
-          <Pencil size={11} />
-        </button>
-      </Popover>
-    );
-  }
-
-  const hClass = size === 'md' ? 'h-10' : 'h-9';
-  const btnSize = size === 'md' ? 'size-8' : 'size-7';
-
-  return (
-    <div
-      className={`inline-flex ${hClass} items-center gap-1 rounded-xl border border-home-border bg-home-raised/70 p-1 shadow-2xs`}
-      role="group"
-      aria-label={`كمية ${item.name}`}
-      onClick={e => e.stopPropagation()}
-    >
-      <button
-        type="button"
-        disabled={busy || item.quantity <= 0}
-        onClick={() => void step(-1)}
-        aria-label="إنقاص"
-        className={`grid ${btnSize} shrink-0 place-items-center rounded-lg bg-rose-500/14 text-rose-600 transition-all hover:bg-rose-500/22 active:scale-95 disabled:opacity-35 dark:text-rose-400`}
-      >
-        <Minus size={14} strokeWidth={2.5} />
-      </button>
-
-      <Popover
-        open={editing}
-        onOpenChange={next => (next ? openEditor() : setEditing(false))}
-        trigger="click"
-        placement="bottom"
-        arrow={false}
-        autoAdjustOverflow
-        zIndex={1400}
-        styles={{ container: { padding: 0, background: 'transparent', boxShadow: 'none' } }}
-        content={editorPopover}
+          <Pencil className="size-3.5" />
+        </Button>
+      ) : (
+        <Popover
+          open={editing}
+          onOpenChange={next => (next ? openEditor() : setEditing(false))}
+        >
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={e => e.stopPropagation()}
+              className={cn(
+                'gap-1.5 border-dashed border-border px-3 text-xs font-bold text-muted-foreground hover:border-primary/50 hover:text-primary',
+                containerHeight
+              )}
+              title="اضغط لتحديد الكمية والوحدة"
+            >
+              <span>{formatInventoryQuantity(item)}</span>
+              <Pencil className="size-3.5" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            dir="rtl"
+            align="center"
+            collisionPadding={16}
+            className="w-72 p-3.5"
+            onClick={e => e.stopPropagation()}
+          >
+            {editorForm}
+          </PopoverContent>
+        </Popover>
+      )
+    ) : (
+      <div
+        data-vaul-no-drag
+        onPointerDown={e => e.stopPropagation()}
+        onClick={e => e.stopPropagation()}
+        className={cn(
+          'inline-flex items-center gap-1 rounded-xl border border-border/90 bg-muted/65 p-1 shadow-2xs',
+          containerHeight
+        )}
+        role="group"
+        aria-label={`كمية ${item.name}`}
       >
         <button
           type="button"
-          title="اضغط لتعديل الرقم والوحدة يدويًا"
-          className="flex h-full min-w-[54px] items-center justify-center rounded-lg border border-home-border/80 bg-home-panel px-2 text-xs font-black tabular-nums text-home-text shadow-2xs transition-colors hover:border-home-accent hover:text-home-accent sm:min-w-[64px]"
+          disabled={busy || item.quantity <= 0}
+          onClick={() => void step(-1)}
+          aria-label="إنقاص الكمية"
+          className={cn(
+            'grid shrink-0 place-items-center rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400 transition-all hover:bg-rose-500/20 active:scale-90 disabled:pointer-events-none disabled:opacity-35 cursor-pointer',
+            stepBtnSize
+          )}
         >
-          {formatInventoryQuantity(item)}
+          <Minus className="size-3.5" strokeWidth={2.6} />
         </button>
-      </Popover>
 
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void step(1)}
-        aria-label="زيادة"
-        className={`grid ${btnSize} shrink-0 place-items-center rounded-lg bg-emerald-500/15 text-emerald-700 transition-all hover:bg-emerald-500/24 active:scale-95 disabled:opacity-35 dark:text-emerald-400`}
-      >
-        <Plus size={14} strokeWidth={2.5} />
-      </button>
-    </div>
-  );
+        {editorMode === 'inline' ? (
+          <button
+            type="button"
+            title="اضغط لتعديل الرقم والوحدة يدويًا"
+            onClick={toggleInline}
+            className={cn(
+              'flex h-full min-w-[58px] items-center justify-center rounded-lg border bg-card px-2 text-xs font-extrabold tabular-nums text-card-foreground shadow-2xs transition-colors hover:border-primary/45 hover:text-primary sm:min-w-[66px] cursor-pointer',
+              editing ? 'border-primary text-primary' : 'border-border/80'
+            )}
+          >
+            {formatInventoryQuantity(item)}
+          </button>
+        ) : (
+          <Popover
+            open={editing}
+            onOpenChange={next => (next ? openEditor() : setEditing(false))}
+          >
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                title="اضغط لتعديل الرقم والوحدة يدويًا"
+                className="flex h-full min-w-[56px] items-center justify-center rounded-lg border border-border/80 bg-card px-2 text-xs font-extrabold tabular-nums text-card-foreground shadow-2xs transition-colors hover:border-primary/45 hover:text-primary sm:min-w-[64px] cursor-pointer"
+              >
+                {formatInventoryQuantity(item)}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              dir="rtl"
+              align="center"
+              collisionPadding={16}
+              className="w-72 p-3.5"
+              onClick={e => e.stopPropagation()}
+            >
+              {editorForm}
+            </PopoverContent>
+          </Popover>
+        )}
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void step(1)}
+          aria-label="زيادة الكمية"
+          className={cn(
+            'grid shrink-0 place-items-center rounded-lg bg-emerald-500/14 text-emerald-700 dark:text-emerald-400 transition-all hover:bg-emerald-500/22 active:scale-90 disabled:pointer-events-none disabled:opacity-35 cursor-pointer',
+            stepBtnSize
+          )}
+        >
+          <Plus className="size-3.5" strokeWidth={2.6} />
+        </button>
+      </div>
+    );
+
+  if (editorMode === 'inline') {
+    return (
+      <div className="flex w-full flex-col gap-2.5" data-vaul-no-drag>
+        <div className="flex justify-end">{stepperControl}</div>
+        {editing && (
+          <div className="w-full rounded-2xl border border-primary/30 bg-card p-3.5 shadow-sm">
+            {editorForm}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return stepperControl;
 }

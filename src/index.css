@@ -783,11 +783,18 @@ html.light .bg-gradient-to-r.from-slate-900.to-emerald-950\/40 {
 
 button:focus-visible,
 a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
+select:focus-visible {
   outline: 2px solid var(--ring) !important;
   outline-offset: 2px !important;
+}
+
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+.input-bare:focus,
+.input-bare:focus-visible {
+  outline: none !important;
 }
 
 /* ============================================================

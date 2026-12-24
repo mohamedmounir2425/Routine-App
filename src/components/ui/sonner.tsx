@@ -25,17 +25,20 @@ export function Toaster({ theme, ...props }: ToasterProps) {
     <Sonner
       theme={resolvedTheme}
       dir="auto"
-      position="bottom-center"
+      position="top-center"
+      richColors
+      closeButton
+      offset={{ top: 'max(14px, env(safe-area-inset-top))' }}
       className="toaster group font-['Tajawal']"
       toastOptions={{
         classNames: {
           toast:
-            'group toast group-[.toaster]:bg-card group-[.toaster]:text-card-foreground group-[.toaster]:border-border group-[.toaster]:shadow-[var(--shadow-elevated)] group-[.toaster]:rounded-2xl',
-          description: 'group-[.toast]:text-muted-foreground',
+            'group toast rounded-2xl shadow-[var(--shadow-elevated)] font-["Tajawal"] text-sm font-semibold',
+          description: 'text-xs opacity-90',
           actionButton:
-            'group-[.toast]:bg-primary group-[.toast]:text-primary-foreground group-[.toast]:rounded-lg group-[.toast]:font-semibold',
+            'rounded-lg font-semibold',
           cancelButton:
-            'group-[.toast]:bg-muted group-[.toast]:text-muted-foreground group-[.toast]:rounded-lg',
+            'rounded-lg font-semibold',
         },
       }}
       {...props}

@@ -1,19 +1,31 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Home, LayoutGrid, BarChart3, Settings } from 'lucide-react';
+import {
+  Archive,
+  BarChart3,
+  CheckSquare,
+  Compass,
+  Home,
+  LayoutGrid,
+  Settings,
+  ShoppingBasket,
+} from 'lucide-react';
 import { useTranslation } from '../../i18n';
+import { BottomNavBar, type BottomNavTab } from '../ui/BottomNavBar';
+import { ResponsiveOverlay } from '../ui/ResponsiveOverlay';
 
 const TABS = [
-  { path: '/today', id: 'today', labelKey: 'navToday' as const, icon: Home },
-  { path: '/spaces', id: 'spaces', labelKey: 'navSpaces' as const, icon: LayoutGrid },
-  { path: '/progress', id: 'progress', labelKey: 'navProgress' as const, icon: BarChart3 },
-  { path: '/settings', id: 'settings', labelKey: 'navSettings' as const, icon: Settings },
+  { path: '/today', labelKey: 'navToday' as const, icon: Home },
+  { path: '/spaces', labelKey: 'navSpaces' as const, icon: LayoutGrid },
+  { path: '/progress', labelKey: 'navProgress' as const, icon: BarChart3 },
+  { path: '/settings', labelKey: 'navSettings' as const, icon: Settings },
 ];
 
 export const MobileDock: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { language, t } = useTranslation();
+  const ar = language === 'ar';
 
   const currentPath = location.pathname;
 
@@ -28,6 +40,7 @@ export const MobileDock: React.FC = () => {
   }, [location.pathname, location.search]);
 
   const [sessionActive, setSessionActive] = useState(isAzkarSessionActive);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   useEffect(() => {
     if (!location.pathname.startsWith('/worship/azkar') && typeof document !== 'undefined') {
@@ -35,6 +48,7 @@ export const MobileDock: React.FC = () => {
     }
 
     setSessionActive(isAzkarSessionActive());
+    setQuickAddOpen(false);
 
     const handleSessionChange = (e: Event) => {
       const detail = (e as CustomEvent<{ active?: boolean }>).detail;
@@ -54,15 +68,6 @@ export const MobileDock: React.FC = () => {
       window.removeEventListener('azkar-session-change', handleSessionChange);
     };
   }, [location.pathname, location.search, isAzkarSessionActive]);
-
-  const mobileNavRef = useRef<HTMLElement>(null);
-  const mobileTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
-  const [mobileIndicator, setMobileIndicator] = useState<{ left: number; width: number; opacity: number }>({
-    left: 0,
-    width: 0,
-    opacity: 0,
-  });
 
   const getActiveTabPath = () => {
     if (currentPath === '/' || currentPath.startsWith('/today')) {
@@ -85,76 +90,100 @@ export const MobileDock: React.FC = () => {
 
   const activeTabPath = getActiveTabPath();
 
-  useEffect(() => {
-    const updateIndicator = () => {
-      const activeBtn = mobileTabRefs.current[activeTabPath] || mobileTabRefs.current['/today'];
-      const nav = mobileNavRef.current;
-      if (activeBtn && nav) {
-        const navRect = nav.getBoundingClientRect();
-        const btnRect = activeBtn.getBoundingClientRect();
-        setMobileIndicator({
-          left: btnRect.left - navRect.left,
-          width: btnRect.width,
-          opacity: 1,
-        });
-      }
-    };
-
-    updateIndicator();
-    const raf = requestAnimationFrame(updateIndicator);
-    const timer = setTimeout(updateIndicator, 60);
-    window.addEventListener('resize', updateIndicator);
-
-    return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(timer);
-      window.removeEventListener('resize', updateIndicator);
-    };
-  }, [currentPath, activeTabPath]);
-
   if (sessionActive || isAzkarSessionActive() || currentPath.startsWith('/home') || currentPath.startsWith('/worship')) {
     return null;
   }
 
-  return (
-    <div className={`${currentPath.startsWith("/home") ? "home-mobile-dock home-theme" : ""} md:hidden fixed bottom-3 inset-x-3 z-40 flex justify-center pointer-events-none pb-[env(safe-area-inset-bottom)]`}>
-      <nav 
-        ref={mobileNavRef}
-        className="pointer-events-auto liquid-glass-dock w-full max-w-md px-1.5 py-1.5 rounded-3xl flex items-center justify-around shadow-2xl relative"
-      >
-        {/* Mobile Sliding Active Style (Pill) */}
-        <div
-          className="dock-indicator absolute top-1.5 bottom-1.5 rounded-2xl bg-emerald-500/20 border border-emerald-500/35 pointer-events-none transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]"
-          style={{
-            left: `${mobileIndicator.left}px`,
-            width: `${mobileIndicator.width}px`,
-            opacity: mobileIndicator.opacity,
-          }}
-        />
+  const navTabs: BottomNavTab[] = TABS.map(tab => ({
+    id: tab.path,
+    label: t(tab.labelKey),
+    icon: tab.icon,
+  }));
 
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = tab.path === activeTabPath;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              ref={(el) => { mobileTabRefs.current[tab.path] = el; }}
-              onClick={() => navigate(tab.path)}
-              aria-label={t(tab.labelKey)}
-              aria-current={isActive ? "page" : undefined}
-              className={`relative z-10 flex-1 flex flex-col items-center justify-center min-h-[44px] gap-0.5 py-1 px-1 rounded-2xl text-[10px] sm:text-[11px] font-bold transition-all active:scale-95 cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-emerald-500/50 ${
-                isActive
-                  ? 'text-emerald-400'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Icon className={`w-4 h-4 sm:w-5 sm:h-5 transition-transform duration-200 ${isActive ? 'scale-110' : ''}`} />
-              <span>{t(tab.labelKey)}</span>
-            </button>
-          );
-        })}
-      </nav>
-    </div>
+  const handleAddAction = () => {
+    if (activeTabPath === '/today') {
+      window.dispatchEvent(new CustomEvent('today:open-quick-add'));
+      return;
+    }
+    setQuickAddOpen(true);
+  };
+
+  const quickActions = [
+    {
+      to: '/today?new=1',
+      title: ar ? 'مهمة لليوم' : 'Today task',
+      subtitle: ar ? 'أضف مهمة سريعة' : 'Add a quick task',
+      icon: CheckSquare,
+      badgeClass: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
+    },
+    {
+      to: '/home/inventory?new=1',
+      title: ar ? 'صنف للخزين' : 'Inventory item',
+      subtitle: ar ? 'سجل منتج في البيت' : 'Add home supply',
+      icon: Archive,
+      badgeClass: 'bg-sky-500/12 text-sky-600 dark:text-sky-400',
+    },
+    {
+      to: '/home/shopping',
+      title: ar ? 'قائمة المشتريات' : 'Shopping list',
+      subtitle: ar ? 'راجع نواقص البيت' : 'Review needed items',
+      icon: ShoppingBasket,
+      badgeClass: 'bg-amber-500/12 text-amber-600 dark:text-amber-400',
+    },
+    {
+      to: '/plans',
+      title: ar ? 'الخطط والأهداف' : 'Plans & goals',
+      subtitle: ar ? 'تابع أهدافك ومشاريعك' : 'Track your goals',
+      icon: Compass,
+      badgeClass: 'bg-violet-500/12 text-violet-600 dark:text-violet-400',
+    },
+  ];
+
+  return (
+    <>
+      <BottomNavBar
+        ariaLabel={ar ? 'التنقل السريع' : 'Quick navigation'}
+        dir={ar ? 'rtl' : 'ltr'}
+        tabs={navTabs}
+        activeTab={activeTabPath}
+        onTabChange={path => navigate(path)}
+        onAddTask={handleAddAction}
+        addButtonLabel={ar ? 'إضافة سريعة' : 'Quick add'}
+      />
+
+      <ResponsiveOverlay
+        open={quickAddOpen}
+        onOpenChange={setQuickAddOpen}
+        title={ar ? 'إضافة سريعة' : 'Quick Add'}
+        description={ar ? 'اختر ما تريد إضافته أو الانتقال إليه سريعًا' : 'Choose what to add or jump to quickly'}
+        dir={ar ? 'rtl' : 'ltr'}
+        desktopClassName="max-w-md"
+      >
+        <div className="grid grid-cols-2 gap-3 pb-2">
+          {quickActions.map(action => {
+            const Icon = action.icon;
+            return (
+              <button
+                key={action.to}
+                type="button"
+                onClick={() => {
+                  setQuickAddOpen(false);
+                  navigate(action.to);
+                }}
+                className="flex min-h-[104px] cursor-pointer flex-col items-start gap-2.5 rounded-2xl border border-border bg-card p-3.5 text-start transition-all duration-150 ease-out hover:border-primary/40 hover:bg-muted/40 active:scale-[0.98]"
+              >
+                <span className={`grid size-10 place-items-center rounded-xl ${action.badgeClass}`}>
+                  <Icon className="h-5 w-5" strokeWidth={2} />
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-foreground">{action.title}</div>
+                  <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{action.subtitle}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </ResponsiveOverlay>
+    </>
   );
 };

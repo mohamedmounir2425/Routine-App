@@ -119,8 +119,16 @@ function useIsMobile(breakpointPx = 639): boolean {
   return isMobile;
 }
 
-export const NotificationCenterPopover: React.FC = () => {
-  const isMobile = useIsMobile();
+export interface NotificationCenterPopoverProps {
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
+}
+
+export const NotificationCenterPopover: React.FC<NotificationCenterPopoverProps> = ({
+  open: controlledOpen,
+  onOpenChange,
+}) => {
+  const isMobile = useIsMobile(767);
   const { message } = App.useApp();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -134,7 +142,12 @@ export const NotificationCenterPopover: React.FC = () => {
   } = useSharedHome();
 
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const [tab, setTab] = useState<'important' | 'ambient'>('important');
   const [items, setItems] = useState<StoredNotification[]>(() => loadNotifications());
   const [quietMode, setQuietMode] = useState<boolean>(() => isNotificationQuietMode());

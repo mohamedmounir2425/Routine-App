@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { App } from 'antd';
+import { toast } from 'sonner';
 import {
+  AlertCircle,
+  Check,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   FileUp,
   ShieldCheck,
   Sparkles,
-  X,
 } from 'lucide-react';
-import { HomeModal } from '../components/HomeModal';
+import { cn } from '../../../lib/utils';
+import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button';
+import { Card } from '../../../components/ui/card';
+import { IconBadge } from '../../../components/ui/MotionPrimitives';
+import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import {
   exportInventoryCsv,
   exportKitchenBackup,
@@ -39,17 +45,17 @@ const MODE_OPTIONS: Array<{
   {
     value: 'add-missing',
     title: 'إضافة الناقص فقط (آمن — صفر Conflict)',
-    desc: 'يضيف الأصناف والدفعات والوصفات غير الموجودة حالياً بدون المساس بأي تعديل حالي.',
+    desc: 'يضيف الأصناف والدفعات والوصفات غير الموجودة حاليًا بدون المساس بأي تعديل حالي.',
   },
   {
     value: 'merge-newest',
     title: 'دمج ذكي بالأحدث (Merge Newest)',
-    desc: 'يضيف الناقص، وإذا وُجد نفس الصنف محلياً وفي الملف يأخذ النسخة الأحدث تاريخاً.',
+    desc: 'يضيف الناقص، وإذا وُجد نفس الصنف محليًا وفي الملف يأخذ النسخة الأحدث تاريخًا.',
   },
   {
     value: 'replace-kitchen',
     title: 'استعادة كاملة للمطبخ فقط',
-    desc: 'يستبدل بيانات المطبخ الحالية بالملف (يحفظ نسخة أمان محلية تلقائياً ولا يلمس باقي المساحات).',
+    desc: 'يستبدل بيانات المطبخ الحالية بالملف (يحفظ نسخة أمان محلية تلقائيًا ولا يمس باقي المساحات).',
   },
 ];
 
@@ -60,7 +66,6 @@ export function KitchenBackupModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { message } = App.useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [mode, setMode] = useState<KitchenImportMode>('add-missing');
@@ -104,10 +109,14 @@ export function KitchenBackupModal({
     try {
       const json = await exportKitchenBackup();
       const date = new Date().toISOString().slice(0, 10);
-      downloadFile(json, `lifeos-kitchen-backup-${date}.json`, 'application/json;charset=utf-8');
-      message.success('تم تصدير نسخة المطبخ والخزين (JSON) بنجاح.');
+      downloadFile(
+        json,
+        `lifeos-kitchen-backup-${date}.json`,
+        'application/json;charset=utf-8'
+      );
+      toast.success('تم تصدير نسخة المطبخ والخزين (JSON) بنجاح.');
     } catch (err) {
-      message.error(err instanceof Error ? err.message : 'تعذر التصدير.');
+      toast.error(err instanceof Error ? err.message : 'تعذر التصدير.');
     } finally {
       setBusy(false);
     }
@@ -119,9 +128,9 @@ export function KitchenBackupModal({
       const csv = await exportInventoryCsv();
       const date = new Date().toISOString().slice(0, 10);
       downloadFile(csv, `lifeos-inventory-${date}.csv`, 'text/csv;charset=utf-8');
-      message.success('تم تصدير جدول الخزين (CSV/Excel) بنجاح.');
+      toast.success('تم تصدير جدول الخزين (CSV/Excel) بنجاح.');
     } catch (err) {
-      message.error(err instanceof Error ? err.message : 'تعذر تصدير الجدول.');
+      toast.error(err instanceof Error ? err.message : 'تعذر تصدير الجدول.');
     } finally {
       setBusy(false);
     }
@@ -149,7 +158,7 @@ export function KitchenBackupModal({
     try {
       const result = await importKitchenBackup(rawJson, mode);
       if (result.success) {
-        message.success(result.message);
+        toast.success(result.message);
         onClose();
       } else {
         setError(result.message);
@@ -160,71 +169,91 @@ export function KitchenBackupModal({
   };
 
   return (
-    <HomeModal open={open} onClose={onClose} title="نسخ احتياطي واستيراد المطبخ" width={580}>
-      <header className="flex items-center justify-between border-b border-home-border px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <span className="grid size-9 place-items-center rounded-xl bg-home-accent/15 text-home-accent">
-            <ShieldCheck size={18} />
-          </span>
-          <div>
-            <h2 className="text-sm font-bold text-home-text">نسخ احتياطي واستيراد المطبخ والخزين</h2>
-            <p className="text-[11px] text-home-muted">
-              معزول للمطبخ فقط — لا يمس العبادة أو المهام أو الصحة، ويدمج بذكاء بدون Conflict
-            </p>
-          </div>
+    <ResponsiveOverlay
+      open={open}
+      onOpenChange={next => {
+        if (!next && !busy) onClose();
+      }}
+      title="نسخ احتياطي واستيراد المطبخ"
+      description="معزول للمطبخ فقط — لا يمس العبادة أو المهام أو الصحة، ويدمج بذكاء بدون تعارض."
+      icon={
+        <IconBadge tone="primary" size="md">
+          <ShieldCheck />
+        </IconBadge>
+      }
+      desktopClassName="max-w-xl"
+      footer={
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={onClose}
+            className="h-11"
+          >
+            إغلاق
+          </Button>
+          <Button
+            type="button"
+            disabled={!preview || busy}
+            onClick={() => void handleConfirmImport()}
+            className="h-11 flex-1 sm:flex-none sm:px-6"
+          >
+            <Check className="size-4" />
+            <span>{busy ? 'جارٍ الاستيراد…' : 'تأكيد الاستيراد'}</span>
+          </Button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="إغلاق"
-          className="grid size-8 place-items-center rounded-lg text-home-muted hover:bg-home-raised hover:text-home-text"
-        >
-          <X size={16} />
-        </button>
-      </header>
-
-      <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
+      }
+    >
+      <div className="flex flex-col gap-4">
         {/* 1. EXPORT SECTION */}
-        <section className="rounded-xl border border-home-border bg-home-raised/60 p-3.5">
-          <div className="mb-2.5 text-xs font-bold text-home-text">1. تصدير نسخة احتياطية الآن</div>
+        <Card className="bg-muted/35 p-4 shadow-none">
+          <div className="mb-3 text-xs font-extrabold text-foreground">
+            1. تصدير نسخة احتياطية الآن
+          </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
+            <Button
               type="button"
               disabled={busy}
               onClick={() => void handleExportJson()}
-              className="flex items-center justify-center gap-2 rounded-xl bg-home-button px-3.5 py-2.5 text-xs font-bold text-home-button-text transition-colors hover:bg-home-button-hover disabled:opacity-50"
+              className="h-11"
             >
-              <Download size={15} />
+              <Download className="size-4" />
               <span>تصدير حزمة المطبخ (JSON)</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
               disabled={busy}
               onClick={() => void handleExportCsv()}
-              className="flex items-center justify-center gap-2 rounded-xl border border-home-border bg-home-panel px-3.5 py-2.5 text-xs font-bold text-home-text transition-colors hover:border-home-accent disabled:opacity-50"
+              className="h-11"
             >
-              <FileSpreadsheet size={15} />
+              <FileSpreadsheet className="size-4 text-primary" />
               <span>تصدير الخزين لـ Excel (CSV)</span>
-            </button>
+            </Button>
           </div>
-          <p className="mt-2 text-[11px] text-home-muted">
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground">
             ملف JSON يحفظ: كتالوج الأصناف، دفعات الخزين وتاريخها، الوصفات، المشتريات، وإيصالات التوريد.
           </p>
-        </section>
+        </Card>
 
         {/* 2. SMART IMPORT SECTION */}
-        <section className="rounded-xl border border-home-border bg-home-panel p-3.5">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-home-text">2. استيراد ذكي بدون تعارض</span>
-            <button
+        <Card className="p-4 shadow-none">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-foreground">
+              2. استيراد ذكي بدون تعارض
+            </span>
+            <Button
               type="button"
+              variant="soft"
+              size="sm"
               disabled={busy}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-home-accent/50 bg-home-accent/10 px-3 py-1.5 text-xs font-bold text-home-accent hover:bg-home-accent/20"
+              className="h-10"
             >
-              <FileUp size={14} />
+              <FileUp className="size-4" />
               <span>{fileName ? 'تغيير الملف' : 'اختيار ملف JSON'}</span>
-            </button>
+            </Button>
             <input
               ref={fileInputRef}
               type="file"
@@ -235,72 +264,89 @@ export function KitchenBackupModal({
           </div>
 
           {fileName && (
-            <div className="mb-3 rounded-lg bg-home-raised px-3 py-1.5 text-[11px] text-home-muted">
-              الملف المختار: <strong className="text-home-text">{fileName}</strong>
+            <div className="mb-3 flex items-center justify-between rounded-xl bg-muted/60 px-3 py-2 text-xs">
+              <span className="text-muted-foreground">الملف المختار:</span>
+              <strong className="truncate font-bold text-foreground">{fileName}</strong>
             </div>
           )}
 
-          {/* Mode selector */}
-          <div className="flex flex-col gap-1.5">
-            {MODE_OPTIONS.map(opt => (
-              <label
-                key={opt.value}
-                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 transition-colors ${
-                  mode === opt.value
-                    ? 'border-home-accent bg-home-accent/10'
-                    : 'border-home-border bg-home-raised/40 hover:border-home-accent/40'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="kitchen-import-mode"
-                  checked={mode === opt.value}
-                  onChange={() => setMode(opt.value)}
-                  className="mt-0.5 accent-[var(--home-accent)]"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-home-text">{opt.title}</div>
-                  <div className="text-[11px] text-home-muted">{opt.desc}</div>
-                </div>
-              </label>
-            ))}
+          {/* Mode Selector */}
+          <div className="flex flex-col gap-2">
+            {MODE_OPTIONS.map(opt => {
+              const active = mode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setMode(opt.value)}
+                  className={cn(
+                    'flex items-start gap-3 rounded-2xl border p-3 text-start transition-all cursor-pointer',
+                    active
+                      ? 'border-primary bg-primary/8 shadow-2xs'
+                      : 'border-border bg-muted/25 hover:border-primary/35'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
+                      active
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-card text-transparent'
+                    )}
+                  >
+                    <Check className="size-3" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-foreground">{opt.title}</div>
+                    <div className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                      {opt.desc}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           {error && (
-            <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
-              {error}
+            <div
+              role="alert"
+              className="mt-3 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs font-semibold text-destructive"
+            >
+              <AlertCircle className="size-4 shrink-0" />
+              <span>{error}</span>
             </div>
           )}
 
           {/* Dry-Run Preview */}
           {preview && (
-            <div className="mt-3 rounded-xl border border-home-border bg-home-raised/70 p-3">
-              <div className="mb-2 flex items-center justify-between text-xs font-bold text-home-text">
+            <div className="mt-3.5 rounded-2xl border border-border bg-muted/40 p-3.5">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-foreground">
                 <span className="inline-flex items-center gap-1.5">
-                  <Sparkles size={14} className="text-home-accent" />
-                  معاينة قبل التطبيق
+                  <Sparkles className="size-4 text-primary" />
+                  <span>معاينة قبل التطبيق</span>
                 </span>
-                <span className="text-[11px] font-normal text-home-muted">
-                  +{preview.totalAdded} جديد · {preview.totalUpdated} تحديث · {preview.totalSkipped} تخطي
-                </span>
+                <Badge variant="soft" className="tabular-nums">
+                  +{preview.totalAdded} جديد · {preview.totalUpdated} تحديث ·{' '}
+                  {preview.totalSkipped} تخطي
+                </Badge>
               </div>
 
-              <div className="grid grid-cols-1 gap-1 text-[11px]">
+              <div className="grid grid-cols-1 gap-1.5 text-xs">
                 {preview.tables
                   .filter(t => t.total > 0)
                   .map(t => (
                     <div
                       key={t.key}
-                      className="flex items-center justify-between rounded-lg bg-home-panel px-2.5 py-1.5"
+                      className="flex items-center justify-between rounded-xl bg-card px-3 py-2"
                     >
-                      <span className="font-semibold text-home-text">{t.label}</span>
-                      <span className="text-home-muted">
+                      <span className="font-semibold text-foreground">{t.label}</span>
+                      <span className="tabular-nums text-muted-foreground">
                         الملف: {t.total} |{' '}
-                        <strong className="text-emerald-400">+{t.willAdd}</strong>
+                        <strong className="text-primary">+{t.willAdd}</strong>
                         {t.willUpdate > 0 && (
                           <>
                             {' '}
-                            | <strong className="text-amber-400">↻{t.willUpdate}</strong>
+                            | <strong className="text-warning">↻{t.willUpdate}</strong>
                           </>
                         )}
                       </span>
@@ -309,35 +355,17 @@ export function KitchenBackupModal({
               </div>
 
               {preview.remappedCatalogItems > 0 && (
-                <div className="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-400">
-                  <CheckCircle2 size={13} />
+                <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+                  <CheckCircle2 className="size-3.5 shrink-0" />
                   <span>
-                    تم توحيد {preview.remappedCatalogItems} صنف تلقائياً بالاسم لمنع أي تعارض في الفهرس.
+                    تم توحيد {preview.remappedCatalogItems} صنف تلقائيًا بالاسم لمنع أي تعارض في الفهرس.
                   </span>
                 </div>
               )}
             </div>
           )}
-        </section>
+        </Card>
       </div>
-
-      <footer className="flex items-center justify-end gap-2 border-t border-home-border px-5 py-3">
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-xl border border-home-border bg-home-panel px-4 py-2 text-xs font-bold text-home-muted hover:text-home-text"
-        >
-          إغلاق
-        </button>
-        <button
-          type="button"
-          disabled={!preview || busy}
-          onClick={() => void handleConfirmImport()}
-          className="rounded-xl bg-home-button px-4 py-2 text-xs font-bold text-home-button-text transition-colors hover:bg-home-button-hover disabled:opacity-40"
-        >
-          {busy ? 'جارٍ الاستيراد…' : 'تأكيد الاستيراد'}
-        </button>
-      </footer>
-    </HomeModal>
+    </ResponsiveOverlay>
   );
 }

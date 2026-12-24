@@ -1,51 +1,79 @@
-import { Dropdown, Tooltip } from 'antd';
-import { Ellipsis, Pencil, ShoppingBasket, PackageX } from 'lucide-react';
-import { HomeButton } from '../components/HomeButton';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CircleHelp,
+  Clock,
+  Ellipsis,
+  Flame,
+  PackageX,
+  Pencil,
+  ShoppingBasket,
+} from 'lucide-react';
+import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu';
 import { inventoryFlags, type InventoryItem } from './inventoryModel';
 
 export function InventoryStatus({ item, today }: { item: InventoryItem; today: string }) {
   const flags = inventoryFlags(item, today);
-  const normal = !flags.out && !flags.low && !flags.expired && !flags.expiring && !flags.useFirst;
-  const pill = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap';
+  const normal =
+    !flags.out && !flags.low && !flags.expired && !flags.expiring && !flags.useFirst;
 
   return (
-    <div className="flex flex-wrap items-center gap-1" aria-label="حالة الصنف">
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="حالة الصنف">
       {flags.out && (
-        <span className={`${pill} bg-rose-500/14 text-rose-600 dark:text-rose-300`}>
-          نفد
-        </span>
-      )}
-      {flags.low && (
-        <span className={`${pill} bg-amber-500/15 text-amber-700 dark:text-amber-300`}>
-          كمية قليلة
-        </span>
+        <Badge variant="destructive" className="gap-1">
+          <PackageX className="size-3" />
+          <span>نفد</span>
+        </Badge>
       )}
       {flags.expired && (
-        <span className={`${pill} bg-rose-500/16 text-rose-600 dark:text-rose-300`}>
-          منتهي الصلاحية
-        </span>
+        <Badge variant="destructive" className="gap-1">
+          <AlertTriangle className="size-3" />
+          <span>منتهي الصلاحية</span>
+        </Badge>
+      )}
+      {flags.low && (
+        <Badge
+          variant="outline"
+          className="gap-1 border-warning/30 bg-warning/12 text-warning"
+        >
+          <AlertTriangle className="size-3" />
+          <span>كمية قليلة</span>
+        </Badge>
       )}
       {flags.expiring && (
-        <span className={`${pill} bg-amber-500/15 text-amber-700 dark:text-amber-300`}>
-          {flags.days === 0 ? 'تنتهي اليوم' : `خلال ${flags.days} أيام`}
-        </span>
+        <Badge
+          variant="outline"
+          className="gap-1 border-warning/30 bg-warning/12 text-warning"
+        >
+          <Clock className="size-3" />
+          <span>{flags.days === 0 ? 'تنتهي اليوم' : `خلال ${flags.days} أيام`}</span>
+        </Badge>
       )}
       {flags.useFirst && (
-        <span className={`${pill} bg-orange-500/14 text-orange-700 dark:text-orange-300`}>
-          استخدم أولًا
-        </span>
+        <Badge variant="accent" className="gap-1">
+          <Flame className="size-3" />
+          <span>استخدم أولًا</span>
+        </Badge>
       )}
-      {normal && (
-        <span
-          className={`${pill} ${
-            item.quantity === null && item.state === 'unknown'
-              ? 'bg-home-raised text-home-muted'
-              : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-          }`}
-        >
-          {item.quantity === null && item.state === 'unknown' ? 'غير محدد' : 'متاح'}
-        </span>
-      )}
+      {normal &&
+        (item.quantity === null && item.state === 'unknown' ? (
+          <Badge variant="secondary" className="gap-1 text-muted-foreground">
+            <CircleHelp className="size-3" />
+            <span>غير محدد</span>
+          </Badge>
+        ) : (
+          <Badge variant="soft" className="gap-1">
+            <CheckCircle2 className="size-3" />
+            <span>متاح</span>
+          </Badge>
+        ))}
     </div>
   );
 }
@@ -59,23 +87,95 @@ export interface InventoryActionProps {
   inline?: boolean;
 }
 
-export function InventoryActions({ item, onOpen, onShopping, onMarkOut, busy, inline = false }: InventoryActionProps) {
-  if (inline) return <div className="flex items-center gap-1" role="group" aria-label={'إجراءات ' + item.name}>
-    <Tooltip title="التفاصيل وسجل الجرد">
-      <HomeButton aria-label={'تفاصيل ' + item.name} icon={<Pencil size={17} />} onClick={() => onOpen(item)} />
-    </Tooltip>
-    <Tooltip title="إضافة للمشتريات">
-      <HomeButton aria-label={'إضافة للمشتريات: ' + item.name} icon={<ShoppingBasket size={17} />} disabled={busy} onClick={() => onShopping(item)} />
-    </Tooltip>
-    {item.quantity !== 0 && item.state !== 'out' && <Tooltip title="تسجيل النفاد">
-      <HomeButton aria-label={'تسجيل نفاد: ' + item.name} icon={<PackageX size={17} />} disabled={busy} onClick={() => onMarkOut(item)} />
-    </Tooltip>}
-  </div>;
-  return <Dropdown trigger={['click']} menu={{ items: [
-    { key: 'edit', icon: <Pencil size={15} />, label: 'التفاصيل وسجل الجرد', onClick: () => onOpen(item) },
-    { key: 'shopping', icon: <ShoppingBasket size={15} />, label: 'إضافة للمشتريات', disabled: busy, onClick: () => onShopping(item) },
-    ...((item.quantity === 0 || item.state === 'out') ? [] : [{ key: 'out', label: 'تسجيل النفاد', disabled: busy, onClick: () => onMarkOut(item) }]),
-  ] }}>
-    <HomeButton className="shrink-0" aria-label={'إجراءات ' + item.name} icon={<Ellipsis size={18} />} />
-  </Dropdown>;
+export function InventoryActions({
+  item,
+  onOpen,
+  onShopping,
+  onMarkOut,
+  busy,
+  inline = false,
+}: InventoryActionProps) {
+  if (inline) {
+    return (
+      <div
+        className="flex items-center gap-1"
+        role="group"
+        aria-label={'إجراءات ' + item.name}
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-11 sm:size-9"
+          title="التفاصيل وسجل الجرد"
+          aria-label={'تفاصيل ' + item.name}
+          onClick={() => onOpen(item)}
+        >
+          <Pencil className="size-4" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-11 sm:size-9"
+          title="إضافة للمشتريات"
+          aria-label={'إضافة للمشتريات: ' + item.name}
+          disabled={busy}
+          onClick={() => onShopping(item)}
+        >
+          <ShoppingBasket className="size-4" />
+        </Button>
+        {item.quantity !== 0 && item.state !== 'out' && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-11 sm:size-9 text-warning hover:text-warning"
+            title="تسجيل النفاد"
+            aria-label={'تسجيل نفاد: ' + item.name}
+            disabled={busy}
+            onClick={() => onMarkOut(item)}
+          >
+            <PackageX className="size-4" />
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <DropdownMenu dir="rtl">
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-11 sm:size-9 shrink-0"
+          aria-label={'إجراءات ' + item.name}
+        >
+          <Ellipsis className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => onOpen(item)}>
+          <Pencil className="size-4" />
+          <span>التفاصيل وسجل الجرد</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={() => onShopping(item)}>
+          <ShoppingBasket className="size-4" />
+          <span>إضافة للمشتريات</span>
+        </DropdownMenuItem>
+        {item.quantity !== 0 && item.state !== 'out' && (
+          <DropdownMenuItem
+            disabled={busy}
+            onSelect={() => onMarkOut(item)}
+            className="text-warning focus:text-warning"
+          >
+            <PackageX className="size-4" />
+            <span>تسجيل النفاد</span>
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }

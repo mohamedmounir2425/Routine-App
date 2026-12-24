@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Routes, Route, Navigate, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { liveQuery } from 'dexie';
 import { Drawer, Dropdown, Tooltip, type MenuProps } from 'antd';
 import {
   Archive,
   ArrowRight,
+  Bell,
   Check,
   ChefHat,
   ChevronDown,
@@ -23,6 +25,7 @@ import {
   Search,
   Share2,
   ShoppingBasket,
+  SlidersHorizontal,
   Sun,
   Users,
   Wrench,
@@ -43,7 +46,13 @@ import { HomeCommandPalette } from './HomeCommandPalette';
 import { SharedContextBar } from './sharing/SharedContextBar';
 import { SharedHomeProvider, useSharedHome, type SharedSectionKey } from './sharing/SharedHomeContext';
 import { NotificationCenterPopover } from './sharing/NotificationCenterPopover';
+import {
+  getActionableUnreadCount,
+  loadNotifications,
+  subscribeNotifications,
+} from './sharing/notificationCenterStore';
 import { QuickShareModal } from './sharing/QuickShareModal';
+import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
 import './home.css';
 
 const RecipeLibrary = lazy(() => import('./recipes/RecipeLibrary').then(m => ({ default: m.RecipeLibrary })));
@@ -209,6 +218,53 @@ interface HomeSpaceProps {
 function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isSearchableRoute =
+    pathname.startsWith('/home/inventory') ||
+    pathname.startsWith('/home/recipes') ||
+    pathname.startsWith('/home/shopping');
+  const urlQuery = searchParams.get('q') ?? '';
+  const hasFilterSheetRoute =
+    pathname.startsWith('/home/inventory') ||
+    pathname.startsWith('/home/shopping') ||
+    pathname.startsWith('/home/recipes');
+  const [navHidden, setNavHidden] = useState(false);
+  const [searchPillExpanded, setSearchPillExpanded] = useState(false);
+  const [pillInput, setPillInput] = useState(urlQuery);
+  const [routeFilterCount, setRouteFilterCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [unreadNotifCount, setUnreadNotifCount] = useState<number>(() =>
+    getActionableUnreadCount(loadNotifications())
+  );
+  const lastScrollYRef = useRef(0);
+  const pillInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const syncUnread = () => setUnreadNotifCount(getActionableUnreadCount(loadNotifications()));
+    syncUnread();
+    return subscribeNotifications(syncUnread);
+  }, []);
+
+  useEffect(() => {
+    setPillInput(urlQuery);
+  }, [urlQuery]);
+
+  // Listen to live filter count dispatched by InventoryLibrary / ShoppingView
+  useEffect(() => {
+    if (!hasFilterSheetRoute) {
+      setRouteFilterCount(0);
+      return;
+    }
+    setRouteFilterCount(0);
+    const onFilterCount = (event: Event) => {
+      const detail = (event as CustomEvent<{ count: number }>).detail;
+      if (typeof detail?.count === 'number') {
+        setRouteFilterCount(detail.count);
+      }
+    };
+    window.addEventListener('home:filter-count', onFilterCount);
+    return () => window.removeEventListener('home:filter-count', onFilterCount);
+  }, [hasFilterSheetRoute, pathname]);
   const { palette, togglePalette } = useHomePalette();
   const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
   const {
@@ -295,6 +351,64 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Reset mobile nav visibility on route change
+  useEffect(() => {
+    setNavHidden(false);
+    setSearchPillExpanded(false);
+    lastScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
+  }, [pathname]);
+
+  // Scroll-aware mobile bottom nav (hide on scroll down, show immediately on scroll up)
+  useEffect(() => {
+    const THRESHOLD = 12;
+    const onScroll = () => {
+      if (hubOpen || cmdOpen || searchPillExpanded) return;
+      const y = window.scrollY;
+      if (y < 56) {
+        setNavHidden(false);
+        lastScrollYRef.current = y;
+        return;
+      }
+      const delta = y - lastScrollYRef.current;
+      if (Math.abs(delta) < THRESHOLD) return;
+      if (delta > 0) {
+        setNavHidden(true);
+      } else {
+        setNavHidden(false);
+      }
+      lastScrollYRef.current = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [hubOpen, cmdOpen, searchPillExpanded]);
+
+  const closeSearchPill = () => {
+    setSearchPillExpanded(false);
+    if (typeof window !== 'undefined' && window.scrollY < 56) {
+      setNavHidden(false);
+    }
+  };
+
+  // Auto-focus expanded floating search pill input
+  useEffect(() => {
+    if (searchPillExpanded) {
+      const id = requestAnimationFrame(() => pillInputRef.current?.focus());
+      return () => cancelAnimationFrame(id);
+    }
+  }, [searchPillExpanded]);
+
+  const updateUrlQuery = (value: string) => {
+    setSearchParams(
+      curr => {
+        const next = new URLSearchParams(curr);
+        if (value) next.set('q', value);
+        else next.delete('q');
+        return next;
+      },
+      { replace: true }
+    );
+  };
 
   const activeHomeOption = availableSharedHomes.find(h => h.ownerUserId === activeSharedOwnerId);
   const activeHomeLabel = isViewingShared
@@ -678,7 +792,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
               )}
 
               {/* Permanent Smart Notification Bell */}
-              <NotificationCenterPopover />
+              <NotificationCenterPopover open={notifOpen} onOpenChange={setNotifOpen} />
 
               {/* ClickUp-style One-Click Share Button */}
               <Tooltip title="مشاركة البيت أو مهمة">
@@ -743,78 +857,171 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         </div>
       </div>
 
-      {/* ================= MOBILE BOTTOM NAVIGATION WITH CENTER + ================= */}
-      <nav
-        aria-label="التنقل السريع للمنزل"
-        className="home-theme fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-center border-t border-home-border bg-home-panel/95 px-2 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur-xl md:hidden"
-      >
-        {PRIMARY_NAV.slice(0, 2).map(item => {
-          const active = item.match(pathname);
-          return (
-            <Link
-              key={item.to}
-              to={item.to}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline transition-colors ${
-                active ? 'text-home-accent' : 'text-home-muted'
-              }`}
-            >
-              <span
-                className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${
-                  active ? 'bg-home-selection' : ''
-                }`}
-              >
-                {item.icon}
-              </span>
-              <span>{item.short}</span>
-            </Link>
-          );
-        })}
+      {/* ================= MOBILE SCROLL-AWARE BOTTOM NAVIGATION WITH CENTER + ================= */}
+      <BottomNavBar
+        ariaLabel="التنقل السريع للمنزل"
+        dir="rtl"
+        tabs={
+          [
+            { id: '/home', label: 'الرئيسية', icon: House },
+            { id: '/home/recipes', label: 'الأكلات', icon: ChefHat },
+            {
+              id: '/home/inventory',
+              label: 'الخزين',
+              icon: Archive,
+              badge: badges.inventory,
+            },
+            {
+              id: '/home/shopping',
+              label: 'المشتريات',
+              icon: ShoppingBasket,
+              badge: badges.shopping,
+            },
+          ] satisfies BottomNavTab[]
+        }
+        activeTab={PRIMARY_NAV.find(item => item.match(pathname))?.to ?? ''}
+        onTabChange={to => navigate(to)}
+        onAddTask={() => setHubOpen(true)}
+        addButtonLabel="إضافة سريعة وصفحات المنزل"
+        addButtonHasDot={badges.sharing > 0 || unreadNotifCount > 0}
+        hidden={(navHidden || searchPillExpanded) && !hubOpen}
+        className="home-theme"
+      />
 
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={() => setHubOpen(true)}
-            aria-label="إضافة سريعة وصفحات المنزل"
-            className="home-float-shadow relative grid size-12 -translate-y-2.5 place-items-center rounded-2xl bg-home-button text-home-button-text transition-transform active:scale-95"
+      {/* ================= FLOATING SEARCH BACKDROP BLUR MASK ================= */}
+      <AnimatePresence>
+        {searchPillExpanded && !hubOpen && isSearchableRoute && (
+          <motion.div
+            key="floating-search-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            aria-hidden="true"
+            onClick={e => {
+              e.stopPropagation();
+              closeSearchPill();
+            }}
+            className="fixed inset-0 z-30 bg-black/20 dark:bg-black/35 backdrop-blur-[2px] md:hidden"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* ================= FLOATING THUMB-ZONE SEARCH PILL (When bottom nav hides on scroll) ================= */}
+      <AnimatePresence>
+        {(navHidden || searchPillExpanded) && !hubOpen && isSearchableRoute && (
+          <motion.div
+            key="floating-search-pill"
+            initial={{ y: 24, opacity: 0, scale: 0.92 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 24, opacity: 0, scale: 0.92 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+            dir="rtl"
+            className="pointer-events-none fixed inset-x-4 bottom-[max(14px,env(safe-area-inset-bottom))] z-40 flex justify-center md:hidden"
           >
-            <Plus size={22} strokeWidth={2.5} />
-            {badges.sharing > 0 && (
-              <span
-                aria-hidden="true"
-                className="absolute -top-0.5 -left-0.5 size-3 rounded-full border-2 border-home-panel bg-rose-500"
-              />
-            )}
-          </button>
-        </div>
-
-        {PRIMARY_NAV.slice(2, 4).map(item => {
-          const active = item.match(pathname);
-          const count = item.badgeKey ? badges[item.badgeKey] : 0;
-          return (
-            <Link
-              key={item.to}
-              to={item.to}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline transition-colors ${
-                active ? 'text-home-accent' : 'text-home-muted'
-              }`}
-            >
-              <span
-                className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${
-                  active ? 'bg-home-selection' : ''
-                }`}
+            {searchPillExpanded ? (
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  closeSearchPill();
+                }}
+                className="pointer-events-auto flex h-12 w-full max-w-md items-center gap-2 rounded-full border border-border bg-card/95 px-3 shadow-[var(--shadow-elevated)] backdrop-blur-xl"
               >
-                {item.icon}
-              </span>
-              <span>{item.short}</span>
-              {count > 0 && (
-                <span className="absolute top-0.5 left-3 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-extrabold tabular-nums text-white">
-                  {count}
+                <Search className="size-4 shrink-0 text-primary" />
+                <input
+                  ref={pillInputRef}
+                  type="text"
+                  enterKeyHint="search"
+                  value={pillInput}
+                  onChange={e => {
+                    const next = e.target.value;
+                    setPillInput(next);
+                    updateUrlQuery(next);
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      closeSearchPill();
+                    }
+                  }}
+                  placeholder="ابحث سريعًا…"
+                  aria-label="بحث سريع"
+                  className="input-bare min-w-0 flex-1 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground"
+                />
+                {pillInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPillInput('');
+                      updateUrlQuery('');
+                      pillInputRef.current?.focus();
+                    }}
+                    aria-label="مسح البحث"
+                    className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+                {hasFilterSheetRoute ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeSearchPill();
+                      window.dispatchEvent(new CustomEvent('home:open-filters'));
+                    }}
+                    aria-label="خيارات التصفية والترتيب"
+                    title="خيارات التصفية والترتيب"
+                    className={`relative grid size-8.5 shrink-0 place-items-center rounded-full border transition-colors active:scale-95 ${
+                      routeFilterCount > 0
+                        ? 'border-primary/40 bg-primary/14 text-primary'
+                        : 'border-border bg-muted/70 text-foreground'
+                    }`}
+                  >
+                    <SlidersHorizontal className="size-4" />
+                    {routeFilterCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1 -start-1 grid size-4 place-items-center rounded-full bg-primary text-[9px] font-black tabular-nums text-primary-foreground"
+                      >
+                        {routeFilterCount}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={closeSearchPill}
+                    aria-label="طي شريط البحث"
+                    className="grid size-8.5 shrink-0 place-items-center rounded-full bg-muted/70 text-foreground transition-colors active:scale-95"
+                  >
+                    <ChevronDown className="size-4" />
+                  </button>
+                )}
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSearchPillExpanded(true)}
+                aria-label="فتح البحث السريع"
+                className="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card/95 px-5 text-xs font-bold text-foreground shadow-[var(--shadow-elevated)] backdrop-blur-xl transition-transform active:scale-95"
+              >
+                <Search className="size-4 text-primary" />
+                <span className="max-w-[160px] truncate">
+                  {urlQuery ? urlQuery : 'بحث سريع…'}
                 </span>
-              )}
-            </Link>
-          );
-        })}
-      </nav>
+                {hasFilterSheetRoute && routeFilterCount > 0 && (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/15 px-1.5 text-[10px] font-extrabold tabular-nums text-primary">
+                    {routeFilterCount}
+                  </span>
+                )}
+                {urlQuery && !routeFilterCount && (
+                  <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ================= MOBILE HOME HUB BOTTOM SHEET (+) ================= */}
       <Drawer
@@ -906,6 +1113,26 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
           <div>
             <div className="mb-2 text-[11px] font-bold text-home-muted">إدارة المنزل</div>
             <div className="grid grid-cols-1 divide-y divide-home-border overflow-hidden rounded-2xl border border-home-border bg-home-raised/35">
+              <button
+                type="button"
+                onClick={() => {
+                  setHubOpen(false);
+                  setNotifOpen(true);
+                }}
+                className="flex h-12 items-center gap-3 px-3.5 text-start text-home-text transition-colors hover:bg-home-raised"
+              >
+                <span className="text-home-accent">
+                  <Bell size={18} strokeWidth={2.1} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[13px] font-bold">
+                  مركز الإشعارات والتنبيهات
+                </span>
+                {unreadNotifCount > 0 && (
+                  <span className="grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[10.5px] font-extrabold tabular-nums text-white">
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
+              </button>
               {MANAGEMENT_NAV.map(item => {
                 const active = item.match(pathname);
                 const count = item.badgeKey ? badges[item.badgeKey] : 0;

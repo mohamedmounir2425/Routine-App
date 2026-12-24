@@ -6,13 +6,11 @@ import {
   Drawer,
   Dropdown,
   Popconfirm,
-  Popover,
-  Select,
   Tooltip,
-  type InputRef,
   type MenuProps,
 } from 'antd';
 import {
+  ArrowUpDown,
   CalendarPlus,
   Check,
   CheckCircle2,
@@ -61,6 +59,10 @@ import {
   RecipeTraitIcon,
   type MealIconType,
 } from '../components/HomeDuotoneIcons';
+import { Button } from '../../../components/ui/button';
+import { IconBadge } from '../../../components/ui/MotionPrimitives';
+import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { cn } from '../../../lib/utils';
 import './recipes.css';
 
 function toMealIconType(id?: string): MealIconType {
@@ -71,6 +73,12 @@ function toMealIconType(id?: string): MealIconType {
 }
 
 const PAGE_SIZE = 12;
+
+const SORT_OPTIONS: { value: RecipeFilters['sort']; label: string }[] = [
+  { value: 'recent', label: 'آخر تعديل' },
+  { value: 'title', label: 'الاسم أبجديًا' },
+  { value: 'duration', label: 'الأسرع تحضيرًا' },
+];
 
 export function RecipeLibrary() {
   const navigate = useNavigate();
@@ -97,12 +105,15 @@ export function RecipeLibrary() {
 
   const [filters, setFilters] = useState<RecipeFilters>(() => ({
     ...defaultRecipeFilters,
+    query: params.get('q') ?? '',
     meal: MEAL_TYPES.find(t => t.id === params.get('meal'))?.id ?? 'all',
   }));
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [brokenImgIds, setBrokenImgIds] = useState<Set<string>>(() => new Set());
+  const lastUrlQRef = useRef<string | null>(params.get('q'));
 
   const markImgBroken = (id: string) => {
     setBrokenImgIds(prev => {
@@ -118,8 +129,17 @@ export function RecipeLibrary() {
   const [editTarget, setEditTarget] = useState<Recipe | 'new' | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
 
-  const searchRef = useRef<InputRef>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const linkedOpened = useRef(false);
+
+  // Sync URL ?q= externally (never clobber active typing)
+  useEffect(() => {
+    const qParam = params.get('q');
+    if (qParam !== lastUrlQRef.current) {
+      lastUrlQRef.current = qParam;
+      setFilters(prev => ({ ...prev, query: qParam ?? '' }));
+    }
+  }, [params]);
 
   useEffect(() => {
     const sub = liveQuery(async () => ({
@@ -141,9 +161,18 @@ export function RecipeLibrary() {
     return () => sub.unsubscribe();
   }, [antMessage]);
 
-  const recipes = isViewingShared ? (sharedData?.recipes ?? []) : localRecipes;
-  const inventory = isViewingShared ? (sharedData?.inventoryItems ?? []) : localInventory;
-  const catalog = isViewingShared ? (sharedData?.householdItems ?? []) : localCatalog;
+  const recipes = useMemo(
+    () => (isViewingShared ? (sharedData?.recipes ?? []) : localRecipes),
+    [isViewingShared, sharedData?.recipes, localRecipes]
+  );
+  const inventory = useMemo(
+    () => (isViewingShared ? (sharedData?.inventoryItems ?? []) : localInventory),
+    [isViewingShared, sharedData?.inventoryItems, localInventory]
+  );
+  const catalog = useMemo(
+    () => (isViewingShared ? (sharedData?.householdItems ?? []) : localCatalog),
+    [isViewingShared, sharedData?.householdItems, localCatalog]
+  );
   const loading = isViewingShared ? loadingShared && !sharedData : localLoading;
 
   useEffect(() => {
@@ -233,11 +262,79 @@ export function RecipeLibrary() {
     [drawerRecipeId, recipes]
   );
 
-  const activeFilterCount =
+  const mealCounts = useMemo(() => {
+    const map = new Map<MealType, number>();
+    for (const r of recipes) {
+      for (const m of r.mealTypes) {
+        map.set(m, (map.get(m) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [recipes]);
+
+  const sheetFilterCount =
+    Number(filters.meal !== 'all') +
+    Number(onlyAvailable) +
     Number(filters.favorites) +
-    Number(filters.light) +
     Number(filters.quick) +
+    Number(filters.light) +
     Number(filters.sort !== 'recent');
+
+  const hasActiveFilters = Boolean(filters.query.trim()) || sheetFilterCount > 0;
+
+  // Publish live filter count & listen for open-filters from HomeSpace floating search pill
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('home:filter-count', { detail: { count: sheetFilterCount } })
+    );
+  }, [sheetFilterCount]);
+
+  useEffect(() => {
+    const onOpenFilters = () => setFiltersOpen(true);
+    window.addEventListener('home:open-filters', onOpenFilters);
+    return () => window.removeEventListener('home:open-filters', onOpenFilters);
+  }, []);
+
+  const handleSearchChange = (val: string) => {
+    setFilters(prev => ({ ...prev, query: val }));
+    lastUrlQRef.current = val ? val : null;
+    setParams(
+      curr => {
+        const next = new URLSearchParams(curr);
+        if (val) next.set('q', val);
+        else next.delete('q');
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const clearSheetFilters = () => {
+    setFilters(prev => ({
+      ...defaultRecipeFilters,
+      query: prev.query,
+    }));
+    setOnlyAvailable(false);
+  };
+
+  const clearAllFilters = () => {
+    setFilters(defaultRecipeFilters);
+    setOnlyAvailable(false);
+    lastUrlQRef.current = null;
+    if (params.get('q')) {
+      setParams(
+        curr => {
+          const next = new URLSearchParams(curr);
+          next.delete('q');
+          return next;
+        },
+        { replace: true }
+      );
+    }
+  };
+
+  const activeMealLabel = MEAL_TYPES.find(m => m.id === filters.meal)?.label ?? '';
+  const activeSortLabel = SORT_OPTIONS.find(o => o.value === filters.sort)?.label ?? '';
 
   const mealMenuFor = (recipe: Recipe): MenuProps => ({
     items: (['breakfast', 'lunch', 'dinner', 'snack', 'sandwich'] as MealSlotId[]).map(slot => ({
@@ -334,60 +431,6 @@ export function RecipeLibrary() {
     if (chosen) setDrawerRecipeId(chosen.id);
   };
 
-  const filterPopover = (
-    <div dir="rtl" className="home-theme flex w-[240px] flex-col gap-3 text-home-text">
-      <div className="flex flex-col gap-1.5">
-        <div className="text-xs font-bold text-home-muted">تصفية سريعة</div>
-        {(
-          [
-            { key: 'favorites' as const, trait: 'favorites' as const, label: 'المفضلة فقط' },
-            { key: 'quick' as const, trait: 'quick' as const, label: 'سريعة (30 دقيقة أو أقل)' },
-            { key: 'light' as const, trait: 'light' as const, label: 'خفيفة' },
-          ] as const
-        ).map(opt => (
-          <button
-            key={opt.key}
-            type="button"
-            onClick={() => setFilters(prev => ({ ...prev, [opt.key]: !prev[opt.key] }))}
-            className={`flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-bold transition-colors ${
-              filters[opt.key]
-                ? 'bg-home-selection text-home-selection-text'
-                : 'text-home-text hover:bg-home-raised'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2">
-              <RecipeTraitIcon trait={opt.trait} size={15} />
-              <span>{opt.label}</span>
-            </span>
-            {filters[opt.key] && <Check size={14} className="text-home-accent" />}
-          </button>
-        ))}
-      </div>
-      <div>
-        <div className="mb-1.5 text-xs font-bold text-home-muted">الترتيب</div>
-        <Select
-          className="w-full"
-          value={filters.sort}
-          onChange={v => setFilters(prev => ({ ...prev, sort: v }))}
-          options={[
-            { value: 'recent', label: 'آخر تعديل' },
-            { value: 'title', label: 'الاسم أبجديًا' },
-            { value: 'duration', label: 'الأسرع تحضيرًا' },
-          ]}
-        />
-      </div>
-      {activeFilterCount > 0 && (
-        <button
-          type="button"
-          onClick={() => setFilters(prev => ({ ...defaultRecipeFilters, meal: prev.meal, query: prev.query }))}
-          className="self-start text-xs font-bold text-home-accent hover:underline"
-        >
-          إعادة الضبط
-        </button>
-      )}
-    </div>
-  );
-
   const handleToggleFavorite = async (recipe: Recipe) => {
     if (!canEditRecipes) return;
     try {
@@ -409,54 +452,58 @@ export function RecipeLibrary() {
     <SharedSectionGate section="recipes" title="أكلات البيت">
     <section className="flex min-w-0 flex-col gap-4 text-home-text" dir="rtl">
       {!canEditRecipes && <ReadOnlyBanner sectionLabel="أكلات البيت" />}
-      {/* ================= NOON-STYLE FULL-WIDTH SEARCH BAR ================= */}
+      {/* ================= NOON-STYLE UNIFIED SEARCH BAR WITH EMBEDDED FILTER TRIGGER ================= */}
       <div className="flex flex-col gap-2">
-        <div className="flex h-11 items-center gap-2 rounded-2xl border border-home-border bg-home-panel px-3 shadow-2xs transition-colors focus-within:border-home-accent">
-          <Search size={17} className="shrink-0 text-home-muted" />
+        <div className="flex h-10.5 items-center gap-1.5 rounded-xl border border-input bg-card/95 px-2.5 shadow-2xs transition-colors">
+          <Search className="size-4 shrink-0 text-muted-foreground" />
           <input
-            ref={el => {
-              if (el) {
-                (searchRef as React.MutableRefObject<unknown>).current = el;
-              }
-            }}
-            type="search"
+            ref={searchRef}
+            type="text"
+            enterKeyHint="search"
             value={filters.query}
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setTimeout(() => setSearchFocused(false), 160)}
-            onChange={e => setFilters(prev => ({ ...prev, query: e.target.value }))}
+            onChange={e => handleSearchChange(e.target.value)}
             placeholder="دوّر على أكلة أو مكوّن من البيت…"
             aria-label="ابحث باسم الأكلة أو بالمكونات"
-            className="min-w-0 flex-1 bg-transparent text-sm font-medium text-home-text outline-none placeholder:text-home-muted"
+            className="input-bare min-w-0 flex-1 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground"
           />
           {filters.query && (
             <button
               type="button"
-              onClick={() => setFilters(prev => ({ ...prev, query: '' }))}
+              onClick={() => {
+                handleSearchChange('');
+                searchRef.current?.focus();
+              }}
               aria-label="مسح البحث"
-              className="grid size-7 shrink-0 place-items-center rounded-full bg-home-raised text-home-muted hover:text-home-text"
+              className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground"
             >
-              <X size={13} />
+              <X className="size-3.5" />
             </button>
           )}
-          <span aria-hidden="true" className="h-5 w-px shrink-0 bg-home-border" />
-          <Popover content={filterPopover} trigger="click" placement="bottomLeft" title="الفلاتر والترتيب">
-            <button
-              type="button"
-              aria-label="فلترة وترتيب الوصفات"
-              className={`relative grid size-8 shrink-0 place-items-center rounded-xl transition-colors ${
-                activeFilterCount > 0
-                  ? 'bg-home-selection text-home-selection-text'
-                  : 'text-home-muted hover:bg-home-raised hover:text-home-text'
-              }`}
-            >
-              <SlidersHorizontal size={16} />
-              {activeFilterCount > 0 && (
-                <span className="absolute -top-0.5 -left-0.5 grid size-4 place-items-center rounded-full bg-home-button text-[9px] font-bold text-home-button-text">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          </Popover>
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(true)}
+            aria-expanded={filtersOpen}
+            aria-label="فلترة وترتيب الوصفات"
+            title="نوع الوجبة والخصائص والترتيب"
+            className={cn(
+              'relative grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border transition-colors',
+              filtersOpen || sheetFilterCount > 0
+                ? 'border-primary/35 bg-primary/14 text-primary'
+                : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'
+            )}
+          >
+            <SlidersHorizontal className="size-4" />
+            {sheetFilterCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-1 -start-1 grid size-4 place-items-center rounded-full bg-primary text-[9px] font-black tabular-nums text-primary-foreground"
+              >
+                {sheetFilterCount}
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Smart Quick Search Suggestions Strip (focused or typing) */}
@@ -506,7 +553,7 @@ export function RecipeLibrary() {
                 key={name}
                 type="button"
                 onMouseDown={e => e.preventDefault()}
-                onClick={() => setFilters(prev => ({ ...prev, query: name }))}
+                onClick={() => handleSearchChange(name)}
                 className="inline-flex h-7.5 shrink-0 items-center rounded-full border border-home-border bg-home-raised/70 px-2.5 text-[11px] font-semibold text-home-muted hover:border-home-accent hover:text-home-text"
               >
                 {name}
@@ -514,45 +561,6 @@ export function RecipeLibrary() {
             ))}
           </div>
         )}
-      </div>
-
-      {/* ================= MEAL TYPE PILLS (SINGLE HORIZONTAL ROW) ================= */}
-      <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-        <div className="inline-flex items-center gap-1 rounded-xl bg-home-raised p-1">
-          <button
-            type="button"
-            onClick={() => setFilters(prev => ({ ...prev, meal: 'all' }))}
-            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-              filters.meal === 'all'
-                ? 'bg-home-panel text-home-text shadow-2xs'
-                : 'text-home-muted hover:text-home-text'
-            }`}
-          >
-            الكل <span className="ms-1 tabular-nums opacity-60">{recipes.length}</span>
-          </button>
-          {MEAL_TYPES.map(m => {
-            const count = recipes.filter(r => r.mealTypes.includes(m.id as MealType)).length;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setFilters(prev => ({ ...prev, meal: m.id as MealType }))}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                  filters.meal === m.id
-                    ? 'bg-home-panel text-home-text shadow-2xs'
-                    : 'text-home-muted hover:text-home-text'
-                }`}
-              >
-                <MealDuotoneIcon type={toMealIconType(m.id)} size={15} />
-                <span>{m.label}</span>
-                <span className="tabular-nums opacity-60">{count}</span>
-              </button>
-            );
-          })}
-        </div>
-        <span className="hidden shrink-0 text-xs font-semibold text-home-muted sm:inline">
-          {visible.length} وصفة
-        </span>
       </div>
 
       {/* ================= COMPACT ACTION ROW ================= */}
@@ -594,6 +602,101 @@ export function RecipeLibrary() {
         )}
       </div>
 
+      {/* ================= RESULTS COUNTER + REMOVABLE ACTIVE FILTER CHIPS ================= */}
+      {!loading && recipes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
+          <span className="font-semibold">
+            {displayed.length < visible.length ? (
+              <>
+                عرض <strong className="tabular-nums text-foreground">{displayed.length}</strong> من{' '}
+                <strong className="tabular-nums text-foreground">{visible.length}</strong> وصفة
+              </>
+            ) : (
+              <>
+                <strong className="tabular-nums text-foreground">{visible.length}</strong> وصفة
+              </>
+            )}
+          </span>
+
+          {filters.meal !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setFilters(prev => ({ ...prev, meal: 'all' }))}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary"
+            >
+              <span>{activeMealLabel}</span>
+              <X className="size-3" />
+            </button>
+          )}
+
+          {onlyAvailable && (
+            <button
+              type="button"
+              onClick={() => setOnlyAvailable(false)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300"
+            >
+              <span>متاح 70%+</span>
+              <X className="size-3" />
+            </button>
+          )}
+
+          {filters.favorites && (
+            <button
+              type="button"
+              onClick={() => setFilters(prev => ({ ...prev, favorites: false }))}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/12 px-2.5 py-0.5 text-[11px] font-bold text-rose-600 dark:text-rose-300"
+            >
+              <span>المفضلة</span>
+              <X className="size-3" />
+            </button>
+          )}
+
+          {filters.quick && (
+            <button
+              type="button"
+              onClick={() => setFilters(prev => ({ ...prev, quick: false }))}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300"
+            >
+              <span>سريعة</span>
+              <X className="size-3" />
+            </button>
+          )}
+
+          {filters.light && (
+            <button
+              type="button"
+              onClick={() => setFilters(prev => ({ ...prev, light: false }))}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300"
+            >
+              <span>خفيفة</span>
+              <X className="size-3" />
+            </button>
+          )}
+
+          {filters.sort !== 'recent' && (
+            <button
+              type="button"
+              onClick={() => setFilters(prev => ({ ...prev, sort: 'recent' }))}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-bold text-foreground"
+            >
+              <ArrowUpDown className="size-3 text-primary" />
+              <span>{activeSortLabel}</span>
+              <X className="size-3" />
+            </button>
+          )}
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="cursor-pointer px-1.5 py-0.5 text-[11px] font-bold text-primary hover:underline"
+            >
+              مسح الكل
+            </button>
+          )}
+        </div>
+      )}
+
       {/* ================= RECIPE CARDS GRID ================= */}
       {loading ? (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -630,10 +733,7 @@ export function RecipeLibrary() {
           <h3 className="text-base font-black text-home-text">لا توجد وصفات مطابقة</h3>
           <button
             type="button"
-            onClick={() => {
-              setFilters(defaultRecipeFilters);
-              setOnlyAvailable(false);
-            }}
+            onClick={clearAllFilters}
             className="rounded-xl border border-home-border bg-home-raised px-4 py-2 text-xs font-bold text-home-text transition-colors hover:border-home-accent"
           >
             مسح البحث والفلاتر
@@ -1015,6 +1115,222 @@ export function RecipeLibrary() {
           </div>
         )}
       </Drawer>
+
+      {/* Unified Filter & Sort Bottom Sheet */}
+      <ResponsiveOverlay
+        open={filtersOpen}
+        onOpenChange={setFiltersOpen}
+        title="تصفية وترتيب الأكلات"
+        description="اختر نوع الوجبة أو الخصائص أو طريقة الترتيب"
+        icon={
+          <IconBadge tone="primary" size="md">
+            <SlidersHorizontal />
+          </IconBadge>
+        }
+        desktopClassName="max-w-lg"
+        footer={
+          <div dir="rtl" className="flex w-full items-center gap-2">
+            {sheetFilterCount > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={clearSheetFilters}
+                className="h-11"
+              >
+                مسح الكل
+              </Button>
+            )}
+            <Button
+              type="button"
+              onClick={() => setFiltersOpen(false)}
+              className="h-11 flex-1"
+            >
+              عرض النتائج ({visible.length} وصفة)
+            </Button>
+          </div>
+        }
+      >
+        <div dir="rtl" className="flex flex-col gap-5" data-vaul-no-drag>
+          {/* Meal Type Grid */}
+          <div className="flex flex-col gap-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+              <ChefHat className="size-3.5 text-primary" />
+              <span>نوع الوجبة</span>
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={filters.meal === 'all'}
+                onClick={() => setFilters(prev => ({ ...prev, meal: 'all' }))}
+                className={cn(
+                  'flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-start transition-all active:scale-[0.98]',
+                  filters.meal === 'all'
+                    ? 'border-primary/50 bg-primary/10 text-primary shadow-2xs'
+                    : 'border-border bg-muted/35 text-foreground hover:border-primary/30'
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={cn(
+                      'grid size-8 shrink-0 place-items-center rounded-xl [&_svg]:size-4',
+                      filters.meal === 'all'
+                        ? 'bg-primary/15 text-primary'
+                        : 'bg-card text-muted-foreground'
+                    )}
+                  >
+                    <ChefHat />
+                  </span>
+                  <span className="truncate text-xs font-bold">كل الوجبات</span>
+                </span>
+                <span
+                  className={cn(
+                    'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums',
+                    filters.meal === 'all'
+                      ? 'bg-primary/15 text-primary'
+                      : 'bg-card text-muted-foreground'
+                  )}
+                >
+                  {recipes.length}
+                </span>
+              </button>
+
+              {MEAL_TYPES.map(m => {
+                const mealId = m.id as MealType;
+                const active = filters.meal === mealId;
+                const count = mealCounts.get(mealId) ?? 0;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFilters(prev => ({ ...prev, meal: mealId }))}
+                    className={cn(
+                      'flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-start transition-all active:scale-[0.98]',
+                      active
+                        ? 'border-primary/50 bg-primary/10 text-primary shadow-2xs'
+                        : 'border-border bg-muted/35 text-foreground hover:border-primary/30'
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={cn(
+                          'grid size-8 shrink-0 place-items-center rounded-xl',
+                          active ? 'bg-primary/15' : 'bg-card'
+                        )}
+                      >
+                        <MealDuotoneIcon type={toMealIconType(m.id)} size={16} />
+                      </span>
+                      <span className="truncate text-xs font-bold">{m.label}</span>
+                    </span>
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums',
+                        active
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-card text-muted-foreground'
+                      )}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Recipe Traits */}
+          <div className="flex flex-col gap-2.5 border-t border-border/70 pt-4">
+            <span className="text-xs font-extrabold text-foreground">خصائص الوصفة</span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={onlyAvailable}
+                onClick={() => setOnlyAvailable(v => !v)}
+                className={cn(
+                  'flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-start transition-all active:scale-[0.98]',
+                  onlyAvailable
+                    ? 'border-primary/50 bg-primary/10 text-primary shadow-2xs'
+                    : 'border-border bg-muted/35 text-foreground hover:border-primary/30'
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <RecipeTraitIcon trait="available" size={16} />
+                  <span className="truncate text-xs font-bold">متاح 70%+</span>
+                </span>
+                <span
+                  className={cn(
+                    'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums',
+                    onlyAvailable
+                      ? 'bg-primary/15 text-primary'
+                      : 'bg-card text-muted-foreground'
+                  )}
+                >
+                  {ready70Count}
+                </span>
+              </button>
+
+              {(
+                [
+                  { key: 'favorites' as const, trait: 'favorites' as const, label: 'المفضلة فقط' },
+                  { key: 'quick' as const, trait: 'quick' as const, label: 'سريعة (≤ 30د)' },
+                  { key: 'light' as const, trait: 'light' as const, label: 'خفيفة' },
+                ] as const
+              ).map(opt => {
+                const active = filters[opt.key];
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFilters(prev => ({ ...prev, [opt.key]: !prev[opt.key] }))}
+                    className={cn(
+                      'flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-start transition-all active:scale-[0.98]',
+                      active
+                        ? 'border-primary/50 bg-primary/10 text-primary shadow-2xs'
+                        : 'border-border bg-muted/35 text-foreground hover:border-primary/30'
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <RecipeTraitIcon trait={opt.trait} size={16} />
+                      <span className="truncate text-xs font-bold">{opt.label}</span>
+                    </span>
+                    {active && <Check className="size-4 shrink-0 text-primary" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Sort Options */}
+          <div className="flex flex-col gap-2.5 border-t border-border/70 pt-4">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+              <ArrowUpDown className="size-3.5 text-primary" />
+              <span>الترتيب</span>
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {SORT_OPTIONS.map(opt => {
+                const active = filters.sort === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFilters(prev => ({ ...prev, sort: opt.value }))}
+                    className={cn(
+                      'flex min-h-11 cursor-pointer items-center justify-center rounded-xl border px-2 py-2 text-center text-xs font-bold transition-all active:scale-[0.98]',
+                      active
+                        ? 'border-primary/50 bg-primary/10 text-primary shadow-2xs'
+                        : 'border-border bg-muted/35 text-foreground hover:border-primary/30'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </ResponsiveOverlay>
 
       {/* Existing RecipeDialog Preserved 100% */}
       {editTarget && (
