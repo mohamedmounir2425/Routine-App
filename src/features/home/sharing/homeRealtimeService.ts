@@ -19,11 +19,15 @@ export type HomeCollabEventKind =
   | 'inventory_updated'
   | 'shopping_added'
   | 'shopping_bought'
+  | 'shopping_stocked'
   | 'shopping_deleted'
   | 'task_toggled'
+  | 'task_assigned'
   | 'recipe_saved'
   | 'share_invited'
-  | 'share_responded';
+  | 'share_responded'
+  | 'share_permission_changed'
+  | 'share_revoked';
 
 export interface HomeCollabEvent {
   id: string;
@@ -33,22 +37,91 @@ export interface HomeCollabEvent {
   title: string;
   detail: string;
   at: string;
+  // Optional structured metadata for smart 3-tier classification, coalescing & deep-linking
+  roomOwnerId?: string;
+  roomOwnerName?: string;
+  entityType?: 'shopping' | 'inventory' | 'task' | 'recipe' | 'share';
+  entityId?: string;
+  targetRoute?: string;
+  priority?: 'urgent' | 'normal';
+  isOutOfStock?: boolean;
+  itemName?: string;
+  locationName?: string;
+  grantId?: string;
+}
+
+export interface CloudCollabNotificationRow {
+  id: string;
+  actorUserId: string;
+  actorName: string;
+  roomOwnerId?: string;
+  roomOwnerName?: string | null;
+  kind: HomeCollabEventKind;
+  tier: 'urgent' | 'milestone' | 'ambient';
+  entityType?: 'shopping' | 'inventory' | 'task' | 'recipe' | 'share' | null;
+  entityId?: string | null;
+  targetRoute?: string | null;
+  priority?: 'urgent' | 'normal' | null;
+  isOutOfStock?: boolean;
+  itemName?: string | null;
+  grantId?: string | null;
+  groupedItems?: string[];
+  groupedCount?: number;
+  title: string;
+  detail: string;
+  at: string;
+  read: boolean;
+  pinned?: boolean;
 }
 
 // Active subscribed channels multiplexed over Supabase's single WebSocket
 const activeChannels = new Map<string, RealtimeChannel>();
 
+function resolveEventTierForCloud(event: Pick<HomeCollabEvent, 'kind' | 'detail' | 'priority' | 'isOutOfStock'>): 'urgent' | 'milestone' | 'ambient' {
+  switch (event.kind) {
+    case 'share_invited':
+    case 'share_revoked':
+    case 'share_permission_changed':
+    case 'task_assigned':
+      return 'urgent';
+    case 'inventory_updated':
+      return event.isOutOfStock || event.detail.includes('نفاد') ? 'urgent' : 'ambient';
+    case 'shopping_added':
+      return event.priority === 'urgent' ? 'urgent' : 'ambient';
+    case 'share_responded':
+    case 'task_toggled':
+    case 'shopping_bought':
+    case 'shopping_stocked':
+      return 'milestone';
+    default:
+      return 'ambient';
+  }
+}
+
+function buildGroupKey(event: HomeCollabEvent, roomOwnerId: string): string | null {
+  if (event.kind === 'shopping_bought') return `${roomOwnerId}:${event.actorUserId}:shopping_bought`;
+  if (event.kind === 'shopping_added' && event.priority !== 'urgent') {
+    return `${roomOwnerId}:${event.actorUserId}:shopping_added`;
+  }
+  if (event.kind === 'inventory_updated' && !event.isOutOfStock && !event.detail.includes('نفاد')) {
+    return `${roomOwnerId}:${event.actorUserId}:inventory_updated`;
+  }
+  return null;
+}
+
 /**
- * Broadcasts a live collaboration event to all active subscribed rooms
- * so connected family/friends see an instant notification + UI refresh (< 150ms).
+ * Broadcasts a live collaboration event to connected family/friends (< 150ms)
+ * AND best-effort persists it to `collab_notifications` so offline partners receive it on return.
  */
 export function emitHomeCollabEvent(
   event: Omit<HomeCollabEvent, 'id' | 'at'>,
   targetRoomOwnerId?: string | null
 ): void {
-  if (!isSupabaseConfigured() || activeChannels.size === 0) return;
+  if (!isSupabaseConfigured()) return;
+  const resolvedRoomOwnerId = targetRoomOwnerId ?? event.roomOwnerId ?? event.actorUserId;
   const payload: HomeCollabEvent = {
     ...event,
+    roomOwnerId: resolvedRoomOwnerId,
     id:
       typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID()
@@ -56,16 +129,76 @@ export function emitHomeCollabEvent(
     at: new Date().toISOString(),
   };
 
+  // 1) Instant Realtime Broadcast for currently online participants
   if (targetRoomOwnerId) {
     const ch = activeChannels.get(targetRoomOwnerId);
     if (ch) {
       void ch.send({ type: 'broadcast', event: 'home_action', payload });
-      return;
+    }
+  } else {
+    for (const ch of activeChannels.values()) {
+      void ch.send({ type: 'broadcast', event: 'home_action', payload });
     }
   }
 
-  for (const ch of activeChannels.values()) {
-    void ch.send({ type: 'broadcast', event: 'home_action', payload });
+  // 2) Best-effort offline persistence in Supabase (silently skipped if offline or migration absent)
+  if (resolvedRoomOwnerId) {
+    const tier = resolveEventTierForCloud(payload);
+    const groupKey = buildGroupKey(payload, resolvedRoomOwnerId);
+    void Promise.resolve(
+      supabase.rpc('emit_collab_notification', {
+        p_room_owner_id: resolvedRoomOwnerId,
+        p_event_kind: payload.kind,
+        p_tier: tier,
+        p_title: payload.title,
+        p_detail: payload.detail,
+        p_entity_type: payload.entityType ?? null,
+        p_entity_id: payload.entityId ?? null,
+        p_group_key: groupKey,
+        p_payload: {
+          actorName: payload.actorName,
+          roomOwnerName: payload.roomOwnerName ?? null,
+          targetRoute: payload.targetRoute ?? null,
+          priority: payload.priority ?? null,
+          isOutOfStock: Boolean(payload.isOutOfStock),
+          itemName: payload.itemName ?? null,
+          locationName: payload.locationName ?? null,
+          grantId: payload.grantId ?? null,
+        },
+      })
+    ).catch(() => {
+      /* graceful fallback when offline or migration not yet deployed */
+    });
+  }
+}
+
+/**
+ * Hydrates persisted offline notifications from Supabase (graceful [] fallback).
+ */
+export async function fetchCloudCollabNotifications(limit = 60): Promise<CloudCollabNotificationRow[]> {
+  if (!isSupabaseConfigured()) return [];
+  try {
+    const { data, error } = await supabase.rpc('read_collab_notifications', { p_limit: limit });
+    if (error || !Array.isArray(data)) return [];
+    return data as CloudCollabNotificationRow[];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Marks specific notification IDs (or all unread if omitted) as read in Supabase (graceful no-op on error).
+ */
+export async function markCloudNotificationsRead(ids?: string[]): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  try {
+    const uuidOnly = ids?.filter(id => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+    if (ids && (!uuidOnly || uuidOnly.length === 0)) return;
+    await supabase.rpc('mark_collab_notifications_read', {
+      p_ids: uuidOnly && uuidOnly.length > 0 ? uuidOnly : null,
+    });
+  } catch {
+    /* ignore */
   }
 }
 
@@ -248,6 +381,7 @@ export function subscribeHomeCollaboration(
     'recipes',
     'life_tasks',
     'share_grants',
+    'collab_notifications',
   ] as const;
 
   for (const table of watchedTables) {

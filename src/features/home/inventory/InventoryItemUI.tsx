@@ -1,4 +1,4 @@
-import { Dropdown, Tag, Tooltip } from 'antd';
+import { Dropdown, Tooltip } from 'antd';
 import { Ellipsis, Pencil, ShoppingBasket, PackageX } from 'lucide-react';
 import { HomeButton } from '../components/HomeButton';
 import { inventoryFlags, type InventoryItem } from './inventoryModel';
@@ -6,16 +6,48 @@ import { inventoryFlags, type InventoryItem } from './inventoryModel';
 export function InventoryStatus({ item, today }: { item: InventoryItem; today: string }) {
   const flags = inventoryFlags(item, today);
   const normal = !flags.out && !flags.low && !flags.expired && !flags.expiring && !flags.useFirst;
-  return <div className="flex flex-wrap items-center gap-1" aria-label="حالة الصنف">
-    {flags.out && <Tag color="default">نفد</Tag>}
-    {flags.low && <Tag color="warning">كمية قليلة</Tag>}
-    {flags.expired && <Tag color="error">تجاوز الصلاحية</Tag>}
-    {flags.expiring && <Tag color="warning">{flags.days === 0 ? 'تنتهي اليوم' : `الصلاحية خلال ${flags.days} أيام`}</Tag>}
-    {flags.useFirst && <Tag color="gold">استخدم أولًا</Tag>}
-    {normal && <Tag color={item.quantity === null && item.state === 'unknown' ? 'default' : 'success'}>
-      {item.quantity === null && item.state === 'unknown' ? 'الكمية غير معروفة' : 'متاح'}
-    </Tag>}
-  </div>;
+  const pill = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap';
+
+  return (
+    <div className="flex flex-wrap items-center gap-1" aria-label="حالة الصنف">
+      {flags.out && (
+        <span className={`${pill} bg-rose-500/14 text-rose-600 dark:text-rose-300`}>
+          نفد
+        </span>
+      )}
+      {flags.low && (
+        <span className={`${pill} bg-amber-500/15 text-amber-700 dark:text-amber-300`}>
+          كمية قليلة
+        </span>
+      )}
+      {flags.expired && (
+        <span className={`${pill} bg-rose-500/16 text-rose-600 dark:text-rose-300`}>
+          منتهي الصلاحية
+        </span>
+      )}
+      {flags.expiring && (
+        <span className={`${pill} bg-amber-500/15 text-amber-700 dark:text-amber-300`}>
+          {flags.days === 0 ? 'تنتهي اليوم' : `خلال ${flags.days} أيام`}
+        </span>
+      )}
+      {flags.useFirst && (
+        <span className={`${pill} bg-orange-500/14 text-orange-700 dark:text-orange-300`}>
+          استخدم أولًا
+        </span>
+      )}
+      {normal && (
+        <span
+          className={`${pill} ${
+            item.quantity === null && item.state === 'unknown'
+              ? 'bg-home-raised text-home-muted'
+              : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+          }`}
+        >
+          {item.quantity === null && item.state === 'unknown' ? 'غير محدد' : 'متاح'}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export interface InventoryActionProps {

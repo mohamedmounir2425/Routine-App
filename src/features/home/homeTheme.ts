@@ -57,10 +57,11 @@ export function createHomeTheme(light: boolean): ThemeConfig {
       },
       Table: { headerBg: token('raised'), cellPaddingBlock: 10 },
       Card: { colorBgContainer: token('panel') },
-      Modal: { contentBg: token('panel'), headerBg: token('panel') },
-      Drawer: { colorBgElevated: token('panel') },
-      Popover: { colorBgElevated: token('panel') },
-      Dropdown: { colorBgElevated: token('panel') },
+      Modal: { contentBg: token('panel'), headerBg: token('panel'), borderRadiusLG: 18 },
+      Drawer: { colorBgElevated: token('panel'), paddingLG: 20 },
+      Popover: { colorBgElevated: token('panel'), borderRadiusLG: 16 },
+      Dropdown: { colorBgElevated: token('panel'), borderRadiusLG: 14, controlPaddingHorizontal: 12 },
+      Tooltip: { borderRadius: 10 },
     },
   };
 }

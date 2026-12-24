@@ -24,6 +24,13 @@ import {
   revokeShareGrant,
   updateShareGrantPermission,
 } from './sharing/shareRepository';
+import {
+  applyCollabEventToNotifications,
+  classifyNotificationTier,
+  getActionableUnreadCount,
+  shouldShowPopupToast,
+  type StoredNotification,
+} from './sharing/notificationCenterStore';
 
 export async function runSlice5Tests(): Promise<Array<{ name: string; passed: boolean }>> {
   const results: Array<{ name: string; passed: boolean }> = [];
@@ -310,6 +317,106 @@ export async function runSlice5Tests(): Promise<Array<{ name: string; passed: bo
     } finally {
       await db.delete();
     }
+  }
+
+  // 4. Smart 3-Tier Notifications, Coalescing & Quiet Mode
+  {
+    const urgentInvite = classifyNotificationTier({ kind: 'share_invited', detail: 'دعوة' });
+    const urgentOut = classifyNotificationTier({ kind: 'inventory_updated', detail: 'تحديث', isOutOfStock: true });
+    const urgentShop = classifyNotificationTier({ kind: 'shopping_added', detail: 'أضاف لبن', priority: 'urgent' });
+    const urgentTask = classifyNotificationTier({ kind: 'task_assigned', detail: 'أسند مهمة' });
+    const milestoneBought = classifyNotificationTier({ kind: 'shopping_bought', detail: 'اشترى لبن' });
+    const milestoneTask = classifyNotificationTier({ kind: 'task_toggled', detail: 'أنجز مهمة' });
+    const milestoneResp = classifyNotificationTier({ kind: 'share_responded', detail: 'قبل الدعوة' });
+    const ambientInv = classifyNotificationTier({ kind: 'inventory_updated', detail: 'عدّل الكمية', isOutOfStock: false });
+    const ambientShop = classifyNotificationTier({ kind: 'shopping_added', detail: 'أضاف بصل', priority: 'normal' });
+    const ambientRecipe = classifyNotificationTier({ kind: 'recipe_saved', detail: 'حفظ وصفة' });
+
+    check(
+      'slice5: classifyNotificationTier separates urgent, milestone, and ambient events structurally',
+      urgentInvite === 'urgent' &&
+        urgentOut === 'urgent' &&
+        urgentShop === 'urgent' &&
+        urgentTask === 'urgent' &&
+        milestoneBought === 'milestone' &&
+        milestoneTask === 'milestone' &&
+        milestoneResp === 'milestone' &&
+        ambientInv === 'ambient' &&
+        ambientShop === 'ambient' &&
+        ambientRecipe === 'ambient'
+    );
+
+    const baseTime = Date.parse('2026-12-20T12:00:00Z');
+    let list: StoredNotification[] = [];
+    const r1 = applyCollabEventToNotifications(list, {
+      id: 'ev-1',
+      actorUserId: 'sara',
+      actorName: 'سارة',
+      roomOwnerId: 'ahmed',
+      kind: 'shopping_bought',
+      title: 'قائمة المشتريات',
+      detail: 'اشترت «لبن»',
+      itemName: 'لبن',
+      at: new Date(baseTime).toISOString(),
+    });
+    list = r1.nextList;
+    const r2 = applyCollabEventToNotifications(list, {
+      id: 'ev-2',
+      actorUserId: 'sara',
+      actorName: 'سارة',
+      roomOwnerId: 'ahmed',
+      kind: 'shopping_bought',
+      title: 'قائمة المشتريات',
+      detail: 'اشترت «بيض»',
+      itemName: 'بيض',
+      at: new Date(baseTime + 30_000).toISOString(),
+    });
+    list = r2.nextList;
+    const r3 = applyCollabEventToNotifications(list, {
+      id: 'ev-3',
+      actorUserId: 'sara',
+      actorName: 'سارة',
+      roomOwnerId: 'ahmed',
+      kind: 'shopping_bought',
+      title: 'قائمة المشتريات',
+      detail: 'اشترت «عيش»',
+      itemName: 'عيش',
+      at: new Date(baseTime + 60_000).toISOString(),
+    });
+    list = r3.nextList;
+    const rAmbient = applyCollabEventToNotifications(list, {
+      id: 'ev-4',
+      actorUserId: 'sara',
+      actorName: 'سارة',
+      roomOwnerId: 'ahmed',
+      kind: 'inventory_updated',
+      title: 'تحديث الخزين',
+      detail: 'حدّثت كمية «أرز»',
+      itemName: 'أرز',
+      isOutOfStock: false,
+      at: new Date(baseTime + 90_000).toISOString(),
+    });
+    list = rAmbient.nextList;
+
+    check(
+      'slice5: smart batching merges 3 shopping_bought events into 1 digest and excludes ambient from unread badge',
+      list.length === 2 &&
+        r2.coalesced &&
+        r3.coalesced &&
+        r3.entry.groupedCount === 3 &&
+        (r3.entry.groupedItems?.length ?? 0) === 3 &&
+        r3.entry.detail.includes('3 أصناف') &&
+        getActionableUnreadCount(list) === 1
+    );
+
+    check(
+      'slice5: shouldShowPopupToast silences ambient events and respects quiet mode',
+      !shouldShowPopupToast({ tier: 'ambient' }, false) &&
+        shouldShowPopupToast({ tier: 'milestone' }, false) &&
+        !shouldShowPopupToast({ tier: 'milestone' }, true) &&
+        shouldShowPopupToast({ tier: 'urgent' }, false) &&
+        !shouldShowPopupToast({ tier: 'urgent' }, true)
+    );
   }
 
   return results;

@@ -1,28 +1,38 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
-import { Dropdown, Tooltip, type MenuProps } from 'antd';
+import { Drawer, Dropdown, Tooltip, type MenuProps } from 'antd';
 import {
   Archive,
   ArrowRight,
+  Check,
   ChefHat,
+  ChevronDown,
+  Cloud,
   FolderKanban,
   House,
   ListChecks,
+  Lock,
+  Moon,
   Palette,
   PanelRightClose,
   PanelRightOpen,
   Plus,
+  RefreshCw,
   Repeat,
   Search,
+  Share2,
   ShoppingBasket,
+  Sun,
   Users,
   Wrench,
+  X,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { db } from '../../db/database';
 import { getLocalDateString } from '../../utils/dateUtils';
-import { inventoryFlags } from './inventory/inventoryModel';
-import { deriveShoppingState } from './shopping/shoppingModel';
+import { inventoryFlags, type InventoryItem } from './inventory/inventoryModel';
+import { deriveShoppingState, type ShoppingItem } from './shopping/shoppingModel';
 import { HomeOverview } from './HomeOverview';
 import { HomeTasksView } from './tasks/HomeTasksView';
 import { HomeProjectsView } from './projects/HomeProjectsView';
@@ -31,7 +41,9 @@ import { HomeMaintenanceView } from './maintenance/HomeMaintenanceView';
 import { HomeUIProvider, useHomePalette } from './HomeUIProvider';
 import { HomeCommandPalette } from './HomeCommandPalette';
 import { SharedContextBar } from './sharing/SharedContextBar';
-import { SharedHomeProvider } from './sharing/SharedHomeContext';
+import { SharedHomeProvider, useSharedHome, type SharedSectionKey } from './sharing/SharedHomeContext';
+import { NotificationCenterPopover } from './sharing/NotificationCenterPopover';
+import { QuickShareModal } from './sharing/QuickShareModal';
 import './home.css';
 
 const RecipeLibrary = lazy(() => import('./recipes/RecipeLibrary').then(m => ({ default: m.RecipeLibrary })));
@@ -41,14 +53,21 @@ const HomeSharingView = lazy(() => import('./sharing/HomeSharingView').then(m =>
 
 const COLLAPSE_KEY = 'home_sidebar_collapsed_v1';
 
+const AVATAR_COLORS = [
+  'bg-emerald-600 text-white',
+  'bg-sky-600 text-white',
+  'bg-violet-600 text-white',
+  'bg-amber-600 text-white',
+];
+
 interface NavEntry {
   to: string;
   label: string;
   short?: string;
   icon: ReactNode;
-  accent: string;
   match: (pathname: string) => boolean;
-  badgeKey?: 'inventory' | 'shopping';
+  badgeKey?: 'inventory' | 'shopping' | 'sharing';
+  shareKey?: SharedSectionKey | 'personal_only';
 }
 
 const PRIMARY_NAV: NavEntry[] = [
@@ -56,98 +75,155 @@ const PRIMARY_NAV: NavEntry[] = [
     to: '/home',
     label: 'الرئيسية',
     short: 'الرئيسية',
-    icon: <House size={18} />,
-    accent: 'bg-teal-500/12 text-teal-600 dark:text-teal-300',
+    icon: <House size={18} strokeWidth={2.1} />,
     match: p => p === '/home' || p === '/home/',
   },
   {
     to: '/home/recipes',
     label: 'أكلات البيت',
     short: 'الأكلات',
-    icon: <ChefHat size={18} />,
-    accent: 'bg-orange-500/12 text-orange-600 dark:text-orange-300',
+    icon: <ChefHat size={18} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/recipes'),
+    shareKey: 'recipes',
   },
   {
     to: '/home/inventory',
     label: 'خزين البيت',
     short: 'الخزين',
-    icon: <Archive size={18} />,
-    accent: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
+    icon: <Archive size={18} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/inventory'),
     badgeKey: 'inventory',
+    shareKey: 'kitchen_inventory',
   },
   {
     to: '/home/shopping',
     label: 'المشتريات',
     short: 'المشتريات',
-    icon: <ShoppingBasket size={18} />,
-    accent: 'bg-rose-500/12 text-rose-600 dark:text-rose-300',
+    icon: <ShoppingBasket size={18} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/shopping'),
     badgeKey: 'shopping',
+    shareKey: 'shopping',
   },
 ];
 
 const MANAGEMENT_NAV: NavEntry[] = [
   {
     to: '/home/tasks',
-    label: 'المهام',
-    icon: <ListChecks size={17} />,
-    accent: 'bg-sky-500/12 text-sky-600 dark:text-sky-300',
+    label: 'المهام المنزلية',
+    icon: <ListChecks size={17} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/tasks'),
+    shareKey: 'home_tasks',
   },
   {
     to: '/home/routines',
     label: 'الروتين المنزلي',
-    icon: <Repeat size={17} />,
-    accent: 'bg-violet-500/12 text-violet-600 dark:text-violet-300',
+    icon: <Repeat size={17} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/routines'),
+    shareKey: 'home_tasks',
   },
   {
     to: '/home/maintenance',
     label: 'الصيانة',
-    icon: <Wrench size={17} />,
-    accent: 'bg-amber-500/12 text-amber-600 dark:text-amber-300',
+    icon: <Wrench size={17} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/maintenance'),
+    shareKey: 'home_tasks',
   },
   {
     to: '/home/projects',
     label: 'مشاريع المنزل',
-    icon: <FolderKanban size={17} />,
-    accent: 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-300',
+    icon: <FolderKanban size={17} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/projects'),
+    shareKey: 'personal_only',
   },
   {
     to: '/home/sharing',
-    label: 'المشاركة والصلاحيات',
-    icon: <Users size={17} />,
-    accent: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
+    label: 'أهل البيت والمشاركة',
+    icon: <Users size={17} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/sharing'),
+    badgeKey: 'sharing',
   },
 ];
 
-function getPageMeta(pathname: string): { title: string; subtitle: string } {
+function getPageMeta(pathname: string): { title: string; subtitle: string; icon: ReactNode } {
   if (pathname === '/home' || pathname === '/home/') {
     const h = new Date().getHours();
     const hi = h < 5 ? 'مساء هادئ' : h < 12 ? 'صباح الخير' : h < 17 ? 'نهارك سعيد' : 'مساء الخير';
-    const dateStr = new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
-    return { title: hi, subtitle: dateStr };
+    const dateStr = new Date().toLocaleDateString('ar-EG', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    });
+    return { title: hi, subtitle: dateStr, icon: <House size={18} /> };
   }
-  if (pathname.startsWith('/home/recipes')) return { title: 'أكلات البيت', subtitle: 'مكتبة الوصفات ووجبات الأسرة' };
-  if (pathname.startsWith('/home/inventory')) return { title: 'خزين البيت', subtitle: 'إدارة المخزون والصلاحيات والجرد' };
-  if (pathname.startsWith('/home/shopping')) return { title: 'المشتريات', subtitle: 'قائمة النواقص والاستلام للخزين' };
-  if (pathname.startsWith('/home/tasks')) return { title: 'المهام المنزلية', subtitle: 'الأعمال اليومية والطلبات' };
-  if (pathname.startsWith('/home/routines')) return { title: 'الروتين المنزلي', subtitle: 'العادات والأعمال الدورية للبيت' };
-  if (pathname.startsWith('/home/maintenance')) return { title: 'الصيانة', subtitle: 'متابعة صيانة الأجهزة والمنزل' };
-  if (pathname.startsWith('/home/projects')) return { title: 'مشاريع المنزل', subtitle: 'تنظيم وتطوير البيت' };
-  if (pathname.startsWith('/home/sharing')) return { title: 'المشاركة والصلاحيات', subtitle: 'مشاركة المنزل والمهام مع الأسرة والأصدقاء بحماية RLS' };
-  return { title: 'المنزل والأسرة', subtitle: '' };
+  if (pathname.startsWith('/home/recipes'))
+    return { title: 'أكلات البيت', subtitle: 'مكتبة الوصفات ووجبات الأسرة', icon: <ChefHat size={18} /> };
+  if (pathname.startsWith('/home/inventory'))
+    return { title: 'خزين البيت', subtitle: 'إدارة المخزون والصلاحيات وحد الكفاية', icon: <Archive size={18} /> };
+  if (pathname.startsWith('/home/shopping'))
+    return { title: 'المشتريات', subtitle: 'قائمة النواقص والاستلام المباشر للخزين', icon: <ShoppingBasket size={18} /> };
+  if (pathname.startsWith('/home/tasks'))
+    return { title: 'المهام المنزلية', subtitle: 'الأعمال اليومية والطلبات الجاهزة والمؤجلة', icon: <ListChecks size={18} /> };
+  if (pathname.startsWith('/home/routines'))
+    return { title: 'الروتين المنزلي', subtitle: 'العادات اليومية والأعمال الدورية للبيت', icon: <Repeat size={18} /> };
+  if (pathname.startsWith('/home/maintenance'))
+    return { title: 'الصيانة الوقائية', subtitle: 'متابعة صيانة الأجهزة ومرافق المنزل', icon: <Wrench size={18} /> };
+  if (pathname.startsWith('/home/projects'))
+    return { title: 'مشاريع المنزل', subtitle: 'التنظيم والتجديد بخطوات عملية واضحة', icon: <FolderKanban size={18} /> };
+  if (pathname.startsWith('/home/sharing'))
+    return { title: 'أهل البيت والمشاركة', subtitle: 'مشاركة البيت والمهام بسهولة وخصوصية كاملة', icon: <Users size={18} /> };
+  return { title: 'المنزل والأسرة', subtitle: '', icon: <House size={18} /> };
 }
 
-function HomeSpaceShell() {
+function ViewFallback({ label }: { label: string }) {
+  return (
+    <div role="status" className="flex flex-col gap-3 py-4" aria-label={label}>
+      <div className="h-12 w-full animate-pulse rounded-2xl bg-home-raised/70" />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="h-32 animate-pulse rounded-2xl bg-home-raised/60" />
+        <div className="h-32 animate-pulse rounded-2xl bg-home-raised/60" />
+      </div>
+    </div>
+  );
+}
+
+function computeInventoryAlertCount(inv: InventoryItem[], today: string): number {
+  return inv.filter(i => {
+    const f = inventoryFlags(i, today);
+    return f.expired || f.expiring || f.out;
+  }).length;
+}
+
+function computeOpenShoppingCount(shop: ShoppingItem[]): number {
+  return shop.filter(i => {
+    if (i.archivedAt) return false;
+    const st = deriveShoppingState(i);
+    return st === 'needed' || st === 'partially_bought';
+  }).length;
+}
+
+interface HomeSpaceProps {
+  theme?: 'dark' | 'light';
+  onToggleTheme?: () => void;
+}
+
+function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { palette, togglePalette } = useHomePalette();
+  const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
+  const {
+    activeSharedOwnerId,
+    setActiveSharedOwnerId,
+    availableSharedHomes,
+    isViewingShared,
+    sharedData,
+    pendingIncoming,
+    activeParticipants,
+    onlineUsers,
+    sectionPermission,
+    getFirstAccessibleRouteForHome,
+    openQuickShare,
+  } = useSharedHome();
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -157,7 +233,8 @@ function HomeSpaceShell() {
     }
   });
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [badges, setBadges] = useState({ inventory: 0, shopping: 0 });
+  const [hubOpen, setHubOpen] = useState(false);
+  const [localBadges, setLocalBadges] = useState({ inventory: 0, shopping: 0 });
 
   useEffect(() => {
     try {
@@ -167,7 +244,7 @@ function HomeSpaceShell() {
     }
   }, [collapsed]);
 
-  // Live sidebar badges (urgent inventory alerts + open shopping items)
+  // Live sidebar badges for personal home
   useEffect(() => {
     const today = getLocalDateString();
     const sub = liveQuery(async () => {
@@ -175,21 +252,37 @@ function HomeSpaceShell() {
         db.inventoryItems.toArray(),
         db.shoppingItems.toArray(),
       ]);
-      const invAlerts = inv.filter(i => {
-        const f = inventoryFlags(i, today);
-        return f.expired || f.expiring || f.out;
-      }).length;
-      const openShop = shop.filter(i => {
-        if (i.archivedAt) return false;
-        const st = deriveShoppingState(i);
-        return st === 'needed' || st === 'partially_bought';
-      }).length;
-      return { inventory: invAlerts, shopping: openShop };
+      return {
+        inventory: computeInventoryAlertCount(inv, today),
+        shopping: computeOpenShoppingCount(shop),
+      };
     }).subscribe({
-      next: setBadges,
+      next: setLocalBadges,
     });
     return () => sub.unsubscribe();
   }, []);
+
+  // Derive live badges from the ACTIVE home (personal vs shared)
+  const badges = useMemo(() => {
+    if (isViewingShared && sharedData) {
+      const today = getLocalDateString();
+      return {
+        inventory:
+          sharedData.permissions.kitchen_inventory !== 'none'
+            ? computeInventoryAlertCount(sharedData.inventoryItems, today)
+            : 0,
+        shopping:
+          sharedData.permissions.shopping !== 'none'
+            ? computeOpenShoppingCount(sharedData.shoppingItems)
+            : 0,
+        sharing: pendingIncoming.length,
+      };
+    }
+    return {
+      ...localBadges,
+      sharing: pendingIncoming.length,
+    };
+  }, [isViewingShared, sharedData, localBadges, pendingIncoming.length]);
 
   // Global Ctrl+K shortcut inside Home space
   useEffect(() => {
@@ -202,6 +295,57 @@ function HomeSpaceShell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  const activeHomeOption = availableSharedHomes.find(h => h.ownerUserId === activeSharedOwnerId);
+  const activeHomeLabel = isViewingShared
+    ? `منزل ${sharedData?.ownerDisplayName || activeHomeOption?.ownerDisplayName || 'مشترك'}`
+    : 'بيتي';
+
+  const workspaceMenu: MenuProps = {
+    items: [
+      {
+        key: 'self',
+        icon: <House size={15} className="text-home-accent" />,
+        label: (
+          <div className="flex items-center justify-between gap-4">
+            <span className="font-bold">بيتي الشخصي</span>
+            {!isViewingShared && <Check size={14} className="text-emerald-500" />}
+          </div>
+        ),
+        onClick: () => setActiveSharedOwnerId(null),
+      },
+      ...(availableSharedHomes.length > 0
+        ? [
+            { type: 'divider' as const },
+            ...availableSharedHomes.map(home => ({
+              key: home.ownerUserId,
+              icon: <Users size={15} className="text-emerald-500" />,
+              label: (
+                <div className="flex items-center justify-between gap-4">
+                  <span className="font-bold">منزل {home.ownerDisplayName}</span>
+                  {activeSharedOwnerId === home.ownerUserId && (
+                    <Check size={14} className="text-emerald-500" />
+                  )}
+                </div>
+              ),
+              onClick: () => {
+                setActiveSharedOwnerId(home.ownerUserId);
+                if (pathname.startsWith('/home/projects')) {
+                  navigate(getFirstAccessibleRouteForHome(home.permissions));
+                }
+              },
+            })),
+          ]
+        : []),
+      { type: 'divider' as const },
+      {
+        key: 'manage-sharing',
+        icon: <Share2 size={14} className="text-home-muted" />,
+        label: 'إدارة أهل البيت والمشاركة',
+        onClick: () => navigate('/home/sharing'),
+      },
+    ],
+  };
 
   const quickAddMenu: MenuProps = {
     items: [
@@ -233,47 +377,60 @@ function HomeSpaceShell() {
     ],
   };
 
-  const managementMenu: MenuProps = {
-    items: MANAGEMENT_NAV.map(item => ({
-      key: item.to,
-      icon: item.icon,
-      label: item.label,
-      onClick: () => navigate(item.to),
-    })),
-  };
-
-  const isManagement = MANAGEMENT_NAV.some(i => i.match(pathname));
   const pageMeta = getPageMeta(pathname);
+  const onlineIds = new Set(onlineUsers.map(u => u.userId));
 
   const renderSideLink = (item: NavEntry) => {
     const active = item.match(pathname);
     const count = item.badgeKey ? badges[item.badgeKey] : 0;
+    const isLocked =
+      isViewingShared &&
+      item.shareKey !== undefined &&
+      (item.shareKey === 'personal_only' || sectionPermission(item.shareKey) === 'none');
+
     const content = (
       <Link
         key={item.to}
         to={item.to}
         aria-current={active ? 'page' : undefined}
-        className={`group relative flex h-10 items-center gap-2.5 rounded-xl px-2 text-sm font-semibold no-underline transition-all ${
+        className={`group relative flex h-10 items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] no-underline transition-all duration-150 ${
           collapsed ? 'justify-center px-0' : ''
         } ${
           active
-            ? 'bg-home-selection text-home-selection-text'
-            : 'text-home-muted hover:bg-home-raised hover:text-home-text'
+            ? 'bg-home-selection font-extrabold text-home-selection-text'
+            : isLocked
+              ? 'font-medium text-home-muted/60 hover:bg-home-raised hover:text-home-muted'
+              : 'font-semibold text-home-muted hover:bg-home-raised hover:text-home-text'
         }`}
       >
+        {active && !collapsed && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-2 right-0 w-[3px] rounded-l-full bg-home-accent"
+          />
+        )}
         <span
-          className={`grid size-7 shrink-0 place-items-center rounded-lg transition-transform group-hover:scale-105 ${
-            active ? 'bg-home-accent/15 text-home-accent' : item.accent
+          className={`grid size-7 shrink-0 place-items-center rounded-lg transition-colors ${
+            active
+              ? 'text-home-accent'
+              : 'text-home-muted group-hover:text-home-text'
           }`}
         >
           {item.icon}
         </span>
         {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
-        {count > 0 && (
+        {!collapsed && isLocked && (
+          <Lock size={12} className="shrink-0 opacity-60" aria-label="غير متشارك" />
+        )}
+        {!isLocked && count > 0 && (
           <span
-            className={`grid place-items-center rounded-full bg-rose-500 font-bold text-white ${
+            className={`grid place-items-center rounded-full font-extrabold tabular-nums ${
+              item.badgeKey === 'inventory'
+                ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300'
+                : 'bg-rose-500 text-white'
+            } ${
               collapsed
-                ? 'absolute top-1 left-1.5 h-4 min-w-4 px-1 text-[9px]'
+                ? 'absolute top-1 left-1 h-4 min-w-4 px-1 text-[9px]'
                 : 'h-5 min-w-5 px-1.5 text-[11px]'
             }`}
           >
@@ -293,20 +450,20 @@ function HomeSpaceShell() {
 
   return (
     <div
-      className="home-space home-theme min-w-0 overflow-clip rounded-[24px] border border-home-border bg-home-bg shadow-xs max-[600px]:rounded-[18px]"
+      className="home-space home-theme home-card-shadow min-w-0 overflow-clip rounded-[24px] border border-home-border bg-home-bg max-md:rounded-none max-md:border-0 max-md:shadow-none"
       dir="rtl"
     >
       <div
         className={`grid min-h-[78vh] transition-[grid-template-columns] duration-200 ${
           collapsed
-            ? 'md:grid-cols-[72px_minmax(0,1fr)]'
-            : 'md:grid-cols-[232px_minmax(0,1fr)]'
+            ? 'md:grid-cols-[74px_minmax(0,1fr)]'
+            : 'md:grid-cols-[248px_minmax(0,1fr)]'
         } grid-cols-1`}
       >
         {/* ================= DESKTOP COLLAPSIBLE SIDEBAR ================= */}
         <aside
           aria-label="التنقل داخل المنزل والأسرة"
-          className="hidden flex-col border-e border-home-border bg-home-panel p-3 md:flex"
+          className="hidden flex-col border-e border-home-border bg-home-panel/95 p-3.5 md:flex"
         >
           {/* Brand & Collapse toggle */}
           <div className={`mb-3 flex items-center gap-2 ${collapsed ? 'flex-col' : 'justify-between'}`}>
@@ -315,21 +472,22 @@ function HomeSpaceShell() {
                 <Link
                   to="/spaces"
                   aria-label="العودة إلى المساحات"
-                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-home-button text-home-button-text shadow-xs transition-transform hover:scale-105"
+                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-home-button text-home-button-text shadow-sm transition-transform hover:scale-[1.04]"
                 >
-                  <House size={18} />
+                  <House size={18} strokeWidth={2.2} />
                 </Link>
               </Tooltip>
               {!collapsed && (
                 <div className="min-w-0">
-                  <div className="truncate text-[15px] font-extrabold text-home-text leading-tight">
+                  <div className="truncate text-[15px] font-black tracking-tight text-home-text leading-tight">
                     المنزل والأسرة
                   </div>
                   <Link
                     to="/spaces"
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-home-muted no-underline hover:text-home-accent"
+                    className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-home-muted no-underline transition-colors hover:text-home-accent"
                   >
-                    <ArrowRight size={11} /> كل المساحات
+                    <ArrowRight size={11} />
+                    <span>كل المساحات</span>
                   </Link>
                 </div>
               )}
@@ -346,150 +504,199 @@ function HomeSpaceShell() {
             </Tooltip>
           </div>
 
+          {/* ClickUp / Notion Style Home Switcher */}
+          {!collapsed && (
+            <Dropdown menu={workspaceMenu} trigger={['click']} placement="bottom">
+              <button
+                type="button"
+                aria-label="التبديل بين البيوت"
+                className={`mb-3 flex h-9.5 w-full items-center justify-between gap-2 rounded-xl border px-2.5 text-xs font-extrabold transition-all ${
+                  isViewingShared
+                    ? 'border-home-accent/45 bg-home-selection text-home-selection-text'
+                    : 'border-home-border bg-home-raised/70 text-home-text hover:border-home-accent/50'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {isViewingShared ? <Users size={14} className="shrink-0" /> : <House size={14} className="shrink-0 text-home-accent" />}
+                  <span className="truncate">{activeHomeLabel}</span>
+                </span>
+                <ChevronDown size={14} className="shrink-0 opacity-70" />
+              </button>
+            </Dropdown>
+          )}
+
           {/* Primary Quick Add Button */}
           <Dropdown menu={quickAddMenu} trigger={['click']} placement="bottomLeft">
             <button
               type="button"
-              className={`mb-4 flex h-10 items-center justify-center gap-2 rounded-xl bg-home-button font-bold text-home-button-text shadow-xs transition-all hover:bg-home-button-hover ${
-                collapsed ? 'mx-auto w-10 px-0' : 'w-full px-3 text-sm'
+              className={`mb-4 flex h-10 items-center justify-center gap-2 rounded-xl bg-home-button font-bold text-home-button-text shadow-sm transition-all hover:bg-home-button-hover active:scale-[0.98] ${
+                collapsed ? 'mx-auto w-10 px-0' : 'w-full px-3.5 text-[13.5px]'
               }`}
               aria-label="إضافة سريعة"
             >
-              <Plus size={18} />
+              <Plus size={18} strokeWidth={2.5} />
               {!collapsed && <span>إضافة سريعة</span>}
             </button>
           </Dropdown>
 
           {/* Main Navigation */}
-          <nav className="flex flex-col gap-1" aria-label="الأقسام الأساسية">
+          {!collapsed && (
+            <div className="mb-1.5 px-2.5 text-[11px] font-bold tracking-wide text-home-muted/80">
+              المطبخ واليوم
+            </div>
+          )}
+          <nav className="flex flex-col gap-0.5" aria-label="الأقسام الأساسية">
             {PRIMARY_NAV.map(renderSideLink)}
           </nav>
 
           {/* Divider + Management Navigation */}
-          <div className="my-3 border-t border-home-border" />
+          <div className="my-4 border-t border-home-border" />
           {!collapsed && (
-            <div className="mb-1.5 px-2 text-[11px] font-bold text-home-muted">إدارة المنزل</div>
+            <div className="mb-1.5 px-2.5 text-[11px] font-bold tracking-wide text-home-muted/80">
+              إدارة المنزل
+            </div>
           )}
-          <nav className="flex flex-col gap-1" aria-label="أقسام إدارة المنزل">
+          <nav className="flex flex-col gap-0.5" aria-label="أقسام إدارة المنزل">
             {MANAGEMENT_NAV.map(renderSideLink)}
           </nav>
 
           {/* Sidebar Footer: Palette toggle */}
-          <div className="mt-auto border-t border-home-border pt-3">
-            <Tooltip
-              title={palette === 'fresh' ? 'التبديل للثيم الدافئ (الاحتياطي)' : 'التبديل للثيم العصري'}
-              placement="left"
-            >
-              <button
-                type="button"
-                onClick={togglePalette}
-                className={`flex h-9 w-full items-center gap-2.5 rounded-xl px-2 text-xs font-semibold text-home-muted transition-colors hover:bg-home-raised hover:text-home-text ${
-                  collapsed ? 'justify-center px-0' : ''
-                }`}
+          <div className="mt-auto pt-4">
+            <div className="border-t border-home-border pt-3">
+              <Tooltip
+                title={palette === 'fresh' ? 'التبديل للثيم الدافئ' : 'التبديل للثيم العصري'}
+                placement="left"
               >
-                <Palette size={16} className="shrink-0 text-home-accent" />
-                {!collapsed && (
-                  <span className="truncate">
-                    {palette === 'fresh' ? 'الألوان: عصري' : 'الألوان: دافئ'}
-                  </span>
-                )}
-              </button>
-            </Tooltip>
+                <button
+                  type="button"
+                  onClick={togglePalette}
+                  className={`flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-xs font-bold text-home-muted transition-colors hover:bg-home-raised hover:text-home-text ${
+                    collapsed ? 'justify-center px-0' : ''
+                  }`}
+                >
+                  <Palette size={15} className="shrink-0 text-home-accent" />
+                  {!collapsed && (
+                    <>
+                      <span className="flex-1 truncate text-start">
+                        {palette === 'fresh' ? 'نمط عصري' : 'نمط دافئ'}
+                      </span>
+                      <span className="rounded-md bg-home-raised px-1.5 py-0.5 text-[10px] font-semibold text-home-muted">
+                        تبديل
+                      </span>
+                    </>
+                  )}
+                </button>
+              </Tooltip>
+            </div>
           </div>
         </aside>
 
         {/* ================= MAIN CONTENT AREA ================= */}
         <div className="flex min-w-0 flex-col bg-home-bg">
-          {/* Clean Top Bar */}
-          <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-home-border/80 bg-home-bg/90 px-5 py-3 backdrop-blur-md max-[600px]:px-3 max-[600px]:py-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
+          {/* Unified Single-Row Sticky Topbar */}
+          <header className="home-topbar sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-home-border bg-home-bg/92 px-3.5 py-2.5 backdrop-blur-md md:top-16 md:px-6 md:py-3">
+            <div className="flex min-w-0 items-center gap-2">
               <Link
                 to="/spaces"
                 aria-label="العودة إلى المساحات"
-                className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-panel text-home-muted hover:text-home-text md:hidden"
+                className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-panel text-home-muted transition-colors hover:border-home-border-strong hover:text-home-text md:hidden"
               >
                 <ArrowRight size={17} />
               </Link>
+              <span className="hidden size-9 shrink-0 place-items-center rounded-xl bg-home-accent-soft text-home-accent sm:grid">
+                {pageMeta.icon}
+              </span>
               <div className="min-w-0">
-                <h1 className="truncate text-lg font-extrabold text-home-text sm:text-xl">
-                  {pageMeta.title}
-                </h1>
+                <div className="flex items-center gap-1.5">
+                  <h1 className="truncate text-[17px] font-black tracking-tight text-home-text sm:text-xl leading-tight">
+                    {pageMeta.title}
+                  </h1>
+                  {/* Compact mobile home switcher pill */}
+                  {availableSharedHomes.length > 0 && (
+                    <Dropdown menu={workspaceMenu} trigger={['click']} placement="bottomRight">
+                      <button
+                        type="button"
+                        className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[10.5px] font-bold md:hidden ${
+                          isViewingShared
+                            ? 'border-home-accent/45 bg-home-selection text-home-selection-text'
+                            : 'border-home-border bg-home-panel text-home-muted'
+                        }`}
+                      >
+                        <span className="max-w-[78px] truncate">{activeHomeLabel}</span>
+                        <ChevronDown size={11} />
+                      </button>
+                    </Dropdown>
+                  )}
+                </div>
                 {pageMeta.subtitle && (
-                  <p className="truncate text-xs text-home-muted">{pageMeta.subtitle}</p>
+                  <p className="mt-0.5 hidden truncate text-xs font-medium text-home-muted sm:block">
+                    {pageMeta.subtitle}
+                  </p>
                 )}
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
-              {/* Unified Command Search Trigger */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {/* Spotlight Search Trigger */}
               <button
                 type="button"
                 onClick={() => setCmdOpen(true)}
                 aria-label="بحث شامل في المنزل"
-                className="flex h-9 items-center gap-2 rounded-xl border border-home-border bg-home-panel px-2.5 text-xs font-medium text-home-muted transition-colors hover:border-home-accent hover:text-home-text sm:min-w-[210px] sm:px-3"
+                className="group flex h-9.5 items-center gap-2 rounded-xl border border-home-border bg-home-panel px-2.5 text-xs font-semibold text-home-muted transition-all hover:border-home-accent/60 hover:text-home-text lg:min-w-[190px] lg:px-3"
               >
-                <Search size={15} className="shrink-0" />
-                <span className="hidden flex-1 text-start sm:inline">بحث سريع في البيت…</span>
-                <kbd className="hidden rounded border border-home-border bg-home-raised px-1.5 py-0.5 text-[10px] font-semibold sm:inline-block">
+                <Search size={15} className="shrink-0 transition-colors group-hover:text-home-accent" />
+                <span className="hidden flex-1 text-start lg:inline">بحث سريع…</span>
+                <kbd className="hidden rounded-md border border-home-border bg-home-raised px-1.5 py-0.5 text-[10px] font-bold text-home-muted xl:inline-block">
                   Ctrl K
                 </kbd>
               </button>
 
-              {/* Mobile: Management Dropdown & Palette toggle */}
-              <div className="flex items-center gap-1.5 md:hidden">
-                <Dropdown menu={managementMenu} trigger={['click']} placement="bottomLeft">
-                  <button
-                    type="button"
-                    aria-label="إدارة المنزل"
-                    className={`grid size-9 place-items-center rounded-xl border transition-colors ${
-                      isManagement
-                        ? 'border-home-accent bg-home-selection text-home-selection-text'
-                        : 'border-home-border bg-home-panel text-home-muted'
-                    }`}
-                  >
-                    <ListChecks size={17} />
-                  </button>
-                </Dropdown>
+              {/* Live Online Collaborators Avatar Stack (Desktop) */}
+              {activeParticipants.length > 0 && (
+                <div className="hidden items-center -space-x-1.5 space-x-reverse lg:flex">
+                  {activeParticipants.slice(0, 3).map((p, idx) => {
+                    const isOnline = Boolean(p.userId && onlineIds.has(p.userId));
+                    return (
+                      <Tooltip key={p.key} title={`${p.name} · ${p.scope}${isOnline ? ' (متواجد الآن)' : ''}`}>
+                        <span
+                          className={`relative grid size-8 place-items-center rounded-full border-2 border-home-bg text-[11px] font-extrabold ${AVATAR_COLORS[idx % AVATAR_COLORS.length]}`}
+                        >
+                          {p.name.trim().charAt(0)}
+                          {isOnline && (
+                            <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-home-bg bg-emerald-400" />
+                          )}
+                        </span>
+                      </Tooltip>
+                    );
+                  })}
+                  {activeParticipants.length > 3 && (
+                    <span className="grid size-8 place-items-center rounded-full border-2 border-home-bg bg-home-raised text-[10px] font-bold text-home-muted">
+                      +{activeParticipants.length - 3}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Permanent Smart Notification Bell */}
+              <NotificationCenterPopover />
+
+              {/* ClickUp-style One-Click Share Button */}
+              <Tooltip title="مشاركة البيت أو مهمة">
                 <button
                   type="button"
-                  onClick={togglePalette}
-                  aria-label="تبديل نظام الألوان"
-                  className="grid size-9 place-items-center rounded-xl border border-home-border bg-home-panel text-home-accent"
+                  onClick={() => openQuickShare()}
+                  aria-label="مشاركة"
+                  className="inline-flex h-9.5 shrink-0 items-center gap-1.5 rounded-xl border border-home-border bg-home-panel px-2.5 text-xs font-extrabold text-home-text transition-colors hover:border-home-accent hover:text-home-accent sm:px-3"
                 >
-                  <Palette size={16} />
+                  <Share2 size={14} className="text-home-accent" />
+                  <span className="hidden sm:inline">مشاركة</span>
                 </button>
-              </div>
+              </Tooltip>
             </div>
           </header>
 
-          {/* Sub-nav chips on Mobile when inside Management pages */}
-          {isManagement && (
-            <nav
-              aria-label="أقسام إدارة المنزل"
-              className="flex gap-1.5 overflow-x-auto border-b border-home-border bg-home-panel/60 px-3 py-2 [scrollbar-width:none] md:hidden"
-            >
-              {MANAGEMENT_NAV.map(item => {
-                const active = item.match(pathname);
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold no-underline ${
-                      active
-                        ? 'border-home-accent bg-home-selection text-home-selection-text'
-                        : 'border-home-border bg-home-panel text-home-muted'
-                    }`}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-          )}
-
           {/* Routed Page Content */}
-          <div className="flex-1 px-5 pt-5 pb-24 md:px-6 md:pb-8 max-[600px]:px-3 max-[600px]:pt-4">
+          <div className="flex-1 px-5 pt-5 pb-24 md:px-6 md:pt-6 md:pb-8 max-[600px]:px-3.5 max-[600px]:pt-4">
             <SharedContextBar />
             <Routes>
               <Route index element={<HomeOverview />} />
@@ -497,7 +704,7 @@ function HomeSpaceShell() {
               <Route
                 path="shopping"
                 element={
-                  <Suspense fallback={<p role="status" className="p-6 text-center text-home-muted">جارٍ تحميل قائمة المشتريات…</p>}>
+                  <Suspense fallback={<ViewFallback label="جارٍ تحميل قائمة المشتريات…" />}>
                     <ShoppingView />
                   </Suspense>
                 }
@@ -508,7 +715,7 @@ function HomeSpaceShell() {
               <Route
                 path="recipes"
                 element={
-                  <Suspense fallback={<p role="status" className="p-6 text-center text-home-muted">جارٍ تحميل أكلات البيت…</p>}>
+                  <Suspense fallback={<ViewFallback label="جارٍ تحميل أكلات البيت…" />}>
                     <RecipeLibrary />
                   </Suspense>
                 }
@@ -516,7 +723,7 @@ function HomeSpaceShell() {
               <Route
                 path="inventory"
                 element={
-                  <Suspense fallback={<p role="status" className="p-6 text-center text-home-muted">جارٍ تحميل خزين البيت…</p>}>
+                  <Suspense fallback={<ViewFallback label="جارٍ تحميل خزين البيت…" />}>
                     <InventoryLibrary />
                   </Suspense>
                 }
@@ -524,7 +731,7 @@ function HomeSpaceShell() {
               <Route
                 path="sharing"
                 element={
-                  <Suspense fallback={<p role="status" className="p-6 text-center text-home-muted">جارٍ تحميل إعدادات المشاركة…</p>}>
+                  <Suspense fallback={<ViewFallback label="جارٍ تحميل إعدادات المشاركة…" />}>
                     <HomeSharingView />
                   </Suspense>
                 }
@@ -539,7 +746,7 @@ function HomeSpaceShell() {
       {/* ================= MOBILE BOTTOM NAVIGATION WITH CENTER + ================= */}
       <nav
         aria-label="التنقل السريع للمنزل"
-        className="home-theme fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-center border-t border-home-border bg-home-panel/95 px-2 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur-md md:hidden"
+        className="home-theme fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-center border-t border-home-border bg-home-panel/95 px-2 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur-xl md:hidden"
       >
         {PRIMARY_NAV.slice(0, 2).map(item => {
           const active = item.match(pathname);
@@ -547,11 +754,15 @@ function HomeSpaceShell() {
             <Link
               key={item.to}
               to={item.to}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline transition-colors ${
                 active ? 'text-home-accent' : 'text-home-muted'
               }`}
             >
-              <span className={`grid h-7 w-11 place-items-center rounded-full ${active ? 'bg-home-selection' : ''}`}>
+              <span
+                className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${
+                  active ? 'bg-home-selection' : ''
+                }`}
+              >
                 {item.icon}
               </span>
               <span>{item.short}</span>
@@ -560,15 +771,20 @@ function HomeSpaceShell() {
         })}
 
         <div className="flex justify-center">
-          <Dropdown menu={quickAddMenu} trigger={['click']} placement="top">
-            <button
-              type="button"
-              aria-label="إضافة سريعة"
-              className="grid size-12 -translate-y-2 place-items-center rounded-2xl bg-home-button text-home-button-text shadow-md transition-transform active:scale-95"
-            >
-              <Plus size={22} />
-            </button>
-          </Dropdown>
+          <button
+            type="button"
+            onClick={() => setHubOpen(true)}
+            aria-label="إضافة سريعة وصفحات المنزل"
+            className="home-float-shadow relative grid size-12 -translate-y-2.5 place-items-center rounded-2xl bg-home-button text-home-button-text transition-transform active:scale-95"
+          >
+            <Plus size={22} strokeWidth={2.5} />
+            {badges.sharing > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-0.5 -left-0.5 size-3 rounded-full border-2 border-home-panel bg-rose-500"
+              />
+            )}
+          </button>
         </div>
 
         {PRIMARY_NAV.slice(2, 4).map(item => {
@@ -578,16 +794,20 @@ function HomeSpaceShell() {
             <Link
               key={item.to}
               to={item.to}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-bold no-underline transition-colors ${
                 active ? 'text-home-accent' : 'text-home-muted'
               }`}
             >
-              <span className={`grid h-7 w-11 place-items-center rounded-full ${active ? 'bg-home-selection' : ''}`}>
+              <span
+                className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${
+                  active ? 'bg-home-selection' : ''
+                }`}
+              >
                 {item.icon}
               </span>
               <span>{item.short}</span>
               {count > 0 && (
-                <span className="absolute top-0.5 left-3 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                <span className="absolute top-0.5 left-3 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-extrabold tabular-nums text-white">
                   {count}
                 </span>
               )}
@@ -596,16 +816,192 @@ function HomeSpaceShell() {
         })}
       </nav>
 
+      {/* ================= MOBILE HOME HUB BOTTOM SHEET (+) ================= */}
+      <Drawer
+        open={hubOpen}
+        onClose={() => setHubOpen(false)}
+        placement="bottom"
+        height="auto"
+        closable={false}
+        zIndex={1550}
+        styles={{
+          body: { padding: 0, background: 'transparent' },
+          wrapper: {
+            boxShadow: '0 -14px 40px rgba(0,0,0,0.3)',
+            borderRadius: '24px 24px 0 0',
+            overflow: 'hidden',
+          },
+          section: { background: 'transparent', borderRadius: '24px 24px 0 0', overflow: 'hidden' },
+        }}
+      >
+        <div
+          dir="rtl"
+          className="home-theme flex max-h-[82vh] flex-col gap-4 overflow-y-auto rounded-t-[24px] border-t border-home-border bg-home-panel px-4 pt-2.5 pb-[calc(18px+env(safe-area-inset-bottom))] text-home-text"
+        >
+          <div className="flex justify-center">
+            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-home-border-strong/70" />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-black">مركز المنزل والإضافة السريعة</div>
+            <button
+              type="button"
+              onClick={() => setHubOpen(false)}
+              aria-label="إغلاق القائمة"
+              className="grid size-8 place-items-center rounded-xl bg-home-raised text-home-muted hover:text-home-text"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* 1. 2x2 Quick Add Grid */}
+          <div>
+            <div className="mb-2 text-[11px] font-bold text-home-muted">إضافة سريعة</div>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                {
+                  to: '/home/shopping',
+                  label: 'صنف للمشتريات',
+                  icon: <ShoppingBasket size={18} className="text-rose-500" />,
+                  bg: 'bg-rose-500/12',
+                },
+                {
+                  to: '/home/recipes?new=1',
+                  label: 'وصفة جديدة',
+                  icon: <ChefHat size={18} className="text-orange-500" />,
+                  bg: 'bg-orange-500/12',
+                },
+                {
+                  to: '/home/inventory?new=1',
+                  label: 'صنف للخزين',
+                  icon: <Archive size={18} className="text-emerald-500" />,
+                  bg: 'bg-emerald-500/12',
+                },
+                {
+                  to: '/home/tasks',
+                  label: 'مهمة منزلية',
+                  icon: <ListChecks size={18} className="text-sky-500" />,
+                  bg: 'bg-sky-500/12',
+                },
+              ].map(tile => (
+                <button
+                  key={tile.to}
+                  type="button"
+                  onClick={() => {
+                    setHubOpen(false);
+                    navigate(tile.to);
+                  }}
+                  className="flex items-center gap-2.5 rounded-2xl border border-home-border bg-home-raised/65 p-3 text-start transition-all active:scale-[0.98]"
+                >
+                  <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${tile.bg}`}>
+                    {tile.icon}
+                  </span>
+                  <span className="truncate text-xs font-extrabold text-home-text">{tile.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 2. Management Pages */}
+          <div>
+            <div className="mb-2 text-[11px] font-bold text-home-muted">إدارة المنزل</div>
+            <div className="grid grid-cols-1 divide-y divide-home-border overflow-hidden rounded-2xl border border-home-border bg-home-raised/35">
+              {MANAGEMENT_NAV.map(item => {
+                const active = item.match(pathname);
+                const count = item.badgeKey ? badges[item.badgeKey] : 0;
+                const isLocked =
+                  isViewingShared &&
+                  item.shareKey !== undefined &&
+                  (item.shareKey === 'personal_only' || sectionPermission(item.shareKey) === 'none');
+                return (
+                  <button
+                    key={item.to}
+                    type="button"
+                    onClick={() => {
+                      setHubOpen(false);
+                      navigate(item.to);
+                    }}
+                    className={`flex h-12 items-center gap-3 px-3.5 text-start transition-colors ${
+                      active ? 'bg-home-selection text-home-selection-text' : 'text-home-text hover:bg-home-raised'
+                    }`}
+                  >
+                    <span className={active ? 'text-home-accent' : 'text-home-muted'}>{item.icon}</span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-bold">{item.label}</span>
+                    {isLocked && <Lock size={13} className="shrink-0 text-home-muted opacity-65" />}
+                    {!isLocked && count > 0 && (
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[10.5px] font-extrabold tabular-nums text-white">
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Space Appearance & Account Footer */}
+          <div className="grid grid-cols-3 gap-2 pt-0.5">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-home-border bg-home-raised/65 px-2 text-xs font-bold text-home-text"
+              >
+                {theme === 'dark' ? (
+                  <Sun size={15} className="text-amber-400" />
+                ) : (
+                  <Moon size={15} className="text-indigo-500" />
+                )}
+                <span>{theme === 'dark' ? 'نهاري' : 'ليلي'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={togglePalette}
+              className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-home-border bg-home-raised/65 px-2 text-xs font-bold text-home-text"
+            >
+              <Palette size={15} className="text-home-accent" />
+              <span>{palette === 'fresh' ? 'عصري' : 'دافئ'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHubOpen(false);
+                if (user) void triggerSync();
+                else openAuthModal('signin');
+              }}
+              className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-home-border bg-home-raised/65 px-2 text-xs font-bold text-home-text"
+            >
+              {user ? (
+                <>
+                  <RefreshCw
+                    size={14}
+                    className={`text-emerald-500 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                  />
+                  <span>مزامنة</span>
+                </>
+              ) : (
+                <>
+                  <Cloud size={14} className="text-emerald-500" />
+                  <span>دخول</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </Drawer>
+
       <HomeCommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
+      <QuickShareModal />
     </div>
   );
 }
 
-export function HomeSpace() {
+export function HomeSpace({ theme, onToggleTheme }: HomeSpaceProps = {}) {
   return (
     <HomeUIProvider>
       <SharedHomeProvider>
-        <HomeSpaceShell />
+        <HomeSpaceShell theme={theme} onToggleTheme={onToggleTheme} />
       </SharedHomeProvider>
     </HomeUIProvider>
   );

@@ -1,19 +1,17 @@
-import { HomePanel } from '../components/HomeLayouts';
-import { HomeButton } from '../components/HomeButton';
 import React, { useState, useEffect, useMemo } from 'react';
+import { App, Popconfirm, Tooltip } from 'antd';
 import {
   Plus,
   FolderKanban,
   Check,
   Trash2,
-  Edit3,
+  Pencil,
   Calendar,
   CalendarPlus,
   ChevronDown,
   ChevronUp,
-  Sparkles,
+  ArrowLeft,
 } from 'lucide-react';
-import { HomeSection as SpaceShell } from '../HomeSection';
 import { DayPlan, HomeProject } from '../../../types';
 import { getHomeProjects, deleteProject, completeProjectStep } from '../../../db/projectQueries';
 import {
@@ -25,10 +23,12 @@ import {
 } from '../../../db/dayPlanQueries';
 import { getLocalDateString } from '../../../utils/dateUtils';
 import { HomeProjectModal } from './HomeProjectModal';
+import { SharedSectionGate } from '../sharing/SharedSectionGate';
 
 type StatusFilter = 'all' | 'in_progress' | 'backlog' | 'completed';
 
 export const HomeProjectsView: React.FC = () => {
+  const { message } = App.useApp();
   const [projects, setProjects] = useState<HomeProject[]>([]);
   const [dayPlan, setDayPlan] = useState<DayPlan | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(true);
@@ -56,11 +56,11 @@ export const HomeProjectsView: React.FC = () => {
   }, [today]);
 
   const toggleExpand = (id: string) => {
-    setExpandedProjects((prev) => ({ ...prev, [id]: !prev[id] }));
+    setExpandedProjects(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
   const filteredProjects = useMemo(() => {
-    return projects.filter((p) => {
+    return projects.filter(p => {
       if (activeTab === 'all') return true;
       if (activeTab === 'backlog') return p.status === 'backlog' || p.status === 'waiting';
       return p.status === activeTab;
@@ -69,6 +69,7 @@ export const HomeProjectsView: React.FC = () => {
 
   const handleCompleteNextAction = async (projectId: string, stepId: string) => {
     await completeProjectStep(projectId, stepId);
+    message.success('تم إنجاز الخطوة بنجاح');
     await loadProjects();
   };
 
@@ -89,35 +90,34 @@ export const HomeProjectsView: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذا المشروع وجميع خطواته؟')) {
-      await deleteProject(id);
-      await loadProjects();
-    }
+    await deleteProject(id);
+    message.success('تم حذف المشروع');
+    await loadProjects();
   };
 
   const getStatusBadge = (status: HomeProject['status']) => {
     switch (status) {
       case 'in_progress':
         return (
-          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+          <span className="rounded-full bg-emerald-500/14 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
             قيد التنفيذ
           </span>
         );
       case 'backlog':
         return (
-          <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-home-accent border border-amber-500/30 text-[10px] font-bold">
+          <span className="rounded-full bg-amber-500/14 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
             لاحقًا / مؤجل
           </span>
         );
       case 'waiting':
         return (
-          <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-bold">
-            معلق / انتظار
+          <span className="rounded-full bg-indigo-500/14 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+            بانتظار طرف آخر
           </span>
         );
       case 'completed':
         return (
-          <span className="px-2.5 py-0.5 rounded-full bg-slate-500/20 text-home-text border border-home-border text-[10px] font-bold">
+          <span className="rounded-full bg-home-raised px-2.5 py-0.5 text-[11px] font-bold text-home-muted">
             مكتمل
           </span>
         );
@@ -125,283 +125,283 @@ export const HomeProjectsView: React.FC = () => {
   };
 
   return (
-    <SpaceShell
-      icon="🏠"
-      title="مشاريع وتحسينات المنزل"
-      subtitle="مشاريع الصيانة، التجديد، والتنظيم المنزلي مقسمة لخطوات متسلسلة واضحة"
-      badge={
-        <div className="px-3.5 py-1.5 rounded-xl bg-home-raised border border-home-border text-xs font-bold text-home-accent flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4" />
-          <span>{projects.filter((p) => p.status === 'in_progress').length} مشاريع نشطة</span>
+    <SharedSectionGate section="personal_only" title="مشاريع المنزل">
+    <section className="flex min-w-0 flex-col gap-4.5 text-home-text" dir="rtl">
+      {/* ================= 1. SEGMENTED TABS + CTA ================= */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-home-raised p-1 [scrollbar-width:none]">
+          {(
+            [
+              { id: 'all' as const, label: 'الكل', count: projects.length },
+              {
+                id: 'in_progress' as const,
+                label: 'قيد التنفيذ',
+                count: projects.filter(p => p.status === 'in_progress').length,
+              },
+              {
+                id: 'backlog' as const,
+                label: 'لاحقًا / للمراجعة',
+                count: projects.filter(p => p.status === 'backlog' || p.status === 'waiting').length,
+              },
+              {
+                id: 'completed' as const,
+                label: 'المكتملة',
+                count: projects.filter(p => p.status === 'completed').length,
+              },
+            ] as const
+          ).map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                activeTab === tab.id
+                  ? 'bg-home-panel text-home-text shadow-xs'
+                  : 'text-home-muted hover:text-home-text'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span className="ms-1.5 tabular-nums opacity-65">{tab.count}</span>
+            </button>
+          ))}
         </div>
-      }
-    >
-      <div className="space-y-6 text-right font-home">
-        {/* Controls Header: Tabs + New Project Button */}
-        <HomePanel className=" p-5 sm:p-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-            <HomeButton
-              onClick={() => setActiveTab('all')}
-              className={`px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
-                activeTab === 'all'
-                  ? 'bg-amber-500/20 text-home-accent border border-amber-500/40'
-                  : 'bg-home-raised text-home-muted hover:text-home-text border border-transparent'
-              }`}
-            >
-              الكل ({projects.length})
-            </HomeButton>
-            <HomeButton
-              onClick={() => setActiveTab('in_progress')}
-              className={`px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
-                activeTab === 'in_progress'
-                  ? 'bg-amber-500/20 text-home-accent border border-amber-500/40'
-                  : 'bg-home-raised text-home-muted hover:text-home-text border border-transparent'
-              }`}
-            >
-              قيد التنفيذ ({projects.filter((p) => p.status === 'in_progress').length})
-            </HomeButton>
-            <HomeButton
-              onClick={() => setActiveTab('backlog')}
-              className={`px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
-                activeTab === 'backlog'
-                  ? 'bg-amber-500/20 text-home-accent border border-amber-500/40'
-                  : 'bg-home-raised text-home-muted hover:text-home-text border border-transparent'
-              }`}
-            >
-              لاحقًا / للمراجعة ({projects.filter((p) => p.status === 'backlog' || p.status === 'waiting').length})
-            </HomeButton>
-            <HomeButton
-              onClick={() => setActiveTab('completed')}
-              className={`px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
-                activeTab === 'completed'
-                  ? 'bg-amber-500/20 text-home-accent border border-amber-500/40'
-                  : 'bg-home-raised text-home-muted hover:text-home-text border border-transparent'
-              }`}
-            >
-              المكتملة ({projects.filter((p) => p.status === 'completed').length})
-            </HomeButton>
-          </div>
 
-          <HomeButton variant="primary"
-            onClick={() => {
-              setEditingProject(null);
-              setIsModalOpen(true);
-            }}
-            className="shrink-0"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>مشروع جديد</span>
-          </HomeButton>
-        </HomePanel>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingProject(null);
+            setIsModalOpen(true);
+          }}
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-home-button px-4 text-xs font-extrabold text-home-button-text shadow-xs transition-all hover:bg-home-button-hover active:scale-[0.98]"
+        >
+          <Plus size={16} strokeWidth={2.5} />
+          <span>مشروع جديد</span>
+        </button>
+      </div>
 
-        {/* Projects List */}
-        {isLoading ? (
-          <div className="text-center py-12 text-home-muted text-xs">
-            جاري تحميل مشاريع المنزل...
-          </div>
-        ) : filteredProjects.length === 0 ? (
-          <HomePanel className=" p-10 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-home-raised border border-home-border flex items-center justify-center mx-auto text-xl text-home-accent">
-              <FolderKanban className="w-6 h-6" />
-            </div>
-            <h3 className="text-sm font-bold text-home-text">لا توجد مشاريع في هذا التصنيف</h3>
-            <p className="text-xs text-home-muted max-w-sm mx-auto">
-              أنشئ مشروعاً جديداً لتجديد، دهان، ترتيب أو إصلاح أي جزء في المنزل وتقسيمه لخطوات عملية
-            </p>
-          </HomePanel>
-        ) : (
-          <div className="space-y-4">
-            {filteredProjects.map((project) => {
-              const totalSteps = project.steps?.length || 0;
-              const completedSteps = project.steps?.filter((s) => s.isCompleted).length || 0;
-              const progressPct = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
-              const isExpanded = !!expandedProjects[project.id];
-              const nextActionSelected = project.nextActionId
-                ? isItemSelectedForDay(dayPlan, buildProjectStepRefKey(project.id, project.nextActionId))
-                : false;
+      {/* ================= 2. PROJECTS LIST ================= */}
+      {isLoading ? (
+        <div className="flex flex-col gap-3.5">
+          <div className="h-36 animate-pulse rounded-2xl bg-home-raised/70" />
+          <div className="h-36 animate-pulse rounded-2xl bg-home-raised/60" />
+        </div>
+      ) : filteredProjects.length === 0 ? (
+        <div className="home-card-shadow flex flex-col items-center gap-3 rounded-2xl border border-home-border bg-home-panel px-6 py-14 text-center">
+          <span className="grid size-14 place-items-center rounded-2xl bg-indigo-500/12 text-indigo-500">
+            <FolderKanban size={26} />
+          </span>
+          <h3 className="text-base font-black text-home-text">لا توجد مشاريع في هذا التصنيف</h3>
+          <p className="max-w-sm text-xs leading-relaxed text-home-muted">
+            أنشئ مشروعًا جديدًا للتنظيم أو التجديد أو الإصلاح، وقسّمه لخطوات واضحة يسهل تنفيذها.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {filteredProjects.map(project => {
+            const totalSteps = project.steps?.length || 0;
+            const completedSteps = project.steps?.filter(s => s.isCompleted).length || 0;
+            const progressPct = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
+            const isExpanded = !!expandedProjects[project.id];
+            const nextActionSelected = project.nextActionId
+              ? isItemSelectedForDay(dayPlan, buildProjectStepRefKey(project.id, project.nextActionId))
+              : false;
 
-              return (
-                <HomePanel
-                  key={project.id}
-                  className=" p-5 sm:p-6 space-y-4 hover:border-amber-500/30 transition-all"
-                >
-                  {/* Top Bar: Title, Status, Meta, Controls */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <h3 className="text-sm sm:text-base font-black text-home-text">
-                          {project.title}
-                        </h3>
-                        {getStatusBadge(project.status)}
-                      </div>
-                      {project.description && (
-                        <p className="text-xs text-home-muted max-w-2xl">
-                          {project.description}
-                        </p>
-                      )}
+            return (
+              <article
+                key={project.id}
+                className="home-card-shadow flex flex-col gap-4 rounded-2xl border border-home-border bg-home-panel p-5 transition-colors hover:border-home-border-strong"
+              >
+                {/* Top Bar: Title, Status, Meta, Controls */}
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="m-0 text-base font-black text-home-text">{project.title}</h3>
+                      {getStatusBadge(project.status)}
                     </div>
+                    {project.description && (
+                      <p className="max-w-2xl text-xs leading-relaxed text-home-muted">
+                        {project.description}
+                      </p>
+                    )}
+                  </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
-                      {project.reviewDate && (
-                        <span className="text-[10px] text-amber-300 bg-home-raised px-2.5 py-1 rounded-lg flex items-center gap-1 border border-home-border">
-                          <Calendar className="w-3 h-3 text-home-accent" />
-                          <span>مراجعة: {project.reviewDate}</span>
-                        </span>
-                      )}
-                      {project.targetDate && (
-                        <span className="text-[10px] text-home-muted bg-home-raised px-2.5 py-1 rounded-lg flex items-center gap-1 border border-home-border">
-                          <Calendar className="w-3 h-3 text-home-accent" />
-                          <span>{project.targetDate}</span>
-                        </span>
-                      )}
-                      <HomeButton icon={<Edit3 className="w-3.5 h-3.5" />}
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {project.reviewDate && (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/12 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                        <Calendar size={12} />
+                        <span>مراجعة: {project.reviewDate}</span>
+                      </span>
+                    )}
+                    {project.targetDate && (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-home-raised px-2.5 py-1 text-[11px] font-bold text-home-muted">
+                        <Calendar size={12} className="text-home-accent" />
+                        <span>{project.targetDate}</span>
+                      </span>
+                    )}
+                    <Tooltip title="تعديل المشروع">
+                      <button
+                        type="button"
                         onClick={() => {
                           setEditingProject(project);
                           setIsModalOpen(true);
                         }}
-                        className="p-1.5 rounded-lg text-home-muted hover:text-home-text hover:bg-home-selection transition-colors cursor-pointer"
-                        title="تعديل المشروع"
+                        className="grid size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-home-raised hover:text-home-text"
                       >
-                      </HomeButton>
-                      <HomeButton icon={<Trash2 className="w-3.5 h-3.5" />}
-                        onClick={() => handleDelete(project.id)}
-                        className="p-1.5 rounded-lg text-home-muted hover:text-rose-400 hover:bg-home-selection transition-colors cursor-pointer"
-                        title="حذف المشروع"
+                        <Pencil size={15} />
+                      </button>
+                    </Tooltip>
+                    <Popconfirm
+                      title={`حذف مشروع «${project.title}» وجميع خطواته؟`}
+                      okText="حذف"
+                      cancelText="إلغاء"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => void handleDelete(project.id)}
+                    >
+                      <Tooltip title="حذف المشروع">
+                        <button
+                          type="button"
+                          className="grid size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </Tooltip>
+                    </Popconfirm>
+                  </div>
+                </div>
+
+                {/* Next Action Callout Card */}
+                {project.nextActionTitle && project.nextActionId && project.status === 'in_progress' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-home-accent/25 bg-home-selection/65 px-3.5 py-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-home-panel px-2 py-0.5 text-[10.5px] font-extrabold text-home-accent shadow-2xs">
+                        <ArrowLeft size={11} />
+                        <span>الخطوة التالية</span>
+                      </span>
+                      <span className="truncate text-xs font-extrabold text-home-text">
+                        {project.nextActionTitle}
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleStepForToday(project.id, project.nextActionId!)}
+                        className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-colors ${
+                          nextActionSelected
+                            ? 'border-home-green-border bg-home-green-bg text-home-green-text'
+                            : 'border-home-border bg-home-panel text-home-text hover:border-home-accent hover:text-home-accent'
+                        }`}
                       >
-                      </HomeButton>
+                        {nextActionSelected ? <Check size={12} /> : <CalendarPlus size={12} />}
+                        <span>{nextActionSelected ? 'في يومي' : 'أضف ليومي'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCompleteNextAction(project.id, project.nextActionId!)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-home-button px-3 text-[11px] font-extrabold text-home-button-text shadow-xs transition-all hover:bg-home-button-hover"
+                      >
+                        <Check size={13} strokeWidth={3} />
+                        <span>إنجاز الخطوة</span>
+                      </button>
                     </div>
                   </div>
+                )}
 
-                  {/* Next Action Callout Card (GTD Next Physical Step) */}
-                  {project.nextActionTitle && project.nextActionId && project.status === 'in_progress' && (
-                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 flex-wrap">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-home-accent text-[10px] font-black shrink-0">
-                          الخطوة التالية (Next Action)
-                        </span>
-                        <span className="text-xs font-bold text-home-text truncate">
-                          {project.nextActionTitle}
-                        </span>
-                      </div>
+                {/* Progress Bar & Toggle Steps */}
+                <div className="space-y-2 border-t border-home-border pt-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(project.id)}
+                      className="inline-flex items-center gap-1.5 font-bold text-home-text transition-colors hover:text-home-accent"
+                    >
+                      <span>الخطوات التفصيلية ({completedSteps}/{totalSteps})</span>
+                      {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </button>
+                    <span className="font-extrabold tabular-nums text-home-accent">{progressPct}%</span>
+                  </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <HomeButton
-                          type="button"
-                          onClick={() => void handleToggleStepForToday(project.id, project.nextActionId!)}
-                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 border transition-all cursor-pointer ${
-                            nextActionSelected
-                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                              : 'bg-home-raised border-home-border text-home-text hover:border-home-accent'
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-home-raised">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-l from-teal-400 to-emerald-500 transition-[width] duration-500"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Collapsible Steps Checklist */}
+                {isExpanded && (
+                  <div className="flex flex-col gap-2 border-t border-home-border pt-3">
+                    {project.steps?.map((step, idx) => {
+                      const stepSelected = isItemSelectedForDay(
+                        dayPlan,
+                        buildProjectStepRefKey(project.id, step.id)
+                      );
+                      return (
+                        <div
+                          key={step.id}
+                          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                            step.isCompleted
+                              ? 'border-home-green-border/50 bg-home-green-bg/40 text-home-muted'
+                              : 'border-home-border bg-home-raised/55 text-home-text'
                           }`}
                         >
-                          {nextActionSelected ? <Check className="w-3 h-3" /> : <CalendarPlus className="w-3 h-3" />}
-                          <span>{nextActionSelected ? 'مختارة لليوم ✓' : '+ أضف ليومي'}</span>
-                        </HomeButton>
-                        <HomeButton
-                          onClick={() => handleCompleteNextAction(project.id, project.nextActionId!)}
-                          className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer shrink-0"
-                        >
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          <span>إنجاز الخطوة</span>
-                        </HomeButton>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Progress Bar & Toggle Steps Button */}
-                  <div className="space-y-2 pt-1 border-t border-home-border">
-                    <div className="flex items-center justify-between text-[11px] text-home-muted">
-                      <HomeButton
-                        onClick={() => toggleExpand(project.id)}
-                        className="flex items-center gap-1 text-home-text hover:text-home-accent font-bold transition-colors cursor-pointer"
-                      >
-                        <span>الخطوات التفصيلية ({completedSteps}/{totalSteps})</span>
-                        {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      </HomeButton>
-                      <span className="font-bold text-home-accent">{progressPct}% مكتمل</span>
-                    </div>
-
-                    <div className="w-full h-1.5 rounded-full bg-home-raised overflow-hidden">
-                      <div
-                        className="h-full bg-home-accent transition-all duration-500"
-                        style={{ width: `${progressPct}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Collapsible Steps Checklist */}
-                  {isExpanded && (
-                    <div className="pt-2 space-y-2 border-t border-home-border">
-                      {project.steps?.map((step, idx) => {
-                        const stepSelected = isItemSelectedForDay(
-                          dayPlan,
-                          buildProjectStepRefKey(project.id, step.id)
-                        );
-                        return (
-                          <div
-                            key={step.id}
-                            className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs transition-all ${
-                              step.isCompleted
-                                ? 'bg-amber-950/15 border-amber-500/20 text-home-muted'
-                                : 'bg-home-raised border-home-border text-home-text'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-5 h-5 rounded-md bg-home-selection text-home-text text-[10px] font-bold flex items-center justify-center shrink-0">
-                                {idx + 1}
-                              </span>
-                              <span className={`font-medium ${step.isCompleted ? 'line-through opacity-70' : ''}`}>
-                                {step.title}
-                              </span>
-                            </div>
-
-                            {step.isCompleted ? (
-                              <span className="text-[10px] text-emerald-400 font-bold flex items-center gap-1 shrink-0">
-                                <Check className="w-3 h-3 stroke-[3]" />
-                                <span>تمت</span>
-                              </span>
-                            ) : (
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {project.status === 'in_progress' && (
-                                  <HomeButton
-                                    type="button"
-                                    onClick={() => void handleToggleStepForToday(project.id, step.id)}
-                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
-                                      stepSelected
-                                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                                        : 'bg-home-selection border-home-border text-home-text hover:text-home-accent'
-                                    }`}
-                                  >
-                                    {stepSelected ? 'مختارة لليوم ✓' : '+ أضف ليومي'}
-                                  </HomeButton>
-                                )}
-                                <HomeButton
-                                  onClick={() => handleCompleteNextAction(project.id, step.id)}
-                                  className="px-2.5 py-1 rounded-lg bg-home-selection hover:bg-amber-500/20 text-home-text hover:text-home-accent text-[10px] font-bold transition-all cursor-pointer shrink-0"
-                                >
-                                  تعليم كمنجز
-                                </HomeButton>
-                              </div>
-                            )}
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="grid size-5.5 shrink-0 place-items-center rounded-md bg-home-panel text-[10.5px] font-extrabold tabular-nums text-home-accent">
+                              {idx + 1}
+                            </span>
+                            <span className={`font-bold ${step.isCompleted ? 'line-through opacity-75' : ''}`}>
+                              {step.title}
+                            </span>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </HomePanel>
-              );
-            })}
-          </div>
-        )}
 
-        {/* Modal */}
-        <HomeProjectModal
-          isOpen={isModalOpen}
-          onClose={() => setIsModalOpen(false)}
-          onProjectSaved={loadProjects}
-          initialProject={editingProject}
-        />
-      </div>
-    </SpaceShell>
+                          {step.isCompleted ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                              <Check size={13} strokeWidth={3} />
+                              <span>تمت</span>
+                            </span>
+                          ) : (
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {project.status === 'in_progress' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleStepForToday(project.id, step.id)}
+                                  className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold transition-colors ${
+                                    stepSelected
+                                      ? 'border-home-green-border bg-home-green-bg text-home-green-text'
+                                      : 'border-home-border bg-home-panel text-home-muted hover:border-home-accent hover:text-home-text'
+                                  }`}
+                                >
+                                  {stepSelected ? 'في يومي ✓' : '+ ليومي'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleCompleteNextAction(project.id, step.id)}
+                                className="rounded-lg bg-home-selection px-2.5 py-1 text-[10.5px] font-bold text-home-selection-text transition-colors hover:bg-home-button hover:text-home-button-text"
+                              >
+                                تعليم كمنجز
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <HomeProjectModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onProjectSaved={() => void loadProjects()}
+        initialProject={editingProject}
+      />
+    </section>
+    </SharedSectionGate>
   );
 };

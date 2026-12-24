@@ -858,6 +858,10 @@ erDiagram
 6. **حارس الخصوصية (Privacy Guard — قاعدة عمل إلزامية في الباك اند):**
    - يُمنع إنشاء مشاركة لـ `user_space_id` من نوع `health` أو `worship` أو `finance` (المرتب والمدخرات شخصية 100% افتراضياً).
    - تظل خطة اليوم (`DAY_PLAN` و `DAY_PLAN_ITEM`) شخصية 100% ولا تُشارك أبداً.
+7. **إشعارات التعاون الذكية المحفوظة للـ Offline (`COLLAB_NOTIFICATION`):**
+   - فصل الإشعارات الدائمة عن البث اللحظي (`Realtime Broadcast`) لضمان وصول الإشعارات المهمة والملخصات حتى لو كان الشريك غير متصل (`Offline`).
+   - تصنيف 3 مستويات: **`urgent`** (يحتاج إجراء/دعوة/نفاد/عاجل — يُحفظ 30 يوماً)، **`milestone`** (إنجازات/شراء/قبول — يُحفظ 14 يوماً)، **`ambient`** (نشاط روتيني صامت — يُحفظ 24 ساعة ويُنظف تلقائياً بدون إزعاج `Toast`).
+   - عمود `group_key` يدعم التجميع الذكي (`Coalescing`) للأحداث المتتالية خلال 5 دقائق (مثل شراء 5 أصناف في رسالة واحدة).
 
 ### رسمة الـ ERD — الجروب 7
 
@@ -880,12 +884,35 @@ erDiagram
         timestamptz revoked_at
     }
 
+    COLLAB_NOTIFICATION {
+        uuid id PK
+        uuid recipient_user_id FK
+        uuid actor_user_id FK
+        uuid room_owner_id FK
+        varchar event_kind
+        varchar tier
+        varchar entity_type
+        text entity_id
+        varchar group_key
+        varchar title
+        text detail
+        jsonb payload
+        boolean is_read
+        boolean is_pinned
+        timestamptz created_at
+        timestamptz expires_at
+    }
+
     USER ||--o{ SHARE_GRANT : "sends_invite"
     USER |o--o{ SHARE_GRANT : "receives_invite (0..1)"
     USER_SPACE |o--o{ SHARE_GRANT : "shared_space (0..1)"
     TASK |o--o{ SHARE_GRANT : "shared_task (0..1)"
     PROJECT |o--o{ SHARE_GRANT : "shared_project (0..1)"
     GOAL_PLAN |o--o{ SHARE_GRANT : "shared_goal (0..1)"
+
+    USER ||--o{ COLLAB_NOTIFICATION : "receives_notification"
+    USER |o--o{ COLLAB_NOTIFICATION : "triggers_notification"
+    USER ||--o{ COLLAB_NOTIFICATION : "scopes_room"
 ```
 
 ---
@@ -1039,7 +1066,7 @@ erDiagram
 
 ## الملخص المعماري الشامل (Master Architecture Summary) 🏆
 
-تم اكتمال تصميم قاعدة البيانات الكاملة لمشروع **Routine App (LifeOS)** بـ **55 جدولاً منظماً في `3NF`** موزعة على **8 جروبات متكاملة** (+ طبقة التقدم والإحصائيات `Progress` كطبقة استعلامات مشتقة بدون جداول تخزين).
+تم اكتمال تصميم قاعدة البيانات الكاملة لمشروع **Routine App (LifeOS)** بـ **56 جدولاً منظماً في `3NF`** موزعة على **8 جروبات متكاملة** (+ طبقة التقدم والإحصائيات `Progress` كطبقة استعلامات مشتقة بدون جداول تخزين).
 
 ### 1. إحصائيات الجداول حسب كل جروب
 
@@ -1051,9 +1078,9 @@ erDiagram
 | **4** | الصحة واللياقة والتغذية | **12** | `HEALTH_SETTINGS`, `EXERCISE`, `USER_FAVORITE_EXERCISE`, `TRAINING_PLAN`, `TRAINING_SESSION`, `SESSION_EXERCISE`, `PLAN_SCHEDULE`, `WORKOUT_LOG`, `NUTRITION_PLAN`, `NUTRITION_MEAL`, `NUTRITION_LOG`, `WEIGHT_MEASUREMENT` | **شخصي 100%** (`user_id` فقط) |
 | **5** | العبادة والمواسم والدورات | **9** | `WORSHIP_SETTINGS`, `PRAYER_DAILY_LOG`, `WORSHIP_SEASON`, `WIRD_TARGET`, `WIRD_LOG`, `QURAN_HIFZ_TRACKER`, `QURAN_LOG`, `LEARNING_ITEM`, `LEARNING_LOG` | **شخصي 100%** (و `LEARNING_ITEM` يخدم كل المساحات عبر `user_space_id`) |
 | **6** | التخطيط اليومي — بوصلة اليوم | **2** | `DAY_PLAN`, `DAY_PLAN_ITEM` | **شخصي 100%** (يربط العناصر بـ Exclusive Arc بدون نسخ) |
-| **7** | المشاركة والصلاحيات | **1** | `SHARE_GRANT` | يدير الدعوات والصلاحيات (`view`/`edit`) مع حارس الخصوصية |
+| **7** | المشاركة والصلاحيات | **2** | `SHARE_GRANT`, `COLLAB_NOTIFICATION` | يدير الدعوات والصلاحيات (`view`/`edit`) وإشعارات التعاون الذكية للـ Offline |
 | **8** | الماليات والميزانية والادخار | **7** | `FINANCE_SETTINGS`, `FINANCE_ACCOUNT`, `FINANCE_CATEGORY`, `CATEGORY_BUDGET`, `SAVINGS_VAULT`, `RECURRING_COMMITMENT`, `FINANCE_TRANSACTION` | **شخصي 100%** (`user_id` فقط، ومربوط تلقائياً بالأهداف والمطبخ والصدقات واليوم) |
-| — | **الإجمالي الكلي** | **55 جدول** | *(+ طبقة `Progress` مشتقة = 0 جداول)* | جاهز للتنفيذ بـ **PostgreSQL / SQL Server + .NET EF Core** |
+| — | **الإجمالي الكلي** | **56 جدول** | *(+ طبقة `Progress` مشتقة = 0 جداول)* | جاهز للتنفيذ بـ **PostgreSQL / SQL Server + .NET EF Core** |
 
 ---
 
@@ -1070,7 +1097,7 @@ flowchart TD
     G8["جروب 8: الماليات والميزانية والادخار (7 جداول)<br/>ACCOUNT · CATEGORY · BUDGET · SAVINGS_VAULT · RECURRING · TX"]
 
     G6["جروب 6: بوصلة اليوم (2 جدول)<br/>DAY_PLAN · DAY_PLAN_ITEM (Exclusive Arc)"]
-    G7["جروب 7: المشاركة والصلاحيات (1 جدول)<br/>SHARE_GRANT (Exclusive Arc + Privacy Guard)"]
+    G7["جروب 7: المشاركة والإشعارات (2 جدول)<br/>SHARE_GRANT · COLLAB_NOTIFICATION"]
 
     G1 -->|"user_id & user_space_id"| G2
     G1 -->|"user_space_id"| G3

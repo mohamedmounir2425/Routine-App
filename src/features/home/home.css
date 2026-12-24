@@ -177,29 +177,26 @@ html.light .home-theme .text-amber-300, html.light .home-theme .text-amber-400 {
 .home-navbar .liquid-glass-dock::before, .home-navbar .liquid-glass-dock::after, .home-mobile-dock .liquid-glass-dock::before, .home-mobile-dock .liquid-glass-dock::after {
   display: none !important;
 }
-.home-navbar .nav-active-indicator, .home-mobile-dock .dock-indicator {
+.home-mobile-dock .dock-indicator {
   border-color: var(--home-border) !important;
   background-color: var(--home-selection) !important;
   --tw-shadow: 0 0 #0000 !important;
   box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow) !important;
 }
-.home-navbar nav button, .home-mobile-dock button {
+.home-mobile-dock button {
   color: var(--home-muted) !important;
 }
-.home-navbar nav button[aria-current=page], .home-mobile-dock button[aria-current=page] {
+.home-mobile-dock button[aria-current=page] {
   color: var(--home-accent) !important;
 }
 .home-navbar .text-white, .home-navbar .text-slate-200 {
   color: var(--home-text) !important;
 }
+.home-navbar nav button[aria-current=page] {
+  color: #ffffff !important;
+}
 .home-navbar .text-slate-400 {
   color: var(--home-muted) !important;
-}
-@media (max-width:767px) {
-  .home-navbar>div {
-    height: calc(var(--spacing, 0.25rem) * 13) !important;
-    padding-inline: calc(var(--spacing, 0.25rem) * 3) !important;
-  }
 }
 .home-theme .ant-input, .home-theme .ant-select, .home-theme .ant-picker {
   font-family: inherit;
@@ -212,6 +209,24 @@ html.light .home-theme .text-amber-300, html.light .home-theme .text-amber-400 {
 }
 html.light .home-app {
   background-color: var(--home-page) !important;
+}
+html.light .home-theme .home-topbar {
+  background-color: color-mix(in srgb, var(--home-bg) 88%, transparent) !important;
+  border-bottom-color: var(--home-border) !important;
+  box-shadow: none !important;
+}
+html.light .home-modal header {
+  background-color: var(--home-panel) !important;
+  border-bottom-color: var(--home-border) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.home-card-shadow {
+  box-shadow: var(--home-shadow-card);
+}
+.home-float-shadow {
+  box-shadow: var(--home-shadow-float);
 }
 html.light .home-navbar {
   border-color: var(--home-border) !important;

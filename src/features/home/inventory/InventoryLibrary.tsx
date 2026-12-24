@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { useSearchParams } from 'react-router-dom';
-import { App, Drawer, Dropdown, Input, Popconfirm, Tooltip, type InputRef } from 'antd';
+import { App, Drawer, Dropdown, Popconfirm, Tooltip, type InputRef } from 'antd';
 import {
   AlertTriangle,
   Archive,
@@ -16,6 +16,7 @@ import {
   ShoppingBasket,
   Table2,
   Trash2,
+  X,
 } from 'lucide-react';
 import { db } from '../../../db/database';
 import { getLocalDateString } from '../../../utils/dateUtils';
@@ -54,6 +55,7 @@ import {
   saveShoppingItem,
 } from '../shopping/shoppingRepository';
 import { useSharedHome } from '../sharing/SharedHomeContext';
+import { SharedSectionGate, ReadOnlyBanner } from '../sharing/SharedSectionGate';
 import { emitHomeCollabEvent } from '../sharing/homeRealtimeService';
 import { useAuth } from '../../../context/AuthContext';
 import './inventory.css';
@@ -97,13 +99,14 @@ export function InventoryLibrary() {
     isViewingShared,
     sharedData,
     loadingShared,
+    currentActorName,
+    sectionPermission,
+    resolveUserName,
     mutateSharedRow,
     adjustSharedInventoryDelta,
   } = useSharedHome();
-  const actorName =
-    (user?.user_metadata?.full_name as string | undefined) ||
-    user?.email?.split('@')[0] ||
-    'عضو';
+  const actorName = currentActorName;
+  const canEditShopping = !isViewingShared || sectionPermission('shopping') === 'edit';
 
   const [localItems, setLocalItems] = useState<InventoryItem[]>([]);
   const [localCatalog, setLocalCatalog] = useState<HouseholdItem[]>([]);
@@ -120,6 +123,7 @@ export function InventoryLibrary() {
   const [bulk, setBulk] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [quickDraft, setQuickDraft] = useState('');
+  const [showMobileQuickAdd, setShowMobileQuickAdd] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const searchRef = useRef<InputRef>(null);
@@ -294,6 +298,11 @@ export function InventoryLibrary() {
             kind: 'inventory_added',
             title: 'تحديث الخزين',
             detail: `أضاف «${parsed.name}»${parsed.quantity !== null ? ` (${parsed.quantity} ${parsed.unit})` : ''} إلى ${targetLocation}`,
+            entityType: 'inventory',
+            targetRoute: '/home/inventory',
+            itemName: parsed.name,
+            locationName: targetLocation,
+            isOutOfStock: parsed.quantity === 0,
           },
           activeSharedOwnerId ?? user.id
         );
@@ -362,11 +371,17 @@ export function InventoryLibrary() {
             actorUserId: user.id,
             actorName,
             kind: 'inventory_updated',
-            title: 'تعديل كمية في الخزين',
+            title: nextQty === 0 ? 'نفاد صنف من الخزين' : 'تعديل كمية في الخزين',
             detail:
               nextQty === 0
                 ? `سجّل نفاد «${item.name}»`
                 : `حدّث كمية «${item.name}» إلى ${nextQty ?? 'غير محدد'} ${unit}`.trim(),
+            entityType: 'inventory',
+            entityId: item.id,
+            targetRoute: '/home/inventory',
+            itemName: item.name,
+            isOutOfStock: nextQty === 0,
+            priority: nextQty === 0 ? 'urgent' : 'normal',
           },
           activeSharedOwnerId ?? user.id
         );
@@ -384,6 +399,61 @@ export function InventoryLibrary() {
 
   const handleAddToShopping = (item: InventoryItem) =>
     run(async () => {
+      if (!canEditShopping) {
+        antMessage.warning('صلاحيتك على قائمة المشتريات «مشاهدة فقط».');
+        return;
+      }
+      const isOut = item.state === 'out' || item.quantity === 0;
+      if (isViewingShared) {
+        const activeShopping = (sharedData?.shoppingItems ?? []).filter(
+          row => !row.archivedAt && deriveShoppingState(row) !== 'stocked'
+        );
+        const exists = activeShopping.some(
+          row =>
+            row.sourceInventoryItemId === item.id ||
+            normalizeShoppingKey(row.title) === normalizeShoppingKey(item.name)
+        );
+        if (!exists) {
+          const now = new Date().toISOString();
+          const id = crypto.randomUUID();
+          await mutateSharedRow('shopping_items', id, 'upsert', {
+            ...emptyShoppingDraft(),
+            id,
+            title: item.name,
+            category: item.category || 'pantry',
+            storeContext: 'supermarket',
+            unit: item.unit || '',
+            priority: isOut ? 'high' : 'medium',
+            sourceType: 'inventory_low',
+            sourceInventoryItemId: item.id,
+            notes: `من الخزين (${item.location})`,
+            quantityStocked: 0,
+            boughtAt: null,
+            archivedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          });
+          if (user?.id) {
+            emitHomeCollabEvent(
+              {
+                actorUserId: user.id,
+                actorName,
+                kind: 'shopping_added',
+                title: isOut ? 'طلب عاجل في المشتريات' : 'قائمة المشتريات',
+                detail: `أضاف «${item.name}» من الخزين للمشتريات`,
+                entityType: 'shopping',
+                entityId: id,
+                targetRoute: '/home/shopping',
+                itemName: item.name,
+                priority: isOut ? 'urgent' : 'normal',
+              },
+              activeSharedOwnerId ?? user.id
+            );
+          }
+        }
+        antMessage.success(exists ? 'موجود بالفعل في المشتريات.' : `أُضيف «${item.name}» للمشتريات`);
+        return;
+      }
       const activeShopping = (await db.shoppingItems.toArray()).filter(
         row => !row.archivedAt && deriveShoppingState(row) !== 'stocked'
       );
@@ -409,7 +479,7 @@ export function InventoryLibrary() {
             quantityNeeded === null && item.packageSize && item.packageUnit
               ? `عبوة ${item.packageSize} ${item.packageUnit}`
               : '',
-          priority: item.state === 'out' || item.quantity === 0 ? 'high' : 'medium',
+          priority: isOut ? 'high' : 'medium',
           sourceType: 'inventory_low',
           sourceInventoryItemId: item.id,
           notes: `من الخزين (${item.location})`,
@@ -420,9 +490,43 @@ export function InventoryLibrary() {
 
   const handleMarkOut = (item: InventoryItem) =>
     run(async () => {
-      await saveInventoryBatch([
-        { original: item, mode: 'count', draft: { ...item, quantity: 0, state: 'out' } },
-      ]);
+      if (!canEditInventory) return;
+      if (isViewingShared) {
+        if (item.quantity !== null && item.quantity > 0) {
+          await adjustSharedInventoryDelta(item.id, -item.quantity, 'تسجيل نفاد');
+        } else {
+          const now = new Date().toISOString();
+          await mutateSharedRow('inventory_items', item.id, 'upsert', {
+            ...item,
+            quantity: 0,
+            state: 'out',
+            lastCountedAt: now,
+            updatedAt: now,
+          } as unknown as Record<string, unknown>);
+        }
+      } else {
+        await saveInventoryBatch([
+          { original: item, mode: 'count', draft: { ...item, quantity: 0, state: 'out' } },
+        ]);
+      }
+      if (user?.id) {
+        emitHomeCollabEvent(
+          {
+            actorUserId: user.id,
+            actorName,
+            kind: 'inventory_updated',
+            title: 'نفاد صنف من الخزين',
+            detail: `سجّل نفاد «${item.name}»`,
+            entityType: 'inventory',
+            entityId: item.id,
+            targetRoute: '/home/inventory',
+            itemName: item.name,
+            isOutOfStock: true,
+            priority: 'urgent',
+          },
+          activeSharedOwnerId ?? user.id
+        );
+      }
       antMessage.success(`تم تسجيل نفاد «${item.name}»`);
     });
 
@@ -439,200 +543,244 @@ export function InventoryLibrary() {
     });
 
   return (
+    <SharedSectionGate section="kitchen_inventory" title="خزين البيت">
     <section className="flex min-w-0 flex-col gap-3.5 text-home-text" dir="rtl">
-      {/* ================= 1. SIMPLE SINGLE-ROW TOOLBAR ================= */}
+      {!canEditInventory && <ReadOnlyBanner sectionLabel="خزين البيت" />}
+      {/* ================= 1. NOON-STYLE FULL-WIDTH SEARCH + ACTIONS ================= */}
       <div className="flex items-center gap-2">
-        <Input
-          ref={searchRef}
-          allowClear
-          prefix={<Search size={15} className="text-home-muted" />}
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          placeholder="ابحث في الخزين…"
-          className="min-w-0 flex-1"
-        />
-
-        <button
-          type="button"
-          onClick={() => setSelection('new')}
-          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-home-button px-3.5 text-xs font-bold text-home-button-text transition-colors hover:bg-home-button-hover"
-        >
-          <Plus size={16} />
-          <span>إضافة</span>
-        </button>
-
-        <Dropdown
-          trigger={['click']}
-          placement="bottomLeft"
-          menu={{
-            items: [
-              {
-                key: 'review',
-                icon: <ClipboardList size={15} />,
-                label: 'جرد مكان كامل',
-                disabled: !items.length,
-                onClick: () => setReview(true),
-              },
-              {
-                key: 'bulk',
-                icon: <Table2 size={15} />,
-                label: 'إدخال جماعي / Excel',
-                onClick: () => setBulk(true),
-              },
-              {
-                key: 'shortages',
-                icon: <ShoppingBasket size={15} />,
-                label: `نقل النواقص للمشتريات (${shortagesCount})`,
-                disabled: busy || shortagesCount === 0,
-                onClick: () => void handleAddAllShortages(),
-              },
-              { type: 'divider' as const },
-              {
-                key: 'backup',
-                icon: <Download size={15} />,
-                label: 'تصدير / استيراد نسخة المطبخ',
-                onClick: () => setBackupOpen(true),
-              },
-            ],
-          }}
-        >
-          <button
-            type="button"
-            aria-label="خيارات الجرد والإدخال الجماعي"
-            className="grid size-10 shrink-0 place-items-center rounded-xl border border-home-border bg-home-panel text-home-muted hover:border-home-accent hover:text-home-text"
-          >
-            <Ellipsis size={17} />
-          </button>
-        </Dropdown>
-      </div>
-
-      {/* ================= 2. PLACES + ONE-CLICK URGENT TOGGLE ================= */}
-      {items.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-home-raised p-1 [scrollbar-width:none]">
+        <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-home-border bg-home-panel px-3 shadow-2xs transition-colors focus-within:border-home-accent">
+          <Search size={17} className="shrink-0 text-home-muted" />
+          <input
+            ref={el => {
+              if (el) {
+                (searchRef as React.MutableRefObject<unknown>).current = el;
+              }
+            }}
+            type="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="ابحث في الخزين…"
+            aria-label="ابحث في الخزين"
+            className="min-w-0 flex-1 bg-transparent text-sm font-medium text-home-text outline-none placeholder:text-home-muted"
+          />
+          {query && (
             <button
               type="button"
-              onClick={() => setPlace('all')}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                place === 'all'
-                  ? 'bg-home-panel text-home-text shadow-2xs'
-                  : 'text-home-muted hover:text-home-text'
-              }`}
+              onClick={() => setQuery('')}
+              aria-label="مسح البحث"
+              className="grid size-7 shrink-0 place-items-center rounded-full bg-home-raised text-home-muted hover:text-home-text"
             >
-              الكل <span className="ms-1 opacity-60">{items.length}</span>
+              <X size={13} />
             </button>
-            {places.map(p => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setPlace(p)}
-                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                  place === p
-                    ? 'bg-home-panel text-home-text shadow-2xs'
-                    : 'text-home-muted hover:text-home-text'
-                }`}
-              >
-                {p} <span className="ms-1 opacity-60">{items.filter(i => i.location === p).length}</span>
-              </button>
-            ))}
-          </div>
+          )}
+        </div>
 
+        {!isViewingShared && canEditInventory && (
+          <button
+            type="button"
+            onClick={() => setSelection('new')}
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-2xl bg-home-button px-3.5 text-xs font-bold text-home-button-text transition-colors hover:bg-home-button-hover"
+          >
+            <Plus size={16} />
+            <span>إضافة</span>
+          </button>
+        )}
+
+        {!isViewingShared && (
+          <Dropdown
+            trigger={['click']}
+            placement="bottomLeft"
+            menu={{
+              items: [
+                ...(canEditInventory
+                  ? [
+                      {
+                        key: 'quick-add-toggle',
+                        icon: <Plus size={15} className="text-home-accent" />,
+                        label: showMobileQuickAdd ? 'إخفاء الإضافة السريعة' : 'إضافة سريعة بالكلام',
+                        onClick: () => setShowMobileQuickAdd(v => !v),
+                      },
+                      { type: 'divider' as const },
+                    ]
+                  : []),
+                {
+                  key: 'review',
+                  icon: <ClipboardList size={15} />,
+                  label: 'جرد مكان كامل',
+                  disabled: !items.length,
+                  onClick: () => setReview(true),
+                },
+                {
+                  key: 'bulk',
+                  icon: <Table2 size={15} />,
+                  label: 'إدخال جماعي / Excel',
+                  onClick: () => setBulk(true),
+                },
+                {
+                  key: 'shortages',
+                  icon: <ShoppingBasket size={15} />,
+                  label: `نقل النواقص للمشتريات (${shortagesCount})`,
+                  disabled: busy || shortagesCount === 0,
+                  onClick: () => void handleAddAllShortages(),
+                },
+                { type: 'divider' as const },
+                {
+                  key: 'backup',
+                  icon: <Download size={15} />,
+                  label: 'تصدير / استيراد نسخة المطبخ',
+                  onClick: () => setBackupOpen(true),
+                },
+              ],
+            }}
+          >
+            <button
+              type="button"
+              aria-label="خيارات الجرد والإدخال الجماعي"
+              className="grid size-11 shrink-0 place-items-center rounded-2xl border border-home-border bg-home-panel text-home-muted hover:border-home-accent hover:text-home-text"
+            >
+              <Ellipsis size={17} />
+            </button>
+          </Dropdown>
+        )}
+      </div>
+
+      {/* ================= 2. UNIFIED SINGLE HORIZONTAL STRIP: PLACES + URGENT ================= */}
+      {items.length > 0 && (
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
           <button
             type="button"
             onClick={() => setOnlyUrgent(v => !v)}
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors ${
+            className={`inline-flex h-8.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-bold transition-colors ${
               onlyUrgent
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
                 : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
             }`}
           >
             <AlertTriangle size={13} />
-            <span>النواقص والعاجل فقط ({urgentCount})</span>
+            <span>النواقص ({urgentCount})</span>
           </button>
+          <span aria-hidden="true" className="h-5 w-px shrink-0 bg-home-border" />
+          <button
+            type="button"
+            onClick={() => setPlace('all')}
+            className={`h-8.5 shrink-0 whitespace-nowrap rounded-full border px-3 text-xs font-bold transition-all ${
+              place === 'all'
+                ? 'border-home-accent bg-home-selection text-home-selection-text'
+                : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
+            }`}
+          >
+            الكل <span className="ms-1 tabular-nums opacity-65">{items.length}</span>
+          </button>
+          {places.map(p => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setPlace(p)}
+              className={`h-8.5 shrink-0 whitespace-nowrap rounded-full border px-3 text-xs font-bold transition-all ${
+                place === p
+                  ? 'border-home-accent bg-home-selection text-home-selection-text'
+                  : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
+              }`}
+            >
+              {p} <span className="ms-1 tabular-nums opacity-65">{items.filter(i => i.location === p).length}</span>
+            </button>
+          ))}
         </div>
       )}
 
-      {/* ================= 2B. PAR LEVEL & ESTIMATED SHORTAGE COST BANNER ================= */}
+      {/* ================= 2B. TARGET QUANTITY & ESTIMATED SHORTAGE COST BANNER ================= */}
       {(catalogOverview.parShortageCount > 0 || catalogOverview.totalEstimatedShortageCost > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/8 px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span className="font-extrabold text-emerald-700 dark:text-emerald-300">
-              حد الكفاية (Par Level): {catalogOverview.parShortageCount} أصناف أقل من المطلوب
+              حد الكفاية: {catalogOverview.parShortageCount} أصناف أقل من المطلوب
             </span>
             {catalogOverview.totalEstimatedShortageCost > 0 && (
               <span className="rounded-full bg-home-panel px-2.5 py-0.5 font-bold text-home-text shadow-2xs">
-                التكلفة التقديرية للنواقص: {catalogOverview.totalEstimatedShortageCost.toLocaleString('ar-EG')} ج.م
+                التكلفة التقديرية: {catalogOverview.totalEstimatedShortageCost.toLocaleString('ar-EG')} ج.م
               </span>
             )}
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleAddAllShortages()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-home-button px-3 text-xs font-bold text-home-button-text hover:bg-home-button-hover disabled:opacity-50"
-          >
-            <ShoppingBasket size={14} />
-            <span>نقل النواقص للمشتريات</span>
-          </button>
+          {!isViewingShared && canEditShopping && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleAddAllShortages()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-home-button px-3 text-xs font-bold text-home-button-text hover:bg-home-button-hover disabled:opacity-50"
+            >
+              <ShoppingBasket size={14} />
+              <span>نقل النواقص للمشتريات</span>
+            </button>
+          )}
         </div>
       )}
 
-      {/* ================= 3. QUICK INLINE ADD BAR ================= */}
-      <form
-        onSubmit={e => void handleQuickAdd(e)}
-        className="flex items-center gap-2 rounded-2xl border border-home-border bg-home-panel px-3.5 py-2 shadow-2xs focus-within:border-home-accent"
-      >
-        <Plus size={18} className="shrink-0 text-home-accent" />
-        <input
-          value={quickDraft}
-          onChange={e => setQuickDraft(e.target.value)}
-          maxLength={160}
-          placeholder={`إضافة سريعة في ${place === 'all' ? 'التموين' : place}… مثال: أرز 3 كيلو واضغط Enter`}
-          className="min-w-0 flex-1 bg-transparent text-sm text-home-text outline-none placeholder:text-home-muted"
-        />
-        {quickDraft.trim() ? (
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-lg bg-home-button px-3 py-1 text-xs font-bold text-home-button-text"
-          >
-            إضافة
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setBulk(true)}
-            className="hidden shrink-0 rounded-lg border border-home-border bg-home-raised px-2.5 py-1 text-[11px] font-bold text-home-muted hover:border-home-accent hover:text-home-text sm:inline-flex"
-          >
-            إدخال جماعي
-          </button>
-        )}
-      </form>
+      {/* ================= 3. QUICK INLINE ADD BAR (md+ or toggled on mobile) ================= */}
+      {canEditInventory && (
+        <form
+          onSubmit={e => void handleQuickAdd(e)}
+          className={`home-card-shadow items-center gap-2.5 rounded-2xl border border-home-border bg-home-panel px-3.5 py-2.5 transition-colors focus-within:border-home-accent ${
+            showMobileQuickAdd ? 'flex' : 'hidden md:flex'
+          }`}
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-home-accent-soft text-home-accent">
+            <Plus size={17} strokeWidth={2.4} />
+          </span>
+          <input
+            value={quickDraft}
+            onChange={e => setQuickDraft(e.target.value)}
+            maxLength={160}
+            placeholder={`إضافة سريعة في ${place === 'all' ? 'التموين' : place}… مثال: أرز 3 كيلو واضغط Enter`}
+            className="min-w-0 flex-1 bg-transparent text-sm font-medium text-home-text outline-none placeholder:text-home-muted"
+          />
+          {quickDraft.trim() ? (
+            <button
+              type="submit"
+              disabled={busy}
+              className="h-8.5 rounded-xl bg-home-button px-3.5 text-xs font-extrabold text-home-button-text transition-colors hover:bg-home-button-hover"
+            >
+              إضافة
+            </button>
+          ) : !isViewingShared ? (
+            <button
+              type="button"
+              onClick={() => setBulk(true)}
+              className="hidden h-8 shrink-0 items-center rounded-xl border border-home-border bg-home-raised px-3 text-[11.5px] font-bold text-home-muted transition-colors hover:border-home-accent hover:text-home-text sm:inline-flex"
+            >
+              إدخال جماعي
+            </button>
+          ) : null}
+        </form>
+      )}
 
       {/* ================= 4. CLEAN PANTRY LIST ================= */}
       {loading ? (
-        <div className="py-12 text-center text-sm text-home-muted">جارٍ تحميل خزين البيت…</div>
+        <div className="flex flex-col gap-2.5">
+          <div className="h-14 animate-pulse rounded-2xl bg-home-raised/70" />
+          <div className="h-14 animate-pulse rounded-2xl bg-home-raised/60" />
+          <div className="h-14 animate-pulse rounded-2xl bg-home-raised/50" />
+        </div>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-home-border bg-home-panel px-6 py-12 text-center">
-          <span className="grid size-13 place-items-center rounded-2xl bg-home-selection text-home-accent">
-            <Archive size={24} />
+        <div className="home-card-shadow flex flex-col items-center gap-3 rounded-2xl border border-home-border bg-home-panel px-6 py-14 text-center">
+          <span className="grid size-14 place-items-center rounded-2xl bg-home-selection text-home-accent">
+            <Archive size={26} />
           </span>
-          <h3 className="text-base font-extrabold text-home-text">خزين البيت فاضي حاليًا</h3>
-          <p className="max-w-xs text-xs text-home-muted">
-            اكتب الصنف والكمية في الشريط فوق، أو استخدم الإدخال الجماعي لإضافة الجرد كله مرة واحدة.
+          <h3 className="text-base font-black text-home-text">خزين البيت فارغ حاليًا</h3>
+          <p className="max-w-xs text-xs leading-relaxed text-home-muted">
+            اكتب الصنف والكمية في الشريط بالأعلى، أو استخدم الإدخال الجماعي لإضافة الجرد كله مرة واحدة.
           </p>
           <button
             type="button"
             onClick={() => setBulk(true)}
-            className="rounded-xl border border-home-border bg-home-raised px-4 py-2 text-xs font-bold text-home-text"
+            className="mt-1 rounded-xl border border-home-border bg-home-raised px-4 py-2 text-xs font-bold text-home-text transition-colors hover:border-home-accent"
           >
             إدخال جماعي / Excel
           </button>
         </div>
       ) : visible.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-home-border bg-home-panel px-6 py-10 text-center">
-          <p className="text-sm font-bold text-home-text">
-            {onlyUrgent ? 'مفيش نواقص أو حاجات قربت تنتهي 🎉' : 'لا توجد أصناف مطابقة للبحث'}
+        <div className="home-card-shadow flex flex-col items-center gap-2.5 rounded-2xl border border-home-border bg-home-panel px-6 py-12 text-center">
+          <p className="text-sm font-extrabold text-home-text">
+            {onlyUrgent ? 'لا توجد نواقص أو صلاحيات قريبة الانتهاء' : 'لا توجد أصناف مطابقة للبحث'}
           </p>
           {(query || onlyUrgent || place !== 'all') && (
             <button
@@ -642,14 +790,14 @@ export function InventoryLibrary() {
                 setOnlyUrgent(false);
                 setPlace('all');
               }}
-              className="rounded-xl border border-home-border bg-home-raised px-3.5 py-1.5 text-xs font-bold text-home-text"
+              className="rounded-xl border border-home-border bg-home-raised px-4 py-2 text-xs font-bold text-home-text transition-colors hover:border-home-accent"
             >
               عرض كل الخزين
             </button>
           )}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-home-border bg-home-panel shadow-2xs">
+        <div className="home-card-shadow overflow-hidden rounded-2xl border border-home-border bg-home-panel">
           <div className="divide-y divide-home-border">
             {visible.map(item => {
               const flags = inventoryFlags(item, today);
@@ -659,11 +807,11 @@ export function InventoryLibrary() {
               return (
                 <div
                   key={item.id}
-                  className="group relative flex flex-wrap items-center justify-between gap-2.5 py-3 ps-4 pe-3 transition-colors hover:bg-home-raised/50 sm:flex-nowrap"
+                  className="group relative flex flex-nowrap items-center justify-between gap-2.5 py-3 ps-4 pe-2.5 transition-colors hover:bg-home-raised/45 sm:gap-3 sm:py-3.5 sm:ps-4.5 sm:pe-3.5"
                 >
                   <span
                     aria-hidden="true"
-                    className={`absolute inset-y-2.5 right-0 w-1 rounded-l-full ${getEdgeColor(item, today)}`}
+                    className={`absolute inset-y-3 right-0 w-1 rounded-l-full ${getEdgeColor(item, today)}`}
                   />
 
                   {/* Name & compact info */}
@@ -673,17 +821,17 @@ export function InventoryLibrary() {
                     className="min-w-0 flex-1 text-start"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-sm font-bold text-home-text group-hover:text-home-accent">
+                      <span className="truncate text-sm font-bold text-home-text transition-colors group-hover:text-home-accent">
                         {item.name}
                       </span>
                       {item.brand && (
-                        <span className="rounded-md bg-home-raised px-1.5 py-0.5 text-[10px] font-bold text-home-muted">
+                        <span className="rounded-md bg-home-raised px-1.5 py-0.5 text-[10.5px] font-bold text-home-muted">
                           {item.brand}
                         </span>
                       )}
                       {catSummary?.item.targetQuantity !== null && catSummary?.item.targetQuantity !== undefined && (
                         <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
                             catSummary.isBelowPar
                               ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                               : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
@@ -695,7 +843,7 @@ export function InventoryLibrary() {
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-home-muted">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11.5px] text-home-muted">
                       <span>{item.location || 'غير محدد'}</span>
                       {item.expiresOn && (
                         <span className={flags.expired ? 'font-bold text-rose-500' : ''}>
@@ -703,7 +851,7 @@ export function InventoryLibrary() {
                         </span>
                       )}
                       {catSummary?.estimatedRestockCost !== null && catSummary?.estimatedRestockCost !== undefined && (
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        <span className="font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                           · ~{catSummary.estimatedRestockCost} ج.م
                         </span>
                       )}
@@ -715,54 +863,59 @@ export function InventoryLibrary() {
                     <HybridQuantityStepper
                       item={item}
                       busy={busy}
+                      disabled={!canEditInventory}
                       onCommit={(q, u) => handleInlineQtyCommit(item, q, u)}
                     />
                   </div>
 
                   {/* Status pill (desktop) */}
-                  <div className="hidden min-w-[96px] justify-end md:flex">
+                  <div className="hidden min-w-[100px] justify-end md:flex">
                     <InventoryStatus item={item} today={today} />
                   </div>
 
-                  {/* Clear Row Actions: Add to Shopping + Delete + Details */}
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Tooltip title="أضف للمشتريات">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleAddToShopping(item)}
-                        aria-label={`أضف ${item.name} للمشتريات`}
-                        className="grid size-8 place-items-center rounded-lg text-home-muted transition-colors hover:bg-home-raised hover:text-home-accent"
-                      >
-                        <ShoppingBasket size={15} />
-                      </button>
-                    </Tooltip>
-
-                    <Popconfirm
-                      title={`حذف «${item.name}»؟`}
-                      description="سيُحذف الصنف نهائيًا من الخزين."
-                      okText="حذف"
-                      cancelText="إلغاء"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => void handleDelete(item)}
-                    >
-                      <Tooltip title="حذف الصنف">
+                  {/* Clear Row Actions: Add to Shopping + Delete (owner only) + Details */}
+                  <div className="flex shrink-0 items-center gap-1">
+                    {canEditShopping && (
+                      <Tooltip title="أضف للمشتريات">
                         <button
                           type="button"
-                          aria-label={`حذف ${item.name}`}
-                          className="grid size-8 place-items-center rounded-lg text-home-muted transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                          disabled={busy}
+                          onClick={() => void handleAddToShopping(item)}
+                          aria-label={`أضف ${item.name} للمشتريات`}
+                          className="grid size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-home-raised hover:text-home-accent"
                         >
-                          <Trash2 size={15} />
+                          <ShoppingBasket size={15} />
                         </button>
                       </Tooltip>
-                    </Popconfirm>
+                    )}
 
-                    <Tooltip title="التفاصيل والتعديل">
+                    {!isViewingShared && (
+                      <Popconfirm
+                        title={`حذف «${item.name}»؟`}
+                        description="سيُحذف الصنف نهائيًا من الخزين."
+                        okText="حذف"
+                        cancelText="إلغاء"
+                        okButtonProps={{ danger: true }}
+                        onConfirm={() => void handleDelete(item)}
+                      >
+                        <Tooltip title="حذف الصنف">
+                          <button
+                            type="button"
+                            aria-label={`حذف ${item.name}`}
+                            className="hidden size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-rose-500/10 hover:text-rose-500 sm:grid"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </Tooltip>
+                      </Popconfirm>
+                    )}
+
+                    <Tooltip title="التفاصيل">
                       <button
                         type="button"
                         onClick={() => setDrawerItemId(item.id)}
                         aria-label={`تفاصيل ${item.name}`}
-                        className="grid size-8 place-items-center rounded-lg text-home-muted transition-colors hover:bg-home-raised hover:text-home-text"
+                        className="hidden size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-home-raised hover:text-home-text sm:grid"
                       >
                         <ChevronLeft size={16} />
                       </button>
@@ -784,30 +937,34 @@ export function InventoryLibrary() {
         width={420}
         destroyOnHidden
         footer={
-          drawerItem && (
+          drawerItem && (canEditInventory || canEditShopping) && (
             <div dir="rtl" className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const target = drawerItem;
-                  setDrawerItemId(null);
-                  setSelection(target);
-                }}
-                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-home-button px-3 text-xs font-bold text-home-button-text"
-              >
-                <Pencil size={14} />
-                <span>تعديل</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleAddToShopping(drawerItem)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-home-border bg-home-raised px-3 text-xs font-bold text-home-text hover:border-home-accent"
-              >
-                <ShoppingBasket size={15} />
-                <span>للمشتريات</span>
-              </button>
-              {!inventoryFlags(drawerItem, today).out && (
+              {!isViewingShared && canEditInventory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = drawerItem;
+                    setDrawerItemId(null);
+                    setSelection(target);
+                  }}
+                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-home-button px-3 text-xs font-bold text-home-button-text"
+                >
+                  <Pencil size={14} />
+                  <span>تعديل</span>
+                </button>
+              )}
+              {canEditShopping && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleAddToShopping(drawerItem)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-home-border bg-home-raised px-3 text-xs font-bold text-home-text hover:border-home-accent"
+                >
+                  <ShoppingBasket size={15} />
+                  <span>للمشتريات</span>
+                </button>
+              )}
+              {canEditInventory && !inventoryFlags(drawerItem, today).out && (
                 <Tooltip title="تسجيل النفاد">
                   <button
                     type="button"
@@ -819,22 +976,24 @@ export function InventoryLibrary() {
                   </button>
                 </Tooltip>
               )}
-              <Popconfirm
-                title={`حذف «${drawerItem.name}»؟`}
-                okText="حذف"
-                cancelText="إلغاء"
-                okButtonProps={{ danger: true }}
-                onConfirm={() => void handleDelete(drawerItem)}
-              >
-                <Tooltip title="حذف الصنف">
-                  <button
-                    type="button"
-                    className="grid size-9 place-items-center rounded-xl border border-home-border bg-home-raised text-rose-500 hover:border-rose-500/40"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </Tooltip>
-              </Popconfirm>
+              {!isViewingShared && (
+                <Popconfirm
+                  title={`حذف «${drawerItem.name}»؟`}
+                  okText="حذف"
+                  cancelText="إلغاء"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => void handleDelete(drawerItem)}
+                >
+                  <Tooltip title="حذف الصنف">
+                    <button
+                      type="button"
+                      className="grid size-9 place-items-center rounded-xl border border-home-border bg-home-raised text-rose-500 hover:border-rose-500/40"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </Tooltip>
+                </Popconfirm>
+              )}
             </div>
           )
         }
@@ -851,6 +1010,7 @@ export function InventoryLibrary() {
               <HybridQuantityStepper
                 item={drawerItem}
                 busy={busy}
+                disabled={!canEditInventory}
                 size="md"
                 onCommit={(q, u) => handleInlineQtyCommit(drawerItem, q, u)}
               />
@@ -888,6 +1048,19 @@ export function InventoryLibrary() {
                 {drawerItem.notes}
               </div>
             )}
+
+            {drawerItem.history.length > 0 && (() => {
+              const latest = drawerItem.history[drawerItem.history.length - 1];
+              const actorLabel = latest.performedByUserId ? resolveUserName(latest.performedByUserId) : null;
+              return (
+                <div className="rounded-xl border border-home-border bg-home-raised/50 px-3 py-2.5 text-[11.5px] text-home-muted">
+                  <span className="font-bold text-home-text">آخر تحديث: </span>
+                  {actorLabel && <span>{actorLabel} · </span>}
+                  <span>{new Date(latest.at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })}</span>
+                  {latest.note ? <span> — {latest.note}</span> : null}
+                </div>
+              );
+            })()}
           </div>
         )}
       </Drawer>
@@ -918,5 +1091,6 @@ export function InventoryLibrary() {
       )}
       <KitchenBackupModal open={backupOpen} onClose={() => setBackupOpen(false)} />
     </section>
+    </SharedSectionGate>
   );
 }

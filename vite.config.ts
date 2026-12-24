@@ -7,7 +7,14 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   server: {
     host: true, // يتيح فتح السيرفر من الموبايل على نفس الشبكة المحلية
+    port: 5185, // بورت مخصص للمشروع (متطابق مع سكريبت tunnel) لتجنب التعارض مع مشاريع Vite الأخرى على 5173
+    strictPort: false, // لو شغّلت نسختين من المشروع يزود البورت تلقائياً +1 (5185 -> 5186 -> 5187)
     allowedHosts: true, // يسمح بالوصول عبر روابط النفق (Tunnels) والشبكة
+  },
+  preview: {
+    host: true,
+    port: 4185,
+    strictPort: false,
   },
   plugins: [
     react(),

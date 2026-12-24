@@ -13,6 +13,10 @@ import {
   type ShoppingItem,
 } from './shoppingModel';
 import { receiveShoppingToInventory } from './shoppingRepository';
+import { useSharedHome } from '../sharing/SharedHomeContext';
+import { emitHomeCollabEvent } from '../sharing/homeRealtimeService';
+import { useAuth } from '../../../context/AuthContext';
+import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
 
 interface ShoppingReceiveModalProps {
   item: ShoppingItem;
@@ -32,6 +36,9 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { user } = useAuth();
+  const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
+  const { isViewingShared, activeSharedOwnerId, currentActorName, mutateSharedRow } = useSharedHome();
   const linkedBatch = useMemo(() => {
     if (item.sourceInventoryItemId) {
       const byId = inventoryItems.find(inv => inv.id === item.sourceInventoryItemId);
@@ -93,6 +100,138 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
       }
       const parsedCost = totalCostInput.trim() ? numericInput(totalCostInput) : null;
       setSubmitting(true);
+
+      if (isViewingShared) {
+        const now = new Date().toISOString();
+        const normExp = expiresOn.trim() || null;
+        const shouldCreateNew =
+          !linkedBatch ||
+          createNewBatch ||
+          batchHasUnknownBaseline ||
+          batchHasUnitMismatch ||
+          batchWillSplitAutomatically;
+        const targetBatchId = shouldCreateNew ? makeOperationId() : linkedBatch!.id;
+        const nextQty = shouldCreateNew
+          ? parsedQty
+          : Number(((linkedBatch!.quantity ?? 0) + parsedQty).toFixed(6));
+        const nextState =
+          nextQty === 0
+            ? 'out'
+            : linkedBatch?.lowThreshold !== null &&
+                linkedBatch?.lowThreshold !== undefined &&
+                nextQty <= linkedBatch.lowThreshold
+              ? 'low'
+              : 'available';
+
+        const nextBatch: InventoryItem = shouldCreateNew
+          ? {
+              id: targetBatchId,
+              householdItemId: item.householdItemId ?? linkedBatch?.householdItemId ?? null,
+              brand: brand.trim() || '',
+              name: item.title,
+              category: item.category || linkedBatch?.category || '',
+              location: location.trim() || 'غير محدد',
+              quantity: nextQty,
+              unit: unit.trim(),
+              state: nextState,
+              approximate: false,
+              packageSize: null,
+              packageUnit: '',
+              expiresOn: normExp,
+              useFirst: false,
+              lowThreshold: linkedBatch?.lowThreshold ?? null,
+              notes: note.trim(),
+              lastCountedAt: now,
+              history: [
+                {
+                  id: makeOperationId(),
+                  at: now,
+                  kind: 'purchase',
+                  before: null,
+                  after: nextQty,
+                  unit: unit.trim(),
+                  delta: parsedQty,
+                  note: note.trim(),
+                  performedByUserId: currentUserId,
+                },
+              ],
+              createdAt: now,
+              updatedAt: now,
+            }
+          : {
+              ...linkedBatch!,
+              brand: brand.trim() || linkedBatch!.brand || '',
+              quantity: nextQty,
+              state: nextState,
+              lastCountedAt: now,
+              history: [
+                ...linkedBatch!.history,
+                {
+                  id: makeOperationId(),
+                  at: now,
+                  kind: 'purchase',
+                  before: linkedBatch!.quantity,
+                  after: nextQty,
+                  unit: unit.trim(),
+                  delta: parsedQty,
+                  note: note.trim(),
+                  performedByUserId: currentUserId,
+                },
+              ],
+              updatedAt: now,
+            };
+
+        const receiptId = makeOperationId();
+        const nextStocked = Number(((item.quantityStocked ?? 0) + parsedQty).toFixed(6));
+        const nextShopping: ShoppingItem = {
+          ...item,
+          isBought: true,
+          quantityPurchased: item.quantityPurchased ?? nextStocked,
+          quantityStocked: nextStocked,
+          boughtAt: item.boughtAt ?? now,
+          boughtByUserId: item.boughtByUserId ?? currentUserId,
+          updatedAt: now,
+        };
+
+        await mutateSharedRow('inventory_items', targetBatchId, 'upsert', nextBatch as unknown as Record<string, unknown>);
+        await mutateSharedRow('shopping_items', item.id, 'upsert', nextShopping as unknown as Record<string, unknown>);
+        await mutateSharedRow('stock_receipts', receiptId, 'upsert', {
+          id: receiptId,
+          shoppingItemId: item.id,
+          inventoryItemId: targetBatchId,
+          operationId,
+          quantityAdded: parsedQty,
+          unit: unit.trim(),
+          location: location.trim() || 'غير محدد',
+          expiresOn: normExp,
+          totalCost: parsedCost,
+          receivedByUserId: currentUserId,
+          createdAt: now,
+        });
+
+        if (user?.id) {
+          emitHomeCollabEvent(
+            {
+              actorUserId: user.id,
+              actorName: currentActorName,
+              kind: 'shopping_stocked',
+              title: 'تم التخزين في الخزين',
+              detail: `أدخل ${parsedQty} ${unit.trim()} من «${item.title}» إلى ${location.trim() || 'الخزين'}`,
+              entityType: 'inventory',
+              entityId: targetBatchId,
+              targetRoute: '/home/inventory',
+              itemName: item.title,
+              locationName: location.trim() || 'الخزين',
+            },
+            activeSharedOwnerId ?? user.id
+          );
+        }
+
+        onSuccess?.(`تم إدخال ${parsedQty} ${unit.trim()} من «${item.title}» إلى ${nextBatch.location}`);
+        onClose();
+        return;
+      }
+
       const result = await receiveShoppingToInventory({
         shoppingItemId: item.id,
         operationId,
@@ -107,6 +246,23 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
           createNewBatch || batchHasUnknownBaseline || batchHasUnitMismatch,
         note: note.trim() || undefined,
       });
+      if (user?.id) {
+        emitHomeCollabEvent(
+          {
+            actorUserId: user.id,
+            actorName: currentActorName,
+            kind: 'shopping_stocked',
+            title: 'تم التخزين في الخزين',
+            detail: `أدخل ${result.receipt.quantityAdded} ${result.receipt.unit} من «${item.title}» إلى ${result.inventoryItem.location}`,
+            entityType: 'inventory',
+            entityId: result.inventoryItem.id,
+            targetRoute: '/home/inventory',
+            itemName: item.title,
+            locationName: result.inventoryItem.location,
+          },
+          user.id
+        );
+      }
       onSuccess?.(
         `تم إدخال ${result.receipt.quantityAdded} ${result.receipt.unit} من «${item.title}» إلى ${result.inventoryItem.location}`
       );
@@ -173,7 +329,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
             </div>
           ) : (
             <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
-              سيتم إنشاء دفعة جديدة لهذا الصنف في الخزين وتسجيل إيصال استلام (`StockReceipt`).
+              سيتم إنشاء دفعة جديدة لهذا الصنف في الخزين وتسجيل عملية الاستلام تلقائياً.
             </div>
           )}
 

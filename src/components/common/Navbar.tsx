@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Popover } from 'antd';
-import { Flame, Home, LayoutGrid, BarChart3, Settings, Tv, Sun, Moon, Cloud, LogOut, RefreshCw, MoreHorizontal } from 'lucide-react';
+import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, RefreshCw } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { useAuth } from '../../context/AuthContext';
 import { LanguageToggle } from './LanguageToggle';
@@ -25,9 +25,6 @@ const TABS = [
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
-  streakCount,
-  isTvMode,
-  onToggleTvMode,
   theme = 'dark',
   onToggleTheme,
 }) => {
@@ -38,7 +35,35 @@ export const Navbar: React.FC<NavbarProps> = ({
   const currentPath = location.pathname;
   const homeArea = currentPath.startsWith("/home");
   const worshipArea = currentPath.startsWith("/worship");
+  const healthArea = currentPath.startsWith("/health");
+  const workArea = currentPath.startsWith("/work");
+  const plansArea = currentPath.startsWith("/plans");
+  const isLight = theme === 'light';
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+
+  const spaceAccent = homeArea
+    ? 'from-emerald-500 to-teal-500 shadow-emerald-500/25'
+    : worshipArea
+      ? 'from-amber-500 to-orange-500 shadow-amber-500/25'
+      : healthArea
+        ? 'from-cyan-500 to-emerald-500 shadow-cyan-500/25'
+        : workArea
+          ? 'from-indigo-500 to-sky-500 shadow-indigo-500/25'
+          : plansArea
+            ? 'from-violet-500 to-fuchsia-500 shadow-violet-500/25'
+            : 'from-emerald-500 to-teal-500 shadow-emerald-500/25';
+
+  const brandGradient = homeArea
+    ? 'from-emerald-500 via-teal-400 to-cyan-300 shadow-emerald-500/25'
+    : worshipArea
+      ? 'from-amber-500 via-orange-400 to-yellow-300 shadow-amber-500/25'
+      : healthArea
+        ? 'from-cyan-500 via-teal-400 to-emerald-300 shadow-cyan-500/25'
+        : workArea
+          ? 'from-indigo-500 via-blue-400 to-sky-300 shadow-indigo-500/25'
+          : plansArea
+            ? 'from-violet-500 via-purple-400 to-fuchsia-300 shadow-violet-500/25'
+            : 'from-emerald-500 via-teal-400 to-cyan-300 shadow-emerald-500/25';
 
   const desktopNavRef = useRef<HTMLElement>(null);
   const desktopTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -98,35 +123,54 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className={`${homeArea ? "home-navbar home-theme" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-40 w-full rounded-none border-b border-white/10 dark:border-white/10 bg-slate-950/80 dark:bg-slate-950/80 backdrop-blur-xl transition-colors`}>
+      <header
+        className={`${homeArea ? "home-navbar home-theme hidden md:block" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-40 w-full rounded-none border-b backdrop-blur-xl transition-colors ${
+          isLight
+            ? 'border-slate-200/85 bg-white/85 text-slate-900'
+            : 'border-white/10 bg-slate-950/80 text-white'
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between">
           {/* Brand */}
           <div 
             onClick={() => navigate('/today')}
-            className="home-brand flex items-center gap-2.5 sm:gap-3 cursor-pointer select-none group max-[767.01px]:[.home-navbar_&]:gap-[7px]"
+            className="home-brand flex items-center gap-2.5 sm:gap-3 cursor-pointer select-none group"
           >
-            <div className="home-brand-mark w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-emerald-500 via-teal-400 to-cyan-300 p-0.5 shadow-lg shadow-emerald-500/25 group-hover:scale-105 transition-transform shrink-0 liquid-button max-[767.01px]:[.home-navbar_&]:w-8 max-[767.01px]:[.home-navbar_&]:h-8">
-              <div className="w-full h-full bg-slate-950/80 backdrop-blur-md rounded-[14px] flex items-center justify-center">
-                <span className="text-lg sm:text-xl">🌟</span>
+            <div className={`home-brand-mark w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr ${brandGradient} p-0.5 shadow-lg group-hover:scale-105 transition-transform shrink-0`}>
+              <div className={`w-full h-full backdrop-blur-md rounded-[14px] flex items-center justify-center ${isLight ? 'bg-white/90' : 'bg-slate-950/85'}`}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="5" fill={isLight ? '#10B981' : '#34D399'} />
+                  <circle cx="12" cy="12" r="2.6" fill={isLight ? '#D1FAE5' : '#CCFBF1'} />
+                  <path
+                    d="M12 2.8v2.4M12 18.8v2.4M5.2 12H2.8M21.2 12h-2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"
+                    stroke={isLight ? '#0D9488' : '#2DD4BF'}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
               </div>
             </div>
             <div>
-              <h1 className="home-brand-title text-base sm:text-lg font-black tracking-tight text-white flex items-center gap-1.5 font-['Tajawal'] max-[767.01px]:[.home-navbar_&]:text-[15px]">
-                {t('appName')} <span className="text-[10px] sm:text-xs home-brand-badge px-2 py-0.5 rounded-full liquid-glass-pill text-emerald-400 font-bold max-[767.01px]:[.home-navbar_&]:!hidden">{t('appBadge')}</span>
+              <h1 className={`home-brand-title text-base sm:text-lg font-black tracking-tight flex items-center gap-1.5 font-['Tajawal'] ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                {t('appName')} <span className={`text-[10px] sm:text-xs home-brand-badge px-2 py-0.5 rounded-full font-bold ${isLight ? 'bg-emerald-500/10 text-emerald-700' : 'liquid-glass-pill text-emerald-400'}`}>{t('appBadge')}</span>
               </h1>
-              <p className="home-brand-slogan text-[10px] sm:text-[11px] text-slate-400 font-medium hidden xs:block max-[767.01px]:[.home-navbar_&]:!hidden">{t('appSlogan')}</p>
+              <p className={`home-brand-slogan text-[10px] sm:text-[11px] font-medium hidden xs:block ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>{t('appSlogan')}</p>
             </div>
           </div>
 
-          {/* Desktop Nav Items with Sliding Indicator */}
+          {/* Desktop Nav Items with Space-Aware Sliding Indicator */}
           <nav 
             ref={desktopNavRef}
             role="navigation"
             aria-label="شريط التنقل الرئيسي"
-            className="hidden md:flex items-center gap-1 px-2 py-1.5 liquid-glass-dock rounded-2xl shadow-xl relative"
+            className={`hidden md:flex items-center gap-1 px-2 py-1.5 rounded-2xl relative border transition-colors ${
+              isLight
+                ? 'bg-slate-100/90 border-slate-200/80 shadow-sm'
+                : 'liquid-glass-dock border-white/10 shadow-xl'
+            }`}
           >
             <div
-              className="nav-active-indicator absolute top-1.5 bottom-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 shadow-md shadow-emerald-500/25 pointer-events-none transition-all duration-350 ease-[cubic-bezier(0.25,1,0.5,1)]"
+              className={`nav-active-indicator absolute top-1.5 bottom-1.5 rounded-xl bg-gradient-to-r ${spaceAccent} shadow-md pointer-events-none transition-all duration-350 ease-[cubic-bezier(0.25,1,0.5,1)]`}
               style={{
                 left: `${desktopIndicator.left}px`,
                 width: `${desktopIndicator.width}px`,
@@ -150,7 +194,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className={`relative z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-sm transition-colors duration-200 cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-emerald-500/50 ${
                     isActive
                       ? 'text-white font-bold'
-                      : 'text-slate-400 hover:text-white font-medium hover:bg-white/5'
+                      : isLight
+                        ? 'text-slate-600 hover:text-slate-900 font-medium hover:bg-black/5'
+                        : 'text-slate-400 hover:text-white font-medium hover:bg-white/5'
                   }`}
                 >
                   <Icon className={`w-4 h-4 transition-transform duration-200 ${isActive ? 'scale-110' : ''}`} />
@@ -160,25 +206,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          {/* Quick Actions (Language, Streak, Theme, TV) */}
-          <div className="home-global-actions flex items-center gap-2 max-[767.01px]:[.home-navbar_&]:gap-[5px]">
+          {/* Quick Actions (Language, Theme, Cloud Sync) */}
+          <div className="home-global-actions flex items-center gap-2">
             {/* Language Switcher */}
-            <div className="home-header-extra max-[767.01px]:[.home-navbar_&]:!hidden"><LanguageToggle /></div>
-
-            {/* Streak Counter */}
-            <div 
-              role="button"
-              tabIndex={0}
-              onClick={() => navigate('/progress')}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') navigate('/progress'); }}
-              aria-label={`سلسلة الالتزام الحالية: ${streakCount} أيام متتالية`}
-              title={`سلسلة الالتزام الحالية: ${streakCount} أيام متتالية`}
-              className="home-header-extra flex items-center gap-1.5 px-3 py-1.5 rounded-xl liquid-glass-pill cursor-pointer transition-all hover:scale-105 focus:outline-none focus:ring-2 focus:ring-amber-500/50 max-[767.01px]:[.home-navbar_&]:!hidden"
-            >
-              <Flame className={`w-4 h-4 ${streakCount > 0 ? 'text-amber-400 fill-amber-400 animate-pulse' : 'text-slate-500'}`} />
-              <span className="text-xs font-black text-amber-400">{streakCount}</span>
-              <span className="text-[10px] text-slate-400 hidden sm:inline">أيام</span>
-            </div>
+            <div className="home-header-extra"><LanguageToggle /></div>
 
             {/* Dark/Light Mode Toggle */}
             {onToggleTheme && (
@@ -187,7 +218,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onToggleTheme}
                 aria-label={theme === 'dark' ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
                 title={theme === 'dark' ? 'التبديل إلى الوضع النهاري (Light Mode)' : 'التبديل إلى الوضع الليلي (Dark Mode)'}
-                className="p-1.5 sm:p-2 rounded-xl liquid-glass-pill text-slate-300 hover:text-white transition-all duration-300 active:scale-90 relative overflow-hidden focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                className={`p-1.5 sm:p-2 rounded-xl border transition-all duration-300 active:scale-90 relative overflow-hidden focus:outline-none focus:ring-2 focus:ring-emerald-500/50 ${
+                  isLight
+                    ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200/80'
+                    : 'liquid-glass-pill border-white/10 text-slate-300 hover:text-white'
+                }`}
               >
                 {theme === 'dark' ? (
                   <Sun key="sun-icon" className="w-4 h-4 text-amber-300 theme-icon-animate" />
@@ -197,22 +232,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {/* TV Mode Toggle */}
-            <button
-              type="button"
-              onClick={onToggleTvMode}
-              aria-label={isTvMode ? 'إلغاء وضع الشاشة الكبيرة' : 'تشغيل وضع الشاشة الكبيرة'}
-              title={isTvMode ? 'إلغاء وضع الشاشة الكبيرة' : 'تشغيل وضع الشاشة الكبيرة (TV Mode)'}
-              className={`home-header-extra p-1.5 sm:p-2 rounded-xl border transition-all focus:outline-none focus:ring-2 focus:ring-sky-500/50 max-[767.01px]:[.home-navbar_&]:!hidden ${
-                isTvMode
-                  ? 'bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-500/30'
-                  : 'liquid-glass-pill text-slate-300 hover:text-white'
-              }`}
-            >
-              <Tv className="w-4 h-4" />
-            </button>
-
-            {homeArea && <details className="home-header-menu md:hidden relative [&_summary]:list-none [&_summary]:grid [&_summary]:place-items-center [&_summary]:w-10 [&_summary]:h-10 [&_summary]:cursor-pointer [&_summary::-webkit-details-marker]:hidden [&>div]:absolute [&>div]:end-0 [&>div]:top-11.5 [&>div]:w-55 [&>div]:p-3 [&>div]:bg-home-panel [&>div]:border [&>div]:border-solid [&>div]:border-home-border [&>div]:rounded-home-panel [&>div]:[box-shadow:0_8px_25px_#0002] [&>div]:flex [&>div]:flex-col [&>div]:gap-2 [&>div]:z-[60] [&_button]:min-h-11 [&_button]:text-home-text"><summary aria-label="المزيد من الإجراءات"><MoreHorizontal size={20} /></summary><div><LanguageToggle /><button type="button" onClick={onToggleTvMode}>{isTvMode ? 'إلغاء وضع الشاشة الكبيرة' : 'وضع الشاشة الكبيرة'}</button><button type="button" onClick={() => navigate('/progress')}>التقدم وسلسلة الالتزام: {streakCount}</button></div></details>}
             {/* Cloud Sync & User Profile */}
             <div className="relative">
               {user ? (
@@ -328,7 +347,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button
                     type="button"
                     title={user.email}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl liquid-glass-pill border border-emerald-500/30 hover:border-emerald-500/60 text-slate-200 hover:text-white transition-all cursor-pointer"
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                      isLight
+                        ? 'bg-emerald-500/10 border-emerald-500/30 hover:border-emerald-500/60 text-slate-800'
+                        : 'liquid-glass-pill border-emerald-500/30 hover:border-emerald-500/60 text-slate-200 hover:text-white'
+                    }`}
                   >
                     <div className="w-5 h-5 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-slate-950 font-bold text-[10px]">
                       {(user.user_metadata?.full_name || user.email || 'U')[0].toUpperCase()}

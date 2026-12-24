@@ -1,4 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { liveQuery } from 'dexie';
+import { App } from 'antd';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { AlertCircle, Bell, CheckCircle2 } from 'lucide-react';
+import { db } from '../../../db/database';
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import { SYNC_ENTITIES } from '../../../db/syncEntities';
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
@@ -8,13 +13,26 @@ import type { InventoryItem } from '../inventory/inventoryModel';
 import type { ShoppingItem } from '../shopping/shoppingModel';
 import type { Recipe } from '../recipes/recipeModel';
 import type { LifeTask } from '../../../types';
-import type { ShareGrant, SharePermission } from './shareModel';
+import { getShareScopeLabel, type ShareGrant, type SharePermission, type ShareSectionScope } from './shareModel';
+import { respondToShareInvite } from './shareRepository';
 import {
   adjustInventoryDeltaCloud,
+  emitHomeCollabEvent,
+  fetchCloudCollabNotifications,
   fetchIncomingShareGrants,
   fetchShareParticipantProfiles,
+  respondToShareGrantCloud,
+  subscribeHomeCollaboration,
+  type HomeCollabEvent,
+  type OnlineParticipant,
 } from './homeRealtimeService';
+import {
+  mergeCloudNotifications,
+  pushCollabNotification,
+  shouldShowPopupToast,
+} from './notificationCenterStore';
 
+export type SharedSectionKey = keyof SharedHomePermissions;
 export type SharedSectionPermission = 'none' | 'view' | 'edit';
 
 export interface SharedHomePermissions {
@@ -46,6 +64,23 @@ export interface SharedWithMeTask {
 export interface SharedHomeOption {
   ownerUserId: string;
   ownerDisplayName: string;
+  permissions: SharedHomePermissions;
+}
+
+export interface ActiveParticipant {
+  key: string;
+  userId?: string;
+  name: string;
+  scope: string;
+}
+
+export interface QuickSharePreset {
+  mode?: 'full' | 'kitchen' | 'custom' | 'task';
+  preselectedScope?: ShareSectionScope;
+  preselectedTaskId?: string;
+  preselectedTaskTitle?: string;
+  prefillEmail?: string;
+  prefillName?: string;
 }
 
 interface SharedHomeContextValue {
@@ -53,15 +88,27 @@ interface SharedHomeContextValue {
   activeSharedOwnerId: string | null;
   setActiveSharedOwnerId: (ownerId: string | null) => void;
   availableSharedHomes: SharedHomeOption[];
+  localGrants: ShareGrant[];
   incomingGrants: ShareGrant[];
+  pendingIncoming: ShareGrant[];
+  activeParticipants: ActiveParticipant[];
+  onlineUsers: OnlineParticipant[];
   sharedWithMeTasks: SharedWithMeTask[];
   participantProfiles: Record<string, string>;
   sharedData: SharedHomeSnapshot | null;
   loadingShared: boolean;
   sharedError: string | null;
   isViewingShared: boolean;
+  currentActorName: string;
+  sectionPermission: (section: SharedSectionKey) => SharedSectionPermission;
+  resolveUserName: (userId?: string | null, fallback?: string) => string;
+  getFirstAccessibleRouteForHome: (permissions?: SharedHomePermissions) => string;
+  quickShareState: { open: boolean; preset?: QuickSharePreset };
+  openQuickShare: (preset?: QuickSharePreset) => void;
+  closeQuickShare: () => void;
   refreshSharedHome: () => Promise<void>;
   refreshIncomingGrants: () => Promise<void>;
+  respondToInvite: (grant: ShareGrant, decision: 'accepted' | 'declined') => Promise<boolean>;
   toggleSharedTask: (ownerUserId: string, taskId: string, nextCompleted: boolean) => Promise<void>;
   mutateSharedRow: (
     table: 'household_items' | 'inventory_items' | 'shopping_items' | 'stock_receipts' | 'recipes' | 'life_tasks',
@@ -76,6 +123,17 @@ const SharedHomeContext = createContext<SharedHomeContextValue | null>(null);
 
 const ACTIVE_SHARED_OWNER_KEY = 'home_active_shared_owner_v1';
 
+function sectionFromPathname(pathname: string): string {
+  if (pathname.startsWith('/home/shopping')) return 'المشتريات';
+  if (pathname.startsWith('/home/inventory')) return 'خزين البيت';
+  if (pathname.startsWith('/home/recipes')) return 'أكلات البيت';
+  if (pathname.startsWith('/home/tasks')) return 'المهام';
+  if (pathname.startsWith('/home/routines')) return 'الروتين';
+  if (pathname.startsWith('/home/maintenance')) return 'الصيانة';
+  if (pathname.startsWith('/home/sharing')) return 'المشاركة';
+  return 'الرئيسية';
+}
+
 function mapCloudRows<T>(tableName: string, rows: unknown): T[] {
   if (!Array.isArray(rows)) return [];
   const entity = SYNC_ENTITIES.find(e => e.cloud === tableName);
@@ -83,13 +141,60 @@ function mapCloudRows<T>(tableName: string, rows: unknown): T[] {
   return rows.map(r => entity.fromCloud(r as Record<string, unknown>) as unknown as T);
 }
 
-export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
-  const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
+function mergePerm(a: SharedSectionPermission, b: SharedSectionPermission): SharedSectionPermission {
+  const rank: Record<SharedSectionPermission, number> = { none: 0, view: 1, edit: 2 };
+  return rank[b] > rank[a] ? b : a;
+}
 
+function derivePermissionsFromGrants(grants: ShareGrant[]): SharedHomePermissions {
+  const perms: SharedHomePermissions = {
+    kitchen_inventory: 'none',
+    shopping: 'none',
+    recipes: 'none',
+    home_tasks: 'none',
+  };
+  for (const g of grants) {
+    if (g.status !== 'accepted' || g.userSpaceId !== 'home') continue;
+    const p: SharedSectionPermission = g.permission === 'edit' ? 'edit' : 'view';
+    if (g.sectionScope === 'all') {
+      perms.kitchen_inventory = mergePerm(perms.kitchen_inventory, p);
+      perms.shopping = mergePerm(perms.shopping, p);
+      perms.recipes = mergePerm(perms.recipes, p);
+      perms.home_tasks = mergePerm(perms.home_tasks, p);
+    } else if (g.sectionScope in perms) {
+      const k = g.sectionScope as SharedSectionKey;
+      perms[k] = mergePerm(perms[k], p);
+    }
+  }
+  return perms;
+}
+
+export function getFirstAccessibleRoute(permissions?: SharedHomePermissions): string {
+  if (!permissions) return '/home';
+  if (permissions.shopping !== 'none') return '/home/shopping';
+  if (permissions.kitchen_inventory !== 'none') return '/home/inventory';
+  if (permissions.recipes !== 'none') return '/home/recipes';
+  if (permissions.home_tasks !== 'none') return '/home/tasks';
+  return '/home';
+}
+
+export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { notification, message } = App.useApp();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { user, triggerSync } = useAuth();
+  const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
+
+  const [localGrants, setLocalGrants] = useState<ShareGrant[]>([]);
   const [incomingGrants, setIncomingGrants] = useState<ShareGrant[]>([]);
   const [sharedWithMeTasks, setSharedWithMeTasks] = useState<SharedWithMeTask[]>([]);
   const [participantProfiles, setParticipantProfiles] = useState<Record<string, string>>({});
+  const [onlineUsers, setOnlineUsers] = useState<OnlineParticipant[]>([]);
+  const [quickShareState, setQuickShareState] = useState<{ open: boolean; preset?: QuickSharePreset }>({
+    open: false,
+  });
+
   const [activeSharedOwnerId, setActiveSharedOwnerIdState] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem(ACTIVE_SHARED_OWNER_KEY) || null;
@@ -101,6 +206,23 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [loadingShared, setLoadingShared] = useState(false);
   const [sharedError, setSharedError] = useState<string | null>(null);
 
+  const currentActorName = useMemo(() => {
+    if (!user) return 'أنا';
+    return (
+      (user.user_metadata?.full_name as string | undefined) ||
+      user.email?.split('@')[0] ||
+      'عضو'
+    );
+  }, [user]);
+
+  useEffect(() => {
+    const sub = liveQuery(() => db.shareGrants.orderBy('invitedAt').reverse().toArray()).subscribe({
+      next: setLocalGrants,
+      error: () => setLocalGrants([]),
+    });
+    return () => sub.unsubscribe();
+  }, []);
+
   const setActiveSharedOwnerId = useCallback((ownerId: string | null) => {
     setActiveSharedOwnerIdState(ownerId);
     try {
@@ -110,6 +232,20 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       /* ignore */
     }
   }, []);
+
+  const openQuickShare = useCallback((preset?: QuickSharePreset) => {
+    setQuickShareState({ open: true, preset });
+  }, []);
+
+  const closeQuickShare = useCallback(() => {
+    setQuickShareState({ open: false });
+  }, []);
+
+  const hydrateCloudNotifications = useCallback(async () => {
+    if (!currentUserId || !user || !isSupabaseConfigured()) return;
+    const rows = await fetchCloudCollabNotifications(60);
+    if (rows.length > 0) mergeCloudNotifications(rows);
+  }, [currentUserId, user]);
 
   const refreshIncomingGrants = useCallback(async () => {
     if (!currentUserId || !user || !isSupabaseConfigured()) {
@@ -121,6 +257,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       fetchIncomingShareGrants(currentUserId),
       fetchShareParticipantProfiles(),
       supabase.rpc('read_shared_with_me_tasks').then(r => r.data, () => []),
+      hydrateCloudNotifications(),
     ]);
     setIncomingGrants(grants);
     setParticipantProfiles(profiles);
@@ -140,28 +277,83 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           }))
       );
     }
-  }, [currentUserId, user]);
+  }, [currentUserId, user, hydrateCloudNotifications]);
 
   useEffect(() => {
     void refreshIncomingGrants();
   }, [refreshIncomingGrants]);
 
-  const availableSharedHomes = useMemo<SharedHomeOption[]>(() => {
-    const map = new Map<string, SharedHomeOption>();
-    for (const g of incomingGrants) {
-      if (g.status === 'accepted' && g.userSpaceId === 'home') {
-        if (!map.has(g.invitedByUserId)) {
-          map.set(g.invitedByUserId, {
-            ownerUserId: g.invitedByUserId,
-            ownerDisplayName:
-              participantProfiles[g.invitedByUserId] ||
-              g.partnerDisplayName ||
-              'مساحة مشتركة',
+  const allMergedGrants = useMemo(() => {
+    const byId = new Map<string, ShareGrant>();
+    for (const g of localGrants) byId.set(g.id, g);
+    for (const g of incomingGrants) byId.set(g.id, g);
+    return [...byId.values()].sort((a, b) => b.invitedAt.localeCompare(a.invitedAt));
+  }, [localGrants, incomingGrants]);
+
+  const { pendingIncoming, activeParticipants, roomOwnerId } = useMemo(() => {
+    if (!currentUserId) {
+      return {
+        pendingIncoming: [] as ShareGrant[],
+        activeParticipants: [] as ActiveParticipant[],
+        roomOwnerId: null as string | null,
+      };
+    }
+    const incoming: ShareGrant[] = [];
+    const participantsMap = new Map<string, ActiveParticipant>();
+    let sharedOwner: string | null = activeSharedOwnerId;
+
+    for (const g of allMergedGrants) {
+      const isInviter = g.invitedByUserId === currentUserId;
+      if (!isInviter && g.status === 'pending') {
+        incoming.push(g);
+      }
+      if (g.status === 'accepted') {
+        const otherUid = isInviter ? (g.sharedWithUserId ?? undefined) : g.invitedByUserId;
+        const otherKey = otherUid ?? g.invitedEmail ?? g.id;
+        if (!isInviter && !sharedOwner && g.userSpaceId === 'home') sharedOwner = g.invitedByUserId;
+        const resolvedName =
+          (otherUid ? participantProfiles[otherUid] : undefined) ||
+          g.partnerDisplayName ||
+          g.invitedEmail ||
+          'عضو مشارك';
+        if (!participantsMap.has(otherKey)) {
+          participantsMap.set(otherKey, {
+            key: otherKey,
+            userId: otherUid,
+            name: resolvedName,
+            scope: g.taskId ? 'مهمة مشتركة' : getShareScopeLabel(g.sectionScope),
           });
         }
       }
     }
-    return [...map.values()];
+
+    return {
+      pendingIncoming: incoming,
+      activeParticipants: [...participantsMap.values()],
+      roomOwnerId: sharedOwner || (participantsMap.size > 0 ? currentUserId : null),
+    };
+  }, [allMergedGrants, currentUserId, participantProfiles, activeSharedOwnerId]);
+
+  const availableSharedHomes = useMemo<SharedHomeOption[]>(() => {
+    const byOwner = new Map<string, ShareGrant[]>();
+    for (const g of incomingGrants) {
+      if (g.status === 'accepted' && g.userSpaceId === 'home') {
+        const list = byOwner.get(g.invitedByUserId) ?? [];
+        list.push(g);
+        byOwner.set(g.invitedByUserId, list);
+      }
+    }
+    const options: SharedHomeOption[] = [];
+    for (const [ownerUserId, grants] of byOwner.entries()) {
+      const sample = grants[0];
+      options.push({
+        ownerUserId,
+        ownerDisplayName:
+          participantProfiles[ownerUserId] || sample?.partnerDisplayName || 'منزل مشترك',
+        permissions: derivePermissionsFromGrants(grants),
+      });
+    }
+    return options;
   }, [incomingGrants, participantProfiles]);
 
   // If the stored activeSharedOwnerId is no longer in accepted shares, fall back to personal space
@@ -188,7 +380,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         p_owner_id: activeSharedOwnerId,
       });
       if (error || !data) {
-        throw new Error(error?.message || 'تعذر تحميل بيانات المساحة المشتركة.');
+        throw new Error(error?.message || 'تعذر تحميل بيانات المنزل المشترك.');
       }
       const payload = data as {
         ownerUserId: string;
@@ -198,7 +390,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       };
       setSharedData({
         ownerUserId: payload.ownerUserId,
-        ownerDisplayName: payload.ownerDisplayName || 'مساحة مشتركة',
+        ownerDisplayName: payload.ownerDisplayName || 'منزل مشترك',
         permissions: payload.permissions,
         householdItems: mapCloudRows<HouseholdItem>('household_items', payload.tables?.household_items),
         inventoryItems: mapCloudRows<InventoryItem>('inventory_items', payload.tables?.inventory_items),
@@ -207,7 +399,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         tasks: mapCloudRows<LifeTask>('life_tasks', payload.tables?.life_tasks),
       });
     } catch (err) {
-      setSharedError(err instanceof Error ? err.message : 'تعذر تحميل المساحة المشتركة.');
+      setSharedError(err instanceof Error ? err.message : 'تعذر تحميل المنزل المشترك.');
     } finally {
       setLoadingShared(false);
     }
@@ -216,6 +408,156 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useEffect(() => {
     void refreshSharedHome();
   }, [refreshSharedHome]);
+
+  // Focus refresh so offline changes & notifications appear immediately upon switching back
+  useEffect(() => {
+    const onFocus = () => {
+      if (!currentUserId || !user) return;
+      void refreshIncomingGrants();
+      if (activeSharedOwnerId) void refreshSharedHome();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [currentUserId, user, refreshIncomingGrants, refreshSharedHome, activeSharedOwnerId]);
+
+  // Multiplexed Supabase Realtime subscription (works across all /home routes)
+  const connectedRoomIds = useMemo(() => {
+    if (!currentUserId) return [] as string[];
+    const set = new Set<string>([currentUserId]);
+    if (roomOwnerId) set.add(roomOwnerId);
+    for (const h of availableSharedHomes) set.add(h.ownerUserId);
+    for (const t of sharedWithMeTasks) set.add(t.ownerUserId);
+    return [...set];
+  }, [currentUserId, roomOwnerId, availableSharedHomes, sharedWithMeTasks]);
+
+  const roomIdsKey = connectedRoomIds.join('|');
+
+  useEffect(() => {
+    if (!currentUserId || !user || connectedRoomIds.length === 0) {
+      setOnlineUsers([]);
+      return;
+    }
+
+    const presenceByRoom = new Map<string, OnlineParticipant[]>();
+    const syncMergedPresence = () => {
+      const merged = new Map<string, OnlineParticipant>();
+      for (const list of presenceByRoom.values()) {
+        for (const p of list) merged.set(p.userId, p);
+      }
+      setOnlineUsers([...merged.values()]);
+    };
+
+    let syncTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = (refreshGrants = false, refreshNotifs = false) => {
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        if (refreshGrants) void refreshIncomingGrants();
+        if (refreshNotifs) void hydrateCloudNotifications();
+        if (activeSharedOwnerId) void refreshSharedHome();
+        else void triggerSync();
+      }, 250);
+    };
+
+    const handleCollabEvent = (ev: HomeCollabEvent) => {
+      if (seenEventIdsRef.current.has(ev.id)) return;
+      seenEventIdsRef.current.add(ev.id);
+      if (seenEventIdsRef.current.size > 120) {
+        const first = seenEventIdsRef.current.values().next().value;
+        if (first) seenEventIdsRef.current.delete(first);
+      }
+
+      const { entry } = pushCollabNotification(ev);
+
+      // Smart 3-tier toast gating: ZERO popup spam for ambient edits;
+      // coalesced in-place toast using `key` for milestone bursts!
+      if (shouldShowPopupToast(entry)) {
+        const toastKey =
+          entry.tier === 'milestone'
+            ? `${entry.actorUserId}:${entry.kind}:${entry.roomOwnerId ?? ''}`
+            : entry.id;
+        const isUrgent = entry.tier === 'urgent';
+        notification.open({
+          key: toastKey,
+          message: (
+            <span className="font-['Tajawal'] text-xs font-extrabold">
+              {entry.actorName} · {entry.title}
+            </span>
+          ),
+          description: (
+            <span className="font-['Tajawal'] text-xs text-home-muted">{entry.detail}</span>
+          ),
+          icon: isUrgent ? (
+            <AlertCircle size={16} className="text-amber-500" />
+          ) : entry.kind === 'shopping_bought' || entry.kind === 'task_toggled' ? (
+            <CheckCircle2 size={16} className="text-emerald-500" />
+          ) : (
+            <Bell size={16} className="text-home-accent" />
+          ),
+          placement: 'topLeft',
+          duration: isUrgent ? 5.5 : 3.5,
+          onClick: () => {
+            if (entry.roomOwnerId && entry.roomOwnerId !== currentUserId) {
+              setActiveSharedOwnerId(entry.roomOwnerId);
+            } else if (entry.roomOwnerId === currentUserId) {
+              setActiveSharedOwnerId(null);
+            }
+            if (entry.targetRoute) navigate(entry.targetRoute);
+            notification.destroy(toastKey);
+          },
+          className: 'cursor-pointer',
+        });
+      }
+
+      scheduleRefresh(
+        ev.kind === 'share_invited' ||
+          ev.kind === 'share_responded' ||
+          ev.kind === 'share_permission_changed' ||
+          ev.kind === 'share_revoked' ||
+          ev.kind === 'task_toggled',
+        false
+      );
+    };
+
+    const unsubscribers = connectedRoomIds.map(roomId =>
+      subscribeHomeCollaboration(
+        roomId,
+        { userId: currentUserId, displayName: currentActorName, section: sectionFromPathname(pathname) },
+        {
+          onPresenceChange: list => {
+            presenceByRoom.set(roomId, list);
+            syncMergedPresence();
+          },
+          onRemoteChange: table => {
+            scheduleRefresh(
+              table === 'share_grants' || table === 'life_tasks',
+              table === 'collab_notifications'
+            );
+          },
+          onCollabEvent: handleCollabEvent,
+        }
+      )
+    );
+
+    return () => {
+      clearTimeout(syncTimer);
+      unsubscribers.forEach(unsub => unsub());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    roomIdsKey,
+    currentUserId,
+    user,
+    pathname,
+    currentActorName,
+    activeSharedOwnerId,
+    notification,
+    navigate,
+    triggerSync,
+    refreshIncomingGrants,
+    refreshSharedHome,
+    hydrateCloudNotifications,
+    setActiveSharedOwnerId,
+  ]);
 
   const mutateSharedRow = useCallback(
     async (
@@ -239,7 +581,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         p_data: cloudData,
       });
       if (error) {
-        throw new Error(error.message || 'تعذر حفظ التعديل في المساحة المشتركة.');
+        throw new Error(error.message || 'تعذر حفظ التعديل في المنزل المشترك.');
       }
       await refreshSharedHome();
     },
@@ -278,20 +620,109 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [refreshIncomingGrants, refreshSharedHome]
   );
 
+  const respondToInvite = useCallback(
+    async (grant: ShareGrant, decision: 'accepted' | 'declined'): Promise<boolean> => {
+      try {
+        const isGuest = CURRENT_WORKSPACE === 'guest';
+        const ok = !isGuest ? await respondToShareGrantCloud(grant.id, decision) : false;
+        if (!ok) {
+          await respondToShareInvite(grant.id, decision, currentUserId ?? undefined);
+        }
+        await refreshIncomingGrants();
+        if (decision === 'accepted') {
+          if (currentUserId && user) {
+            emitHomeCollabEvent(
+              {
+                actorUserId: currentUserId,
+                actorName: currentActorName,
+                kind: 'share_responded',
+                title: 'قبول المشاركة',
+                detail: grant.taskId
+                  ? 'قبل دعوة المهمة المشتركة'
+                  : `قبل دعوة مشاركة ${getShareScopeLabel(grant.sectionScope)}`,
+                entityType: 'share',
+                entityId: grant.id,
+                targetRoute: grant.taskId ? '/home/tasks' : '/home/sharing',
+                roomOwnerId: grant.invitedByUserId,
+              },
+              grant.invitedByUserId
+            );
+          }
+          if (grant.userSpaceId === 'home') {
+            setActiveSharedOwnerId(grant.invitedByUserId);
+            const target =
+              grant.sectionScope === 'shopping'
+                ? '/home/shopping'
+                : grant.sectionScope === 'kitchen_inventory'
+                  ? '/home/inventory'
+                  : grant.sectionScope === 'recipes'
+                    ? '/home/recipes'
+                    : grant.sectionScope === 'home_tasks'
+                      ? '/home/tasks'
+                      : '/home';
+            navigate(target);
+          } else if (grant.taskId) {
+            navigate('/home/tasks');
+          }
+        }
+        message.success(decision === 'accepted' ? 'تم قبول الدعوة بنجاح!' : 'تم رفض الدعوة.');
+        if (!isGuest) void triggerSync();
+        return true;
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : 'تعذر تحديث الدعوة.');
+        return false;
+      }
+    },
+    [currentUserId, user, currentActorName, refreshIncomingGrants, setActiveSharedOwnerId, navigate, message, triggerSync]
+  );
+
+  const sectionPermission = useCallback(
+    (section: SharedSectionKey): SharedSectionPermission => {
+      if (!activeSharedOwnerId) return 'edit';
+      if (sharedData?.ownerUserId === activeSharedOwnerId) {
+        return sharedData.permissions[section];
+      }
+      const option = availableSharedHomes.find(h => h.ownerUserId === activeSharedOwnerId);
+      return option ? option.permissions[section] : 'none';
+    },
+    [activeSharedOwnerId, sharedData, availableSharedHomes]
+  );
+
+  const resolveUserName = useCallback(
+    (userId?: string | null, fallback = 'عضو مشارك') => {
+      if (!userId) return fallback;
+      if (currentUserId && userId === currentUserId) return 'أنت';
+      return participantProfiles[userId] || fallback;
+    },
+    [currentUserId, participantProfiles]
+  );
+
   const value = useMemo<SharedHomeContextValue>(
     () => ({
       activeSharedOwnerId,
       setActiveSharedOwnerId,
       availableSharedHomes,
+      localGrants,
       incomingGrants,
+      pendingIncoming,
+      activeParticipants,
+      onlineUsers,
       sharedWithMeTasks,
       participantProfiles,
       sharedData,
       loadingShared,
       sharedError,
       isViewingShared: Boolean(activeSharedOwnerId),
+      currentActorName,
+      sectionPermission,
+      resolveUserName,
+      getFirstAccessibleRouteForHome: getFirstAccessibleRoute,
+      quickShareState,
+      openQuickShare,
+      closeQuickShare,
       refreshSharedHome,
       refreshIncomingGrants,
+      respondToInvite,
       toggleSharedTask,
       mutateSharedRow,
       adjustSharedInventoryDelta,
@@ -300,14 +731,25 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       activeSharedOwnerId,
       setActiveSharedOwnerId,
       availableSharedHomes,
+      localGrants,
       incomingGrants,
+      pendingIncoming,
+      activeParticipants,
+      onlineUsers,
       sharedWithMeTasks,
       participantProfiles,
       sharedData,
       loadingShared,
       sharedError,
+      currentActorName,
+      sectionPermission,
+      resolveUserName,
+      quickShareState,
+      openQuickShare,
+      closeQuickShare,
       refreshSharedHome,
       refreshIncomingGrants,
+      respondToInvite,
       toggleSharedTask,
       mutateSharedRow,
       adjustSharedInventoryDelta,
@@ -324,15 +766,27 @@ export function useSharedHome(): SharedHomeContextValue {
       activeSharedOwnerId: null,
       setActiveSharedOwnerId: () => {},
       availableSharedHomes: [],
+      localGrants: [],
       incomingGrants: [],
+      pendingIncoming: [],
+      activeParticipants: [],
+      onlineUsers: [],
       sharedWithMeTasks: [],
       participantProfiles: {},
       sharedData: null,
       loadingShared: false,
       sharedError: null,
       isViewingShared: false,
+      currentActorName: 'أنا',
+      sectionPermission: () => 'edit',
+      resolveUserName: (_id, fallback = 'عضو مشارك') => fallback,
+      getFirstAccessibleRouteForHome: getFirstAccessibleRoute,
+      quickShareState: { open: false },
+      openQuickShare: () => {},
+      closeQuickShare: () => {},
       refreshSharedHome: async () => {},
       refreshIncomingGrants: async () => {},
+      respondToInvite: async () => false,
       toggleSharedTask: async () => {},
       mutateSharedRow: async () => {},
       adjustSharedInventoryDelta: async () => {},

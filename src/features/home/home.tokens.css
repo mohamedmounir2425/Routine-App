@@ -1,22 +1,25 @@
 /* Household design tokens — shared by Tailwind v4 and Ant Design (including portals).
-   Default palette: "Fresh Modern Home" (Emerald/Teal + Clean Slate).
-   Fallback palette: [data-home-palette="warm"] (Warm Cream + Indigo). */
+   Default palette: "Fresh Modern Home" (Refined Teal/Emerald + Layered Slate).
+   Fallback palette: [data-home-palette="warm"] (Warm Editorial Cream + Indigo). */
 
 :root {
-  --home-bg: #0c1117;
-  --home-panel: #131a22;
-  --home-raised: #1b2430;
-  --home-border: #263244;
+  --home-page: #080b10;
+  --home-bg: #0c1118;
+  --home-panel: #121822;
+  --home-raised: #18212f;
+  --home-hover: #1e293a;
+  --home-border: rgba(148, 163, 184, 0.14);
+  --home-border-strong: rgba(148, 163, 184, 0.24);
   --home-text: #f1f5f9;
   --home-muted: #94a3b8;
   --home-accent: #2dd4bf;
+  --home-accent-soft: rgba(45, 212, 191, 0.12);
   --home-green: #34d399;
-  --home-page: #080c11;
-  --home-input: #0f161e;
-  --home-selection: rgba(45, 212, 191, 0.14);
+  --home-input: #0e141d;
+  --home-selection: rgba(45, 212, 191, 0.13);
   --home-selection-text: #5eead4;
   --home-green-bg: rgba(16, 185, 129, 0.14);
-  --home-green-border: rgba(52, 211, 153, 0.32);
+  --home-green-border: rgba(52, 211, 153, 0.28);
   --home-green-text: #6ee7b7;
   --home-button: #14b8a6;
   --home-button-text: #042f2e;
@@ -29,25 +32,30 @@
   --home-danger-soft: rgba(239, 68, 68, 0.14);
   --home-info: #60a5fa;
   --home-info-soft: rgba(59, 130, 246, 0.14);
-  --home-radius-control: 11px;
-  --home-radius-panel: 16px;
+  --home-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -12px rgba(0, 0, 0, 0.45);
+  --home-shadow-float: 0 12px 32px -8px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --home-radius-control: 12px;
+  --home-radius-panel: 18px;
   --home-control-height: 40px;
   --home-font-size: 14px;
   --home-font-family: 'Tajawal', 'IBM Plex Sans Arabic', system-ui, sans-serif;
 }
 
 html.light {
-  --home-bg: #f6f8fa;
+  --home-page: #f1f5f9;
+  --home-bg: #f8fafc;
   --home-panel: #ffffff;
   --home-raised: #f1f5f9;
-  --home-border: #e2e8f0;
+  --home-hover: #e8eef5;
+  --home-border: rgba(15, 23, 42, 0.09);
+  --home-border-strong: rgba(15, 23, 42, 0.16);
   --home-text: #0f172a;
   --home-muted: #64748b;
-  --home-accent: #0f766e;
+  --home-accent: #0d9488;
+  --home-accent-soft: rgba(13, 148, 136, 0.1);
   --home-green: #059669;
-  --home-page: #eef2f6;
   --home-input: #ffffff;
-  --home-selection: #ccfbf1;
+  --home-selection: rgba(13, 148, 136, 0.11);
   --home-selection-text: #0f766e;
   --home-green-bg: #ecfdf5;
   --home-green-border: #a7f3d0;
@@ -63,40 +71,48 @@ html.light {
   --home-danger-soft: #fee2e2;
   --home-info: #2563eb;
   --home-info-soft: #eff6ff;
+  --home-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px -8px rgba(15, 23, 42, 0.06);
+  --home-shadow-float: 0 14px 34px -10px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
 }
 
-/* Fallback Warm Palette (V4 Warm Cream + Indigo) */
+/* Fallback Warm Palette (Warm Editorial Cream + Indigo) */
 :root[data-home-palette='warm'] {
-  --home-bg: #11141a;
-  --home-panel: #181c24;
-  --home-raised: #1f242e;
-  --home-border: #282e3b;
-  --home-text: #eceef2;
-  --home-muted: #a9afbc;
+  --home-page: #0b0d12;
+  --home-bg: #101319;
+  --home-panel: #161b23;
+  --home-raised: #1d232e;
+  --home-hover: #242b38;
+  --home-border: rgba(203, 213, 225, 0.12);
+  --home-border-strong: rgba(203, 213, 225, 0.22);
+  --home-text: #f2f3f6;
+  --home-muted: #9da4b4;
   --home-accent: #8c9bff;
+  --home-accent-soft: rgba(140, 155, 255, 0.14);
   --home-green: #4cd68e;
-  --home-page: #0c0e13;
-  --home-input: #141820;
+  --home-input: #13171f;
   --home-selection: rgba(140, 155, 255, 0.15);
-  --home-selection-text: #a3afff;
+  --home-selection-text: #b4bfff;
   --home-green-bg: rgba(76, 214, 142, 0.12);
   --home-green-border: rgba(76, 214, 142, 0.28);
   --home-green-text: #6ee7b7;
-  --home-button: #8c9bff;
-  --home-button-text: #10142e;
-  --home-button-hover: #a3afff;
+  --home-button: #7c8dff;
+  --home-button-text: #0d1126;
+  --home-button-hover: #96a4ff;
 }
 
 html.light[data-home-palette='warm'] {
-  --home-bg: #f7f5f1;
-  --home-panel: #ffffff;
-  --home-raised: #f3f0ea;
-  --home-border: #e6e0d6;
-  --home-text: #1f1d1a;
-  --home-muted: #5e5950;
-  --home-accent: #4c5fd5;
-  --home-green: #139a57;
   --home-page: #efeae2;
+  --home-bg: #f7f4ef;
+  --home-panel: #ffffff;
+  --home-raised: #f2ede5;
+  --home-hover: #eae3d8;
+  --home-border: rgba(68, 60, 48, 0.11);
+  --home-border-strong: rgba(68, 60, 48, 0.2);
+  --home-text: #1c1917;
+  --home-muted: #665e53;
+  --home-accent: #4c5fd5;
+  --home-accent-soft: rgba(76, 95, 213, 0.1);
+  --home-green: #139a57;
   --home-input: #ffffff;
   --home-selection: #eceefc;
   --home-selection-text: #3f51c4;
@@ -113,10 +129,13 @@ html.light[data-home-palette='warm'] {
   --color-home-bg: var(--home-bg);
   --color-home-panel: var(--home-panel);
   --color-home-raised: var(--home-raised);
+  --color-home-hover: var(--home-hover);
   --color-home-border: var(--home-border);
+  --color-home-border-strong: var(--home-border-strong);
   --color-home-text: var(--home-text);
   --color-home-muted: var(--home-muted);
   --color-home-accent: var(--home-accent);
+  --color-home-accent-soft: var(--home-accent-soft);
   --color-home-green: var(--home-green);
   --color-home-page: var(--home-page);
   --color-home-input: var(--home-input);
