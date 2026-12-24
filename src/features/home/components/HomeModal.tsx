@@ -23,32 +23,38 @@ export function HomeModal({
   keyboard?: boolean;
 }) {
   const content = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    const raf = requestAnimationFrame(() => {
+      if (content.current?.contains(document.activeElement)) return;
+      const field = content.current?.querySelector<HTMLElement>(
+        'input:not([type="checkbox"]):not(:disabled), textarea:not(:disabled)'
+      );
+      (field ?? content.current?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    const raf = requestAnimationFrame(() => {
-      const field = content.current?.querySelector<HTMLElement>(
-        'input:not([type="checkbox"]):not(:disabled), textarea:not(:disabled)'
-      );
-      (field ?? content.current?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
-    });
-
     const handleKeyDown = (event: KeyboardEvent) => {
       if (keyboard && event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      cancelAnimationFrame(raf);
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
     };
-  }, [open, keyboard, onClose]);
+  }, [open, keyboard]);
 
   if (!open || typeof document === 'undefined') return null;
 

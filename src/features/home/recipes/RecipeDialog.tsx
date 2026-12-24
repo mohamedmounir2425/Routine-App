@@ -186,7 +186,7 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
           <div><h2>{creating ? 'إضافة وصفة' : editing ? 'تعديل الوصفة' : recipe?.title}</h2><p>{editing ? 'الاسم يكفي للحفظ. باقي التفاصيل اختيارية.' : 'المكونات وطريقة التحضير والتفاصيل المحفوظة.'}</p></div>
           <HomeButton icon={<X size={20} />} type="button" onClick={close} disabled={busy} className="recipe-icon-button size-10 min-h-10 min-w-10 inline-flex items-center justify-center border border-solid border-border-default rounded-[10px] bg-home-input text-[var(--recipe-ink)] [transition:all_.15s_ease] hover:border-home-accent hover:text-home-accent" aria-label="إغلاق"></HomeButton>
         </header>
-        {editing ? <form id="recipe-form" onPaste={handleFormPaste} className="recipe-dialog-body min-h-0 overflow-y-auto overscroll-contain p-[18px_20px] flex flex-col gap-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]" onSubmit={event => { event.preventDefault(); void submit(); }}>
+        {editing ? <form id="recipe-form" onPaste={handleFormPaste} className="recipe-dialog-body min-h-0 flex-1 overflow-y-auto overscroll-contain p-[18px_20px] space-y-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]" onSubmit={event => { event.preventDefault(); void submit(); }}>
           <label className="recipe-field flex flex-col gap-[5px] font-bold text-[13px] [&_small]:text-[11px] [&_small]:font-normal [&_small]:text-[var(--recipe-muted)]"><span className="inline-flex items-center gap-1.5"><span>اسم الوصفة</span><span className="font-bold text-danger-base" aria-hidden="true">*</span><span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span></span><HomeTextField autoFocus required maxLength={160} value={draft.title} onChange={event => update('title', event.target.value)} placeholder="مثلاً: سندوتش فراخ بالفلفل" /></label>
           {!showExtra && (uploadingImage || draftImage || mediaNotice || mediaError || isExpiringImage) && (
             <div className="flex flex-col gap-2">
@@ -237,35 +237,155 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
               )}
             </div>
           )}
-          <fieldset><legend>نوع الوجبة <small>يمكن اختيار أكثر من وجبة أو تركها دون تصنيف</small></legend><div className="recipe-chips flex items-center gap-[5px] flex-wrap mb-1.5">{MEAL_TYPES.map(type => <HomeButton key={type.id} type="button" className="recipe-chip" aria-pressed={draft.mealTypes.includes(type.id)} onClick={() => update('mealTypes', draft.mealTypes.includes(type.id) ? draft.mealTypes.filter(item => item !== type.id) : [...draft.mealTypes, type.id])}>{type.icon} {type.label}</HomeButton>)}</div></fieldset>
-          <fieldset><legend>المكونات <small>يمكن ربطها بكتالوج الخزين وتحديد الأساسي/الاختياري — Enter يضيف سطر جديد</small></legend>
-            <div className="recipe-ingredient-labels grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_0.9fr)_auto_34px] gap-2 text-[11.5px] font-bold text-[var(--recipe-muted)] mb-1"><span>المكون</span><span>الكمية / الوحدة</span><span>أساسي</span></div>
-            {draft.ingredients.map((ingredient, index) => <div key={index} className="recipe-ingredient-row grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_0.9fr)_auto_44px] gap-2 mt-1.5 items-center" onKeyDown={event => {
-              if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && draft.ingredients.length < 100) { event.preventDefault(); update('ingredients', [...draft.ingredients, { name: '', quantity: '', isEssential: true }]); requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus()); }
-            }}>
-              <AutoComplete
-                id={'ingredient-' + index}
-                className="w-full"
-                aria-label={'المكون ' + (index + 1)}
-                value={ingredient.name}
-                placeholder="بانيه، لبن، بيض…"
-                options={catalog.map(c => ({ value: c.name, label: c.name }))}
-                filterOption={(input, opt) => normalizeFoodText(String(opt?.value ?? '')).includes(normalizeFoodText(input ?? ''))}
-                onChange={val => {
-                  const text = typeof val === 'string' ? val : '';
-                  const matched = catalog.find(c => c.normalizedName === normalizeFoodText(text));
-                  update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, name: text, householdItemId: matched?.id ?? null } : item));
-                }}
-              />
-              <HomeTextField aria-label={'كمية المكون ' + (index + 1)} maxLength={120} value={ingredient.quantity} placeholder="نصف كيلو" onChange={event => update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, quantity: event.target.value } : item))} />
-              <HomeCheckbox
-                checked={ingredient.isEssential !== false}
-                onChange={e => update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, isEssential: e.target.checked } : item))}
-                title="مكون أساسي في الوصفة"
-              />
-              <HomeButton icon={<X size={16} />} type="button" className="recipe-icon-button size-10 min-h-10 min-w-10 inline-flex items-center justify-center border border-solid border-border-default rounded-[10px] bg-home-input text-danger-text [transition:all_.15s_ease] hover:border-danger-border hover:bg-danger-soft" aria-label={'حذف المكون ' + (index + 1)} onClick={() => update('ingredients', draft.ingredients.filter((_, i) => i !== index))}></HomeButton>
-            </div>)}
-            <HomeButton type="button" className="recipe-text-button inline-flex items-center gap-1 text-[12px] font-bold text-[var(--recipe-accent)] [background:none] [border:0] p-[4px_6px] rounded-[6px] hover:bg-home-raised" disabled={draft.ingredients.length >= 100} onClick={() => { update('ingredients', [...draft.ingredients, { name: '', quantity: '', isEssential: true }]); requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus()); }}><Plus size={16} /> إضافة مكون</HomeButton>
+          <fieldset className="space-y-2">
+            <legend className="text-[13px] font-bold text-text-primary">
+              نوع الوجبة <small className="font-normal text-[11px] text-text-muted">يمكن اختيار أكثر من وجبة أو تركها دون تصنيف</small>
+            </legend>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {MEAL_TYPES.map(type => {
+                const active = draft.mealTypes.includes(type.id);
+                return (
+                  <button
+                    key={type.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => update('mealTypes', active ? draft.mealTypes.filter(item => item !== type.id) : [...draft.mealTypes, type.id])}
+                    className={cn(
+                      'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer',
+                      active
+                        ? 'border-space-border bg-space-soft text-space-text shadow-2xs'
+                        : 'border-border-default bg-bg-subtle text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    <span>{type.icon}</span>
+                    <span>{type.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="rounded-2xl border border-border-default bg-bg-subtle/45 p-3.5 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <legend className="m-0 mb-0 flex items-center gap-2 text-[13px] font-bold text-text-primary">
+                  <span>المكونات</span>
+                  {draft.ingredients.length > 0 && (
+                    <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                      {draft.ingredients.length}
+                    </span>
+                  )}
+                </legend>
+                <p className="m-0 mt-0.5 text-[11px] font-normal text-text-muted">
+                  اربطها بكتالوج الخزين لمعرفة المتوفر تلقائياً
+                </p>
+              </div>
+              {draft.ingredients.length > 0 && (
+                <button
+                  type="button"
+                  disabled={draft.ingredients.length >= 100}
+                  onClick={() => {
+                    update('ingredients', [...draft.ingredients, { name: '', quantity: '', isEssential: true }]);
+                    requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus());
+                  }}
+                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl border border-space-border bg-space-soft px-3 text-xs font-bold text-space-text transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  <Plus className="size-3.5" />
+                  <span>إضافة مكون</span>
+                </button>
+              )}
+            </div>
+
+            {draft.ingredients.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border-strong bg-bg-surface p-4 text-center space-y-2.5">
+                <p className="m-0 text-xs text-text-muted leading-relaxed">
+                  لم تُضف مكونات بعد — أضف المكونات لتظهر لك نسبة توفرها في خزين البيت.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    update('ingredients', [{ name: '', quantity: '', isEssential: true }]);
+                    requestAnimationFrame(() => document.getElementById('ingredient-0')?.focus());
+                  }}
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-space-border bg-space-soft px-4 text-xs font-bold text-space-text transition-opacity hover:opacity-90 cursor-pointer"
+                >
+                  <Plus className="size-4" />
+                  <span>إضافة أول مكون</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_0.9fr)_auto_40px] gap-2 rounded-lg border border-border-subtle bg-bg-surface/80 px-2.5 py-1.5 text-[11px] font-bold text-text-muted">
+                  <span>المكون</span>
+                  <span>الكمية / الوحدة</span>
+                  <span className="text-center">أساسي</span>
+                  <span aria-hidden="true" />
+                </div>
+
+                {draft.ingredients.map((ingredient, index) => (
+                  <div
+                    key={index}
+                    className="grid grid-cols-[minmax(0,_1.3fr)_minmax(0,_0.9fr)_auto_40px] items-center gap-2 rounded-xl border border-border-default bg-bg-surface p-2"
+                    onKeyDown={event => {
+                      if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && draft.ingredients.length < 100) {
+                        event.preventDefault();
+                        update('ingredients', [...draft.ingredients, { name: '', quantity: '', isEssential: true }]);
+                        requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus());
+                      }
+                    }}
+                  >
+                    <AutoComplete
+                      id={'ingredient-' + index}
+                      className="w-full"
+                      aria-label={'المكون ' + (index + 1)}
+                      value={ingredient.name}
+                      placeholder="بانيه، لبن، بيض…"
+                      options={catalog.map(c => ({ value: c.name, label: c.name }))}
+                      filterOption={(input, opt) => normalizeFoodText(String(opt?.value ?? '')).includes(normalizeFoodText(input ?? ''))}
+                      onChange={val => {
+                        const text = typeof val === 'string' ? val : '';
+                        const matched = catalog.find(c => c.normalizedName === normalizeFoodText(text));
+                        update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, name: text, householdItemId: matched?.id ?? null } : item));
+                      }}
+                    />
+                    <HomeTextField
+                      aria-label={'كمية المكون ' + (index + 1)}
+                      maxLength={120}
+                      value={ingredient.quantity}
+                      placeholder="نصف كيلو"
+                      onChange={event => update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, quantity: event.target.value } : item))}
+                    />
+                    <div className="flex items-center justify-center px-1">
+                      <HomeCheckbox
+                        checked={ingredient.isEssential !== false}
+                        onChange={e => update('ingredients', draft.ingredients.map((item, i) => i === index ? { ...item, isEssential: e.target.checked } : item))}
+                        title="مكون أساسي في الوصفة"
+                      />
+                    </div>
+                    <HomeButton
+                      icon={<X size={16} />}
+                      type="button"
+                      className="recipe-icon-button size-10 min-h-10 min-w-10 inline-flex items-center justify-center border border-solid border-border-default rounded-[10px] bg-home-input text-danger-text [transition:all_.15s_ease] hover:border-danger-border hover:bg-danger-soft"
+                      aria-label={'حذف المكون ' + (index + 1)}
+                      onClick={() => update('ingredients', draft.ingredients.filter((_, i) => i !== index))}
+                    />
+                  </div>
+                ))}
+
+                <button
+                  type="button"
+                  disabled={draft.ingredients.length >= 100}
+                  onClick={() => {
+                    update('ingredients', [...draft.ingredients, { name: '', quantity: '', isEssential: true }]);
+                    requestAnimationFrame(() => document.getElementById('ingredient-' + draft.ingredients.length)?.focus());
+                  }}
+                  className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-bg-surface/60 text-xs font-bold text-space-text transition-colors hover:bg-space-soft/60 disabled:opacity-50 cursor-pointer"
+                >
+                  <Plus className="size-4" />
+                  <span>إضافة مكون آخر (أو اضغط Enter)</span>
+                </button>
+              </div>
+            )}
           </fieldset>
           <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
             <button
@@ -450,7 +570,7 @@ export function RecipeDialog({ recipe, creating, initialEditing, onClose, onSave
               </div>
             )}
           </div>
-        </form> : <div className="recipe-dialog-body min-h-0 overflow-y-auto overscroll-contain p-[18px_20px] flex flex-col gap-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]">
+        </form> : <div className="recipe-dialog-body min-h-0 flex-1 overflow-y-auto overscroll-contain p-[18px_20px] space-y-4 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]">
           {image && !failedImage && <img className="recipe-detail-image w-full h-50 object-cover rounded-home-panel" src={image} alt={recipe?.title} referrerPolicy="no-referrer" onError={() => setFailedImage(true)} />}
           <div className="recipe-chips flex items-center gap-[5px] flex-wrap mb-1.5">{MEAL_TYPES.filter(type => recipe?.mealTypes.includes(type.id)).map(type => <span className="recipe-tag text-[10.5px] font-bold p-[2px_7px] rounded-[6px] bg-home-green-bg text-home-green-text border border-solid border-home-green-border" key={type.id}>{type.icon} {type.label}</span>)}{recipe?.isLight && <span className="recipe-tag text-[10.5px] font-bold p-[2px_7px] rounded-[6px] bg-home-green-bg text-home-green-text border border-solid border-home-green-border">🌿 خفيفة</span>}</div>
           <div className="recipe-meta flex items-center gap-3 text-[var(--recipe-muted)] text-[11px] font-semibold mt-auto border-t border-solid border-t-home-border pt-2 [&_span]:inline-flex [&_span]:items-center [&_span]:gap-1">{recipe?.durationMinutes && <span><Clock3 size={16} /> {recipe.durationMinutes} دقيقة</span>}{recipe?.servings && <span><Users size={16} /> {recipe.servings} أفراد</span>}</div>
