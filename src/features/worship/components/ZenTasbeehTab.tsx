@@ -1209,7 +1209,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
             <button
               type="button"
               onClick={() => setCurrentIdx((i) => (i > 0 ? i - 1 : playlist.length - 1))}
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white/75 cursor-pointer shrink-0"
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white cursor-pointer shrink-0 transition-colors active:scale-95"
               aria-label="الذكر السابق"
             >
               <ChevronRight size={18} />
@@ -1222,7 +1222,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
             <button
               type="button"
               onClick={() => setCurrentIdx((i) => (i + 1) % playlist.length)}
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white/75 cursor-pointer shrink-0"
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white cursor-pointer shrink-0 transition-colors active:scale-95"
               aria-label="الذكر التالي"
             >
               <ChevronLeft size={18} />

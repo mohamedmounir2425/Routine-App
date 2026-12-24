@@ -902,7 +902,7 @@ html.light .border-slate-700\/60 {
 }
 
 /* High-Contrast Typography in Light Mode (protect colored/gradient accents) */
-html.light .text-white:not(.bg-primary):not(.bg-destructive):not(.bg-space-primary):not([class*="bg-emerald-500"]):not([class*="bg-emerald-600"]):not([class*="bg-teal-500"]):not([class*="bg-teal-600"]):not([class*="bg-cyan-500"]):not([class*="bg-cyan-600"]):not([class*="bg-sky-500"]):not([class*="bg-sky-600"]):not([class*="bg-blue-500"]):not([class*="bg-blue-600"]):not([class*="bg-indigo-500"]):not([class*="bg-indigo-600"]):not([class*="bg-violet-500"]):not([class*="bg-violet-600"]):not([class*="bg-purple-500"]):not([class*="bg-purple-600"]):not([class*="bg-rose-500"]):not([class*="bg-rose-600"]):not([class*="bg-red-500"]):not([class*="bg-red-600"]):not([class*="bg-amber-500"]):not([class*="bg-amber-600"]):not([class*="bg-orange-500"]):not([class*="bg-gradient-to-"]):not([data-preserve-white]):not(.text-on-accent),
+html.light .text-white:where(:not(.bg-primary):not(.bg-destructive):not(.bg-space-primary):not([class*="bg-emerald-500"]):not([class*="bg-emerald-600"]):not([class*="bg-teal-500"]):not([class*="bg-teal-600"]):not([class*="bg-cyan-500"]):not([class*="bg-cyan-600"]):not([class*="bg-sky-500"]):not([class*="bg-sky-600"]):not([class*="bg-blue-500"]):not([class*="bg-blue-600"]):not([class*="bg-indigo-500"]):not([class*="bg-indigo-600"]):not([class*="bg-violet-500"]):not([class*="bg-violet-600"]):not([class*="bg-purple-500"]):not([class*="bg-purple-600"]):not([class*="bg-rose-500"]):not([class*="bg-rose-600"]):not([class*="bg-red-500"]):not([class*="bg-red-600"]):not([class*="bg-amber-500"]):not([class*="bg-amber-600"]):not([class*="bg-orange-500"]):not([class*="bg-gradient-to-"]):not([data-preserve-white]):not(.text-on-accent)),
 html.light .text-slate-100,
 html.light .text-slate-200 {
   color: var(--text-primary) !important;
@@ -1191,8 +1191,69 @@ body.azkar-session-active .liquid-glass-dock {
 }
 
 html.light .worship-tap-surface .text-white,
-html.light .worship-zen-fullscreen .text-white {
+html.light .worship-zen-fullscreen .text-white,
+html.light .worship-hero-card .text-white {
   color: #f6f3ec !important;
+}
+
+html.light .worship-tap-surface .bg-white\/5,
+html.light .worship-zen-fullscreen .bg-white\/5,
+html.light .worship-hero-card .bg-white\/5 {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html.light .worship-tap-surface .bg-white\/10,
+html.light .worship-zen-fullscreen .bg-white\/10,
+html.light .worship-hero-card .bg-white\/10 {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html.light .worship-tap-surface .border-white\/5,
+html.light .worship-zen-fullscreen .border-white\/5,
+html.light .worship-hero-card .border-white\/5 {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html.light .worship-tap-surface .border-white\/10,
+html.light .worship-zen-fullscreen .border-white\/10,
+html.light .worship-hero-card .border-white\/10 {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html.light .worship-tap-surface .border-white\/15,
+html.light .worship-zen-fullscreen .border-white\/15,
+html.light .worship-hero-card .border-white\/15 {
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+html.light .worship-tap-surface .border-white\/20,
+html.light .worship-zen-fullscreen .border-white\/20,
+html.light .worship-hero-card .border-white\/20 {
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+html.light .worship-tap-surface .text-amber-300,
+html.light .worship-zen-fullscreen .text-amber-300,
+html.light .worship-hero-card .text-amber-300 {
+  color: #fcd34d !important;
+}
+
+html.light .worship-tap-surface .text-amber-400,
+html.light .worship-zen-fullscreen .text-amber-400,
+html.light .worship-hero-card .text-amber-400 {
+  color: #fbbf24 !important;
+}
+
+html.light .worship-tap-surface .text-emerald-300,
+html.light .worship-zen-fullscreen .text-emerald-300,
+html.light .worship-hero-card .text-emerald-300 {
+  color: #6ee7b7 !important;
+}
+
+html.light .worship-tap-surface .text-emerald-400,
+html.light .worship-zen-fullscreen .text-emerald-400,
+html.light .worship-hero-card .text-emerald-400 {
+  color: #34d399 !important;
 }
 
 @keyframes worship-dhikr-float {
