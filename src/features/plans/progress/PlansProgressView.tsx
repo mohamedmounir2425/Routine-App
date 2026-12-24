@@ -126,69 +126,69 @@ export const PlansProgressView: React.FC = () => {
       title="تقدم الخطط والأهداف"
       subtitle="تحليلات استراتيجية ومتابعة دقيقة لمراحل تحقيق أهدافك الكبرى"
       badge={
-        <div className="px-3.5 py-1.5 rounded-xl liquid-glass-pill text-xs font-bold text-indigo-400 flex items-center gap-1.5">
-          <TrendingUp className="w-4 h-4" />
+        <div className="px-3.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5">
+          <TrendingUp className="w-4 h-4 shrink-0" />
           <span>متوسط الإنجاز {avgProgress}%</span>
         </div>
       }
     >
-      <div className="space-y-6 text-right font-['Tajawal']">
+      <div className="space-y-6 pb-20 text-right font-['Tajawal']">
         {/* KPI Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="liquid-glass-card rounded-2xl p-4 border border-white/10 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-bold">متوسط إنجاز الخطط</span>
-              <TrendingUp className="w-4 h-4 text-indigo-400" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 border border-border-default space-y-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-text-muted font-bold truncate">متوسط إنجاز الخطط</span>
+              <TrendingUp className="w-4 h-4 text-space-text shrink-0" />
             </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black text-indigo-400 font-mono">{avgProgress}%</span>
-              <span className="text-[10px] text-slate-500">لكافة الخطط</span>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-2xl font-black text-space-text font-mono">{avgProgress}%</span>
+              <span className="text-[10px] text-text-muted">لكافة الخطط</span>
             </div>
           </div>
 
-          <div className="liquid-glass-card rounded-2xl p-4 border border-white/10 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-bold">المراحل المنجزة</span>
-              <Milestone className="w-4 h-4 text-teal-400" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 border border-border-default space-y-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-text-muted font-bold truncate">المراحل المنجزة</span>
+              <Milestone className="w-4 h-4 text-info-text shrink-0" />
             </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black text-teal-400 font-mono">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-2xl font-black text-info-text font-mono">
                 {completedMilestones}/{totalMilestones}
               </span>
-              <span className="text-[10px] text-slate-500">({milestoneCompletionRate}%)</span>
+              <span className="text-[10px] text-text-muted">({milestoneCompletionRate}%)</span>
             </div>
           </div>
 
-          <div className="liquid-glass-card rounded-2xl p-4 border border-white/10 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-bold">المهام التنفيذية</span>
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 border border-border-default space-y-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-text-muted font-bold truncate">المهام التنفيذية</span>
+              <CheckCircle2 className="w-4 h-4 text-success-text shrink-0" />
             </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black text-emerald-400 font-mono">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-2xl font-black text-success-text font-mono">
                 {completedTasks}/{totalTasks}
               </span>
-              <span className="text-[10px] text-slate-500">({taskCompletionRate}%)</span>
+              <span className="text-[10px] text-text-muted">({taskCompletionRate}%)</span>
             </div>
           </div>
 
-          <div className="liquid-glass-card rounded-2xl p-4 border border-white/10 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-bold">حالة الخطط</span>
-              <Layers className="w-4 h-4 text-sky-400" />
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 border border-border-default space-y-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-text-muted font-bold truncate">حالة الخطط</span>
+              <Layers className="w-4 h-4 text-warning-text shrink-0" />
             </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black text-sky-400 font-mono">{activePlans.length}</span>
-              <span className="text-[10px] text-slate-500">نشطة / {completedPlans.length} مكتملة</span>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-2xl font-black text-warning-text font-mono">{activePlans.length}</span>
+              <span className="text-[10px] text-text-muted">نشطة / {completedPlans.length} مكتملة</span>
             </div>
           </div>
         </div>
 
         {/* Overdue Milestones Alert (if any) */}
         {overdueMilestones.length > 0 && (
-          <div className="rounded-2xl p-4 bg-rose-500/10 border border-rose-500/30 space-y-3">
-            <div className="flex items-center gap-2 text-rose-400 font-bold text-sm">
-              <AlertTriangle className="w-4 h-4" />
+          <div className="rounded-2xl p-4 bg-danger-soft border border-danger-border space-y-3">
+            <div className="flex items-center gap-2 text-danger-text font-bold text-sm">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>مراحل استراتيجية تجاوزت تاريخها المستهدف ({overdueMilestones.length})</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -197,15 +197,15 @@ export const PlansProgressView: React.FC = () => {
                 return (
                   <div
                     key={m.id}
-                    className="p-3 rounded-xl bg-slate-900/60 border border-rose-500/20 flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl bg-bg-surface border border-danger-border flex items-center justify-between gap-2 min-w-0"
                   >
-                    <div>
-                      <p className="text-xs font-bold text-slate-200">{m.title}</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-text-primary truncate">{m.title}</p>
+                      <p className="text-[10px] text-text-muted mt-0.5 truncate">
                         الخطة: {plan?.title || 'خطة عامة'}
                       </p>
                     </div>
-                    <span className="text-[10px] text-rose-400 font-mono shrink-0 px-2 py-0.5 rounded bg-rose-500/20">
+                    <span className="text-[10px] text-danger-text font-mono shrink-0 px-2 py-0.5 rounded bg-danger-soft border border-danger-border">
                       {m.targetDate}
                     </span>
                   </div>
@@ -218,30 +218,30 @@ export const PlansProgressView: React.FC = () => {
         {/* Categories Distribution & Upcoming Targets */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Categories Progress */}
-          <div className="liquid-glass-card rounded-2xl p-5 border border-white/10 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <BarChart2 className="w-4 h-4 text-indigo-400" />
-                <span>إنجاز الخطط حسب التصنيف</span>
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-5 border border-border-default space-y-4 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2 min-w-0">
+                <BarChart2 className="w-4 h-4 text-space-text shrink-0" />
+                <span className="truncate">إنجاز الخطط حسب التصنيف</span>
               </h3>
-              <span className="text-xs text-slate-400">{categoryStats.length} تصنيفات</span>
+              <span className="text-xs text-text-muted shrink-0">{categoryStats.length} تصنيفات</span>
             </div>
 
             {categoryStats.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-6">لا توجد تصنيفات بعد</p>
+              <p className="text-xs text-text-muted text-center py-6">لا توجد تصنيفات بعد</p>
             ) : (
               <div className="space-y-3">
                 {categoryStats.map((item) => (
                   <div key={item.category} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-300 font-medium">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-text-secondary font-medium truncate">
                         {item.category} ({item.count} خطط)
                       </span>
-                      <span className="font-mono text-indigo-400 font-bold">{item.avg}%</span>
+                      <span className="font-mono text-space-text font-bold shrink-0">{item.avg}%</span>
                     </div>
-                    <div className="h-2 rounded-full bg-white/5 overflow-hidden border border-white/5">
+                    <div className="h-2 rounded-full bg-bg-subtle overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-teal-400 transition-all duration-300"
+                        className="h-full rounded-full bg-space-primary transition-all duration-300"
                         style={{ width: `${item.avg}%` }}
                       />
                     </div>
@@ -252,15 +252,15 @@ export const PlansProgressView: React.FC = () => {
           </div>
 
           {/* Upcoming Milestones Targets */}
-          <div className="liquid-glass-card rounded-2xl p-5 border border-white/10 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Clock className="w-4 h-4 text-teal-400" />
-                <span>المراحل القادمة المستهدفة</span>
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-5 border border-border-default space-y-4 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2 min-w-0">
+                <Clock className="w-4 h-4 text-info-text shrink-0" />
+                <span className="truncate">المراحل القادمة المستهدفة</span>
               </h3>
               <button
                 onClick={() => navigate('/plans/goals')}
-                className="text-xs text-teal-400 hover:text-teal-300 font-bold flex items-center gap-1 cursor-pointer"
+                className="min-h-11 text-xs text-info-text hover:opacity-80 font-bold flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <span>عرض الكل</span>
                 <ArrowUpRight className="w-3.5 h-3.5 rtl:-scale-x-100" />
@@ -268,7 +268,7 @@ export const PlansProgressView: React.FC = () => {
             </div>
 
             {upcomingMilestones.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-6">لا توجد مراحل قادمة محددة بتاريخ</p>
+              <p className="text-xs text-text-muted text-center py-6">لا توجد مراحل قادمة محددة بتاريخ</p>
             ) : (
               <div className="space-y-2">
                 {upcomingMilestones.map((m) => {
@@ -276,17 +276,17 @@ export const PlansProgressView: React.FC = () => {
                   return (
                     <div
                       key={m.id}
-                      className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between gap-2"
+                      className="p-2.5 rounded-xl bg-bg-subtle border border-border-subtle flex items-center justify-between gap-2 min-w-0"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">{m.title}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+                        <p className="text-xs font-bold text-text-primary truncate">{m.title}</p>
+                        <p className="text-[10px] text-text-muted mt-0.5 truncate">
                           الخطة: {plan?.title || 'خطة عامة'}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <Calendar className="w-3.5 h-3.5 text-teal-400" />
-                        <span className="text-[10px] text-teal-300 font-mono">{m.targetDate}</span>
+                        <Calendar className="w-3.5 h-3.5 text-info-text" />
+                        <span className="text-[10px] text-info-text font-mono">{m.targetDate}</span>
                       </div>
                     </div>
                   );
@@ -297,15 +297,15 @@ export const PlansProgressView: React.FC = () => {
         </div>
 
         {/* Detailed Plan Comparison Table / Cards */}
-        <div className="liquid-glass-card rounded-2xl p-5 border border-white/10 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Target className="w-4 h-4 text-indigo-400" />
-              <span>متابعة تفصيلية لجميع الخطط</span>
+        <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-5 border border-border-default space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-text-primary flex items-center gap-2 min-w-0">
+              <Target className="w-4 h-4 text-space-text shrink-0" />
+              <span className="truncate">متابعة تفصيلية لجميع الخطط</span>
             </h3>
             <button
               onClick={() => navigate('/plans/list')}
-              className="text-xs text-indigo-400 hover:text-indigo-300 font-bold flex items-center gap-1 cursor-pointer"
+              className="min-h-11 text-xs text-space-text hover:opacity-80 font-bold flex items-center gap-1 cursor-pointer shrink-0"
             >
               <span>إدارة الخطط</span>
               <ArrowUpRight className="w-3.5 h-3.5 rtl:-scale-x-100" />
@@ -313,9 +313,9 @@ export const PlansProgressView: React.FC = () => {
           </div>
 
           {loading ? (
-            <p className="text-xs text-slate-400 text-center py-8">جاري تحميل إحصائيات التقدم...</p>
+            <p className="text-xs text-text-muted text-center py-8">جاري تحميل إحصائيات التقدم...</p>
           ) : plans.length === 0 ? (
-            <p className="text-xs text-slate-400 text-center py-8">لا توجد خطط مسجلة بعد</p>
+            <p className="text-xs text-text-muted text-center py-8">لا توجد خطط مسجلة بعد</p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {plans.map((plan) => {
@@ -328,21 +328,21 @@ export const PlansProgressView: React.FC = () => {
                 return (
                   <div
                     key={plan.id}
-                    className="p-4 rounded-xl bg-white/5 border border-white/10 hover:border-indigo-500/30 transition-all space-y-3"
+                    className="p-4 rounded-xl bg-bg-subtle border border-border-default hover:border-space-border transition-all space-y-3 min-w-0"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-space-soft text-space-text border border-space-border">
                             {plan.category || 'عام'}
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                               plan.status === 'completed'
-                                ? 'bg-emerald-500/20 text-emerald-300'
+                                ? 'bg-success-soft text-success-text border-success-border'
                                 : plan.status === 'paused'
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : 'bg-sky-500/20 text-sky-300'
+                                ? 'bg-warning-soft text-warning-text border-warning-border'
+                                : 'bg-info-soft text-info-text border-info-border'
                             }`}
                           >
                             {plan.status === 'completed'
@@ -352,35 +352,35 @@ export const PlansProgressView: React.FC = () => {
                               : 'قيد التنفيذ'}
                           </span>
                         </div>
-                        <h4 className="text-sm font-bold text-white">{plan.title}</h4>
+                        <h4 className="text-sm font-bold text-text-primary break-words">{plan.title}</h4>
                       </div>
 
-                      <span className="text-lg font-black text-indigo-400 font-mono">
+                      <span className="text-lg font-black text-space-text font-mono shrink-0">
                         {prog}%
                       </span>
                     </div>
 
                     {/* Progress Bar */}
-                    <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div className="h-2 rounded-full bg-bg-canvas overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-teal-400 transition-all duration-300"
+                        className="h-full rounded-full bg-space-primary transition-all duration-300"
                         style={{ width: `${prog}%` }}
                       />
                     </div>
 
                     {/* Meta stats */}
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-white/5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted pt-1 border-t border-border-subtle">
                       <span className="flex items-center gap-1">
-                        <Milestone className="w-3.5 h-3.5 text-teal-400" />
+                        <Milestone className="w-3.5 h-3.5 text-info-text" />
                         {completedMs}/{planMilestones.length} مراحل
                       </span>
                       <span className="flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-success-text" />
                         {completedTk}/{planTasks.length} مهام
                       </span>
                       {plan.targetDate && (
                         <span className="flex items-center gap-1 font-mono text-[10px]">
-                          <Calendar className="w-3 h-3 text-slate-500" />
+                          <Calendar className="w-3 h-3 text-text-muted" />
                           {plan.targetDate}
                         </span>
                       )}

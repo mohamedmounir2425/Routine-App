@@ -119,23 +119,23 @@ export const PlansGoalsView: React.FC = () => {
       title="خارطة الأهداف والمراحل"
       subtitle="المراحل التسلسلية الكبرى (Milestones) التي ترسم مسار تقدمك من البداية حتى الإنجاز"
       badge={
-        <div className="px-3.5 py-1.5 rounded-xl liquid-glass-pill text-xs font-bold text-teal-400 flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4" />
+        <div className="px-3.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5">
+          <Sparkles className="w-4 h-4 shrink-0" />
           <span>{milestones.filter((m) => m.isCompleted).length} من {milestones.length} مراحل مكتملة</span>
         </div>
       }
     >
-      <div className="space-y-6 text-right font-['Tajawal']">
+      <div className="space-y-6 pb-20 text-right font-['Tajawal']">
         {/* Filter Controls */}
-        <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar text-xs">
-            <span className="text-[11px] text-slate-400 font-bold shrink-0">الخطة:</span>
+        <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1 no-scrollbar text-xs">
+            <span className="text-[11px] text-text-muted font-bold shrink-0">الخطة:</span>
             <button
               onClick={() => setSelectedPlanId('all')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
                 selectedPlanId === 'all'
-                  ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40'
-                  : 'bg-white/5 text-slate-400 hover:text-white border border-transparent'
+                  ? 'bg-space-soft text-space-text border-space-border'
+                  : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
               }`}
             >
               جميع الخطط ({plans.length})
@@ -144,10 +144,10 @@ export const PlansGoalsView: React.FC = () => {
               <button
                 key={p.id}
                 onClick={() => setSelectedPlanId(p.id)}
-                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shrink-0 truncate max-w-[160px] ${
+                className={`min-h-11 px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer shrink-0 truncate max-w-[160px] border ${
                   selectedPlanId === p.id
-                    ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40'
-                    : 'bg-white/5 text-slate-400 hover:text-white border border-transparent'
+                    ? 'bg-space-soft text-space-text border-space-border'
+                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
                 }`}
               >
                 {p.title}
@@ -160,7 +160,7 @@ export const PlansGoalsView: React.FC = () => {
               setEditingMilestone(null);
               setIsModalOpen(true);
             }}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 text-slate-950 text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-teal-500/20 transition-all cursor-pointer shrink-0"
+            className="min-h-11 px-5 py-2.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-all cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
             <span>مرحلة جديدة</span>
@@ -169,16 +169,16 @@ export const PlansGoalsView: React.FC = () => {
 
         {/* Milestones Roadmap List */}
         {isLoading ? (
-          <div className="text-center py-12 text-slate-400 text-xs">
+          <div className="text-center py-12 text-text-muted text-xs">
             جاري تحميل خارطة المراحل...
           </div>
         ) : displayedMilestones.length === 0 ? (
-          <div className="liquid-glass-card rounded-3xl p-10 border border-white/5 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-xl text-teal-400">
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-10 border border-border-default text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-space-soft border border-space-border flex items-center justify-center mx-auto text-xl text-space-text">
               <MilestoneIcon className="w-6 h-6" />
             </div>
-            <h3 className="text-sm font-bold text-white">لا توجد مراحل مسجلة</h3>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            <h3 className="text-sm font-bold text-text-primary">لا توجد مراحل مسجلة</h3>
+            <p className="text-xs text-text-muted max-w-sm mx-auto">
               أضف مراحل رئيسية لخطتك لقياس التقدم التراكمي وتحديد ما يلزم إنجازه تالياً
             </p>
           </div>
@@ -191,10 +191,10 @@ export const PlansGoalsView: React.FC = () => {
               return (
                 <div
                   key={ms.id}
-                  className={`p-4 sm:p-5 rounded-2xl border transition-all flex items-start justify-between gap-4 ${
+                  className={`p-4 sm:p-5 rounded-2xl border shadow-[var(--shadow-card)] transition-all flex flex-wrap sm:flex-nowrap items-start justify-between gap-4 min-w-0 ${
                     ms.isCompleted
-                      ? 'bg-teal-950/15 border-teal-500/20 text-slate-400 opacity-80'
-                      : 'bg-white/5 border-white/10 hover:border-teal-500/30 text-white'
+                      ? 'bg-success-soft/40 border-success-border text-text-muted opacity-85'
+                      : 'bg-bg-surface border-border-default hover:border-space-border text-text-primary'
                   }`}
                 >
                   <div className="flex items-start gap-3.5 flex-1 min-w-0">
@@ -203,8 +203,8 @@ export const PlansGoalsView: React.FC = () => {
                       onClick={() => handleToggleCompletion(ms.id)}
                       className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 cursor-pointer transition-all ${
                         ms.isCompleted
-                          ? 'bg-teal-400 border-teal-300 text-slate-950'
-                          : 'border-white/20 hover:border-teal-400'
+                          ? 'bg-success-base border-success-base text-on-accent'
+                          : 'border-border-strong hover:border-space-primary'
                       }`}
                     >
                       {ms.isCompleted && <Check className="w-4 h-4 stroke-[3]" />}
@@ -212,25 +212,25 @@ export const PlansGoalsView: React.FC = () => {
 
                     <div className="space-y-1.5 flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="w-5 h-5 rounded-md bg-white/10 text-teal-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                        <span className="w-5 h-5 rounded-md bg-bg-subtle border border-border-subtle text-space-text text-[10px] font-bold flex items-center justify-center shrink-0 font-mono">
                           {ms.order}
                         </span>
 
-                        <span className={`text-xs font-bold leading-relaxed ${ms.isCompleted ? 'line-through opacity-70' : ''}`}>
+                        <span className={`text-xs font-bold leading-relaxed break-words ${ms.isCompleted ? 'line-through opacity-75' : ''}`}>
                           {ms.title}
                         </span>
 
                         {parentPlan && (
-                          <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/20 text-[10px] font-bold flex items-center gap-1">
-                            <Target className="w-3 h-3" />
+                          <span className="px-2 py-0.5 rounded-md bg-space-soft text-space-text border border-space-border text-[10px] font-bold flex items-center gap-1">
+                            <Target className="w-3 h-3 shrink-0" />
                             <span>{parentPlan.title} ({planProgress}%)</span>
                           </span>
                         )}
                       </div>
 
                       {ms.targetDate && (
-                        <div className="flex items-center gap-1 text-[10px] text-slate-400 pt-0.5">
-                          <Calendar className="w-3 h-3 text-teal-400" />
+                        <div className="flex items-center gap-1 text-[10px] text-text-muted pt-0.5">
+                          <Calendar className="w-3 h-3 text-space-text shrink-0" />
                           <span>الموعد المستهدف: {ms.targetDate}</span>
                         </div>
                       )}
@@ -238,27 +238,27 @@ export const PlansGoalsView: React.FC = () => {
                   </div>
 
                   {/* Reorder and Action controls */}
-                  <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                  <div className="flex items-center gap-1 shrink-0 pt-0.5 self-end sm:self-start">
                     <button
                       onClick={() => handleMoveOrder(ms, 'up')}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                      className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer"
                       title="تحريك لأعلى في الترتيب"
                     >
-                      <ArrowUp className="w-3.5 h-3.5" />
+                      <ArrowUp className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleMoveOrder(ms, 'down')}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                      className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer"
                       title="تحريك لأسفل في الترتيب"
                     >
-                      <ArrowDown className="w-3.5 h-3.5" />
+                      <ArrowDown className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleDelete(ms.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/10 transition-colors cursor-pointer"
+                      className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer"
                       title="حذف المرحلة"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>

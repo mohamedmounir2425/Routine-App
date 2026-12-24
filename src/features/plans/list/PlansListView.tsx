@@ -36,11 +36,11 @@ const CATEGORY_MAP: Record<PlanCategory, { label: string; icon: string }> = {
 };
 
 const SPACE_BADGES: Record<LifeSpaceId, { label: string; color: string }> = {
-  work: { label: 'العمل', color: 'bg-sky-500/20 text-sky-300 border-sky-500/30' },
-  health: { label: 'الصحة', color: 'bg-teal-500/20 text-teal-300 border-teal-500/30' },
-  worship: { label: 'العبادات', color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-  home: { label: 'المنزل', color: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-  plans: { label: 'الخطط', color: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+  work: { label: 'العمل', color: 'bg-info-soft text-info-text border-info-border' },
+  health: { label: 'الصحة', color: 'bg-success-soft text-success-text border-success-border' },
+  worship: { label: 'العبادات', color: 'bg-success-soft text-success-text border-success-border' },
+  home: { label: 'المنزل', color: 'bg-warning-soft text-warning-text border-warning-border' },
+  plans: { label: 'الخطط', color: 'bg-space-soft text-space-text border-space-border' },
 };
 
 export const PlansListView: React.FC = () => {
@@ -149,54 +149,54 @@ export const PlansListView: React.FC = () => {
       title="خططي الاستراتيجية"
       subtitle="إدارة الخطط، تفصيل المراحل والمستهدفات، وربط المهام التنفيذية عبر كافة مجالات الحياة"
       badge={
-        <div className="px-3.5 py-1.5 rounded-xl liquid-glass-pill text-xs font-bold text-indigo-400 flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4" />
+        <div className="px-3.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5">
+          <Sparkles className="w-4 h-4 shrink-0" />
           <span>{plans.length} خطط مسجلة</span>
         </div>
       }
     >
-      <div className="space-y-6 text-right font-['Tajawal']">
+      <div className="space-y-6 pb-20 text-right font-['Tajawal']">
         {/* Controls Header: Status Tabs + Category Filter + New Plan Button */}
-        <div className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 space-y-4">
+        <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-4">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             {/* Status Filter Tabs */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
+            <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 no-scrollbar text-xs">
               <button
                 onClick={() => setActiveTab('all')}
-                className={`px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
+                className={`min-h-11 px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
                   activeTab === 'all'
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                    : 'bg-white/5 text-slate-400 hover:text-white border border-transparent'
+                    ? 'bg-space-soft text-space-text border-space-border'
+                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
                 }`}
               >
                 الكل ({plans.length})
               </button>
               <button
                 onClick={() => setActiveTab('active')}
-                className={`px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
+                className={`min-h-11 px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
                   activeTab === 'active'
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                    : 'bg-white/5 text-slate-400 hover:text-white border border-transparent'
+                    ? 'bg-space-soft text-space-text border-space-border'
+                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
                 }`}
               >
                 النشطة ({plans.filter((p) => p.status === 'active').length})
               </button>
               <button
                 onClick={() => setActiveTab('paused')}
-                className={`px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
+                className={`min-h-11 px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
                   activeTab === 'paused'
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                    : 'bg-white/5 text-slate-400 hover:text-white border border-transparent'
+                    ? 'bg-space-soft text-space-text border-space-border'
+                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
                 }`}
               >
                 المعلقة ({plans.filter((p) => p.status === 'paused').length})
               </button>
               <button
                 onClick={() => setActiveTab('completed')}
-                className={`px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 ${
+                className={`min-h-11 px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
                   activeTab === 'completed'
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                    : 'bg-white/5 text-slate-400 hover:text-white border border-transparent'
+                    ? 'bg-space-soft text-space-text border-space-border'
+                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
                 }`}
               >
                 المكتملة ({plans.filter((p) => p.status === 'completed').length})
@@ -209,7 +209,7 @@ export const PlansListView: React.FC = () => {
                 setEditingPlan(null);
                 setIsPlanModalOpen(true);
               }}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20 transition-all cursor-pointer shrink-0"
+              className="min-h-11 px-5 py-2.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-all cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
               <span>خطة جديدة</span>
@@ -217,14 +217,14 @@ export const PlansListView: React.FC = () => {
           </div>
 
           {/* Category Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar text-xs border-t border-white/5 pt-3">
-            <span className="text-[11px] text-slate-400 font-bold shrink-0">المجال:</span>
+          <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1 no-scrollbar text-xs border-t border-border-subtle pt-3">
+            <span className="text-[11px] text-text-muted font-bold shrink-0">المجال:</span>
             <button
               onClick={() => setSelectedCategory('all')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
+              className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 border ${
                 selectedCategory === 'all'
-                  ? 'bg-white/15 text-white'
-                  : 'bg-white/5 text-slate-400 hover:text-white'
+                  ? 'bg-space-soft text-space-text border-space-border'
+                  : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
               }`}
             >
               جميع المجالات
@@ -233,10 +233,10 @@ export const PlansListView: React.FC = () => {
               <button
                 key={key}
                 onClick={() => setSelectedCategory(key)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1 ${
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1 border ${
                   selectedCategory === key
-                    ? 'bg-indigo-500/30 text-indigo-200 border border-indigo-500/40'
-                    : 'bg-white/5 text-slate-400 hover:text-white'
+                    ? 'bg-space-soft text-space-text border-space-border'
+                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
                 }`}
               >
                 <span>{cat.icon}</span>
@@ -248,16 +248,16 @@ export const PlansListView: React.FC = () => {
 
         {/* Plans List */}
         {isLoading ? (
-          <div className="text-center py-12 text-slate-400 text-xs">
+          <div className="text-center py-12 text-text-muted text-xs">
             جاري تحميل الخطط الاستراتيجية...
           </div>
         ) : filteredPlans.length === 0 ? (
-          <div className="liquid-glass-card rounded-3xl p-10 border border-white/5 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-xl text-indigo-400">
+          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-10 border border-border-default text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-space-soft border border-space-border flex items-center justify-center mx-auto text-xl text-space-text">
               <FolderKanban className="w-6 h-6" />
             </div>
-            <h3 className="text-sm font-bold text-white">لا توجد خطط تطابق هذا الفلتر</h3>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            <h3 className="text-sm font-bold text-text-primary">لا توجد خطط تطابق هذا الفلتر</h3>
+            <p className="text-xs text-text-muted max-w-sm mx-auto">
               أنشئ خطة جديدة لتحديد أهدافك الكبرى وتقسيمها لمراحل تسلسلية
             </p>
           </div>
@@ -273,32 +273,38 @@ export const PlansListView: React.FC = () => {
               return (
                 <div
                   key={plan.id}
-                  className="liquid-glass-card rounded-3xl p-5 sm:p-6 border border-white/10 space-y-4 hover:border-indigo-500/30 transition-all"
+                  className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-4 hover:border-space-border transition-all min-w-0"
                 >
                   {/* Top Header */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-md bg-white/5 text-slate-300 text-[10px] font-bold flex items-center gap-1 border border-white/5">
+                        <span className="px-2 py-0.5 rounded-md bg-bg-subtle text-text-secondary text-[10px] font-bold flex items-center gap-1 border border-border-subtle">
                           <span>{cat.icon}</span>
                           <span>{cat.label}</span>
                         </span>
-                        <h3 className="text-base font-black text-white">{plan.title}</h3>
+                        <h3 className="text-base font-black text-text-primary break-words">{plan.title}</h3>
                         {plan.status !== 'active' && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-500/20 text-slate-300 text-[10px] font-bold">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                              plan.status === 'paused'
+                                ? 'bg-warning-soft text-warning-text border-warning-border'
+                                : 'bg-success-soft text-success-text border-success-border'
+                            }`}
+                          >
                             {plan.status === 'paused' ? 'معلقة' : 'مكتملة'}
                           </span>
                         )}
                       </div>
                       {plan.description && (
-                        <p className="text-xs text-slate-400 max-w-2xl">{plan.description}</p>
+                        <p className="text-xs text-text-muted max-w-2xl break-words">{plan.description}</p>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-center">
                       {plan.targetDate && (
-                        <span className="text-[10px] text-slate-400 bg-white/5 px-2.5 py-1 rounded-lg flex items-center gap-1 border border-white/5">
-                          <Calendar className="w-3 h-3 text-indigo-400" />
+                        <span className="text-[10px] text-text-muted bg-bg-subtle px-2.5 py-1.5 rounded-xl flex items-center gap-1 border border-border-subtle font-mono">
+                          <Calendar className="w-3 h-3 text-space-text shrink-0" />
                           <span>{plan.targetDate}</span>
                         </span>
                       )}
@@ -307,39 +313,39 @@ export const PlansListView: React.FC = () => {
                           setEditingPlan(plan);
                           setIsPlanModalOpen(true);
                         }}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                        className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer"
                         title="تعديل الخطة"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        <Edit3 className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => handleDeletePlan(plan.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/10 transition-colors cursor-pointer"
+                        className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer"
                         title="حذف الخطة"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
 
                   {/* Progress Bar & Quick Toggle */}
-                  <div className="space-y-1.5 pt-1 border-t border-white/5">
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <div className="space-y-1.5 pt-1 border-t border-border-subtle">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
                       <button
                         onClick={() => toggleExpand(plan.id)}
-                        className="flex items-center gap-1.5 text-slate-300 hover:text-indigo-300 font-bold transition-colors cursor-pointer"
+                        className="min-h-11 flex items-center gap-1.5 text-text-secondary hover:text-space-text font-bold transition-colors cursor-pointer"
                       >
                         <span>
                           تفاصيل الخطة ({milestones.length} مراحل · {tasks.length} مهام)
                         </span>
                         {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                       </button>
-                      <span className="font-bold text-teal-400">{progress}% مكتمل (ديناميكي)</span>
+                      <span className="font-bold text-space-text">{progress}% مكتمل (ديناميكي)</span>
                     </div>
 
-                    <div className="w-full h-2 rounded-full bg-white/5 overflow-hidden">
+                    <div className="w-full h-2 rounded-full bg-bg-subtle overflow-hidden">
                       <div
-                        className="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-teal-400 transition-all duration-500"
+                        className="h-full bg-space-primary transition-all duration-500"
                         style={{ width: `${progress}%` }}
                       />
                     </div>
@@ -347,12 +353,12 @@ export const PlansListView: React.FC = () => {
 
                   {/* Expandable Section: Milestones & Linked Tasks */}
                   {isExpanded && (
-                    <div className="pt-3 space-y-5 border-t border-white/5">
+                    <div className="pt-3 space-y-5 border-t border-border-subtle">
                       {/* Milestones Subsection */}
                       <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                            <MilestoneIcon className="w-4 h-4 text-indigo-400" />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-text-secondary flex items-center gap-1.5">
+                            <MilestoneIcon className="w-4 h-4 text-space-text shrink-0" />
                             <span>المراحل الاستراتيجية (Milestones)</span>
                           </span>
                           <button
@@ -360,15 +366,15 @@ export const PlansListView: React.FC = () => {
                               setTargetPlanForMilestone(plan.id);
                               setIsMilestoneModalOpen(true);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all"
+                            className="min-h-11 px-3 py-1.5 rounded-xl bg-space-soft hover:opacity-90 text-space-text border border-space-border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                             <span>إضافة مرحلة</span>
                           </button>
                         </div>
 
                         {milestones.length === 0 ? (
-                          <div className="p-3 rounded-xl bg-white/5 text-center text-xs text-slate-400">
+                          <div className="p-3 rounded-xl bg-bg-subtle border border-border-subtle text-center text-xs text-text-muted">
                             لا توجد مراحل مسجلة لهذه الخطة بعد. أضف المرحلة الأولى!
                           </div>
                         ) : (
@@ -376,43 +382,43 @@ export const PlansListView: React.FC = () => {
                             {milestones.map((ms) => (
                               <div
                                 key={ms.id}
-                                className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-xs transition-all ${
+                                className={`p-3 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs transition-all ${
                                   ms.isCompleted
-                                    ? 'bg-indigo-950/15 border-indigo-500/20 text-slate-400'
-                                    : 'bg-white/5 border-white/5 text-white'
+                                    ? 'bg-success-soft/40 border-success-border text-text-muted'
+                                    : 'bg-bg-subtle border-border-subtle text-text-primary'
                                 }`}
                               >
                                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <button
                                     onClick={() => handleToggleMilestone(ms.id)}
-                                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                                    className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
                                       ms.isCompleted
-                                        ? 'bg-teal-400 border-teal-300 text-slate-950'
-                                        : 'border-white/20 hover:border-indigo-400'
+                                        ? 'bg-success-base border-success-base text-on-accent'
+                                        : 'border-border-strong hover:border-space-primary'
                                     }`}
                                   >
                                     {ms.isCompleted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                                   </button>
-                                  <span className="w-5 h-5 rounded bg-white/10 text-slate-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                  <span className="w-5 h-5 rounded bg-bg-surface border border-border-subtle text-text-secondary text-[10px] font-bold font-mono flex items-center justify-center shrink-0">
                                     {ms.order}
                                   </span>
-                                  <span className={`font-bold truncate ${ms.isCompleted ? 'line-through opacity-70' : ''}`}>
+                                  <span className={`font-bold truncate ${ms.isCompleted ? 'line-through opacity-75' : ''}`}>
                                     {ms.title}
                                   </span>
                                 </div>
 
                                 <div className="flex items-center gap-2 shrink-0">
                                   {ms.targetDate && (
-                                    <span className="text-[10px] text-slate-400">
+                                    <span className="text-[10px] text-text-muted font-mono">
                                       {ms.targetDate}
                                     </span>
                                   )}
                                   <button
                                     onClick={() => handleDeleteMilestone(ms.id)}
-                                    className="p-1 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
+                                    className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer"
                                     title="حذف المرحلة"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <Trash2 className="w-4 h-4" />
                                   </button>
                                 </div>
                               </div>
@@ -422,10 +428,10 @@ export const PlansListView: React.FC = () => {
                       </div>
 
                       {/* Linked Tasks Subsection */}
-                      <div className="space-y-2.5 pt-2 border-t border-white/5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                            <LinkIcon className="w-4 h-4 text-teal-400" />
+                      <div className="space-y-2.5 pt-2 border-t border-border-subtle">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-text-secondary flex items-center gap-1.5">
+                            <LinkIcon className="w-4 h-4 text-info-text shrink-0" />
                             <span>المهام التنفيذية المرتبطة (Tasks Linked to Plan)</span>
                           </span>
                           <button
@@ -433,43 +439,43 @@ export const PlansListView: React.FC = () => {
                               setTargetPlanForTask(plan);
                               setIsTaskModalOpen(true);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 border border-teal-500/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all"
+                            className="min-h-11 px-3 py-1.5 rounded-xl bg-info-soft hover:opacity-90 text-info-text border border-info-border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                             <span>ربط مهمة تنفيذية</span>
                           </button>
                         </div>
 
                         {tasks.length === 0 ? (
-                          <div className="p-3 rounded-xl bg-white/5 text-center text-xs text-slate-400">
+                          <div className="p-3 rounded-xl bg-bg-subtle border border-border-subtle text-center text-xs text-text-muted">
                             لا توجد مهام تنفيذية مرتبطة. اربط مهمة من مساحة العمل أو الصحة لتظهر في Today!
                           </div>
                         ) : (
                           <div className="space-y-2">
                             {tasks.map((task) => {
-                              const spaceBadge = SPACE_BADGES[task.spaceId] || { label: task.spaceId, color: 'bg-white/10 text-slate-300 border-white/10' };
+                              const spaceBadge = SPACE_BADGES[task.spaceId] || { label: task.spaceId, color: 'bg-bg-subtle text-text-secondary border-border-default' };
 
                               return (
                                 <div
                                   key={task.id}
-                                  className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-xs transition-all ${
+                                  className={`p-3 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs transition-all ${
                                     task.isCompleted
-                                      ? 'bg-slate-900/30 border-white/5 text-slate-500'
-                                      : 'bg-white/5 border-white/5 text-white'
+                                      ? 'bg-bg-canvas border-border-subtle text-text-muted opacity-75'
+                                      : 'bg-bg-subtle border-border-subtle text-text-primary'
                                   }`}
                                 >
-                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1 flex-wrap sm:flex-nowrap">
                                     <button
                                       onClick={() => handleToggleTask(task.id)}
-                                      className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                                      className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
                                         task.isCompleted
-                                          ? 'bg-emerald-400 border-emerald-300 text-slate-950'
-                                          : 'border-white/20 hover:border-teal-400'
+                                          ? 'bg-success-base border-success-base text-on-accent'
+                                          : 'border-border-strong hover:border-space-primary'
                                       }`}
                                     >
                                       {task.isCompleted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                                     </button>
-                                    <span className={`font-bold truncate ${task.isCompleted ? 'line-through opacity-70' : ''}`}>
+                                    <span className={`font-bold truncate ${task.isCompleted ? 'line-through opacity-75' : ''}`}>
                                       {task.title}
                                     </span>
                                     <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border shrink-0 ${spaceBadge.color}`}>
@@ -479,16 +485,16 @@ export const PlansListView: React.FC = () => {
 
                                   <div className="flex items-center gap-2 shrink-0">
                                     {task.dueDate && (
-                                      <span className="text-[10px] text-slate-400">
+                                      <span className="text-[10px] text-text-muted font-mono">
                                         {task.dueDate}
                                       </span>
                                     )}
                                     <button
                                       onClick={() => handleDeleteTask(task.id)}
-                                      className="p-1 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
+                                      className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer"
                                       title="حذف المهمة"
                                     >
-                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <Trash2 className="w-4 h-4" />
                                     </button>
                                   </div>
                                 </div>
