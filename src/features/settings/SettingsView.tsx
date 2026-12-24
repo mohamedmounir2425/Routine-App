@@ -106,17 +106,17 @@ export const SettingsView: React.FC<Props> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-black text-white font-['Tajawal'] tracking-tight flex items-center gap-2.5">
+          <h2 className="text-2xl sm:text-3xl font-black text-text-primary font-['Tajawal'] tracking-tight flex items-center gap-2.5">
             <span>الإعدادات والتخصيص</span>
             <span className="text-xl">⚙️</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1 font-['Tajawal']">
+          <p className="text-xs sm:text-sm text-text-muted mt-1 font-['Tajawal']">
             مركز التحكم الرئيسي: المساحات، تفضيلات اليوم، المظهر، الإشعارات، وتخصيص الحياة.
           </p>
         </div>
 
         {savedAlert && (
-          <div className="px-4 py-2 bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in shrink-0">
+          <div className="px-4 py-2 bg-success-soft border border-success-border text-success-text rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in shrink-0">
             <Check className="w-4 h-4" />
             <span>تم حفظ الإعدادات بنجاح!</span>
           </div>
@@ -124,7 +124,7 @@ export const SettingsView: React.FC<Props> = ({
       </div>
 
       {/* Section Quick Navigation Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-slate-800/80">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-border-default">
         {SECTIONS.map((sec) => {
           const Icon = sec.icon;
           const isActive = activeSection === sec.id;
@@ -133,10 +133,10 @@ export const SettingsView: React.FC<Props> = ({
               key={sec.id}
               type="button"
               onClick={() => setActiveSection(sec.id)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer select-none ${
+              className={`min-h-11 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer select-none ${
                 isActive
-                  ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 shadow-sm'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-transparent'
+                  ? 'bg-space-soft border border-space-border text-space-text shadow-sm'
+                  : 'text-text-muted hover:text-text-primary hover:bg-bg-subtle border border-transparent'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />

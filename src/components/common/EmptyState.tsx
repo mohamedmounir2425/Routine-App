@@ -19,20 +19,20 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   return (
     <div
-      className={`w-full liquid-glass-card rounded-3xl p-8 sm:p-12 text-center flex flex-col items-center justify-center border border-white/10 shadow-xl font-['Tajawal'] ${className}`}
+      className={`w-full bg-bg-surface rounded-3xl p-8 sm:p-12 text-center flex flex-col items-center justify-center border border-border-default shadow-[var(--shadow-card)] font-['Tajawal'] ${className}`}
     >
       {icon && (
-        <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-2xl sm:text-3xl mb-4 text-slate-300 shadow-inner">
+        <div className="w-14 h-14 rounded-2xl bg-bg-subtle border border-border-default flex items-center justify-center text-2xl sm:text-3xl mb-4 text-text-secondary shadow-inner">
           {icon}
         </div>
       )}
 
-      <h3 className="text-base sm:text-lg font-black text-white mb-1.5">
+      <h3 className="text-base sm:text-lg font-black text-text-primary mb-1.5">
         {title}
       </h3>
 
       {description && (
-        <p className="text-xs sm:text-sm text-slate-400 max-w-sm mx-auto leading-relaxed mb-5">
+        <p className="text-xs sm:text-sm text-text-muted max-w-sm mx-auto leading-relaxed mb-5">
           {description}
         </p>
       )}
@@ -41,7 +41,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         <button
           type="button"
           onClick={onAction}
-          className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-black text-xs sm:text-sm hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-emerald-500/20 liquid-button cursor-pointer"
+          className="min-h-11 px-5 py-2.5 rounded-2xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs sm:text-sm active:scale-95 transition-all shadow-lg cursor-pointer"
         >
           {actionLabel}
         </button>

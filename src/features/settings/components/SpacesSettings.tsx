@@ -30,19 +30,19 @@ export const SpacesSettings: React.FC<SpacesSettingsProps> = ({
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4 shadow-lg">
-      <div className="flex items-center gap-3 pb-3 border-b border-slate-800">
-        <div className="w-10 h-10 rounded-2xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center text-indigo-400 shrink-0">
+    <div className="bg-bg-surface border border-border-default rounded-3xl p-5 sm:p-6 space-y-4 shadow-[var(--shadow-card)]">
+      <div className="flex items-center gap-3 pb-3 border-b border-border-default">
+        <div className="w-10 h-10 rounded-2xl bg-space-soft border border-space-border flex items-center justify-center text-space-text shrink-0">
           <LayoutGrid className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-sm sm:text-base font-bold text-white font-['Tajawal'] flex items-center gap-2">
+          <h3 className="text-sm sm:text-base font-bold text-text-primary font-['Tajawal'] flex flex-wrap items-center gap-2">
             <span>مساحات الحياة (Life Spaces)</span>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-space-soft text-space-text border border-space-border">
               {currentEnabled.length} مفعلة
             </span>
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-text-muted mt-0.5">
             تفعيل أو تعطيل مساحات النظام الأساسية. المساحات المعطلة لن تظهر في شريط التنقل أو اليوم.
           </p>
         </div>
@@ -57,30 +57,30 @@ export const SpacesSettings: React.FC<SpacesSettingsProps> = ({
             <div
               key={space.id}
               onClick={() => !isLastRemaining && handleToggleSpace(space.id as LifeSpaceId)}
-              className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all select-none cursor-pointer ${
+              className={`min-h-11 flex items-center justify-between gap-2 p-3.5 rounded-2xl border transition-all select-none cursor-pointer ${
                 isEnabled
-                  ? 'bg-slate-950/70 border-slate-700/80 hover:border-emerald-500/40 shadow-sm'
-                  : 'bg-slate-950/30 border-slate-800/40 opacity-60 hover:opacity-80'
+                  ? 'bg-bg-subtle border-border-default hover:border-space-border shadow-sm'
+                  : 'bg-bg-subtle/50 border-border-subtle opacity-60 hover:opacity-80'
               } ${isLastRemaining ? 'cursor-not-allowed opacity-90' : ''}`}
             >
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="text-2xl shrink-0 p-2 rounded-xl bg-slate-900 border border-white/5">
+                <div className="text-2xl shrink-0 p-2 rounded-xl bg-bg-surface border border-border-subtle">
                   {space.icon}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs sm:text-sm font-bold text-white truncate">
+                    <span className="text-xs sm:text-sm font-bold text-text-primary truncate">
                       {t(space.titleKey as any)}
                     </span>
-                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
                       isEnabled
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                        : 'bg-slate-800 text-slate-400 border-slate-700'
+                        ? 'bg-success-soft text-success-text border-success-border'
+                        : 'bg-bg-surface text-text-muted border-border-default'
                     }`}>
                       {isEnabled ? 'مفعلة' : 'معطلة'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">
+                  <p className="text-[11px] text-text-muted line-clamp-1 mt-0.5">
                     {t(space.descriptionKey as any)}
                   </p>
                 </div>
@@ -95,12 +95,12 @@ export const SpacesSettings: React.FC<SpacesSettingsProps> = ({
                     if (!isLastRemaining) handleToggleSpace(space.id as LifeSpaceId);
                   }}
                   className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                    isEnabled ? 'bg-emerald-500' : 'bg-slate-800'
+                    isEnabled ? 'bg-success-base' : 'bg-border-strong'
                   }`}
                   aria-label={`تبديل ${t(space.titleKey as any)}`}
                 >
                   <span
-                    className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
+                    className={`w-4 h-4 rounded-full bg-bg-surface shadow-sm absolute top-1 transition-transform ${
                       isEnabled ? 'right-1' : 'right-6'
                     }`}
                   />
@@ -112,8 +112,8 @@ export const SpacesSettings: React.FC<SpacesSettingsProps> = ({
       </div>
 
       {currentEnabled.length === 1 && (
-        <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center gap-2 text-[11px] text-amber-300 font-medium">
-          <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+        <div className="p-3 bg-warning-soft border border-warning-border rounded-2xl flex items-center gap-2 text-[11px] text-warning-text font-medium">
+          <AlertCircle className="w-4 h-4 shrink-0 text-warning-text" />
           <span>يجب الإبقاء على مساحة واحدة مفعلة على الأقل لضمان عمل النظام بشكل صحيح.</span>
         </div>
       )}

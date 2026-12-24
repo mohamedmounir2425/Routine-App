@@ -96,7 +96,7 @@ export const Modal: React.FC<ModalProps> = ({
   // Render modal content
   const modalContent = (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onClose}
       aria-hidden="false"
     >
@@ -107,13 +107,13 @@ export const Modal: React.FC<ModalProps> = ({
         aria-labelledby={title ? 'modal-accessible-title' : undefined}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full ${maxWidth} liquid-glass-card rounded-3xl border border-white/15 shadow-2xl text-right text-slate-100 font-['Tajawal'] max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden focus:outline-none ${className}`}
+        className={`relative z-[var(--z-modal)] w-full ${maxWidth} bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right text-text-primary font-['Tajawal'] max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden focus:outline-none ${className}`}
       >
         {/* Modal Header */}
         {(title || showCloseButton) && (
-          <div className="flex items-center justify-between p-4 sm:p-5 border-b border-white/10 shrink-0">
+          <div className="flex items-center justify-between gap-2 p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
             {title ? (
-              <div id="modal-accessible-title" className="text-base sm:text-lg font-black text-white">
+              <div id="modal-accessible-title" className="text-base sm:text-lg font-black text-text-primary min-w-0 truncate">
                 {title}
               </div>
             ) : (
@@ -125,7 +125,7 @@ export const Modal: React.FC<ModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="إغلاق النافذة"
-                className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-white/20 shrink-0"
+                className="min-w-11 min-h-11 p-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated border border-border-default text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-space-primary/40 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

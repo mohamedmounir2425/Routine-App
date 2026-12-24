@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { LIFE_SPACES_CONFIG } from "../../config/spacesConfig";
 import { type TranslationDictionary, useTranslation } from "../../i18n";
-import { getSpaceTheme } from "../../theme/spaceTheme";
 import {
   Compass,
   BookOpen,
@@ -118,26 +117,21 @@ export const SpaceContextBar: React.FC = () => {
     return null;
   }
 
-  // Canonical theme tokens driven by active space identity
-  const spaceTheme = getSpaceTheme(activeSpace.id);
-
   return (
-    <div className="w-full border-b border-white/5 bg-slate-950/40 backdrop-blur-md sticky top-14 sm:top-16 z-30 transition-all">
+    <div className="w-full border-b border-border-default bg-bg-surface/85 backdrop-blur-md sticky top-14 sm:top-16 z-[var(--z-sticky)] transition-all">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
         {/* Space Title & Return Button */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => navigate("/spaces")}
             title="العودة لجميع المساحات"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl liquid-glass-pill text-xs text-slate-300 hover:text-white transition-all group"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-secondary hover:text-text-primary transition-all group cursor-pointer"
           >
             <ArrowRight className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" />
             <span className="font-bold hidden sm:inline">المساحات</span>
           </button>
 
-          <div
-            className={`flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/5 border border-white/10 text-xs font-bold ${spaceTheme.textClass}`}
-          >
+          <div className="min-h-11 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text">
             <span>{activeSpace.icon}</span>
             <span className="hidden md:inline font-['Tajawal']">
               {t(activeSpace.titleKey as keyof TranslationDictionary)}
@@ -160,15 +154,15 @@ export const SpaceContextBar: React.FC = () => {
                 key={item.id}
                 ref={isActive ? activeTabRef : undefined}
                 onClick={() => navigate(item.path)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer select-none ${
+                className={`min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs transition-all shrink-0 cursor-pointer select-none border ${
                   isActive
-                    ? `bg-gradient-to-r ${spaceTheme.activeNavBgClass} ${spaceTheme.activeNavTextClass} border ${spaceTheme.activeNavBorderClass} shadow-sm ${spaceTheme.activeNavShadowClass} font-bold`
-                    : "text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent"
+                    ? "bg-space-soft text-space-text border-space-border shadow-sm font-bold"
+                    : "text-text-muted hover:text-text-primary hover:bg-bg-subtle border-transparent font-medium"
                 }`}
               >
                 <IconComponent
                   className={`w-3.5 h-3.5 ${
-                    isActive ? spaceTheme.activeNavIconClass : "text-slate-400"
+                    isActive ? "text-space-text" : "text-text-muted"
                   }`}
                 />
                 <span>{t(item.labelKey as keyof TranslationDictionary)}</span>

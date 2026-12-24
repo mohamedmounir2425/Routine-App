@@ -114,28 +114,28 @@ export const MobileDock: React.FC = () => {
       title: ar ? 'مهمة لليوم' : 'Today task',
       subtitle: ar ? 'أضف مهمة سريعة' : 'Add a quick task',
       icon: CheckSquare,
-      badgeClass: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
+      badgeClass: 'bg-success-soft text-success-text',
     },
     {
       to: '/home/inventory?new=1',
       title: ar ? 'صنف للخزين' : 'Inventory item',
       subtitle: ar ? 'سجل منتج في البيت' : 'Add home supply',
       icon: Archive,
-      badgeClass: 'bg-sky-500/12 text-sky-600 dark:text-sky-400',
+      badgeClass: 'bg-info-soft text-info-text',
     },
     {
       to: '/home/shopping',
       title: ar ? 'قائمة المشتريات' : 'Shopping list',
       subtitle: ar ? 'راجع نواقص البيت' : 'Review needed items',
       icon: ShoppingBasket,
-      badgeClass: 'bg-amber-500/12 text-amber-600 dark:text-amber-400',
+      badgeClass: 'bg-warning-soft text-warning-text',
     },
     {
       to: '/plans',
       title: ar ? 'الخطط والأهداف' : 'Plans & goals',
       subtitle: ar ? 'تابع أهدافك ومشاريعك' : 'Track your goals',
       icon: Compass,
-      badgeClass: 'bg-violet-500/12 text-violet-600 dark:text-violet-400',
+      badgeClass: 'bg-space-soft text-space-text',
     },
   ];
 

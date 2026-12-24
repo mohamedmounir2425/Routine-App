@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { LIFE_SPACES_CONFIG } from '../../../config/spacesConfig';
 import { LifeSpaceId } from '../../../types/spaces';
 import { Check, Sparkles } from 'lucide-react';
@@ -19,7 +20,7 @@ export const SpacesOnboardingModal: React.FC<Props> = ({ isOpen, onSave }) => {
     'plans',
   ]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const toggleSpace = (id: LifeSpaceId) => {
     setSelectedSpaces((prev) =>
@@ -34,74 +35,80 @@ export const SpacesOnboardingModal: React.FC<Props> = ({ isOpen, onSave }) => {
     onSave(finalSelection);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xl animate-in fade-in duration-200">
-      <div className="relative w-full max-w-lg liquid-glass-card rounded-3xl p-6 sm:p-8 shadow-2xl border-emerald-500/30 text-right font-['Tajawal']">
-        {/* Header Icon */}
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 p-0.5 mx-auto mb-5 shadow-xl shadow-emerald-500/25">
-          <div className="w-full h-full bg-slate-950/80 rounded-[14px] flex items-center justify-center text-2xl">
+  return createPortal(
+    <div className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-md animate-in fade-in duration-200">
+      <div
+        dir="rtl"
+        className="relative z-[var(--z-modal)] w-full max-w-lg bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right font-['Tajawal'] max-h-[90dvh] flex flex-col overflow-hidden"
+      >
+        <div className="flex-1 overflow-y-auto p-6 sm:p-8">
+          {/* Header Icon */}
+          <div className="w-14 h-14 rounded-2xl bg-space-soft border border-space-border mx-auto mb-5 shadow-sm flex items-center justify-center text-2xl">
             🌟
+          </div>
+
+          <h2 className="text-2xl font-black text-text-primary text-center">
+            مرحباً بك في روتين لايف OS
+          </h2>
+          <p className="text-sm text-text-secondary text-center mt-2 mb-6 leading-relaxed">
+            جهّز مساحاتك اليومية. اختر المجالات التي ترغب بإدارتها ويمكنك تعديلها في أي وقت من الإعدادات.
+          </p>
+
+          {/* Spaces Selection List */}
+          <div className="space-y-3">
+            {LIFE_SPACES_CONFIG.map((space) => {
+              const isSelected = selectedSpaces.includes(space.id);
+              return (
+                <div
+                  key={space.id}
+                  onClick={() => toggleSpace(space.id)}
+                  className={`flex items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer select-none ${
+                    isSelected
+                      ? 'bg-space-soft border-space-border shadow-sm'
+                      : 'bg-bg-subtle border-border-default hover:border-border-strong opacity-80'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="text-2xl sm:text-3xl shrink-0 p-1.5 rounded-xl bg-bg-surface border border-border-subtle">
+                      {space.icon}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-text-primary truncate">
+                        {t(space.titleKey as any)}
+                      </h3>
+                      <p className="text-xs text-text-muted line-clamp-1 mt-0.5">
+                        {t(space.descriptionKey as any)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition-all ${
+                      isSelected
+                        ? 'bg-space-primary border-space-primary text-space-primary-fg'
+                        : 'border-border-strong bg-bg-surface'
+                    }`}
+                  >
+                    {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        <h2 className="text-2xl font-black text-white text-center">
-          مرحباً بك في روتين لايف OS
-        </h2>
-        <p className="text-sm text-slate-300 text-center mt-2 mb-6 leading-relaxed">
-          جهّز مساحاتك اليومية. اختر المجالات التي ترغب بإدارتها ويمكنك تعديلها في أي وقت من الإعدادات.
-        </p>
-
-        {/* Spaces Selection List */}
-        <div className="space-y-3 mb-6">
-          {LIFE_SPACES_CONFIG.map((space) => {
-            const isSelected = selectedSpaces.includes(space.id);
-            return (
-              <div
-                key={space.id}
-                onClick={() => toggleSpace(space.id)}
-                className={`flex items-center justify-between p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer select-none ${
-                  isSelected
-                    ? 'bg-emerald-500/15 border-emerald-500/40 shadow-sm shadow-emerald-500/10'
-                    : 'bg-white/5 border-white/10 hover:bg-white/10 opacity-70'
-                }`}
-              >
-                <div className="flex items-center gap-3.5">
-                  <div className="text-2xl sm:text-3xl shrink-0 p-1.5 rounded-xl bg-slate-900/60 border border-white/5">
-                    {space.icon}
-                  </div>
-                  <div>
-                    <h3 className="text-sm sm:text-base font-bold text-white">
-                      {t(space.titleKey as any)}
-                    </h3>
-                    <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">
-                      {t(space.descriptionKey as any)}
-                    </p>
-                  </div>
-                </div>
-
-                <div
-                  className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition-all ${
-                    isSelected
-                      ? 'bg-emerald-500 border-emerald-400 text-slate-950'
-                      : 'border-white/20 bg-black/20'
-                  }`}
-                >
-                  {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
-                </div>
-              </div>
-            );
-          })}
+        {/* Sticky Footer Submit Button */}
+        <div className="p-4 sm:p-6 border-t border-border-default bg-bg-surface shrink-0">
+          <button
+            onClick={handleFinish}
+            className="w-full min-h-11 py-3.5 px-6 rounded-2xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-base shadow-lg active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Sparkles className="w-5 h-5" />
+            <span>ابدأ يومك الآن</span>
+          </button>
         </div>
-
-        {/* Submit Button */}
-        <button
-          onClick={handleFinish}
-          className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-slate-950 font-black text-base shadow-lg shadow-emerald-500/25 hover:opacity-95 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer liquid-button"
-        >
-          <Sparkles className="w-5 h-5 text-slate-950" />
-          <span>ابدأ يومك الآن</span>
-        </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

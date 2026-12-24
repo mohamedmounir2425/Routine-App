@@ -69,26 +69,23 @@ export function SlidingTabs<T extends string = string>({
   return (
     <div
       ref={containerRef}
-      className={`relative flex items-center p-1.5 rounded-2xl liquid-glass border border-white/10 ${
+      className={`relative flex items-center p-1.5 rounded-2xl bg-bg-subtle border border-border-default ${
         fullWidth ? 'w-full' : ''
       } ${className}`}
     >
-      {/* Smooth Sliding Active Indicator (Pill + Swipe Bottom Underline Bar) */}
+      {/* Smooth Sliding Active Indicator */}
       <div
         className={`absolute top-1.5 bottom-1.5 rounded-xl pointer-events-none transition-all duration-350 ease-[cubic-bezier(0.25,1,0.5,1)] ${
           variant === 'emerald'
-            ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/25'
-            : 'bg-emerald-500/20 border border-emerald-500/35 text-emerald-400'
+            ? 'bg-space-primary shadow-md'
+            : 'bg-space-soft border border-space-border'
         } ${indicatorClassName}`}
         style={{
           left: `${indicator.left}px`,
           width: `${indicator.width}px`,
           opacity: indicator.opacity,
         }}
-      >
-        {/* Subtle glossy glass highlight on top */}
-        <div className="absolute inset-0 rounded-xl bg-white/15 opacity-60" />
-      </div>
+      />
 
       {/* Tabs */}
       {tabs.map((tab) => {
@@ -99,12 +96,14 @@ export function SlidingTabs<T extends string = string>({
             key={tab.id}
             ref={(el) => { tabRefs.current[tab.id] = el; }}
             onClick={() => onChange(tab.id)}
-            className={`relative z-10 flex items-center justify-center gap-2 font-bold select-none cursor-pointer transition-colors duration-200 ${
+            className={`relative z-[var(--z-base)] min-h-11 flex items-center justify-center gap-2 font-bold select-none cursor-pointer transition-colors duration-200 ${
               fullWidth ? 'flex-1' : ''
             } ${sizeClasses} ${
               isActive
-                ? 'text-white'
-                : 'text-slate-400 hover:text-white font-medium hover:bg-white/5 rounded-xl'
+                ? variant === 'emerald'
+                  ? 'text-space-primary-fg'
+                  : 'text-space-text'
+                : 'text-text-muted hover:text-text-primary font-medium hover:bg-bg-surface/60 rounded-xl'
             } ${tabClassName}`}
           >
             {Icon && <Icon className="w-4 h-4 shrink-0 transition-transform duration-200" />}

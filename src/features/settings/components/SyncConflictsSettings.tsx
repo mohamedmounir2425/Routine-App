@@ -44,26 +44,26 @@ export function SyncConflictsSettings() {
     finally { setBusy(''); }
   };
   if (!items.length && !message) return null;
-  return <section dir="rtl" className="rounded-3xl border border-amber-500/30 bg-slate-900 p-5 space-y-4">
-    <h3 className="text-white font-bold">مراجعة اختلافات الجهاز والسحابة {items.length > 0 && '(' + items.length + ')'}</h3>
-    <p className="text-sm text-slate-400">احتفظنا بالنسختين. اختار النسخة المناسبة لكل عنصر؛ مفيش استبدال تلقائي للتعديلات المختلفة.</p>
-    {message && <p role="status" className="text-sm text-amber-200">{message}</p>}
-    {items.map(item => <article key={item.key} className="rounded-2xl border border-slate-700 p-4 space-y-3">
-      <h4 className="font-bold text-slate-100">{String(item.local?.title ?? item.local?.name ?? item.remote?.title ?? item.remote?.name ?? 'بيانات اليوم أو الإعدادات')}</h4>
+  return <section dir="rtl" className="rounded-3xl border border-warning-border bg-bg-surface shadow-[var(--shadow-card)] p-5 space-y-4">
+    <h3 className="text-text-primary font-bold">مراجعة اختلافات الجهاز والسحابة {items.length > 0 && '(' + items.length + ')'}</h3>
+    <p className="text-sm text-text-muted">احتفظنا بالنسختين. اختار النسخة المناسبة لكل عنصر؛ مفيش استبدال تلقائي للتعديلات المختلفة.</p>
+    {message && <p role="status" className="text-sm text-warning-text">{message}</p>}
+    {items.map(item => <article key={item.key} className="rounded-2xl border border-border-default bg-bg-subtle p-4 space-y-3">
+      <h4 className="font-bold text-text-primary">{String(item.local?.title ?? item.local?.name ?? item.remote?.title ?? item.remote?.name ?? 'بيانات اليوم أو الإعدادات')}</h4>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {(['local', 'remote'] as const).map(side => <div key={side} className="rounded-xl bg-slate-950 p-3 space-y-2 text-sm text-slate-300">
-          <p className="font-bold text-teal-300">{side === 'local' ? 'نسخة الجهاز' : 'نسخة السحابة'}</p>
-          {!item[side] ? <p className="text-rose-300">محذوفة</p> : Object.entries(fields).filter(([key]) => item[side]?.[key] !== undefined && item[side]?.[key] !== null).map(([key, label]) => <p key={key} className="break-words"><span className="text-slate-400">{label}: </span>{display(item[side]?.[key])}</p>)}
+        {(['local', 'remote'] as const).map(side => <div key={side} className="rounded-xl bg-bg-surface border border-border-subtle p-3 space-y-2 text-sm text-text-secondary">
+          <p className="font-bold text-space-text">{side === 'local' ? 'نسخة الجهاز' : 'نسخة السحابة'}</p>
+          {!item[side] ? <p className="text-danger-text">محذوفة</p> : Object.entries(fields).filter(([key]) => item[side]?.[key] !== undefined && item[side]?.[key] !== null).map(([key, label]) => <p key={key} className="break-words"><span className="text-text-muted">{label}: </span>{display(item[side]?.[key])}</p>)}
         </div>)}
       </div>
       <div className="flex flex-col sm:flex-row gap-2">
-        <button type="button" disabled={!!busy} onClick={() => void choose(item, 'local')} className="rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white">{item.local ? 'استخدم نسخة الجهاز' : 'اعتمد حذف الجهاز'}</button>
-        <button type="button" disabled={!!busy} onClick={() => void choose(item, 'remote')} className="rounded-xl bg-slate-700 px-4 py-3 text-sm font-bold text-white">{item.remote ? 'استخدم نسخة السحابة' : 'اعتمد حذف السحابة'}</button>
+        <button type="button" disabled={!!busy} onClick={() => void choose(item, 'local')} className="min-h-11 rounded-xl bg-space-primary hover:bg-space-primary-hover px-4 py-3 text-sm font-bold text-space-primary-fg transition-colors cursor-pointer">{item.local ? 'استخدم نسخة الجهاز' : 'اعتمد حذف الجهاز'}</button>
+        <button type="button" disabled={!!busy} onClick={() => void choose(item, 'remote')} className="min-h-11 rounded-xl bg-bg-surface border border-border-strong hover:bg-bg-surface-elevated px-4 py-3 text-sm font-bold text-text-primary transition-colors cursor-pointer">{item.remote ? 'استخدم نسخة السحابة' : 'اعتمد حذف السحابة'}</button>
         <button type="button" disabled={!!busy} onClick={() => {
           const url = URL.createObjectURL(new Blob([JSON.stringify(item, null, 2)], { type: 'application/json' }));
           const link = document.createElement('a'); link.href = url; link.download = 'lifeos-conflict-' + new Date().toISOString().slice(0, 10) + '.json'; link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }} className="rounded-xl border border-slate-600 px-4 py-3 text-sm text-slate-200">تنزيل النسختين</button>
+        }} className="min-h-11 rounded-xl border border-border-default hover:bg-bg-surface-elevated px-4 py-3 text-sm text-text-secondary hover:text-text-primary transition-colors cursor-pointer">تنزيل النسختين</button>
       </div>
     </article>)}
   </section>;
