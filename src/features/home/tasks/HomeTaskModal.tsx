@@ -185,7 +185,7 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
           <HomeButton variant="secondary" type="button" className="home-secondary-button inline-flex items-center justify-center gap-2 min-h-11.5 p-[10px_17px] rounded-home-control text-[14px] font-bold no-underline whitespace-nowrap bg-home-raised border border-solid border-home-border text-home-text max-[600.01px]:[.home-list-toolbar_&]:text-[13px]" disabled={saving} onClick={requestClose}>إغلاق</HomeButton>
         </header>
         {error && <p className="home-error p-[12px_16px] border border-solid border-home-border rounded-home-control bg-home-error-bg text-home-error-text text-[14px]" role="alert">{error}</p>}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
+        <form id="home-task-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
           {/* Essential Top: Title (+ Qty when shopping) */}
           {isShopping ? (
             <div className="grid grid-cols-3 gap-3">
@@ -522,21 +522,26 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
             );
           })()}
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">
-            <HomeButton
-              type="button"
-              onClick={requestClose}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
-            >
-              إلغاء
-            </HomeButton>
-            <HomeButton variant="primary" type="submit" disabled={saving} className="shrink-0">
-              {initialTask ? 'حفظ التعديلات' : 'إضافة المهمة'}
-            </HomeButton>
-          </div>
         </form>
       </HomePanel>
+      <footer className="flex shrink-0 items-center justify-end gap-2.5 border-t border-home-border bg-home-panel px-4 py-3 sm:px-6">
+        <HomeButton
+          type="button"
+          onClick={requestClose}
+          className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
+        >
+          إلغاء
+        </HomeButton>
+        <HomeButton
+          variant="primary"
+          type="submit"
+          form="home-task-form"
+          disabled={saving}
+          className="shrink-0"
+        >
+          {initialTask ? 'حفظ التعديلات' : 'إضافة المهمة'}
+        </HomeButton>
+      </footer>
     </HomeWorkflowDialog>
     <ConfirmOverlay
       open={confirmDiscard}

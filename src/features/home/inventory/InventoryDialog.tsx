@@ -401,7 +401,7 @@ export function InventoryDialog({
               <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </span>
             <Input
-              autoFocus
+              autoFocus={!original}
               required
               maxLength={160}
               value={draft.name}
@@ -457,6 +457,7 @@ export function InventoryDialog({
                 >
                   <QuantityUnitField
                     label={mode === 'purchase' ? 'الكمية المشتراة' : 'الكمية الموجودة'}
+                    itemName={draft.name}
                     quantity={quantity}
                     unit={draft.unit}
                     allowEmpty={mode !== 'purchase'}

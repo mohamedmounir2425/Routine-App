@@ -155,7 +155,7 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
+        <form id="home-project-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
           {/* Title */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5">
@@ -214,7 +214,7 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
                 >
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1 no-scrollbar">
                     {steps.map((step, idx) => (
-                      <div key={step.id || idx} className="flex items-center gap-2">
+                      <div key={step.id || idx} data-focus-card className="flex items-center gap-2">
                         <span className="w-6 h-6 rounded-lg bg-space-soft text-space-text border border-space-border text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
                           {idx + 1}
                         </span>
@@ -380,24 +380,25 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
             );
           })()}
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">
-            <HomeButton
-              type="button"
-              onClick={requestClose}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
-            >
-              إلغاء
-            </HomeButton>
-            <HomeButton variant="primary"
-              type="submit"
-              className="shrink-0"
-            >
-              {initialProject ? 'حفظ التعديلات' : 'إنشاء المشروع'}
-            </HomeButton>
-          </div>
         </form>
       </HomePanel>
+      <footer className="flex shrink-0 items-center justify-end gap-2.5 border-t border-home-border bg-home-panel px-4 py-3 sm:px-6">
+        <HomeButton
+          type="button"
+          onClick={requestClose}
+          className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
+        >
+          إلغاء
+        </HomeButton>
+        <HomeButton
+          variant="primary"
+          type="submit"
+          form="home-project-form"
+          className="shrink-0"
+        >
+          {initialProject ? 'حفظ التعديلات' : 'إنشاء المشروع'}
+        </HomeButton>
+      </footer>
     </HomeWorkflowDialog>
     <ConfirmOverlay
       open={confirmDiscard}

@@ -2,6 +2,8 @@ import { useEffect, useRef, type KeyboardEventHandler, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { useBackClose } from '../../../hooks/useBackClose';
+import { useIsMobile } from '../../../hooks/useIsMobile';
+import { blurActiveElement, useVisualViewport } from '../../../hooks/useVisualViewport';
 
 /** Common focus management, RTL portal theme, unified z-index & responsive bottom-drawer surface. */
 export function HomeModal({
@@ -26,21 +28,30 @@ export function HomeModal({
   /** `form` protects entered data from accidental backdrop taps; `details` exposes side margins and allows tap-outside dismiss. */
   kind?: 'details' | 'form';
 }) {
+  const isMobile = useIsMobile();
+  const { keyboardInset, viewportHeight, isKeyboardOpen } = useVisualViewport(open && isMobile);
   const content = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const isDetails = kind === 'details';
 
-  useBackClose(open, () => onCloseRef.current());
+  const handleClose = () => {
+    blurActiveElement();
+    onCloseRef.current();
+  };
+
+  useBackClose(open, handleClose);
 
   useEffect(() => {
     if (!open) return;
     const raf = requestAnimationFrame(() => {
       if (content.current?.contains(document.activeElement)) return;
-      const field = content.current?.querySelector<HTMLElement>(
-        'input:not([type="checkbox"]):not(:disabled), textarea:not(:disabled)'
+      const field = content.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)'
       );
-      (field ?? content.current?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+      if (field && !field.value.trim()) {
+        field.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(raf);
   }, [open]);
@@ -53,7 +64,7 @@ export function HomeModal({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (keyboard && event.key === 'Escape') {
         event.stopPropagation();
-        onCloseRef.current();
+        handleClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -70,10 +81,11 @@ export function HomeModal({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.16 }}
+      style={isMobile ? { paddingBottom: keyboardInset } : undefined}
       onClick={(event) => {
-        if (isDetails && event.target === event.currentTarget) onClose();
+        if (isDetails && event.target === event.currentTarget) handleClose();
       }}
-      className="home-theme fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-[var(--bg-overlay)] p-4 backdrop-blur-[3px] max-md:items-end max-md:p-0"
+      className="home-theme fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-[var(--bg-overlay)] p-4 backdrop-blur-[3px] transition-[padding-bottom] duration-200 ease-out max-md:items-end max-md:p-0"
       dir="rtl"
       role="dialog"
       aria-modal="true"
@@ -85,8 +97,15 @@ export function HomeModal({
         initial={{ opacity: 0, y: 20, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        style={{ width: `min(${width}px, calc(100vw - 24px))` }}
-        className={`home-modal home-modal-content relative z-[var(--z-modal)] flex min-h-0 max-h-[calc(100dvh_-_48px)] flex-col overflow-hidden rounded-2xl border border-border-default bg-bg-surface-elevated shadow-[var(--shadow-elevated)] [&>header]:shrink-0 [&>footer]:shrink-0 [&>form]:min-h-0 max-md:max-h-[92dvh] max-md:!w-full max-md:max-w-none max-md:rounded-t-3xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[env(safe-area-inset-bottom)] ${className}`}
+        style={{
+          width: `min(${width}px, calc(100vw - 24px))`,
+          ...(isMobile
+            ? {
+                maxHeight: viewportHeight ? `${Math.max(240, viewportHeight - 12)}px` : '92dvh',
+              }
+            : {}),
+        }}
+        className={`home-modal home-modal-content relative z-[var(--z-modal)] flex min-h-0 max-h-[calc(100dvh_-_48px)] flex-col overflow-hidden rounded-2xl border border-border-default bg-bg-surface-elevated shadow-[var(--shadow-elevated)] transition-[max-height] duration-200 ease-out [&>header]:shrink-0 [&>footer]:shrink-0 [&>form]:min-h-0 max-md:!w-full max-md:max-w-none max-md:rounded-t-3xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 ${isKeyboardOpen ? 'max-md:pb-0' : 'max-md:pb-[env(safe-area-inset-bottom)]'} ${className}`}
         onKeyDown={onKeyDown}
       >
         <div

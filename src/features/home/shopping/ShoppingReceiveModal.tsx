@@ -425,6 +425,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
               >
                 <QuantityUnitField
                   label="الكمية والوحدة"
+                  itemName={item.title}
                   required
                   allowEmpty={false}
                   quantity={quantityInput}

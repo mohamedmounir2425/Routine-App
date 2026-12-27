@@ -1,12 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { motion } from 'framer-motion';
 import {
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronsDownUp,
-  ChevronsUpDown,
   Minus,
   Plus,
   X,
@@ -15,11 +13,17 @@ import { Input } from '../../../components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { useBackClose } from '../../../hooks/useBackClose';
 import { useIsMobile } from '../../../hooks/useIsMobile';
+import {
+  blurActiveElement,
+  scrollFocusedFieldIntoView,
+  useVisualViewport,
+} from '../../../hooks/useVisualViewport';
 import { cn } from '../../../lib/utils';
 import {
   addCustomUnit,
   getUnitMeta,
   getVisibleUnits,
+  suggestUnitsForItem,
   useHomePreferences,
 } from '../homePreferences';
 
@@ -267,6 +271,7 @@ export function CreatableChipPicker({
 export function QuantityUnitField({
   quantity,
   unit,
+  itemName,
   onQuantityChange,
   onUnitChange,
   label = 'الكمية والوحدة',
@@ -278,6 +283,7 @@ export function QuantityUnitField({
 }: {
   quantity: string;
   unit: string;
+  itemName?: string;
   onQuantityChange: (next: string) => void;
   onUnitChange: (next: string) => void;
   label?: string;
@@ -291,6 +297,11 @@ export function QuantityUnitField({
   const visibleUnits = getVisibleUnits(prefs);
   const { step, presets } = getUnitMeta(unit, prefs);
   const numericVal = parseDecimalDraft(quantity);
+  const [showAllUnits, setShowAllUnits] = useState(false);
+
+  useEffect(() => {
+    setShowAllUnits(false);
+  }, [itemName]);
 
   const adjust = (delta: -1 | 1, doubled = false) => {
     const activeStep = doubled ? step * 2 : step;
@@ -299,9 +310,16 @@ export function QuantityUnitField({
     onQuantityChange(String(next));
   };
 
-  const unitOptions: ChipPickerOption[] = visibleUnits.map(u => ({
-    value: u.label,
-    label: u.label,
+  const baseUnitLabels = visibleUnits.map(u => u.label);
+  const unitMatch = suggestUnitsForItem(itemName ?? '', baseUnitLabels, 'pantry');
+  const displayLabels =
+    unitMatch.matched && !showAllUnits
+      ? unitMatch.suggested
+      : [...unitMatch.suggested, ...unitMatch.rest];
+
+  const unitOptions: ChipPickerOption[] = displayLabels.map(lbl => ({
+    value: lbl,
+    label: lbl,
   }));
   // Ensure a custom unit already typed/stored on the item remains selectable
   if (unit.trim() && !unitOptions.some(o => o.value === unit.trim())) {
@@ -409,7 +427,25 @@ export function QuantityUnitField({
       {/* Creatable Unit Chips Strip */}
       {showUnitStrip && (
         <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-bold text-text-muted">الوحدة</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-text-muted">
+              <span>الوحدة</span>
+              {unitMatch.matched && itemName?.trim() && (
+                <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text">
+                  مقترح لـ «{itemName.trim()}»
+                </span>
+              )}
+            </span>
+            {unitMatch.matched && (
+              <button
+                type="button"
+                onClick={() => setShowAllUnits(v => !v)}
+                className="text-[11px] font-bold text-space-text hover:underline cursor-pointer"
+              >
+                {showAllUnits ? 'المقترح فقط' : `كل الوحدات (+${unitMatch.rest.length})`}
+              </button>
+            )}
+          </div>
           <CreatableChipPicker
             options={unitOptions}
             value={unit.trim()}
@@ -1036,7 +1072,7 @@ export function SmartTimeField({
 }
 
 /* =========================================================================
-   10. HomeOptionalSection & HomeSectionLauncher (Progressive Modular Composer)
+   10. HomeSectionLauncher (Progressive Optional Sections Strip)
    ========================================================================= */
 
 export interface HomeSectionLauncherItem {
@@ -1044,65 +1080,6 @@ export interface HomeSectionLauncherItem {
   label: string;
   icon?: ReactNode;
   onOpen: () => void;
-}
-
-export function HomeOptionalSection({
-  title,
-  icon,
-  badge,
-  hint,
-  canHide = false,
-  onHide,
-  children,
-  className,
-}: {
-  title: string;
-  icon?: ReactNode;
-  badge?: ReactNode;
-  hint?: string;
-  canHide?: boolean;
-  onHide?: () => void;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 flex-col gap-3 rounded-2xl border border-border-default bg-bg-subtle/45 p-3.5',
-        className
-      )}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-bold text-text-primary">
-          {icon && (
-            <span className="inline-flex shrink-0 text-space-text [&_svg]:size-3.5">
-              {icon}
-            </span>
-          )}
-          <span>{title}</span>
-          {badge !== undefined && badge !== null && badge !== '' && (
-            <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
-              {badge}
-            </span>
-          )}
-          {hint && (
-            <small className="text-[11px] font-normal text-text-muted">{hint}</small>
-          )}
-        </span>
-        {canHide && onHide && (
-          <button
-            type="button"
-            aria-label={`إخفاء ${title}`}
-            onClick={onHide}
-            className="grid size-7 shrink-0 place-items-center rounded-lg text-text-muted transition-colors hover:bg-bg-surface hover:text-text-primary cursor-pointer"
-          >
-            <X className="size-3.5" />
-          </button>
-        )}
-      </div>
-      {children}
-    </div>
-  );
 }
 
 export function HomeSectionLauncher({
@@ -1141,40 +1118,17 @@ export function HomeSectionLauncher({
 }
 
 /* =========================================================================
-   11. Focus Card + Compact Summary Row System
+   11. ClickUp-Style Sub-Sheet Focus System
    ========================================================================= */
 
 export function useFormFocusSection<K extends string>(initialActive: K | null) {
   const [activeSection, setActiveSection] = useState<K | null>(initialActive);
-  const [expandAll, setExpandAll] = useState(false);
-
   return {
     activeSection,
-    expandAll,
-    isOpen: (key: K) => expandAll || activeSection === key,
-    openSection: (key: K) => {
-      setActiveSection(key);
-    },
-    closeSection: (key: K) => {
-      if (expandAll) {
-        setExpandAll(false);
-        setActiveSection(null);
-      } else if (activeSection === key) {
-        setActiveSection(null);
-      }
-    },
-    toggleExpandAll: () => {
-      if (expandAll) {
-        setExpandAll(false);
-        setActiveSection(null);
-      } else {
-        setExpandAll(true);
-      }
-    },
-    resetFocus: (nextActive: K | null) => {
-      setExpandAll(false);
-      setActiveSection(nextActive);
-    },
+    isOpen: (key: K) => activeSection === key,
+    openSection: (key: K) => setActiveSection(key),
+    closeSection: (key: K) => setActiveSection(prev => (prev === key ? null : prev)),
+    resetFocus: (nextActive: K | null) => setActiveSection(nextActive),
   };
 }
 
@@ -1207,39 +1161,6 @@ export function HomeSummaryPill({
     >
       {children}
     </span>
-  );
-}
-
-export function HomeFormFocusToggle({
-  visibleCount,
-  expandAll,
-  onToggle,
-  label = 'تفاصيل النموذج',
-  className,
-}: {
-  visibleCount: number;
-  expandAll: boolean;
-  onToggle: () => void;
-  label?: string;
-  className?: string;
-}) {
-  if (visibleCount < 2) return null;
-  return (
-    <div className={cn('flex shrink-0 items-center justify-between gap-2 px-0.5', className)}>
-      <span className="text-[11px] font-bold text-text-muted">{label}</span>
-      <button
-        type="button"
-        onClick={onToggle}
-        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-space-text transition-colors hover:bg-space-soft/70 cursor-pointer"
-      >
-        {expandAll ? (
-          <ChevronsDownUp className="size-3.5 shrink-0" />
-        ) : (
-          <ChevronsUpDown className="size-3.5 shrink-0" />
-        )}
-        <span>{expandAll ? 'طي الكل' : 'فتح الكل'}</span>
-      </button>
-    </div>
   );
 }
 
@@ -1276,8 +1197,42 @@ export function HomeFocusSection({
 }) {
   const isMobile = useIsMobile();
   const bodyRef = useRef<HTMLDivElement>(null);
+  const focusTimersRef = useRef<number[]>([]);
+  const { keyboardInset, viewportHeight, isKeyboardOpen } = useVisualViewport(open && isMobile);
 
-  useBackClose(open, onDone);
+  const clearFocusTimers = () => {
+    for (const id of focusTimersRef.current) window.clearTimeout(id);
+    focusTimersRef.current = [];
+  };
+
+  const scheduleScrollSync = (delays: number[]) => {
+    clearFocusTimers();
+    for (const delay of delays) {
+      focusTimersRef.current.push(
+        window.setTimeout(() => scrollFocusedFieldIntoView(bodyRef.current), delay)
+      );
+    }
+  };
+
+  const handleDone = () => {
+    clearFocusTimers();
+    blurActiveElement();
+    onDone();
+  };
+
+  useBackClose(open, handleDone);
+
+  useEffect(() => {
+    if (!open || !isMobile || viewportHeight === null) return;
+    const raf = window.requestAnimationFrame(() => scrollFocusedFieldIntoView(bodyRef.current));
+    const timer = window.setTimeout(() => scrollFocusedFieldIntoView(bodyRef.current), 240);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [open, isMobile, viewportHeight]);
+
+  useEffect(() => () => clearFocusTimers(), []);
 
   const showRow = !(isEmptyOptional && open);
 
@@ -1324,7 +1279,7 @@ export function HomeFocusSection({
       <DialogPrimitive.Root
         open={open}
         onOpenChange={next => {
-          if (!next) onDone();
+          if (!next) handleDone();
         }}
       >
         <DialogPrimitive.Portal>
@@ -1338,18 +1293,31 @@ export function HomeFocusSection({
             data-vaul-no-drag
             aria-describedby={undefined}
             onClick={e => e.stopPropagation()}
+            style={
+              isMobile
+                ? {
+                    bottom: keyboardInset,
+                    maxHeight: viewportHeight ? `${Math.max(220, viewportHeight - 12)}px` : '88dvh',
+                  }
+                : undefined
+            }
             onOpenAutoFocus={event => {
-              const target = bodyRef.current?.querySelector<HTMLElement>(
-                'input:not([type="hidden"]):not([disabled]), textarea:not([disabled])'
+              event.preventDefault();
+              const body = bodyRef.current;
+              if (!body) return;
+              const fields = body.querySelectorAll<HTMLElement>(
+                'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]), textarea:not([disabled])'
               );
-              if (target) {
-                event.preventDefault();
-                target.focus({ preventScroll: true });
+              if (fields.length === 1) {
+                fields[0].focus({ preventScroll: true });
               }
             }}
             className={
               isMobile
-                ? 'fixed inset-x-0 bottom-0 z-[120] flex max-h-[88dvh] w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none pb-[max(0.75rem,env(safe-area-inset-bottom))] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6 duration-200'
+                ? cn(
+                    'fixed inset-x-0 z-[120] flex w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none transition-[bottom,max-height] duration-200 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6',
+                    isKeyboardOpen ? 'pb-2' : 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+                  )
                 : cn(
                     'fixed left-1/2 top-1/2 z-[120] flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 pointer-events-auto flex-col overflow-hidden rounded-3xl border border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 duration-200',
                     desktopMaxWidth
@@ -1380,7 +1348,7 @@ export function HomeFocusSection({
               <button
                 type="button"
                 aria-label={`إغلاق ${title}`}
-                onClick={onDone}
+                onClick={handleDone}
                 className="absolute end-3 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-bg-subtle text-text-secondary transition-colors hover:text-text-primary cursor-pointer"
               >
                 <X className="size-4" />
@@ -1390,6 +1358,10 @@ export function HomeFocusSection({
             <div
               ref={bodyRef}
               data-vaul-no-drag
+              onFocusCapture={() => {
+                if (!isMobile) return;
+                scheduleScrollSync([80, 260]);
+              }}
               className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 [&>*]:shrink-0"
             >
               {hint && (
@@ -1399,32 +1371,44 @@ export function HomeFocusSection({
             </div>
 
             <div className="shrink-0 border-t border-border-default/70 bg-bg-surface-elevated px-4 pt-3 pb-2 sm:px-5 sm:pb-4">
-              {onClear && !isEmptyOptional ? (
-                <div className="grid grid-cols-2 gap-2.5">
+              <div className="flex items-center gap-2">
+                {isMobile && isKeyboardOpen && (
                   <button
                     type="button"
-                    onClick={onClear}
-                    className="h-11 rounded-2xl border border-border-default bg-bg-subtle text-sm font-bold text-text-primary transition-colors hover:bg-bg-surface cursor-pointer"
+                    aria-label="إخفاء لوحة المفاتيح"
+                    onClick={blurActiveElement}
+                    className="grid size-11 shrink-0 place-items-center rounded-2xl border border-border-default bg-bg-subtle text-text-secondary transition-colors hover:text-text-primary cursor-pointer"
                   >
-                    مسح
+                    <ChevronDown className="size-4" />
                   </button>
+                )}
+                {onClear && !isEmptyOptional ? (
+                  <div className="grid min-w-0 flex-1 grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={onClear}
+                      className="h-11 rounded-2xl border border-border-default bg-bg-subtle text-sm font-bold text-text-primary transition-colors hover:bg-bg-surface cursor-pointer"
+                    >
+                      مسح
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDone}
+                      className="h-11 rounded-2xl bg-space-primary text-sm font-bold text-space-primary-fg shadow-sm transition-colors hover:bg-space-primary-hover cursor-pointer"
+                    >
+                      تم
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={onDone}
-                    className="h-11 rounded-2xl bg-space-primary text-sm font-bold text-space-primary-fg shadow-sm transition-colors hover:bg-space-primary-hover cursor-pointer"
+                    onClick={handleDone}
+                    className="h-11 min-w-0 flex-1 rounded-2xl bg-space-primary text-sm font-bold text-space-primary-fg shadow-sm transition-colors hover:bg-space-primary-hover cursor-pointer"
                   >
                     تم
                   </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onDone}
-                  className="h-11 w-full rounded-2xl bg-space-primary text-sm font-bold text-space-primary-fg shadow-sm transition-colors hover:bg-space-primary-hover cursor-pointer"
-                >
-                  تم
-                </button>
-              )}
+                )}
+              </div>
             </div>
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
@@ -1450,6 +1434,8 @@ export function HomeSelectPicker({
   emptyLabel,
   ariaLabel,
   title = 'اختر خياراً',
+  suggestedValues,
+  suggestedHint,
   onCreateNew,
   createPlaceholder = 'إضافة خيار جديد…',
   className,
@@ -1461,6 +1447,8 @@ export function HomeSelectPicker({
   emptyLabel?: string;
   ariaLabel?: string;
   title?: string;
+  suggestedValues?: string[];
+  suggestedHint?: string;
   onCreateNew?: (label: string) => string | null | void;
   createPlaceholder?: string;
   className?: string;
@@ -1468,13 +1456,34 @@ export function HomeSelectPicker({
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const { keyboardInset, viewportHeight, isKeyboardOpen } = useVisualViewport(open && isMobile);
 
-  useBackClose(open, () => setOpen(false));
+  useEffect(() => {
+    if (!open) setShowAll(false);
+  }, [open]);
+
+  const closePicker = () => {
+    blurActiveElement();
+    setOpen(false);
+  };
+
+  useBackClose(open, closePicker);
 
   const selected = options.find(opt => opt.value === value);
   const displayText = value ? (selected?.label ?? value) : (emptyLabel ?? placeholder);
 
+  const suggestedSet = new Set(suggestedValues ?? []);
+  const hasSuggestions = Boolean(suggestedValues?.length);
+  const primaryOptions = hasSuggestions
+    ? options.filter(opt => suggestedSet.has(opt.value) || opt.value === value)
+    : options;
+  const restOptions = hasSuggestions
+    ? options.filter(opt => !suggestedSet.has(opt.value) && opt.value !== value)
+    : [];
+
   const handleSelect = (nextVal: string) => {
+    blurActiveElement();
     onChange(nextVal);
     setOpen(false);
   };
@@ -1482,14 +1491,40 @@ export function HomeSelectPicker({
   const handleCreate = () => {
     const cleaned = draft.trim();
     if (!cleaned || !onCreateNew) return;
+    blurActiveElement();
     const created = onCreateNew(cleaned);
     setDraft('');
     onChange(typeof created === 'string' && created ? created : cleaned);
     setOpen(false);
   };
 
+  const renderOptionButton = (opt: SelectPickerOption) => {
+    const active = opt.value === value;
+    return (
+      <button
+        key={opt.value}
+        type="button"
+        onClick={() => handleSelect(opt.value)}
+        className={cn(
+          'inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-bold transition-colors cursor-pointer',
+          active
+            ? 'border-space-border bg-space-soft text-space-text'
+            : 'border-border-default bg-bg-subtle text-text-primary hover:border-space-border/60'
+        )}
+      >
+        {active && <Check className="size-3 shrink-0" />}
+        <span>{opt.label}</span>
+      </button>
+    );
+  };
+
   const pickerBody = (
     <div className="flex flex-col gap-3" data-vaul-no-drag>
+      {hasSuggestions && suggestedHint && (
+        <span className="inline-flex w-fit items-center gap-1 rounded-full bg-space-soft px-2.5 py-0.5 text-[11px] font-bold text-space-text">
+          {suggestedHint}
+        </span>
+      )}
       <div className="flex flex-wrap gap-1.5">
         {emptyLabel !== undefined && (
           <button
@@ -1505,26 +1540,32 @@ export function HomeSelectPicker({
             {emptyLabel}
           </button>
         )}
-        {options.map(opt => {
-          const active = opt.value === value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => handleSelect(opt.value)}
-              className={cn(
-                'inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-bold transition-colors cursor-pointer',
-                active
-                  ? 'border-space-border bg-space-soft text-space-text'
-                  : 'border-border-default bg-bg-subtle text-text-primary hover:border-space-border/60'
-              )}
-            >
-              {active && <Check className="size-3 shrink-0" />}
-              <span>{opt.label}</span>
-            </button>
-          );
-        })}
+        {primaryOptions.map(renderOptionButton)}
       </div>
+
+      {restOptions.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAll(v => !v)}
+            className="inline-flex min-h-8 w-fit items-center gap-1 rounded-full border border-dashed border-border-strong px-3 text-[11px] font-bold text-text-secondary transition-colors hover:border-space-border hover:text-space-text cursor-pointer"
+          >
+            {showAll ? (
+              <span>إخفاء باقي الوحدات</span>
+            ) : (
+              <>
+                <Plus className="size-3 shrink-0" />
+                <span>باقي الوحدات ({restOptions.length})</span>
+              </>
+            )}
+          </button>
+          {showAll && (
+            <div className="flex flex-wrap gap-1.5">
+              {restOptions.map(renderOptionButton)}
+            </div>
+          )}
+        </div>
+      )}
 
       {onCreateNew && (
         <div
@@ -1581,7 +1622,13 @@ export function HomeSelectPicker({
     return (
       <>
         {trigger}
-        <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+        <DialogPrimitive.Root
+          open={open}
+          onOpenChange={next => {
+            if (!next) closePicker();
+            else setOpen(true);
+          }}
+        >
           <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay
               data-vaul-no-drag
@@ -1593,7 +1640,14 @@ export function HomeSelectPicker({
               data-vaul-no-drag
               aria-describedby={undefined}
               onClick={e => e.stopPropagation()}
-              className="fixed inset-x-0 bottom-0 z-[var(--z-popover)] flex max-h-[75dvh] w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-text-primary shadow-[var(--shadow-elevated)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6 duration-200"
+              style={{
+                bottom: keyboardInset,
+                maxHeight: viewportHeight ? `${Math.max(200, viewportHeight - 12)}px` : '75dvh',
+              }}
+              className={cn(
+                'fixed inset-x-0 z-[var(--z-popover)] flex w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated p-4 text-text-primary shadow-[var(--shadow-elevated)] outline-none transition-[bottom,max-height] duration-200 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6',
+                isKeyboardOpen ? 'pb-3' : 'pb-[max(1rem,env(safe-area-inset-bottom))]'
+              )}
             >
               <div
                 aria-hidden="true"

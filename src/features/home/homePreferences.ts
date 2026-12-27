@@ -817,3 +817,130 @@ export function moveOverviewWidget(key: HomeOverviewWidgetKey, direction: 'up' |
 export function resetHomePreferences(): HomePreferences {
   return saveHomePreferences(DEFAULT_HOME_PREFERENCES());
 }
+
+/* =========================================================================
+   Smart Context-Aware Unit Suggestions
+   ========================================================================= */
+
+interface UnitSuggestionRule {
+  keywords: string[];
+  recipe: string[];
+  pantry: string[];
+}
+
+const SMART_UNIT_RULES: UnitSuggestionRule[] = [
+  {
+    keywords: ['بيض', 'بيضه', 'بيضة', 'صفار', 'بياض'],
+    recipe: ['حبة', 'قطعة', 'كوب'],
+    pantry: ['قطعة', 'طبق', 'كرتونة', 'علبة'],
+  },
+  {
+    keywords: [
+      'لبن', 'حليب', 'زيت', 'ماء', 'ميه', 'عصير', 'خل', 'كريمه', 'كريمة',
+      'لبن رايب', 'صلصه', 'صلصة', 'صوص', 'صويا', 'عسل', 'سمن', 'شربات', 'مرقه', 'مرقة', 'شوربه', 'شوربة',
+    ],
+    recipe: ['كوب', 'ملعقة كبيرة', 'ملعقة صغيرة', 'مل', 'لتر'],
+    pantry: ['لتر', 'مل', 'زجاجة', 'علبة', 'كيس', 'برطمان'],
+  },
+  {
+    keywords: ['ثوم', 'توم', 'زنجبيل', 'جنزبيل'],
+    recipe: ['فص', 'ملعقة صغيرة', 'ملعقة كبيرة', 'حبة'],
+    pantry: ['كيلو', 'جرام', 'قطعة', 'برطمان'],
+  },
+  {
+    keywords: [
+      'ملح', 'فلفل اسود', 'فلفل ابيض', 'كمون', 'كزبره', 'كزبرة', 'بابريكا', 'كركم',
+      'بهارات', 'توابل', 'قرفه', 'قرفة', 'هيل', 'حبهان', 'قرنفل', 'زعتر', 'روزماري',
+      'بيكنج', 'فانيليا', 'خميره', 'خميرة', 'شطه', 'شطة', 'كاري', 'سماق', 'نسكافيه', 'قهوه', 'قهوة', 'شاي', 'كاكاو', 'نشا',
+    ],
+    recipe: ['رشة', 'ملعقة صغيرة', 'ملعقة كبيرة', 'جرام', 'كوب'],
+    pantry: ['جرام', 'كيس', 'علبة', 'برطمان', 'كيلو'],
+  },
+  {
+    keywords: ['بقدونس', 'شبت', 'جرجير', 'نعناع', 'كرفس', 'خس', 'ملوخيه', 'ملوخية', 'سبانخ', 'ورق عنب', 'كرنب'],
+    recipe: ['حزمة', 'كوب', 'ملعقة كبيرة'],
+    pantry: ['حزمة', 'ربطة', 'كيس', 'كيلو'],
+  },
+  {
+    keywords: [
+      'فراخ', 'دجاج', 'بانيه', 'صدور', 'وراك', 'لحم', 'لحمه', 'لحمة', 'مفروم',
+      'سجق', 'كفته', 'كفتة', 'كبده', 'كبدة', 'سمك', 'جمبري', 'تونه', 'تونة', 'برجر', 'ستيك', 'بط', 'حمام',
+    ],
+    recipe: ['كيلو', 'جرام', 'قطعة', 'حبة', 'كوب'],
+    pantry: ['كيلو', 'جرام', 'كيس', 'علبة', 'قطعة'],
+  },
+  {
+    keywords: [
+      'رز', 'ارز', 'مكرونه', 'مكرونة', 'شعريه', 'شعرية', 'لسان عصفور', 'دقيق', 'طحين',
+      'سكر', 'عدس', 'فول', 'حمص', 'لوبيا', 'فاصوليا', 'شوفان', 'سميد', 'بقسماط', 'برغل', 'فريك', 'سمسم',
+    ],
+    recipe: ['كوب', 'ملعقة كبيرة', 'جرام', 'كيلو'],
+    pantry: ['كيلو', 'جرام', 'كيس', 'علبة', 'برطمان'],
+  },
+  {
+    keywords: [
+      'طماطم', 'قوطه', 'قوطة', 'بصل', 'بطاطس', 'بطاطا', 'جزر', 'خيار', 'كوسه', 'كوسة',
+      'باذنجان', 'فلفل', 'ليمون', 'برتقال', 'تفاح', 'موز', 'مانجو', 'فراوله', 'فراولة', 'عنب', 'خوخ', 'رمان', 'باميه', 'بامية', 'بسله', 'بسلة',
+    ],
+    recipe: ['حبة', 'قطعة', 'كوب', 'جرام', 'كيلو'],
+    pantry: ['كيلو', 'جرام', 'قطعة', 'كيس'],
+  },
+  {
+    keywords: ['جبن', 'جبنه', 'جبنة', 'زبده', 'زبدة', 'قشطه', 'قشطة', 'زبادي', 'مايونيز', 'كاتشب', 'طحينه', 'طحينة', 'مربي', 'مربى', 'نوتيلا', 'حلاوه', 'حلاوة'],
+    recipe: ['ملعقة كبيرة', 'ملعقة صغيرة', 'كوب', 'جرام', 'قطعة'],
+    pantry: ['علبة', 'برطمان', 'جرام', 'كيلو', 'قطعة'],
+  },
+  {
+    keywords: ['عيش', 'خبز', 'توست', 'فينو', 'رقاق', 'جلاش', 'كريب', 'بسكويت', 'كيك', 'باتيه', 'كرواسون'],
+    recipe: ['قطعة', 'حبة', 'كيس'],
+    pantry: ['كيس', 'علبة', 'قطعة'],
+  },
+  {
+    keywords: ['صابون', 'كلور', 'ديتول', 'مناديل', 'شامبو', 'شاور', 'معجون', 'اريال', 'تايد', 'برسيل', 'اوكسي', 'منظف', 'معطر', 'فوط', 'دواء', 'برشام', 'فيتامين', 'مسكن', 'حفاضات', 'بامبرز'],
+    recipe: ['قطعة', 'مل'],
+    pantry: ['زجاجة', 'علبة', 'كيس', 'قطعة', 'شريط', 'لتر', 'مل'],
+  },
+];
+
+function normalizeArabicMatch(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ');
+}
+
+export function suggestUnitsForItem(
+  itemName: string,
+  allUnits: string[],
+  context: 'recipe' | 'pantry' = 'pantry'
+): { suggested: string[]; rest: string[]; matched: boolean } {
+  const normalized = normalizeArabicMatch(itemName);
+  const uniqueAll = [...new Set(allUnits.map(u => u.trim()).filter(Boolean))];
+  if (!normalized || normalized.length < 2) {
+    return { suggested: uniqueAll, rest: [], matched: false };
+  }
+
+  for (const rule of SMART_UNIT_RULES) {
+    const hit = rule.keywords.some(kw => {
+      const nkw = normalizeArabicMatch(kw);
+      return normalized === nkw || normalized.includes(nkw);
+    });
+    if (!hit) continue;
+
+    const preferred = rule[context];
+    const suggested = [...new Set(preferred)];
+    const suggestedSet = new Set(suggested);
+    const rest = uniqueAll.filter(u => !suggestedSet.has(u));
+    return {
+      suggested,
+      rest,
+      matched: rest.length > 0,
+    };
+  }
+
+  return { suggested: uniqueAll, rest: [], matched: false };
+}

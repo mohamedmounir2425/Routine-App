@@ -152,7 +152,7 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
+        <form id="home-maintenance-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
           {/* Title */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5">
@@ -357,24 +357,25 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
             );
           })()}
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">
-            <HomeButton
-              type="button"
-              onClick={requestClose}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
-            >
-              إلغاء
-            </HomeButton>
-            <HomeButton variant="primary"
-              type="submit"
-              className="shrink-0"
-            >
-              {initialTask ? 'حفظ التعديلات' : 'تسجيل الصيانة'}
-            </HomeButton>
-          </div>
         </form>
       </HomePanel>
+      <footer className="flex shrink-0 items-center justify-end gap-2.5 border-t border-home-border bg-home-panel px-4 py-3 sm:px-6">
+        <HomeButton
+          type="button"
+          onClick={requestClose}
+          className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
+        >
+          إلغاء
+        </HomeButton>
+        <HomeButton
+          variant="primary"
+          type="submit"
+          form="home-maintenance-form"
+          className="shrink-0"
+        >
+          {initialTask ? 'حفظ التعديلات' : 'تسجيل الصيانة'}
+        </HomeButton>
+      </footer>
     </HomeWorkflowDialog>
     <ConfirmOverlay
       open={confirmDiscard}

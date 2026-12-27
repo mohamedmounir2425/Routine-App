@@ -50,6 +50,7 @@ import {
   getOrderedMealSlots,
   getUnitMeta,
   getVisibleUnits,
+  suggestUnitsForItem,
   useHomePreferences,
 } from '../homePreferences';
 import { getMealSlotMeta } from '../homeMealPlan';
@@ -390,7 +391,7 @@ export function RecipeDialog({
                 <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
               </span>
               <Input
-                autoFocus
+                autoFocus={creating}
                 required
                 maxLength={160}
                 value={draft.title}
@@ -777,6 +778,8 @@ export function RecipeDialog({
                   const unitChoices = parsed.unit && !ingredientUnits.includes(parsed.unit)
                     ? [parsed.unit, ...ingredientUnits]
                     : ingredientUnits;
+                  const unitSuggest = suggestUnitsForItem(ingredient.name, unitChoices, 'recipe');
+                  const allUnitChoices = [...new Set([...unitSuggest.suggested, ...unitChoices])];
                   const adjustIngQty = (delta: -1 | 1) => {
                     const base = Number(normalizeNumericToken(parsed.qty)) || 0;
                     const next = Math.max(0, Math.round((base + delta * unitStep) * 1000) / 1000);
@@ -793,6 +796,7 @@ export function RecipeDialog({
                   return (
                     <div
                       key={index}
+                      data-focus-card
                       className="flex flex-col gap-2 rounded-xl border border-border-default bg-bg-surface p-2.5"
                       onKeyDown={event => {
                         if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && draft.ingredients.length < 100) {
@@ -896,7 +900,13 @@ export function RecipeDialog({
                           title="وحدة المكون"
                           emptyLabel="بدون وحدة"
                           value={parsed.unit}
-                          options={unitChoices.map(u => ({ value: u, label: u }))}
+                          options={allUnitChoices.map(u => ({ value: u, label: u }))}
+                          suggestedValues={unitSuggest.matched ? unitSuggest.suggested : undefined}
+                          suggestedHint={
+                            unitSuggest.matched && ingredient.name.trim()
+                              ? `مقترح لـ «${ingredient.name.trim()}»`
+                              : undefined
+                          }
                           onChange={nextUnit =>
                             update(
                               'ingredients',

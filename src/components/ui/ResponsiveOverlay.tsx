@@ -79,7 +79,7 @@ export function ResponsiveOverlay({
 
   if (isMobile) {
     return (
-      <Drawer open={open} onOpenChange={onOpenChange} dismissible={!isForm}>
+      <Drawer open={open} onOpenChange={onOpenChange} dismissible={!isForm} repositionInputs={false}>
         <DrawerContent
           dir={dir}
           variant={kind}

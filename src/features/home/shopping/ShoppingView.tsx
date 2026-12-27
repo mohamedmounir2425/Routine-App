@@ -2145,6 +2145,7 @@ export const ShoppingView: React.FC = () => {
                   >
                     <QuantityUnitField
                       label="الكمية والوحدة"
+                      itemName={draftTitle}
                       allowEmpty
                       emptyLabel="بدون كمية"
                       quantity={draftQty}

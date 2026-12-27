@@ -6,6 +6,7 @@ import {
   type HTMLAttributes,
 } from 'react';
 import { Drawer as DrawerPrimitive } from 'vaul';
+import { useVisualViewport } from '../../hooks/useVisualViewport';
 import { cn } from '../../lib/utils';
 
 const Drawer = ({
@@ -46,25 +47,35 @@ export interface DrawerContentProps
 const DrawerContent = forwardRef<
   ElementRef<typeof DrawerPrimitive.Content>,
   DrawerContentProps
->(({ className, children, variant: _variant = 'details', ...props }, ref) => (
-  <DrawerPortal>
-    <DrawerOverlay />
-    <DrawerPrimitive.Content
-      ref={ref}
-      className={cn(
-        'fixed inset-x-0 bottom-0 z-[var(--z-modal)] mt-16 flex h-auto max-h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-card text-card-foreground shadow-[var(--shadow-elevated)] pb-[max(1rem,env(safe-area-inset-bottom))] outline-none',
-        className
-      )}
-      {...props}
-    >
-      <div
-        aria-hidden="true"
-        className="mx-auto mt-3 mb-1 h-1.5 w-12 shrink-0 rounded-full bg-muted-foreground/25"
-      />
-      {children}
-    </DrawerPrimitive.Content>
-  </DrawerPortal>
-));
+>(({ className, children, variant: _variant = 'details', style, ...props }, ref) => {
+  const { keyboardInset, viewportHeight, isKeyboardOpen } = useVisualViewport(true);
+
+  return (
+    <DrawerPortal>
+      <DrawerOverlay />
+      <DrawerPrimitive.Content
+        ref={ref}
+        style={{
+          bottom: keyboardInset,
+          maxHeight: viewportHeight ? `${Math.max(240, viewportHeight - 12)}px` : '92dvh',
+          ...style,
+        }}
+        className={cn(
+          'fixed inset-x-0 z-[var(--z-modal)] mt-16 flex h-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-card text-card-foreground shadow-[var(--shadow-elevated)] outline-none transition-[bottom,max-height] duration-200 ease-out',
+          isKeyboardOpen ? 'pb-2' : 'pb-[max(1rem,env(safe-area-inset-bottom))]',
+          className
+        )}
+        {...props}
+      >
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-3 mb-1 h-1.5 w-12 shrink-0 rounded-full bg-muted-foreground/25"
+        />
+        {children}
+      </DrawerPrimitive.Content>
+    </DrawerPortal>
+  );
+});
 DrawerContent.displayName = 'DrawerContent';
 
 const DrawerHeader = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
