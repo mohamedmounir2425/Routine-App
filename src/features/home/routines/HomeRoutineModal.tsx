@@ -7,10 +7,12 @@ import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import React, { useState, useEffect } from 'react';
 import { X, Sparkles, Clock, Sun, Moon, StickyNote } from 'lucide-react';
 import {
-  HomeOptionalSection,
+  HomeFocusSection,
   HomeSectionLauncher,
   HomeSegmentedControl,
+  HomeSummaryPill,
   SmartTimeField,
+  useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import { LifeTask } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
@@ -33,14 +35,12 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
   const [timeOfDay, setTimeOfDay] = useState<'morning' | 'evening' | 'any'>('morning');
   const [scheduledTime, setScheduledTime] = useState('');
   const [recurrenceRule, setRecurrenceRule] = useState<'daily' | 'weekdays' | 'weekly'>('daily');
-  const [showTime, setShowTime] = useState(false);
-  const [showNotes, setShowNotes] = useState(false);
+  const focus = useFormFocusSection<'schedule' | 'time' | 'notes'>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
     setConfirmDiscard(false);
-    setShowTime(Boolean(initialRoutine?.scheduledTime));
-    setShowNotes(Boolean(initialRoutine?.description?.trim()));
+    focus.resetFocus(null);
     if (initialRoutine) {
       setTitle(initialRoutine.title);
       setDescription(initialRoutine.description || '');
@@ -142,76 +142,134 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
             />
           </div>
 
-          {/* Period & Recurrence side-by-side on desktop */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <HomeSegmentedControl
-              label="فترة الروتين"
-              value={timeOfDay}
-              onChange={setTimeOfDay}
-              options={[
-                { value: 'morning', label: 'صباحي', icon: <Sun />, tone: 'warning' },
-                { value: 'evening', label: 'مسائي', icon: <Moon />, tone: 'info' },
-                { value: 'any', label: 'مرن', icon: <Sparkles />, tone: 'success' },
-              ]}
-            />
+          {(() => {
+            const hasTime = Boolean(scheduledTime);
+            const hasNotes = Boolean(description.trim());
+            const showTime = hasTime || focus.activeSection === 'time';
+            const showNotes = hasNotes || focus.activeSection === 'notes';
+            const periodLabel =
+              timeOfDay === 'morning' ? 'صباحي' : timeOfDay === 'evening' ? 'مسائي' : 'مرن';
+            const recLabel =
+              recurrenceRule === 'daily'
+                ? 'يومياً'
+                : recurrenceRule === 'weekdays'
+                  ? 'أيام العمل'
+                  : 'أسبوعياً';
 
-            <HomeSegmentedControl
-              label="تكرار الروتين"
-              value={recurrenceRule}
-              onChange={setRecurrenceRule}
-              options={[
-                { value: 'daily', label: 'يومياً', tone: 'primary' },
-                { value: 'weekdays', label: 'أيام العمل', tone: 'primary' },
-                { value: 'weekly', label: 'أسبوعياً', tone: 'primary' },
-              ]}
-            />
-          </div>
+            return (
+              <>
+                <HomeFocusSection
+                  title="الفترة والتكرار"
+                  icon={<Sparkles />}
+                  desktopMaxWidth="max-w-lg"
+                  open={focus.isOpen('schedule')}
+                  onOpen={() => focus.openSection('schedule')}
+                  onDone={() => focus.closeSection('schedule')}
+                  summary={
+                    <>
+                      <HomeSummaryPill
+                        tone={
+                          timeOfDay === 'morning'
+                            ? 'warning'
+                            : timeOfDay === 'evening'
+                              ? 'primary'
+                              : 'success'
+                        }
+                      >
+                        {periodLabel}
+                      </HomeSummaryPill>
+                      <HomeSummaryPill>{recLabel}</HomeSummaryPill>
+                    </>
+                  }
+                >
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <HomeSegmentedControl
+                      label="فترة الروتين"
+                      value={timeOfDay}
+                      onChange={setTimeOfDay}
+                      options={[
+                        { value: 'morning', label: 'صباحي', icon: <Sun />, tone: 'warning' },
+                        { value: 'evening', label: 'مسائي', icon: <Moon />, tone: 'info' },
+                        { value: 'any', label: 'مرن', icon: <Sparkles />, tone: 'success' },
+                      ]}
+                    />
 
-          {/* Modular Optional Sections */}
-          {showTime && (
-            <HomeOptionalSection
-              title="وقت التذكير"
-              icon={<Clock />}
-              canHide={!scheduledTime}
-              onHide={() => setShowTime(false)}
-            >
-              <SmartTimeField
-                label="وقت التذكير"
-                icon={<Clock />}
-                value={scheduledTime}
-                onChange={setScheduledTime}
-              />
-            </HomeOptionalSection>
-          )}
+                    <HomeSegmentedControl
+                      label="تكرار الروتين"
+                      value={recurrenceRule}
+                      onChange={setRecurrenceRule}
+                      options={[
+                        { value: 'daily', label: 'يومياً', tone: 'primary' },
+                        { value: 'weekdays', label: 'أيام العمل', tone: 'primary' },
+                        { value: 'weekly', label: 'أسبوعياً', tone: 'primary' },
+                      ]}
+                    />
+                  </div>
+                </HomeFocusSection>
 
-          {showNotes && (
-            <HomeOptionalSection
-              title="إرشادات وملاحظات"
-              icon={<StickyNote />}
-              canHide={!description.trim()}
-              onHide={() => setShowNotes(false)}
-            >
-              <Textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="أي تفاصيل خاصة بتنفيذ هذا الروتين..."
-                rows={2}
-                className="w-full"
-              />
-            </HomeOptionalSection>
-          )}
+                {showTime && (
+                  <HomeFocusSection
+                    title="وقت التذكير"
+                    icon={<Clock />}
+                    open={focus.isOpen('time')}
+                    onOpen={() => focus.openSection('time')}
+                    onDone={() => focus.closeSection('time')}
+                    onClear={() => setScheduledTime('')}
+                    isEmptyOptional={!hasTime}
+                    summary={
+                      scheduledTime ? (
+                        <HomeSummaryPill tone="primary">{scheduledTime}</HomeSummaryPill>
+                      ) : undefined
+                    }
+                  >
+                    <SmartTimeField
+                      label="وقت التذكير"
+                      icon={<Clock />}
+                      value={scheduledTime}
+                      onChange={setScheduledTime}
+                    />
+                  </HomeFocusSection>
+                )}
 
-          <HomeSectionLauncher
-            title="إضافة تفاصيل للروتين:"
-            items={[
-              ...(!showTime
-                ? [{ key: 'time', label: 'وقت التذكير', onOpen: () => setShowTime(true) }]
-                : []),
-              ...(!showNotes
-                ? [{ key: 'notes', label: 'إرشادات وملاحظات', onOpen: () => setShowNotes(true) }]
-                : []),
-            ]}
-          />
+                {showNotes && (
+                  <HomeFocusSection
+                    title="إرشادات وملاحظات"
+                    icon={<StickyNote />}
+                    open={focus.isOpen('notes')}
+                    onOpen={() => focus.openSection('notes')}
+                    onDone={() => focus.closeSection('notes')}
+                    onClear={() => setDescription('')}
+                    isEmptyOptional={!hasNotes}
+                    summary={
+                      <HomeSummaryPill className="max-w-[220px]">
+                        {description.trim()}
+                      </HomeSummaryPill>
+                    }
+                  >
+                    <Textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="أي تفاصيل خاصة بتنفيذ هذا الروتين..."
+                      rows={2}
+                      className="w-full"
+                    />
+                  </HomeFocusSection>
+                )}
+
+                <HomeSectionLauncher
+                  title="إضافة تفاصيل للروتين:"
+                  items={[
+                    ...(!showTime
+                      ? [{ key: 'time', label: 'وقت التذكير', onOpen: () => focus.openSection('time') }]
+                      : []),
+                    ...(!showNotes
+                      ? [{ key: 'notes', label: 'إرشادات وملاحظات', onOpen: () => focus.openSection('notes') }]
+                      : []),
+                  ]}
+                />
+              </>
+            );
+          })()}
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">

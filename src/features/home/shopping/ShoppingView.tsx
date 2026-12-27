@@ -78,10 +78,12 @@ import {
 import {
   CreatableChipPicker,
   HomeFieldLabel,
-  HomeOptionalSection,
+  HomeFocusSection,
   HomeSectionLauncher,
   HomeSegmentedControl,
+  HomeSummaryPill,
   QuantityUnitField,
+  useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import {
   DEFAULT_HOME_STORES,
@@ -282,8 +284,7 @@ export const ShoppingView: React.FC = () => {
   const [draftCategory, setDraftCategory] = useState<string>('general');
   const [draftPriority, setDraftPriority] = useState<ShoppingPriority>('medium');
   const [draftNotes, setDraftNotes] = useState('');
-  const [showAddCatPriority, setShowAddCatPriority] = useState(false);
-  const [showAddNotes, setShowAddNotes] = useState(false);
+  const addFocus = useFormFocusSection<'qty' | 'store' | 'cat-prio' | 'notes'>(null);
 
   // Filtering, Sorting, View & Pagination
   const [activeTab, setActiveTab] = useState<ShoppingTab>('needed');
@@ -673,8 +674,7 @@ export const ShoppingView: React.FC = () => {
       setDraftNotes('');
       setDraftCategory('general');
       setDraftPriority('medium');
-      setShowAddCatPriority(false);
-      setShowAddNotes(false);
+      addFocus.resetFocus(null);
       setAddSheetOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'تعذر إضافة الصنف.');
@@ -2116,121 +2116,191 @@ export const ShoppingView: React.FC = () => {
               />
             </label>
 
-            <QuantityUnitField
-              label="الكمية والوحدة"
-              allowEmpty
-              emptyLabel="بدون كمية"
-              quantity={draftQty}
-              unit={draftUnit}
-              onQuantityChange={setDraftQty}
-              onUnitChange={setDraftUnit}
-              placeholder="مثال: 2"
-            />
+            {(() => {
+              const hasCatPrio = draftCategory !== 'general' || draftPriority !== 'medium';
+              const hasNotes = Boolean(draftNotes.trim());
+              const showCatPrio = hasCatPrio || addFocus.activeSection === 'cat-prio';
+              const showNotes = hasNotes || addFocus.activeSection === 'notes';
+              const selectedStore = visibleStores.find(st => st.id === draftStore);
+              const selectedCat = visibleCategories.find(c => c.id === draftCategory);
+              const selectedPrio = PRIORITY_OPTIONS.find(p => p.value === draftPriority);
 
-            <div className="flex flex-col gap-2">
-              <HomeFieldLabel>جهة الشراء</HomeFieldLabel>
-              <CreatableChipPicker
-                options={visibleStores.map(st => {
-                  const meta = getStoreMeta(st.id);
-                  return {
-                    value: st.id,
-                    label: st.label,
-                    icon: st.isBuiltIn ? meta.icon : <span>{st.icon}</span>,
-                  };
-                })}
-                value={draftStore}
-                onChange={next => {
-                  if (typeof next === 'string') setDraftStore(next);
-                }}
-                onCreateNew={raw => {
-                  const created = addCustomStore(raw, '📍');
-                  return created?.id ?? null;
-                }}
-                createLabel="جهة جديدة"
-                createPlaceholder="مثال: الجزار، العطار، الفرن…"
-              />
-            </div>
+              return (
+                <>
+                  <HomeFocusSection
+                    title="الكمية والوحدة"
+                    icon={<PackagePlus />}
+                    open={addFocus.isOpen('qty')}
+                    onOpen={() => addFocus.openSection('qty')}
+                    onDone={() => addFocus.closeSection('qty')}
+                    onClear={draftQty.trim() ? () => setDraftQty('') : undefined}
+                    emptySummary="بدون كمية"
+                    summary={
+                      draftQty.trim() ? (
+                        <HomeSummaryPill tone="primary">
+                          {draftQty.trim()} {draftUnit.trim()}
+                        </HomeSummaryPill>
+                      ) : undefined
+                    }
+                  >
+                    <QuantityUnitField
+                      label="الكمية والوحدة"
+                      allowEmpty
+                      emptyLabel="بدون كمية"
+                      quantity={draftQty}
+                      unit={draftUnit}
+                      onQuantityChange={setDraftQty}
+                      onUnitChange={setDraftUnit}
+                      placeholder="مثال: 2"
+                    />
+                  </HomeFocusSection>
 
-            {/* Modular Optional Sections */}
-            {showAddCatPriority && (
-              <HomeOptionalSection
-                title="التصنيف والأولوية"
-                icon={<Tag />}
-                canHide={draftCategory === 'general' && draftPriority === 'medium'}
-                onHide={() => setShowAddCatPriority(false)}
-              >
-                <div className="flex flex-col gap-2">
-                  <HomeFieldLabel>التصنيف</HomeFieldLabel>
-                  <CreatableChipPicker
-                    options={visibleCategories.map(cat => {
-                      const vis = getCategoryVisual(cat.id);
-                      const CatIcon = vis.icon;
-                      return {
-                        value: cat.id,
-                        label: cat.label,
-                        icon: <CatIcon className={cn('size-3.5 shrink-0', draftCategory !== cat.id && vis.iconClass)} />,
-                        activeClass: vis.chipActiveClass,
-                      };
-                    })}
-                    value={draftCategory}
-                    onChange={next => {
-                      if (typeof next === 'string') setDraftCategory(next);
-                    }}
-                    onCreateNew={raw => {
-                      const created = addCustomCategory(raw);
-                      return created?.id ?? null;
-                    }}
-                    createLabel="تصنيف جديد"
-                    createPlaceholder="مثال: قهوة، احتياجات أطفال…"
+                  <HomeFocusSection
+                    title="جهة الشراء"
+                    icon={<Store />}
+                    open={addFocus.isOpen('store')}
+                    onOpen={() => addFocus.openSection('store')}
+                    onDone={() => addFocus.closeSection('store')}
+                    summary={
+                      <HomeSummaryPill>
+                        {selectedStore?.label ?? draftStore}
+                      </HomeSummaryPill>
+                    }
+                  >
+                    <CreatableChipPicker
+                      options={visibleStores.map(st => {
+                        const meta = getStoreMeta(st.id);
+                        return {
+                          value: st.id,
+                          label: st.label,
+                          icon: st.isBuiltIn ? meta.icon : <span>{st.icon}</span>,
+                        };
+                      })}
+                      value={draftStore}
+                      onChange={next => {
+                        if (typeof next === 'string') setDraftStore(next);
+                      }}
+                      onCreateNew={raw => {
+                        const created = addCustomStore(raw, '📍');
+                        return created?.id ?? null;
+                      }}
+                      createLabel="جهة جديدة"
+                      createPlaceholder="مثال: الجزار، العطار، الفرن…"
+                    />
+                  </HomeFocusSection>
+
+                  {showCatPrio && (
+                    <HomeFocusSection
+                      title="التصنيف والأولوية"
+                      icon={<Tag />}
+                      open={addFocus.isOpen('cat-prio')}
+                      onOpen={() => addFocus.openSection('cat-prio')}
+                      onDone={() => addFocus.closeSection('cat-prio')}
+                      onClear={() => {
+                        setDraftCategory('general');
+                        setDraftPriority('medium');
+                      }}
+                      isEmptyOptional={!hasCatPrio}
+                      summary={
+                        <>
+                          {draftCategory !== 'general' && (
+                            <HomeSummaryPill tone="primary">
+                              {selectedCat?.label ?? draftCategory}
+                            </HomeSummaryPill>
+                          )}
+                          {draftPriority !== 'medium' && (
+                            <HomeSummaryPill
+                              tone={draftPriority === 'high' ? 'danger' : 'neutral'}
+                            >
+                              {selectedPrio?.label ?? draftPriority}
+                            </HomeSummaryPill>
+                          )}
+                        </>
+                      }
+                    >
+                      <div className="flex flex-col gap-2">
+                        <HomeFieldLabel>التصنيف</HomeFieldLabel>
+                        <CreatableChipPicker
+                          options={visibleCategories.map(cat => {
+                            const vis = getCategoryVisual(cat.id);
+                            const CatIcon = vis.icon;
+                            return {
+                              value: cat.id,
+                              label: cat.label,
+                              icon: <CatIcon className={cn('size-3.5 shrink-0', draftCategory !== cat.id && vis.iconClass)} />,
+                              activeClass: vis.chipActiveClass,
+                            };
+                          })}
+                          value={draftCategory}
+                          onChange={next => {
+                            if (typeof next === 'string') setDraftCategory(next);
+                          }}
+                          onCreateNew={raw => {
+                            const created = addCustomCategory(raw);
+                            return created?.id ?? null;
+                          }}
+                          createLabel="تصنيف جديد"
+                          createPlaceholder="مثال: قهوة، احتياجات أطفال…"
+                        />
+                      </div>
+
+                      <HomeSegmentedControl
+                        label="الأولوية"
+                        value={draftPriority}
+                        onChange={setDraftPriority}
+                        options={PRIORITY_OPTIONS.map(opt => {
+                          const prVis = SHOPPING_PRIORITY_ICONS[opt.value];
+                          const PrIcon = prVis.icon;
+                          return {
+                            value: opt.value,
+                            label: opt.label,
+                            icon: <PrIcon />,
+                            tone: opt.value === 'high' ? 'danger' : opt.value === 'medium' ? 'warning' : 'primary',
+                          };
+                        })}
+                      />
+                    </HomeFocusSection>
+                  )}
+
+                  {showNotes && (
+                    <HomeFocusSection
+                      title="ملاحظات"
+                      icon={<StickyNote />}
+                      open={addFocus.isOpen('notes')}
+                      onOpen={() => addFocus.openSection('notes')}
+                      onDone={() => addFocus.closeSection('notes')}
+                      onClear={() => setDraftNotes('')}
+                      isEmptyOptional={!hasNotes}
+                      summary={
+                        <HomeSummaryPill className="max-w-[220px]">
+                          {draftNotes.trim()}
+                        </HomeSummaryPill>
+                      }
+                    >
+                      <Textarea
+                        rows={2}
+                        maxLength={2000}
+                        value={draftNotes}
+                        onChange={e => setDraftNotes(e.target.value)}
+                        placeholder="ماركة مفضلة أو تفاصيل إضافية…"
+                      />
+                    </HomeFocusSection>
+                  )}
+
+                  <HomeSectionLauncher
+                    title="إضافة تفاصيل للصنف:"
+                    items={[
+                      ...(!showCatPrio
+                        ? [{ key: 'cat-prio', label: 'التصنيف والأولوية', onOpen: () => addFocus.openSection('cat-prio') }]
+                        : []),
+                      ...(!showNotes
+                        ? [{ key: 'notes', label: 'ملاحظات', onOpen: () => addFocus.openSection('notes') }]
+                        : []),
+                    ]}
                   />
-                </div>
-
-                <HomeSegmentedControl
-                  label="الأولوية"
-                  value={draftPriority}
-                  onChange={setDraftPriority}
-                  options={PRIORITY_OPTIONS.map(opt => {
-                    const prVis = SHOPPING_PRIORITY_ICONS[opt.value];
-                    const PrIcon = prVis.icon;
-                    return {
-                      value: opt.value,
-                      label: opt.label,
-                      icon: <PrIcon />,
-                      tone: opt.value === 'high' ? 'danger' : opt.value === 'medium' ? 'warning' : 'primary',
-                    };
-                  })}
-                />
-              </HomeOptionalSection>
-            )}
-
-            {showAddNotes && (
-              <HomeOptionalSection
-                title="ملاحظات"
-                icon={<StickyNote />}
-                canHide={!draftNotes.trim()}
-                onHide={() => setShowAddNotes(false)}
-              >
-                <Textarea
-                  rows={2}
-                  maxLength={2000}
-                  value={draftNotes}
-                  onChange={e => setDraftNotes(e.target.value)}
-                  placeholder="ماركة مفضلة أو تفاصيل إضافية…"
-                />
-              </HomeOptionalSection>
-            )}
-
-            <HomeSectionLauncher
-              title="إضافة تفاصيل للصنف:"
-              items={[
-                ...(!showAddCatPriority
-                  ? [{ key: 'cat-prio', label: 'التصنيف والأولوية', onOpen: () => setShowAddCatPriority(true) }]
-                  : []),
-                ...(!showAddNotes
-                  ? [{ key: 'notes', label: 'ملاحظات', onOpen: () => setShowAddNotes(true) }]
-                  : []),
-              ]}
-            />
+                </>
+              );
+            })()}
           </form>
         </ResponsiveOverlay>
 
@@ -2396,8 +2466,7 @@ export const ShoppingView: React.FC = () => {
             setDraftNotes('');
             setDraftCategory('general');
             setDraftPriority('medium');
-            setShowAddCatPriority(false);
-            setShowAddNotes(false);
+            addFocus.resetFocus(null);
             setAddSheetOpen(false);
           }}
         />

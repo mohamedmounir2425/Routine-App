@@ -1,6 +1,20 @@
-import { useState, type ReactNode } from 'react';
-import { Check, Minus, Plus, X } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { motion } from 'framer-motion';
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Minus,
+  Plus,
+  X,
+} from 'lucide-react';
 import { Input } from '../../../components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
+import { useBackClose } from '../../../hooks/useBackClose';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
 import {
   addCustomUnit,
@@ -1123,5 +1137,498 @@ export function HomeSectionLauncher({
         ))}
       </div>
     </div>
+  );
+}
+
+/* =========================================================================
+   11. Focus Card + Compact Summary Row System
+   ========================================================================= */
+
+export function useFormFocusSection<K extends string>(initialActive: K | null) {
+  const [activeSection, setActiveSection] = useState<K | null>(initialActive);
+  const [expandAll, setExpandAll] = useState(false);
+
+  return {
+    activeSection,
+    expandAll,
+    isOpen: (key: K) => expandAll || activeSection === key,
+    openSection: (key: K) => {
+      setActiveSection(key);
+    },
+    closeSection: (key: K) => {
+      if (expandAll) {
+        setExpandAll(false);
+        setActiveSection(null);
+      } else if (activeSection === key) {
+        setActiveSection(null);
+      }
+    },
+    toggleExpandAll: () => {
+      if (expandAll) {
+        setExpandAll(false);
+        setActiveSection(null);
+      } else {
+        setExpandAll(true);
+      }
+    },
+    resetFocus: (nextActive: K | null) => {
+      setExpandAll(false);
+      setActiveSection(nextActive);
+    },
+  };
+}
+
+export type SummaryPillTone = 'neutral' | 'primary' | 'warning' | 'danger' | 'success';
+
+const SUMMARY_PILL_TONES: Record<SummaryPillTone, string> = {
+  neutral: 'border-border-default bg-bg-surface text-text-primary',
+  primary: 'border-space-border bg-space-soft text-space-text',
+  warning: 'border-warning-border bg-warning-soft text-warning-text',
+  danger: 'border-danger-border bg-danger-soft text-danger-text',
+  success: 'border-success-border bg-success-soft text-success-text',
+};
+
+export function HomeSummaryPill({
+  children,
+  tone = 'neutral',
+  className,
+}: {
+  children: ReactNode;
+  tone?: SummaryPillTone;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        'inline-flex max-w-full items-center gap-1 truncate rounded-full border px-2 py-0.5 text-[11px] font-bold leading-tight',
+        SUMMARY_PILL_TONES[tone],
+        className
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function HomeFormFocusToggle({
+  visibleCount,
+  expandAll,
+  onToggle,
+  label = 'تفاصيل النموذج',
+  className,
+}: {
+  visibleCount: number;
+  expandAll: boolean;
+  onToggle: () => void;
+  label?: string;
+  className?: string;
+}) {
+  if (visibleCount < 2) return null;
+  return (
+    <div className={cn('flex shrink-0 items-center justify-between gap-2 px-0.5', className)}>
+      <span className="text-[11px] font-bold text-text-muted">{label}</span>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-space-text transition-colors hover:bg-space-soft/70 cursor-pointer"
+      >
+        {expandAll ? (
+          <ChevronsDownUp className="size-3.5 shrink-0" />
+        ) : (
+          <ChevronsUpDown className="size-3.5 shrink-0" />
+        )}
+        <span>{expandAll ? 'طي الكل' : 'فتح الكل'}</span>
+      </button>
+    </div>
+  );
+}
+
+export function HomeFocusSection({
+  title,
+  icon,
+  badge,
+  hint,
+  open,
+  onOpen,
+  onDone,
+  onClear,
+  summary,
+  emptySummary = 'غير محدد',
+  isEmptyOptional = false,
+  children,
+  className,
+  desktopMaxWidth,
+}: {
+  title: string;
+  icon?: ReactNode;
+  badge?: ReactNode;
+  hint?: string;
+  open: boolean;
+  onOpen: () => void;
+  onDone: () => void;
+  onClear?: () => void;
+  summary?: ReactNode;
+  emptySummary?: string;
+  isEmptyOptional?: boolean;
+  children: ReactNode;
+  className?: string;
+  desktopMaxWidth?: string;
+}) {
+  const isMobile = useIsMobile();
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useBackClose(open, onDone);
+
+  const showRow = !(isEmptyOptional && open);
+
+  return (
+    <>
+      {showRow && (
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.99 }}
+          onClick={onOpen}
+          className={cn(
+            'group flex min-h-[54px] w-full shrink-0 items-center justify-between gap-3 rounded-2xl border border-border-default/85 bg-bg-subtle/40 px-3.5 py-2.5 text-start transition-colors hover:border-space-border hover:bg-bg-subtle/85 cursor-pointer',
+            className
+          )}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            {icon && (
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-space-soft/80 text-space-text [&_svg]:size-4">
+                {icon}
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-text-muted">
+                <span className="truncate">{title}</span>
+                {badge !== undefined && badge !== null && badge !== '' && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {badge}
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-text-primary">
+                {summary ?? (
+                  <span className="text-xs font-medium text-text-muted/85">
+                    {emptySummary}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <ChevronLeft className="size-4 shrink-0 text-text-muted transition-transform group-hover:-translate-x-0.5 group-hover:text-space-text" />
+        </motion.button>
+      )}
+
+      <DialogPrimitive.Root
+        open={open}
+        onOpenChange={next => {
+          if (!next) onDone();
+        }}
+      >
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay
+            data-vaul-no-drag
+            onClick={e => e.stopPropagation()}
+            className="fixed inset-0 z-[115] pointer-events-auto bg-[var(--bg-overlay)] backdrop-blur-[3px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          />
+          <DialogPrimitive.Content
+            dir="rtl"
+            data-vaul-no-drag
+            aria-describedby={undefined}
+            onClick={e => e.stopPropagation()}
+            onOpenAutoFocus={event => {
+              const target = bodyRef.current?.querySelector<HTMLElement>(
+                'input:not([type="hidden"]):not([disabled]), textarea:not([disabled])'
+              );
+              if (target) {
+                event.preventDefault();
+                target.focus({ preventScroll: true });
+              }
+            }}
+            className={
+              isMobile
+                ? 'fixed inset-x-0 bottom-0 z-[120] flex max-h-[88dvh] w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none pb-[max(0.75rem,env(safe-area-inset-bottom))] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6 duration-200'
+                : cn(
+                    'fixed left-1/2 top-1/2 z-[120] flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 pointer-events-auto flex-col overflow-hidden rounded-3xl border border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 duration-200',
+                    desktopMaxWidth
+                  )
+            }
+          >
+            {isMobile && (
+              <div
+                aria-hidden="true"
+                className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 rounded-full bg-border-strong/70"
+              />
+            )}
+
+            <div className="relative flex shrink-0 items-center justify-center border-b border-border-default/70 px-12 py-3.5">
+              <DialogPrimitive.Title className="inline-flex items-center gap-2 text-[15px] font-extrabold text-text-primary">
+                {icon && (
+                  <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-space-soft text-space-text [&_svg]:size-3.5">
+                    {icon}
+                  </span>
+                )}
+                <span>{title}</span>
+                {badge !== undefined && badge !== null && badge !== '' && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {badge}
+                  </span>
+                )}
+              </DialogPrimitive.Title>
+              <button
+                type="button"
+                aria-label={`إغلاق ${title}`}
+                onClick={onDone}
+                className="absolute end-3 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-bg-subtle text-text-secondary transition-colors hover:text-text-primary cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div
+              ref={bodyRef}
+              data-vaul-no-drag
+              className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 [&>*]:shrink-0"
+            >
+              {hint && (
+                <p className="m-0 text-xs font-medium text-text-muted">{hint}</p>
+              )}
+              {children}
+            </div>
+
+            <div className="shrink-0 border-t border-border-default/70 bg-bg-surface-elevated px-4 pt-3 pb-2 sm:px-5 sm:pb-4">
+              {onClear && !isEmptyOptional ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={onClear}
+                    className="h-11 rounded-2xl border border-border-default bg-bg-subtle text-sm font-bold text-text-primary transition-colors hover:bg-bg-surface cursor-pointer"
+                  >
+                    مسح
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDone}
+                    className="h-11 rounded-2xl bg-space-primary text-sm font-bold text-space-primary-fg shadow-sm transition-colors hover:bg-space-primary-hover cursor-pointer"
+                  >
+                    تم
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onDone}
+                  className="h-11 w-full rounded-2xl bg-space-primary text-sm font-bold text-space-primary-fg shadow-sm transition-colors hover:bg-space-primary-hover cursor-pointer"
+                >
+                  تم
+                </button>
+              )}
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+    </>
+  );
+}
+
+/* =========================================================================
+   12. HomeSelectPicker (Radix Sheet on Mobile / Popover on Desktop)
+   ========================================================================= */
+
+export interface SelectPickerOption {
+  value: string;
+  label: string;
+}
+
+export function HomeSelectPicker({
+  value,
+  onChange,
+  options,
+  placeholder = 'اختر…',
+  emptyLabel,
+  ariaLabel,
+  title = 'اختر خياراً',
+  onCreateNew,
+  createPlaceholder = 'إضافة خيار جديد…',
+  className,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  options: SelectPickerOption[];
+  placeholder?: string;
+  emptyLabel?: string;
+  ariaLabel?: string;
+  title?: string;
+  onCreateNew?: (label: string) => string | null | void;
+  createPlaceholder?: string;
+  className?: string;
+}) {
+  const isMobile = useIsMobile();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+
+  useBackClose(open, () => setOpen(false));
+
+  const selected = options.find(opt => opt.value === value);
+  const displayText = value ? (selected?.label ?? value) : (emptyLabel ?? placeholder);
+
+  const handleSelect = (nextVal: string) => {
+    onChange(nextVal);
+    setOpen(false);
+  };
+
+  const handleCreate = () => {
+    const cleaned = draft.trim();
+    if (!cleaned || !onCreateNew) return;
+    const created = onCreateNew(cleaned);
+    setDraft('');
+    onChange(typeof created === 'string' && created ? created : cleaned);
+    setOpen(false);
+  };
+
+  const pickerBody = (
+    <div className="flex flex-col gap-3" data-vaul-no-drag>
+      <div className="flex flex-wrap gap-1.5">
+        {emptyLabel !== undefined && (
+          <button
+            type="button"
+            onClick={() => handleSelect('')}
+            className={cn(
+              'min-h-9 rounded-full border px-3 text-xs font-bold transition-colors cursor-pointer',
+              !value
+                ? 'border-space-border bg-space-soft text-space-text'
+                : 'border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary'
+            )}
+          >
+            {emptyLabel}
+          </button>
+        )}
+        {options.map(opt => {
+          const active = opt.value === value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => handleSelect(opt.value)}
+              className={cn(
+                'inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-bold transition-colors cursor-pointer',
+                active
+                  ? 'border-space-border bg-space-soft text-space-text'
+                  : 'border-border-default bg-bg-subtle text-text-primary hover:border-space-border/60'
+              )}
+            >
+              {active && <Check className="size-3 shrink-0" />}
+              <span>{opt.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {onCreateNew && (
+        <div
+          className="flex items-center gap-2 border-t border-border-default/70 pt-3"
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleCreate();
+            }
+          }}
+        >
+          <Input
+            value={draft}
+            onChange={e => setDraft(e.target.value)}
+            placeholder={createPlaceholder}
+            maxLength={40}
+            className="h-9.5 flex-1 text-xs"
+          />
+          <button
+            type="button"
+            disabled={!draft.trim()}
+            onClick={handleCreate}
+            className="inline-flex h-9.5 shrink-0 items-center gap-1 rounded-xl bg-space-primary px-3 text-xs font-bold text-space-primary-fg transition-opacity hover:opacity-90 disabled:opacity-40 cursor-pointer"
+          >
+            <Plus className="size-3.5" />
+            <span>إضافة</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  const trigger = (
+    <button
+      type="button"
+      aria-label={ariaLabel ?? title}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      onClick={() => {
+        if (isMobile) setOpen(true);
+      }}
+      className={cn(
+        'inline-flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-border-default bg-bg-surface px-2.5 text-xs font-semibold text-text-primary transition-colors hover:border-space-border focus-visible:border-space-primary cursor-pointer',
+        !value && 'text-text-muted',
+        className
+      )}
+    >
+      <span className="truncate">{displayText}</span>
+      <ChevronDown className="size-3.5 shrink-0 text-text-muted" />
+    </button>
+  );
+
+  if (isMobile) {
+    return (
+      <>
+        {trigger}
+        <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay
+              data-vaul-no-drag
+              onClick={e => e.stopPropagation()}
+              className="fixed inset-0 z-[calc(var(--z-popover)-1)] pointer-events-auto bg-[var(--bg-overlay)] backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+            />
+            <DialogPrimitive.Content
+              dir="rtl"
+              data-vaul-no-drag
+              aria-describedby={undefined}
+              onClick={e => e.stopPropagation()}
+              className="fixed inset-x-0 bottom-0 z-[var(--z-popover)] flex max-h-[75dvh] w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-text-primary shadow-[var(--shadow-elevated)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6 duration-200"
+            >
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-2.5 h-1.5 w-10 shrink-0 rounded-full bg-border-strong/70"
+              />
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <DialogPrimitive.Title className="text-sm font-extrabold text-text-primary">
+                  {title}
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Close asChild>
+                  <button
+                    type="button"
+                    aria-label="إغلاق"
+                    className="grid size-8.5 place-items-center rounded-full bg-bg-subtle text-text-secondary transition-colors hover:text-text-primary cursor-pointer"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </DialogPrimitive.Close>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                {pickerBody}
+              </div>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      </>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent align="start" className="w-72 p-3.5">
+        {pickerBody}
+      </PopoverContent>
+    </Popover>
   );
 }

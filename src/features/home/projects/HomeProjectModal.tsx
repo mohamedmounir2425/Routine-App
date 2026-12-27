@@ -8,9 +8,11 @@ import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, Calendar, Folder, StickyNote } from 'lucide-react';
 import { DatePicker } from '../../../components/ui/date-picker';
 import {
-  HomeOptionalSection,
+  HomeFocusSection,
   HomeSectionLauncher,
   HomeSegmentedControl,
+  HomeSummaryPill,
+  useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import { HomeProject, ProjectStep } from '../../../types';
 import { createHomeProject, updateProject } from '../../../db/projectQueries';
@@ -35,21 +37,12 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
   const [reviewDate, setReviewDate] = useState('');
   const [steps, setSteps] = useState<Array<{ id: string; title: string; isCompleted: boolean; order: number }>>([]);
   const [newStepText, setNewStepText] = useState('');
-  const [showTimeline, setShowTimeline] = useState(false);
-  const [showDescription, setShowDescription] = useState(false);
+  const focus = useFormFocusSection<'steps' | 'timeline' | 'desc'>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
     setConfirmDiscard(false);
-    setShowTimeline(
-      Boolean(
-        initialProject &&
-          (initialProject.status !== 'in_progress' ||
-            initialProject.targetDate ||
-            initialProject.reviewDate)
-      )
-    );
-    setShowDescription(Boolean(initialProject?.description?.trim()));
+    focus.resetFocus(null);
     if (initialProject) {
       setTitle(initialProject.title);
       setDescription(initialProject.description || '');
@@ -180,150 +173,212 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
             />
           </div>
 
-          {/* Sequential Steps Builder */}
-          <div className="space-y-2.5 pt-1">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-text-primary flex items-center gap-1.5">
-                <Folder className="w-4 h-4 text-space-text" />
-                <span>خطوات المشروع المتسلسلة</span>
-              </span>
-              <span className="text-[10px] text-text-muted tabular-nums">
-                {steps.filter((s) => s.title.trim()).length} خطوات
-              </span>
-            </div>
+          {(() => {
+            const filledSteps = steps.filter(s => s.title.trim());
+            const hasTimeline = status !== 'in_progress' || Boolean(targetDate || reviewDate);
+            const hasDesc = Boolean(description.trim());
+            const showTimeline = hasTimeline || focus.activeSection === 'timeline';
+            const showDesc = hasDesc || focus.activeSection === 'desc';
+            const statusLabel =
+              status === 'in_progress'
+                ? 'قيد التنفيذ'
+                : status === 'backlog'
+                  ? 'لاحقًا'
+                  : status === 'waiting'
+                    ? 'معلق'
+                    : 'مكتمل';
 
-            {/* List of Steps */}
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1 no-scrollbar">
-              {steps.map((step, idx) => (
-                <div key={step.id || idx} className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-space-soft text-space-text border border-space-border text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
-                    {idx + 1}
-                  </span>
-                  <Input
-                    type="text"
-                    value={step.title}
-                    onChange={(e) => handleStepTitleChange(idx, e.target.value)}
-                    placeholder={`الخطوة ${idx + 1}...`}
-                    className="h-10 w-full"
-                  />
-                  {steps.length > 1 && (
-                    <HomeButton icon={<Trash2 className="w-3.5 h-3.5" />}
-                      type="button"
-                      onClick={() => handleRemoveStep(idx)}
-                      className="p-1.5 rounded-lg text-text-muted hover:text-danger-text hover:bg-danger-soft transition-colors cursor-pointer"
-                    >
-                    </HomeButton>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Add Step Input */}
-            <div className="flex gap-2 pt-1">
-              <Input
-                type="text"
-                value={newStepText}
-                onChange={(e) => setNewStepText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddStep();
+            return (
+              <>
+                <HomeFocusSection
+                  title="خطوات المشروع المتسلسلة"
+                  icon={<Folder />}
+                  badge={filledSteps.length > 0 ? filledSteps.length : undefined}
+                  desktopMaxWidth="max-w-lg"
+                  open={focus.isOpen('steps')}
+                  onOpen={() => focus.openSection('steps')}
+                  onDone={() => focus.closeSection('steps')}
+                  emptySummary="لم تُضف خطوات بعد"
+                  summary={
+                    filledSteps.length > 0 ? (
+                      <>
+                        <HomeSummaryPill tone="primary">
+                          {filledSteps.length} خطوات
+                        </HomeSummaryPill>
+                        <HomeSummaryPill className="max-w-[180px]">
+                          {filledSteps[0].title.trim()}
+                        </HomeSummaryPill>
+                      </>
+                    ) : undefined
                   }
-                }}
-                placeholder="أضف خطوة جديدة…"
-                className="h-10 w-full"
-              />
-              <HomeButton
-                type="button"
-                onClick={handleAddStep}
-                className="px-3.5 py-2 rounded-xl bg-space-soft hover:opacity-90 text-space-text border border-space-border text-xs font-bold flex items-center gap-1 cursor-pointer transition-all shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>إضافة</span>
-              </HomeButton>
-            </div>
-          </div>
+                >
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1 no-scrollbar">
+                    {steps.map((step, idx) => (
+                      <div key={step.id || idx} className="flex items-center gap-2">
+                        <span className="w-6 h-6 rounded-lg bg-space-soft text-space-text border border-space-border text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <Input
+                          type="text"
+                          value={step.title}
+                          onChange={(e) => handleStepTitleChange(idx, e.target.value)}
+                          placeholder={`الخطوة ${idx + 1}...`}
+                          className="h-10 w-full"
+                        />
+                        {steps.length > 1 && (
+                          <HomeButton icon={<Trash2 className="w-3.5 h-3.5" />}
+                            type="button"
+                            onClick={() => handleRemoveStep(idx)}
+                            className="p-1.5 rounded-lg text-text-muted hover:text-danger-text hover:bg-danger-soft transition-colors cursor-pointer"
+                          >
+                          </HomeButton>
+                        )}
+                      </div>
+                    ))}
+                  </div>
 
-          {/* Modular Optional Sections */}
-          {showTimeline && (
-            <HomeOptionalSection
-              title="الحالة والمواعيد"
-              icon={<Calendar />}
-              canHide={status === 'in_progress' && !targetDate && !reviewDate}
-              onHide={() => setShowTimeline(false)}
-            >
-              <HomeSegmentedControl
-                label="حالة المشروع"
-                value={status}
-                onChange={setStatus}
-                options={[
-                  { value: 'in_progress', label: 'قيد التنفيذ', tone: 'primary' },
-                  { value: 'backlog', label: 'لاحقًا', tone: 'warning' },
-                  { value: 'waiting', label: 'معلق', tone: 'info' },
-                  { value: 'completed', label: 'مكتمل', tone: 'success' },
-                ]}
-              />
+                  <div className="flex gap-2 pt-1">
+                    <Input
+                      type="text"
+                      value={newStepText}
+                      onChange={(e) => setNewStepText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddStep();
+                        }
+                      }}
+                      placeholder="أضف خطوة جديدة…"
+                      className="h-10 w-full"
+                    />
+                    <HomeButton
+                      type="button"
+                      onClick={handleAddStep}
+                      className="px-3.5 py-2 rounded-xl bg-space-soft hover:opacity-90 text-space-text border border-space-border text-xs font-bold flex items-center gap-1 cursor-pointer transition-all shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>إضافة</span>
+                    </HomeButton>
+                  </div>
+                </HomeFocusSection>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
-                    <Calendar className="w-3.5 h-3.5 text-space-text" />
-                    <span>الموعد المستهدف</span>
-                  </label>
-                  <DatePicker
-                    ariaLabel="الموعد المستهدف"
-                    presetContext="schedule"
-                    value={targetDate || null}
-                    onChange={val => setTargetDate(val ?? '')}
-                    placeholder="اختر الموعد المستهدف…"
-                  />
-                </div>
+                {showTimeline && (
+                  <HomeFocusSection
+                    title="الحالة والمواعيد"
+                    icon={<Calendar />}
+                    desktopMaxWidth="max-w-lg"
+                    open={focus.isOpen('timeline')}
+                    onOpen={() => focus.openSection('timeline')}
+                    onDone={() => focus.closeSection('timeline')}
+                    onClear={() => {
+                      setStatus('in_progress');
+                      setTargetDate('');
+                      setReviewDate('');
+                    }}
+                    isEmptyOptional={!hasTimeline}
+                    summary={
+                      <>
+                        <HomeSummaryPill
+                          tone={
+                            status === 'completed'
+                              ? 'success'
+                              : status === 'backlog'
+                                ? 'warning'
+                                : 'primary'
+                          }
+                        >
+                          {statusLabel}
+                        </HomeSummaryPill>
+                        {targetDate && <HomeSummaryPill>{targetDate}</HomeSummaryPill>}
+                        {reviewDate && (
+                          <HomeSummaryPill>مراجعة: {reviewDate}</HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    <HomeSegmentedControl
+                      label="حالة المشروع"
+                      value={status}
+                      onChange={setStatus}
+                      options={[
+                        { value: 'in_progress', label: 'قيد التنفيذ', tone: 'primary' },
+                        { value: 'backlog', label: 'لاحقًا', tone: 'warning' },
+                        { value: 'waiting', label: 'معلق', tone: 'info' },
+                        { value: 'completed', label: 'مكتمل', tone: 'success' },
+                      ]}
+                    />
 
-                <div className="flex flex-col gap-1.5">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
-                    <Calendar className="w-3.5 h-3.5 text-space-text" />
-                    <span>تاريخ المراجعة الدورية</span>
-                  </label>
-                  <DatePicker
-                    ariaLabel="تاريخ المراجعة الدورية"
-                    presetContext="schedule"
-                    value={reviewDate || null}
-                    onChange={val => setReviewDate(val ?? '')}
-                    placeholder="اختر تاريخ المراجعة…"
-                  />
-                </div>
-              </div>
-            </HomeOptionalSection>
-          )}
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="flex flex-col gap-1.5">
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
+                          <Calendar className="w-3.5 h-3.5 text-space-text" />
+                          <span>الموعد المستهدف</span>
+                        </label>
+                        <DatePicker
+                          ariaLabel="الموعد المستهدف"
+                          presetContext="schedule"
+                          value={targetDate || null}
+                          onChange={val => setTargetDate(val ?? '')}
+                          placeholder="اختر الموعد المستهدف…"
+                        />
+                      </div>
 
-          {showDescription && (
-            <HomeOptionalSection
-              title="وصف المشروع وهدفه"
-              icon={<StickyNote />}
-              canHide={!description.trim()}
-              onHide={() => setShowDescription(false)}
-            >
-              <Textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="ما هي النتيجة المرجوة من هذا المشروع المنزلي؟"
-                rows={2}
-                className="w-full"
-              />
-            </HomeOptionalSection>
-          )}
+                      <div className="flex flex-col gap-1.5">
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
+                          <Calendar className="w-3.5 h-3.5 text-space-text" />
+                          <span>تاريخ المراجعة الدورية</span>
+                        </label>
+                        <DatePicker
+                          ariaLabel="تاريخ المراجعة الدورية"
+                          presetContext="schedule"
+                          value={reviewDate || null}
+                          onChange={val => setReviewDate(val ?? '')}
+                          placeholder="اختر تاريخ المراجعة…"
+                        />
+                      </div>
+                    </div>
+                  </HomeFocusSection>
+                )}
 
-          <HomeSectionLauncher
-            title="إضافة تفاصيل للمشروع:"
-            items={[
-              ...(!showTimeline
-                ? [{ key: 'timeline', label: 'الحالة والمواعيد', onOpen: () => setShowTimeline(true) }]
-                : []),
-              ...(!showDescription
-                ? [{ key: 'desc', label: 'وصف المشروع وهدفه', onOpen: () => setShowDescription(true) }]
-                : []),
-            ]}
-          />
+                {showDesc && (
+                  <HomeFocusSection
+                    title="وصف المشروع وهدفه"
+                    icon={<StickyNote />}
+                    open={focus.isOpen('desc')}
+                    onOpen={() => focus.openSection('desc')}
+                    onDone={() => focus.closeSection('desc')}
+                    onClear={() => setDescription('')}
+                    isEmptyOptional={!hasDesc}
+                    summary={
+                      <HomeSummaryPill className="max-w-[220px]">
+                        {description.trim()}
+                      </HomeSummaryPill>
+                    }
+                  >
+                    <Textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="ما هي النتيجة المرجوة من هذا المشروع المنزلي؟"
+                      rows={2}
+                      className="w-full"
+                    />
+                  </HomeFocusSection>
+                )}
+
+                <HomeSectionLauncher
+                  title="إضافة تفاصيل للمشروع:"
+                  items={[
+                    ...(!showTimeline
+                      ? [{ key: 'timeline', label: 'الحالة والمواعيد', onOpen: () => focus.openSection('timeline') }]
+                      : []),
+                    ...(!showDesc
+                      ? [{ key: 'desc', label: 'وصف المشروع وهدفه', onOpen: () => focus.openSection('desc') }]
+                      : []),
+                  ]}
+                />
+              </>
+            );
+          })()}
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">

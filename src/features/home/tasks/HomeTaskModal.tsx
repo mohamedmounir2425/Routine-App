@@ -4,14 +4,17 @@ import { HomeSelect } from '../HomeSelect';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, Sparkles, Folder, ShoppingCart, Bookmark, StickyNote, Tag } from 'lucide-react';
+import { Calendar, Clock, Flag, Sparkles, Folder, ShoppingCart, Bookmark, StickyNote, Tag } from 'lucide-react';
 import { DatePicker } from '../../../components/ui/date-picker';
 import {
   DurationPickerField,
-  HomeOptionalSection,
+  HomeFocusSection,
   HomeSectionLauncher,
   HomeSegmentedControl,
+  HomeSummaryPill,
   HomeToggleCard,
+  formatDurationLabel,
+  useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import { LifeTask, TaskPriority, HomeProject } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
@@ -52,30 +55,13 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
   const [taskCategory, setTaskCategory] = useState<'general' | 'maintenance'>('general');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [showSchedule, setShowSchedule] = useState(false);
-  const [showRepeatProject, setShowRepeatProject] = useState(false);
-  const [showClassification, setShowClassification] = useState(false);
-  const [showNotes, setShowNotes] = useState(false);
+  const focus = useFormFocusSection<'priority' | 'schedule' | 'repeat' | 'class' | 'notes'>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
     setError('');
     setConfirmDiscard(false);
-    if (initialTask) {
-      setShowSchedule(
-        Boolean(initialTask.dueDate || (initialTask.estimatedMinutes && initialTask.estimatedMinutes !== 15))
-      );
-      setShowRepeatProject(Boolean(initialTask.isRecurring || initialTask.projectId));
-      setShowClassification(
-        Boolean(initialTask.isSomeday || initialTask.reviewDate || initialTask.taskCategory === 'maintenance')
-      );
-      setShowNotes(Boolean(initialTask.description?.trim()));
-    } else {
-      setShowSchedule(false);
-      setShowRepeatProject(false);
-      setShowClassification(false);
-      setShowNotes(false);
-    }
+    focus.resetFocus(null);
     if (initialTask) {
       if (initialTask.title.startsWith('🛒') || (initialTask.description || '').includes('مشتريات') || defaultCategory === 'shopping') {
         const parsed = parseShoppingTitle(initialTask.title);
@@ -249,191 +235,292 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
             </div>
           )}
 
-          {/* Compact Single-Row Segmented Priority Selection */}
-          <HomeSegmentedControl
-            label="درجة الأهمية"
-            value={priority}
-            onChange={setPriority}
-            options={[
-              { value: 'high', label: 'عاجلة', tone: 'danger' },
-              { value: 'medium', label: 'متوسطة', tone: 'warning' },
-              { value: 'low', label: 'مرنة', tone: 'primary' },
-            ]}
-          />
+          {(() => {
+            const hasSchedule = Boolean(
+              dueDate || (typeof estimatedMinutes === 'number' && estimatedMinutes !== 15)
+            );
+            const hasRepeat = Boolean(isRecurring || projectId);
+            const hasClass = Boolean(isSomeday || reviewDate || taskCategory === 'maintenance');
+            const hasNotes = Boolean(description.trim());
 
-          {/* Modular Optional Sections */}
-          {!isSomeday && showSchedule && (
-            <HomeOptionalSection
-              title="الموعد والمدة"
-              icon={<Calendar />}
-              canHide={!dueDate && estimatedMinutes === 15}
-              onHide={() => setShowSchedule(false)}
-            >
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary font-home">
-                    <Calendar className="w-3.5 h-3.5 text-space-text" />
-                    <span>تاريخ التنفيذ</span>
-                  </label>
-                  <DatePicker
-                    ariaLabel="تاريخ التنفيذ"
-                    presetContext="schedule"
-                    value={dueDate || null}
-                    onChange={val => setDueDate(val ?? '')}
-                    placeholder="اختر تاريخ التنفيذ…"
-                  />
-                </div>
+            const showSchedule = !isSomeday && (hasSchedule || focus.activeSection === 'schedule');
+            const showRepeat = !isShopping && (hasRepeat || focus.activeSection === 'repeat');
+            const showClass = hasClass || focus.activeSection === 'class';
+            const showNotes = hasNotes || focus.activeSection === 'notes';
 
-                <DurationPickerField
-                  label="المدة التقديرية"
-                  variant="task"
-                  icon={<Clock />}
-                  value={typeof estimatedMinutes === 'number' ? estimatedMinutes : null}
-                  onChange={val => setEstimatedMinutes(val ?? '')}
-                />
-              </div>
-            </HomeOptionalSection>
-          )}
+            const selectedProject = homeProjects.find(p => p.id === projectId);
+            const recLabel =
+              recurrenceRule === 'daily'
+                ? 'يومياً'
+                : recurrenceRule === 'weekdays'
+                  ? 'أيام العمل'
+                  : 'أسبوعياً';
 
-          {!isShopping && showRepeatProject && (
-            <HomeOptionalSection
-              title="التكرار والمشروع"
-              icon={<Sparkles />}
-              canHide={!isRecurring && !projectId}
-              onHide={() => setShowRepeatProject(false)}
-            >
-              {homeProjects.length > 0 && (
-                <div>
-                  <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5 font-home">
-                    <Folder className="w-3.5 h-3.5 text-space-text" />
-                    <span>ربط بمشروع منزلي</span>
-                  </label>
-                  <HomeSelect
-                    value={projectId}
-                    onChange={(e) => setProjectId(e.target.value)}
-                    className="w-full"
-                  >
-                    <option value="">-- بدون مشروع مستقل --</option>
-                    {homeProjects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title}
-                      </option>
-                    ))}
-                  </HomeSelect>
-                </div>
-              )}
-
-              {!isSomeday && (
-                <div className="flex flex-col gap-3 rounded-xl border border-border-default bg-bg-surface p-3.5">
-                  <HomeToggleCard
-                    checked={isRecurring}
-                    onChange={setIsRecurring}
-                    label="روتين منزلي متكرر؟"
-                    icon={<Sparkles />}
-                  />
-
-                  {isRecurring && (
-                    <HomeSegmentedControl
-                      label="التكرار"
-                      value={recurrenceRule}
-                      onChange={setRecurrenceRule}
-                      options={[
-                        { value: 'daily', label: 'يومياً', tone: 'primary' },
-                        { value: 'weekdays', label: 'أيام العمل', tone: 'primary' },
-                        { value: 'weekly', label: 'أسبوعياً', tone: 'primary' },
-                      ]}
-                    />
-                  )}
-                </div>
-              )}
-            </HomeOptionalSection>
-          )}
-
-          {showClassification && (
-            <HomeOptionalSection
-              title="التصنيف والتأجيل"
-              icon={<Tag />}
-              canHide={!isSomeday && !reviewDate && taskCategory === 'general'}
-              onHide={() => setShowClassification(false)}
-            >
-              <HomeToggleCard
-                checked={isShopping}
-                onChange={setIsShopping}
-                label="تصنيف كمشتريات / مقاضي منزلية"
-                icon={<ShoppingCart />}
-              />
-
-              {!isShopping && (
-                <div className="flex flex-col gap-3 rounded-xl border border-border-default bg-bg-surface p-3.5">
-                  <HomeToggleCard
-                    checked={isSomeday}
-                    onChange={setIsSomeday}
-                    label="فكرة مؤجلة / لاحقًا"
-                    icon={<Bookmark />}
-                  />
-
+            return (
+              <>
+                {/* Primary Card: Priority */}
+                <HomeFocusSection
+                  title="درجة الأهمية"
+                  icon={<Flag />}
+                  open={focus.isOpen('priority')}
+                  onOpen={() => focus.openSection('priority')}
+                  onDone={() => focus.closeSection('priority')}
+                  summary={
+                    <HomeSummaryPill
+                      tone={
+                        priority === 'high'
+                          ? 'danger'
+                          : priority === 'medium'
+                            ? 'warning'
+                            : 'primary'
+                      }
+                    >
+                      {priority === 'high' ? 'عاجلة' : priority === 'medium' ? 'متوسطة' : 'مرنة'}
+                    </HomeSummaryPill>
+                  }
+                >
                   <HomeSegmentedControl
-                    label="تصنيف المهمة"
-                    value={taskCategory}
-                    onChange={setTaskCategory}
+                    label="درجة الأهمية"
+                    value={priority}
+                    onChange={setPriority}
                     options={[
-                      { value: 'general', label: 'مهمة عامة', tone: 'primary' },
-                      { value: 'maintenance', label: 'صيانة وفحص', tone: 'warning' },
+                      { value: 'high', label: 'عاجلة', tone: 'danger' },
+                      { value: 'medium', label: 'متوسطة', tone: 'warning' },
+                      { value: 'low', label: 'مرنة', tone: 'primary' },
                     ]}
                   />
+                </HomeFocusSection>
 
-                  <div className="flex flex-col gap-1.5">
-                    <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary font-home">
-                      <Calendar className="w-3.5 h-3.5 text-space-text" />
-                      <span>تاريخ المراجعة</span>
-                    </label>
-                    <DatePicker
-                      ariaLabel="تاريخ المراجعة"
-                      presetContext="schedule"
-                      value={reviewDate || null}
-                      onChange={val => setReviewDate(val ?? '')}
-                      placeholder="اختر تاريخ المراجعة…"
+                {showSchedule && (
+                  <HomeFocusSection
+                    title="الموعد والمدة"
+                    icon={<Calendar />}
+                    desktopMaxWidth="max-w-lg"
+                    open={focus.isOpen('schedule')}
+                    onOpen={() => focus.openSection('schedule')}
+                    onDone={() => focus.closeSection('schedule')}
+                    onClear={() => {
+                      setDueDate('');
+                      setEstimatedMinutes(15);
+                    }}
+                    isEmptyOptional={!hasSchedule}
+                    summary={
+                      <>
+                        {dueDate && <HomeSummaryPill tone="primary">{dueDate}</HomeSummaryPill>}
+                        {typeof estimatedMinutes === 'number' && estimatedMinutes !== 15 && (
+                          <HomeSummaryPill>{formatDurationLabel(estimatedMinutes)}</HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="flex flex-col gap-1.5">
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary font-home">
+                          <Calendar className="w-3.5 h-3.5 text-space-text" />
+                          <span>تاريخ التنفيذ</span>
+                        </label>
+                        <DatePicker
+                          ariaLabel="تاريخ التنفيذ"
+                          presetContext="schedule"
+                          value={dueDate || null}
+                          onChange={val => setDueDate(val ?? '')}
+                          placeholder="اختر تاريخ التنفيذ…"
+                        />
+                      </div>
+
+                      <DurationPickerField
+                        label="المدة التقديرية"
+                        variant="task"
+                        icon={<Clock />}
+                        value={typeof estimatedMinutes === 'number' ? estimatedMinutes : null}
+                        onChange={val => setEstimatedMinutes(val ?? '')}
+                      />
+                    </div>
+                  </HomeFocusSection>
+                )}
+
+                {showRepeat && (
+                  <HomeFocusSection
+                    title="التكرار والمشروع"
+                    icon={<Sparkles />}
+                    open={focus.isOpen('repeat')}
+                    onOpen={() => focus.openSection('repeat')}
+                    onDone={() => focus.closeSection('repeat')}
+                    onClear={() => {
+                      setIsRecurring(false);
+                      setProjectId('');
+                    }}
+                    isEmptyOptional={!hasRepeat}
+                    summary={
+                      <>
+                        {isRecurring && <HomeSummaryPill tone="primary">{recLabel}</HomeSummaryPill>}
+                        {selectedProject && (
+                          <HomeSummaryPill>{selectedProject.title}</HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    {homeProjects.length > 0 && (
+                      <div>
+                        <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5 font-home">
+                          <Folder className="w-3.5 h-3.5 text-space-text" />
+                          <span>ربط بمشروع منزلي</span>
+                        </label>
+                        <HomeSelect
+                          value={projectId}
+                          onChange={(e) => setProjectId(e.target.value)}
+                          className="w-full"
+                        >
+                          <option value="">-- بدون مشروع مستقل --</option>
+                          {homeProjects.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.title}
+                            </option>
+                          ))}
+                        </HomeSelect>
+                      </div>
+                    )}
+
+                    {!isSomeday && (
+                      <div className="flex flex-col gap-3 rounded-xl border border-border-default bg-bg-surface p-3.5">
+                        <HomeToggleCard
+                          checked={isRecurring}
+                          onChange={setIsRecurring}
+                          label="روتين منزلي متكرر؟"
+                          icon={<Sparkles />}
+                        />
+
+                        {isRecurring && (
+                          <HomeSegmentedControl
+                            label="التكرار"
+                            value={recurrenceRule}
+                            onChange={setRecurrenceRule}
+                            options={[
+                              { value: 'daily', label: 'يومياً', tone: 'primary' },
+                              { value: 'weekdays', label: 'أيام العمل', tone: 'primary' },
+                              { value: 'weekly', label: 'أسبوعياً', tone: 'primary' },
+                            ]}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </HomeFocusSection>
+                )}
+
+                {showClass && (
+                  <HomeFocusSection
+                    title="التصنيف والتأجيل"
+                    icon={<Tag />}
+                    open={focus.isOpen('class')}
+                    onOpen={() => focus.openSection('class')}
+                    onDone={() => focus.closeSection('class')}
+                    onClear={() => {
+                      setIsSomeday(false);
+                      setReviewDate('');
+                      setTaskCategory('general');
+                    }}
+                    isEmptyOptional={!hasClass}
+                    summary={
+                      <>
+                        {isSomeday && <HomeSummaryPill tone="warning">مؤجلة</HomeSummaryPill>}
+                        {taskCategory === 'maintenance' && (
+                          <HomeSummaryPill tone="warning">صيانة</HomeSummaryPill>
+                        )}
+                        {reviewDate && (
+                          <HomeSummaryPill>مراجعة: {reviewDate}</HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    <HomeToggleCard
+                      checked={isShopping}
+                      onChange={setIsShopping}
+                      label="تصنيف كمشتريات / مقاضي منزلية"
+                      icon={<ShoppingCart />}
                     />
-                  </div>
-                </div>
-              )}
-            </HomeOptionalSection>
-          )}
 
-          {showNotes && (
-            <HomeOptionalSection
-              title="ملاحظات"
-              icon={<StickyNote />}
-              canHide={!description.trim()}
-              onHide={() => setShowNotes(false)}
-            >
-              <Textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="أضف تفاصيل الماركة، الحجم، أو خطوات إضافية..."
-                rows={2}
-                className="w-full"
-              />
-            </HomeOptionalSection>
-          )}
+                    {!isShopping && (
+                      <div className="flex flex-col gap-3 rounded-xl border border-border-default bg-bg-surface p-3.5">
+                        <HomeToggleCard
+                          checked={isSomeday}
+                          onChange={setIsSomeday}
+                          label="فكرة مؤجلة / لاحقًا"
+                          icon={<Bookmark />}
+                        />
 
-          <HomeSectionLauncher
-            title="إضافة تفاصيل للمهمة:"
-            items={[
-              ...(!isSomeday && !showSchedule
-                ? [{ key: 'schedule', label: 'الموعد والمدة', onOpen: () => setShowSchedule(true) }]
-                : []),
-              ...(!isShopping && !showRepeatProject
-                ? [{ key: 'repeat', label: 'التكرار والمشروع', onOpen: () => setShowRepeatProject(true) }]
-                : []),
-              ...(!showClassification
-                ? [{ key: 'class', label: 'التصنيف والتأجيل', onOpen: () => setShowClassification(true) }]
-                : []),
-              ...(!showNotes
-                ? [{ key: 'notes', label: 'ملاحظات', onOpen: () => setShowNotes(true) }]
-                : []),
-            ]}
-          />
+                        <HomeSegmentedControl
+                          label="تصنيف المهمة"
+                          value={taskCategory}
+                          onChange={setTaskCategory}
+                          options={[
+                            { value: 'general', label: 'مهمة عامة', tone: 'primary' },
+                            { value: 'maintenance', label: 'صيانة وفحص', tone: 'warning' },
+                          ]}
+                        />
+
+                        <div className="flex flex-col gap-1.5">
+                          <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary font-home">
+                            <Calendar className="w-3.5 h-3.5 text-space-text" />
+                            <span>تاريخ المراجعة</span>
+                          </label>
+                          <DatePicker
+                            ariaLabel="تاريخ المراجعة"
+                            presetContext="schedule"
+                            value={reviewDate || null}
+                            onChange={val => setReviewDate(val ?? '')}
+                            placeholder="اختر تاريخ المراجعة…"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </HomeFocusSection>
+                )}
+
+                {showNotes && (
+                  <HomeFocusSection
+                    title="ملاحظات"
+                    icon={<StickyNote />}
+                    open={focus.isOpen('notes')}
+                    onOpen={() => focus.openSection('notes')}
+                    onDone={() => focus.closeSection('notes')}
+                    onClear={() => setDescription('')}
+                    isEmptyOptional={!hasNotes}
+                    summary={
+                      <HomeSummaryPill className="max-w-[220px]">
+                        {description.trim()}
+                      </HomeSummaryPill>
+                    }
+                  >
+                    <Textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="أضف تفاصيل الماركة، الحجم، أو خطوات إضافية..."
+                      rows={2}
+                      className="w-full"
+                    />
+                  </HomeFocusSection>
+                )}
+
+                <HomeSectionLauncher
+                  title="إضافة تفاصيل للمهمة:"
+                  items={[
+                    ...(!isSomeday && !showSchedule
+                      ? [{ key: 'schedule', label: 'الموعد والمدة', onOpen: () => focus.openSection('schedule') }]
+                      : []),
+                    ...(!isShopping && !showRepeat
+                      ? [{ key: 'repeat', label: 'التكرار والمشروع', onOpen: () => focus.openSection('repeat') }]
+                      : []),
+                    ...(!showClass
+                      ? [{ key: 'class', label: 'التصنيف والتأجيل', onOpen: () => focus.openSection('class') }]
+                      : []),
+                    ...(!showNotes
+                      ? [{ key: 'notes', label: 'ملاحظات', onOpen: () => focus.openSection('notes') }]
+                      : []),
+                  ]}
+                />
+              </>
+            );
+          })()}
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">

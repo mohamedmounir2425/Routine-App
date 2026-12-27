@@ -7,8 +7,10 @@ import {
   ChevronDown,
   Flame,
   History,
+  MapPin,
   PackagePlus,
   Pencil,
+  Scale,
   StickyNote,
   Tag,
   Trash2,
@@ -32,12 +34,14 @@ import {
   CreatableChipPicker,
   CurrencyField,
   HomeFieldLabel,
-  HomeOptionalSection,
+  HomeFocusSection,
   HomeSectionLauncher,
   HomeSegmentedControl,
+  HomeSummaryPill,
   HomeTogglePill,
   QuantityUnitField,
   StepperPresetField,
+  useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import {
   addCustomCategory,
@@ -92,22 +96,7 @@ export function InventoryDialog({
   const [targetQuantityText, setTargetQuantityText] = useState('');
   const [unitPriceText, setUnitPriceText] = useState('');
   const [mode, setMode] = useState<InventoryMode>('count');
-  const [showCategoryExpiry, setShowCategoryExpiry] = useState(() =>
-    Boolean(original?.category?.trim() || original?.expiresOn)
-  );
-  const [showLimits, setShowLimits] = useState(
-    () => original?.lowThreshold !== null && original?.lowThreshold !== undefined
-  );
-  const [showBrandPrice, setShowBrandPrice] = useState(() =>
-    Boolean(
-      original?.brand?.trim() ||
-        original?.packageSize !== null ||
-        original?.packageUnit?.trim()
-    )
-  );
-  const [showNotesFlags, setShowNotesFlags] = useState(() =>
-    Boolean(original?.notes?.trim() || original?.useFirst || original?.approximate)
-  );
+  const focus = useFormFocusSection<'qty' | 'location' | 'cat-exp' | 'limits' | 'brand' | 'notes'>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [brandSuggestions, setBrandSuggestions] = useState<string[]>([]);
   const [customPkgOpen, setCustomPkgOpen] = useState(false);
@@ -131,11 +120,9 @@ export function InventoryDialog({
         setTargetQuantityText(
           found.targetQuantity !== null ? String(found.targetQuantity) : ''
         );
-        if (found.targetQuantity !== null) setShowLimits(true);
         setUnitPriceText(
           found.estimatedUnitPrice !== null ? String(found.estimatedUnitPrice) : ''
         );
-        if (found.estimatedUnitPrice !== null) setShowBrandPrice(true);
       }
     };
     void loadCatalog();
@@ -145,20 +132,7 @@ export function InventoryDialog({
   }, [original]);
 
   useEffect(() => {
-    setShowCategoryExpiry(Boolean(original?.category?.trim() || original?.expiresOn));
-    setShowLimits(
-      original?.lowThreshold !== null && original?.lowThreshold !== undefined
-    );
-    setShowBrandPrice(
-      Boolean(
-        original?.brand?.trim() ||
-          original?.packageSize !== null ||
-          original?.packageUnit?.trim()
-      )
-    );
-    setShowNotesFlags(
-      Boolean(original?.notes?.trim() || original?.useFirst || original?.approximate)
-    );
+    focus.resetFocus(null);
     setCustomPkgOpen(false);
   }, [original?.id]);
 
@@ -436,322 +410,463 @@ export function InventoryDialog({
             />
           </label>
 
-          {/* Unified Hybrid Quantity + Unit Field */}
-          <QuantityUnitField
-            label={mode === 'purchase' ? 'الكمية المشتراة' : 'الكمية الموجودة'}
-            quantity={quantity}
-            unit={draft.unit}
-            allowEmpty={mode !== 'purchase'}
-            emptyLabel="غير معروفة"
-            onQuantityChange={val => {
-              setQuantity(val);
-              setDirty(true);
-            }}
-            onUnitChange={val => update('unit', val)}
-            placeholder="اتركها فارغة إن لم تُعرف"
-          />
+          {(() => {
+            const hasCatExp = Boolean(draft.category.trim() || draft.expiresOn);
+            const hasLimits = draft.lowThreshold !== null || Boolean(targetQuantityText.trim());
+            const hasBrand = Boolean(
+              draft.brand?.trim() ||
+                unitPriceText.trim() ||
+                draft.packageSize !== null ||
+                draft.packageUnit.trim()
+            );
+            const hasNotes = Boolean(draft.notes.trim() || draft.useFirst || draft.approximate);
 
-          {/* Compact Single-Row Segmented State Selector when quantity is empty */}
-          {!quantity.trim() && mode !== 'purchase' && (
-            <HomeSegmentedControl
-              label="حالة التوفر"
-              options={STATE_OPTIONS}
-              value={draft.state}
-              onChange={val => update('state', val)}
-            />
-          )}
+            const showCatExp = hasCatExp || focus.activeSection === 'cat-exp';
+            const showLimits = hasLimits || focus.activeSection === 'limits';
+            const showBrand = hasBrand || focus.activeSection === 'brand';
+            const showNotes = hasNotes || focus.activeSection === 'notes';
 
-          {/* Storage Location Creatable Strip */}
-          <div className="flex flex-col gap-2">
-            <HomeFieldLabel>مكان التخزين</HomeFieldLabel>
-            <CreatableChipPicker
-              options={locationChoices.map(loc => ({ value: loc, label: loc }))}
-              value={draft.location}
-              onChange={next => {
-                if (typeof next === 'string') update('location', next);
-              }}
-              onCreateNew={raw => addCustomLocation(raw)}
-              createLabel="مكان جديد"
-              createPlaceholder="مثال: دولاب المطبخ، ضلفة التوابل…"
-            />
-          </div>
-
-          {/* Modular Optional Sections */}
-          {showCategoryExpiry && (
-            <HomeOptionalSection
-              title="التصنيف والصلاحية"
-              icon={<Calendar />}
-              canHide={!draft.category.trim() && !draft.expiresOn}
-              onHide={() => setShowCategoryExpiry(false)}
-            >
-              <div className="flex flex-col gap-2">
-                <HomeFieldLabel>التصنيف</HomeFieldLabel>
-                <CreatableChipPicker
-                  options={categoryOptions}
-                  value={draft.category}
-                  emptyLabel="بدون"
-                  onChange={next => {
-                    if (typeof next === 'string') update('category', next);
-                  }}
-                  onCreateNew={raw => {
-                    const created = addCustomCategory(raw);
-                    return created?.label ?? raw;
-                  }}
-                  createLabel="تصنيف جديد"
-                  createPlaceholder="مثال: احتياجات أطفال، قهوة…"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                <span className="inline-flex items-center gap-1.5">
-                  <Calendar className="size-3.5 text-text-muted" />
-                  تاريخ الصلاحية
-                </span>
-                <DatePicker
-                  ariaLabel="تاريخ الصلاحية"
-                  presetContext="expiry"
-                  value={draft.expiresOn}
-                  onChange={val => update('expiresOn', val)}
-                  placeholder="اختر تاريخ الصلاحية…"
-                />
-              </div>
-            </HomeOptionalSection>
-          )}
-
-          {showLimits && (
-            <HomeOptionalSection
-              title="التنبيه وحد الكفاية"
-              icon={<BellRing />}
-              canHide={draft.lowThreshold === null && !targetQuantityText.trim()}
-              onHide={() => setShowLimits(false)}
-            >
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <StepperPresetField
-                  label="التنبيه عند كمية"
-                  unitSuffix={draft.unit.trim() || undefined}
-                  value={draft.lowThreshold}
-                  onChange={val => update('lowThreshold', val)}
-                  presets={LOW_THRESHOLD_PRESETS}
-                  step={draft.unit.trim() === 'كيلو' || draft.unit.trim() === 'لتر' ? 0.5 : 1}
-                  placeholder="أدخل كمية التنبيه…"
-                />
-                <StepperPresetField
-                  label="حد الكفاية في البيت (Par Level)"
-                  value={parsedParValue}
-                  onChange={val => {
-                    setTargetQuantityText(val === null ? '' : String(val));
-                    setDirty(true);
-                  }}
-                  presets={PAR_LEVEL_PRESETS}
-                  extraChip={
-                    parsedCurrentQty !== null
-                      ? { label: `نفس الكمية (${parsedCurrentQty})`, value: parsedCurrentQty }
+            return (
+              <>
+                {/* Primary Card: Quantity & Unit */}
+                <HomeFocusSection
+                  title={mode === 'purchase' ? 'الكمية المشتراة والوحدة' : 'الكمية والوحدة'}
+                  icon={<Scale />}
+                  open={focus.isOpen('qty')}
+                  onOpen={() => focus.openSection('qty')}
+                  onDone={() => focus.closeSection('qty')}
+                  onClear={
+                    quantity.trim()
+                      ? () => {
+                          setQuantity('');
+                          setDirty(true);
+                        }
                       : undefined
                   }
-                  placeholder="المتوافر دائمًا في البيت…"
-                />
-              </div>
-            </HomeOptionalSection>
-          )}
+                  summary={
+                    quantity.trim() ? (
+                      <HomeSummaryPill tone="primary">
+                        {quantity.trim()} {draft.unit.trim()}
+                      </HomeSummaryPill>
+                    ) : (
+                      <HomeSummaryPill>
+                        {STATE_OPTIONS.find(s => s.value === draft.state)?.label ?? 'غير معروفة'}
+                      </HomeSummaryPill>
+                    )
+                  }
+                >
+                  <QuantityUnitField
+                    label={mode === 'purchase' ? 'الكمية المشتراة' : 'الكمية الموجودة'}
+                    quantity={quantity}
+                    unit={draft.unit}
+                    allowEmpty={mode !== 'purchase'}
+                    emptyLabel="غير معروفة"
+                    onQuantityChange={val => {
+                      setQuantity(val);
+                      setDirty(true);
+                    }}
+                    onUnitChange={val => update('unit', val)}
+                    placeholder="اتركها فارغة إن لم تُعرف"
+                  />
 
-          {showBrandPrice && (
-            <HomeOptionalSection
-              title="الماركة والسعر وحجم العبوة"
-              icon={<Tag />}
-              canHide={
-                !draft.brand?.trim() &&
-                !unitPriceText.trim() &&
-                draft.packageSize === null &&
-                !draft.packageUnit.trim()
-              }
-              onHide={() => setShowBrandPrice(false)}
-            >
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                    <span>الماركة</span>
-                    <Input
-                      maxLength={120}
-                      value={draft.brand ?? ''}
-                      onChange={e => update('brand', e.target.value)}
-                      placeholder="جهينة، المراعي…"
+                  {!quantity.trim() && mode !== 'purchase' && (
+                    <HomeSegmentedControl
+                      label="حالة التوفر"
+                      options={STATE_OPTIONS}
+                      value={draft.state}
+                      onChange={val => update('state', val)}
                     />
-                  </label>
-                  {brandSuggestions.length > 0 && (
-                    <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
-                      {brandSuggestions.map(b => {
-                        const active = (draft.brand ?? '').trim() === b;
-                        return (
-                          <button
-                            key={b}
-                            type="button"
-                            onClick={() => update('brand', active ? '' : b)}
-                            className={cn(
-                              'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
-                              active
-                                ? 'border-space-border bg-space-soft text-space-text'
-                                : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
-                            )}
-                          >
-                            {b}
-                          </button>
-                        );
-                      })}
-                    </div>
                   )}
-                </div>
+                </HomeFocusSection>
 
-                <CurrencyField
-                  label="السعر التقديري للوحدة"
-                  value={unitPriceText}
-                  onChange={val => {
-                    setUnitPriceText(val);
-                    setDirty(true);
-                  }}
-                />
-              </div>
+                {/* Primary Card: Storage Location */}
+                <HomeFocusSection
+                  title="مكان التخزين"
+                  icon={<MapPin />}
+                  open={focus.isOpen('location')}
+                  onOpen={() => focus.openSection('location')}
+                  onDone={() => focus.closeSection('location')}
+                  summary={<HomeSummaryPill>{draft.location}</HomeSummaryPill>}
+                >
+                  <CreatableChipPicker
+                    options={locationChoices.map(loc => ({ value: loc, label: loc }))}
+                    value={draft.location}
+                    onChange={next => {
+                      if (typeof next === 'string') update('location', next);
+                    }}
+                    onCreateNew={raw => addCustomLocation(raw)}
+                    createLabel="مكان جديد"
+                    createPlaceholder="مثال: دولاب المطبخ، ضلفة التوابل…"
+                  />
+                </HomeFocusSection>
 
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-bold text-text-primary">حجم العبوة</span>
-                <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
+                {/* Optional Card: Category & Expiry */}
+                {showCatExp && (
+                  <HomeFocusSection
+                    title="التصنيف والصلاحية"
+                    icon={<Calendar />}
+                    open={focus.isOpen('cat-exp')}
+                    onOpen={() => focus.openSection('cat-exp')}
+                    onDone={() => focus.closeSection('cat-exp')}
+                    onClear={() => {
+                      update('category', '');
+                      update('expiresOn', null);
+                    }}
+                    isEmptyOptional={!hasCatExp}
+                    summary={
+                      <>
+                        {draft.category.trim() && (
+                          <HomeSummaryPill tone="primary">{draft.category.trim()}</HomeSummaryPill>
+                        )}
+                        {draft.expiresOn && (
+                          <HomeSummaryPill tone="warning">
+                            صلاحية: {draft.expiresOn}
+                          </HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    <div className="flex flex-col gap-2">
+                      <HomeFieldLabel>التصنيف</HomeFieldLabel>
+                      <CreatableChipPicker
+                        options={categoryOptions}
+                        value={draft.category}
+                        emptyLabel="بدون"
+                        onChange={next => {
+                          if (typeof next === 'string') update('category', next);
+                        }}
+                        onCreateNew={raw => {
+                          const created = addCustomCategory(raw);
+                          return created?.label ?? raw;
+                        }}
+                        createLabel="تصنيف جديد"
+                        createPlaceholder="مثال: احتياجات أطفال، قهوة…"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="size-3.5 text-text-muted" />
+                        تاريخ الصلاحية
+                      </span>
+                      <DatePicker
+                        ariaLabel="تاريخ الصلاحية"
+                        presetContext="expiry"
+                        value={draft.expiresOn}
+                        onChange={val => update('expiresOn', val)}
+                        placeholder="اختر تاريخ الصلاحية…"
+                      />
+                    </div>
+                  </HomeFocusSection>
+                )}
+
+                {/* Optional Card: Limits */}
+                {showLimits && (
+                  <HomeFocusSection
+                    title="التنبيه وحد الكفاية"
+                    icon={<BellRing />}
+                    desktopMaxWidth="max-w-lg"
+                    open={focus.isOpen('limits')}
+                    onOpen={() => focus.openSection('limits')}
+                    onDone={() => focus.closeSection('limits')}
+                    onClear={() => {
+                      update('lowThreshold', null);
+                      setTargetQuantityText('');
+                      setDirty(true);
+                    }}
+                    isEmptyOptional={!hasLimits}
+                    summary={
+                      <>
+                        {draft.lowThreshold !== null && (
+                          <HomeSummaryPill tone="warning">
+                            تنبيه ≤ {draft.lowThreshold}
+                          </HomeSummaryPill>
+                        )}
+                        {targetQuantityText.trim() && (
+                          <HomeSummaryPill tone="primary">
+                            كفاية: {targetQuantityText.trim()}
+                          </HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <StepperPresetField
+                        label="التنبيه عند كمية"
+                        unitSuffix={draft.unit.trim() || undefined}
+                        value={draft.lowThreshold}
+                        onChange={val => update('lowThreshold', val)}
+                        presets={LOW_THRESHOLD_PRESETS}
+                        step={draft.unit.trim() === 'كيلو' || draft.unit.trim() === 'لتر' ? 0.5 : 1}
+                        placeholder="أدخل كمية التنبيه…"
+                      />
+                      <StepperPresetField
+                        label="حد الكفاية في البيت (Par Level)"
+                        value={parsedParValue}
+                        onChange={val => {
+                          setTargetQuantityText(val === null ? '' : String(val));
+                          setDirty(true);
+                        }}
+                        presets={PAR_LEVEL_PRESETS}
+                        extraChip={
+                          parsedCurrentQty !== null
+                            ? { label: `نفس الكمية (${parsedCurrentQty})`, value: parsedCurrentQty }
+                            : undefined
+                        }
+                        placeholder="المتوافر دائمًا في البيت…"
+                      />
+                    </div>
+                  </HomeFocusSection>
+                )}
+
+                {/* Optional Card: Brand, Price & Package */}
+                {showBrand && (
+                  <HomeFocusSection
+                    title="الماركة والسعر وحجم العبوة"
+                    icon={<Tag />}
+                    desktopMaxWidth="max-w-lg"
+                    open={focus.isOpen('brand')}
+                    onOpen={() => focus.openSection('brand')}
+                    onDone={() => focus.closeSection('brand')}
+                    onClear={() => {
+                      update('brand', '');
+                      setUnitPriceText('');
                       update('packageSize', null);
                       update('packageUnit', '');
                       setCustomPkgOpen(false);
+                      setDirty(true);
                     }}
-                    className={cn(
-                      'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
-                      draft.packageSize === null && !draft.packageUnit.trim() && !customPkgOpen
-                        ? 'border-space-border bg-space-soft text-space-text'
-                        : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
-                    )}
-                  >
-                    بدون
-                  </button>
-                  {PACKAGE_PRESETS.map(preset => {
-                    const active = matchesPackagePreset(preset) && !customPkgOpen;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => {
-                          update('packageSize', preset.size);
-                          update('packageUnit', preset.unit);
-                          setCustomPkgOpen(false);
-                        }}
-                        className={cn(
-                          'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold tabular-nums transition-colors cursor-pointer',
-                          active
-                            ? 'border-space-border bg-space-soft text-space-text'
-                            : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                    isEmptyOptional={!hasBrand}
+                    summary={
+                      <>
+                        {draft.brand?.trim() && (
+                          <HomeSummaryPill>{draft.brand.trim()}</HomeSummaryPill>
                         )}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => setCustomPkgOpen(true)}
-                    className={cn(
-                      'snap-start shrink-0 rounded-full border border-dashed px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
-                      isCustomPkg
-                        ? 'border-space-border bg-space-soft text-space-text'
-                        : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
-                    )}
+                        {unitPriceText.trim() && (
+                          <HomeSummaryPill tone="success">
+                            {unitPriceText.trim()} {prefs.smartDefaults.currency}
+                          </HomeSummaryPill>
+                        )}
+                        {(draft.packageSize !== null || draft.packageUnit.trim()) && (
+                          <HomeSummaryPill>
+                            {draft.packageSize ?? ''} {draft.packageUnit.trim()}
+                          </HomeSummaryPill>
+                        )}
+                      </>
+                    }
                   >
-                    مخصص
-                  </button>
-                </div>
-                {isCustomPkg && (
-                  <div className="mt-1 grid grid-cols-2 gap-3">
-                    <label className="flex flex-col gap-1 text-[11px] font-bold text-text-secondary">
-                      <span>الرقم</span>
-                      <Input
-                        type="number"
-                        min={0.001}
-                        step="any"
-                        value={draft.packageSize ?? ''}
-                        onChange={e =>
-                          update(
-                            'packageSize',
-                            e.target.value === '' ? null : Number(e.target.value)
-                          )
-                        }
-                        placeholder="مثال: 0.5"
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="flex flex-col gap-1.5">
+                        <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                          <span>الماركة</span>
+                          <Input
+                            maxLength={120}
+                            value={draft.brand ?? ''}
+                            onChange={e => update('brand', e.target.value)}
+                            placeholder="جهينة، المراعي…"
+                          />
+                        </label>
+                        {brandSuggestions.length > 0 && (
+                          <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
+                            {brandSuggestions.map(b => {
+                              const active = (draft.brand ?? '').trim() === b;
+                              return (
+                                <button
+                                  key={b}
+                                  type="button"
+                                  onClick={() => update('brand', active ? '' : b)}
+                                  className={cn(
+                                    'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                                    active
+                                      ? 'border-space-border bg-space-soft text-space-text'
+                                      : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                                  )}
+                                >
+                                  {b}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <CurrencyField
+                        label="السعر التقديري للوحدة"
+                        value={unitPriceText}
+                        onChange={val => {
+                          setUnitPriceText(val);
+                          setDirty(true);
+                        }}
                       />
-                    </label>
-                    <label className="flex flex-col gap-1 text-[11px] font-bold text-text-secondary">
-                      <span>الوحدة</span>
-                      <Input
-                        maxLength={120}
-                        value={draft.packageUnit}
-                        onChange={e => update('packageUnit', e.target.value)}
-                        placeholder="كيلو، لتر…"
-                      />
-                    </label>
-                  </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-bold text-text-primary">حجم العبوة</span>
+                      <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            update('packageSize', null);
+                            update('packageUnit', '');
+                            setCustomPkgOpen(false);
+                          }}
+                          className={cn(
+                            'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                            draft.packageSize === null && !draft.packageUnit.trim() && !customPkgOpen
+                              ? 'border-space-border bg-space-soft text-space-text'
+                              : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                          )}
+                        >
+                          بدون
+                        </button>
+                        {PACKAGE_PRESETS.map(preset => {
+                          const active = matchesPackagePreset(preset) && !customPkgOpen;
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => {
+                                update('packageSize', preset.size);
+                                update('packageUnit', preset.unit);
+                                setCustomPkgOpen(false);
+                              }}
+                              className={cn(
+                                'snap-start shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold tabular-nums transition-colors cursor-pointer',
+                                active
+                                  ? 'border-space-border bg-space-soft text-space-text'
+                                  : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                              )}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => setCustomPkgOpen(true)}
+                          className={cn(
+                            'snap-start shrink-0 rounded-full border border-dashed px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                            isCustomPkg
+                              ? 'border-space-border bg-space-soft text-space-text'
+                              : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                          )}
+                        >
+                          مخصص
+                        </button>
+                      </div>
+                      {isCustomPkg && (
+                        <div className="mt-1 grid grid-cols-2 gap-3">
+                          <label className="flex flex-col gap-1 text-[11px] font-bold text-text-secondary">
+                            <span>الرقم</span>
+                            <Input
+                              type="number"
+                              min={0.001}
+                              step="any"
+                              value={draft.packageSize ?? ''}
+                              onChange={e =>
+                                update(
+                                  'packageSize',
+                                  e.target.value === '' ? null : Number(e.target.value)
+                                )
+                              }
+                              placeholder="مثال: 0.5"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-[11px] font-bold text-text-secondary">
+                            <span>الوحدة</span>
+                            <Input
+                              maxLength={120}
+                              value={draft.packageUnit}
+                              onChange={e => update('packageUnit', e.target.value)}
+                              placeholder="كيلو، لتر…"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  </HomeFocusSection>
                 )}
-              </div>
-            </HomeOptionalSection>
-          )}
 
-          {showNotesFlags && (
-            <HomeOptionalSection
-              title="ملاحظات وخصائص"
-              icon={<StickyNote />}
-              canHide={!draft.notes.trim() && !draft.useFirst && !draft.approximate}
-              onHide={() => setShowNotesFlags(false)}
-            >
-              <div className="grid grid-cols-2 gap-2.5">
-                <HomeTogglePill
-                  checked={draft.useFirst}
-                  onChange={next => update('useFirst', next)}
-                  label="استخدم أولًا"
-                  icon={<Flame />}
-                  tone="warning"
-                />
-                <HomeTogglePill
-                  checked={draft.approximate}
-                  onChange={next => update('approximate', next)}
-                  label="الكمية تقريبية"
-                  icon={<Check />}
-                  tone="primary"
-                />
-              </div>
+                {/* Optional Card: Notes & Flags */}
+                {showNotes && (
+                  <HomeFocusSection
+                    title="ملاحظات وخصائص"
+                    icon={<StickyNote />}
+                    open={focus.isOpen('notes')}
+                    onOpen={() => focus.openSection('notes')}
+                    onDone={() => focus.closeSection('notes')}
+                    onClear={() => {
+                      update('notes', '');
+                      update('useFirst', false);
+                      update('approximate', false);
+                    }}
+                    isEmptyOptional={!hasNotes}
+                    summary={
+                      <>
+                        {draft.useFirst && (
+                          <HomeSummaryPill tone="warning">استخدم أولًا</HomeSummaryPill>
+                        )}
+                        {draft.approximate && (
+                          <HomeSummaryPill tone="primary">تقريبية</HomeSummaryPill>
+                        )}
+                        {draft.notes.trim() && (
+                          <HomeSummaryPill className="max-w-[180px]">
+                            {draft.notes.trim()}
+                          </HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <HomeTogglePill
+                        checked={draft.useFirst}
+                        onChange={next => update('useFirst', next)}
+                        label="استخدم أولًا"
+                        icon={<Flame />}
+                        tone="warning"
+                      />
+                      <HomeTogglePill
+                        checked={draft.approximate}
+                        onChange={next => update('approximate', next)}
+                        label="الكمية تقريبية"
+                        icon={<Check />}
+                        tone="primary"
+                      />
+                    </div>
 
-              <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                <span>ملاحظات</span>
-                <Textarea
-                  rows={2}
-                  maxLength={4000}
-                  value={draft.notes}
-                  onChange={e => update('notes', e.target.value)}
-                  placeholder="أي تفاصيل إضافية عن الصنف أو التخزين…"
-                />
-              </label>
-            </HomeOptionalSection>
-          )}
+                    <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                      <span>ملاحظات</span>
+                      <Textarea
+                        rows={2}
+                        maxLength={4000}
+                        value={draft.notes}
+                        onChange={e => update('notes', e.target.value)}
+                        placeholder="أي تفاصيل إضافية عن الصنف أو التخزين…"
+                      />
+                    </label>
+                  </HomeFocusSection>
+                )}
 
-          <HomeSectionLauncher
-            title="إضافة تفاصيل للصنف:"
-            items={[
-              ...(!showCategoryExpiry
-                ? [{ key: 'cat-exp', label: 'التصنيف والصلاحية', onOpen: () => setShowCategoryExpiry(true) }]
-                : []),
-              ...(!showLimits
-                ? [{ key: 'limits', label: 'التنبيه وحد الكفاية', onOpen: () => setShowLimits(true) }]
-                : []),
-              ...(!showBrandPrice
-                ? [{ key: 'brand', label: 'الماركة والسعر وحجم العبوة', onOpen: () => setShowBrandPrice(true) }]
-                : []),
-              ...(!showNotesFlags
-                ? [{ key: 'notes', label: 'ملاحظات وخصائص', onOpen: () => setShowNotesFlags(true) }]
-                : []),
-            ]}
-          />
+                <HomeSectionLauncher
+                  title="إضافة تفاصيل للصنف:"
+                  items={[
+                    ...(!showCatExp
+                      ? [{ key: 'cat-exp', label: 'التصنيف والصلاحية', onOpen: () => focus.openSection('cat-exp') }]
+                      : []),
+                    ...(!showLimits
+                      ? [{ key: 'limits', label: 'التنبيه وحد الكفاية', onOpen: () => focus.openSection('limits') }]
+                      : []),
+                    ...(!showBrand
+                      ? [{ key: 'brand', label: 'الماركة والسعر وحجم العبوة', onOpen: () => focus.openSection('brand') }]
+                      : []),
+                    ...(!showNotes
+                      ? [{ key: 'notes', label: 'ملاحظات وخصائص', onOpen: () => focus.openSection('notes') }]
+                      : []),
+                  ]}
+                />
+              </>
+            );
+          })()}
 
           {/* Audit History Section */}
           {original && original.history.length > 0 && (

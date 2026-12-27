@@ -27,6 +27,7 @@ import {
   Trash2,
   Upload,
   Users,
+  UtensilsCrossed,
   Video,
   X,
 } from 'lucide-react';
@@ -35,13 +36,17 @@ import {
   CreatableChipPicker,
   DurationPickerField,
   HomeFieldLabel,
-  HomeOptionalSection,
+  HomeFocusSection,
   HomeSectionLauncher,
+  HomeSelectPicker,
+  HomeSummaryPill,
   HomeTogglePill,
   StepperPresetField,
+  useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import {
   addCustomMealSlot,
+  addCustomUnit,
   getOrderedMealSlots,
   getUnitMeta,
   getVisibleUnits,
@@ -161,11 +166,7 @@ export function RecipeDialog({
     Boolean(recipe?.videoUrl?.trim() || (creating && initialShare?.videoUrl?.trim()))
   );
   const [directImgUrlOpen, setDirectImgUrlOpen] = useState(false);
-  const [showTimeServings, setShowTimeServings] = useState(() =>
-    Boolean(recipe?.durationMinutes || recipe?.servings)
-  );
-  const [showSteps, setShowSteps] = useState(() => Boolean(recipe?.steps?.length));
-  const [showNotes, setShowNotes] = useState(() => Boolean(recipe?.notes?.trim()));
+  const focus = useFormFocusSection<'meals' | 'ingredients' | 'time' | 'steps' | 'notes'>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [fetchingVideoMeta, setFetchingVideoMeta] = useState(false);
   const [mediaNotice, setMediaNotice] = useState('');
@@ -178,9 +179,7 @@ export function RecipeDialog({
   useEffect(() => {
     setMediaLinkOpen(Boolean(recipe?.videoUrl?.trim() || (creating && initialShare?.videoUrl?.trim())));
     setDirectImgUrlOpen(false);
-    setShowTimeServings(Boolean(recipe?.durationMinutes || recipe?.servings));
-    setShowSteps(Boolean(recipe?.steps?.length));
-    setShowNotes(Boolean(recipe?.notes?.trim()));
+    focus.resetFocus(null);
     setMediaNotice('');
     setMediaError('');
     setUploadingImage(false);
@@ -624,64 +623,127 @@ export function RecipeDialog({
             )}
           </div>
 
-          {/* SECTION 2: Meal Types + Quick Traits */}
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2">
-              <HomeFieldLabel hint="يمكن اختيار أكثر من وجبة أو تركها دون تصنيف">
-                نوع الوجبة
-              </HomeFieldLabel>
-              <CreatableChipPicker
-                multiple
-                options={orderedMealSlots.map(slot => ({
-                  value: slot.id,
-                  label: slot.label,
-                  icon: <span>{slot.emoji}</span>,
-                }))}
-                value={draft.mealTypes}
-                onChange={next => {
-                  if (Array.isArray(next)) update('mealTypes', next);
-                }}
-                onCreateNew={raw => {
-                  const created = addCustomMealSlot(raw, '🍽️', true);
-                  return created?.id ?? null;
-                }}
-                createLabel="وجبة جديدة"
-                createPlaceholder="مثال: سحور، لانش بوكس، تحلية…"
-              />
-            </div>
+          {/* SECTION 2: Focus-Card Form Sections */}
+          {(() => {
+            const filledIngredients = draft.ingredients.filter(i => i.name.trim());
+            const hasMeals = Boolean(draft.mealTypes.length || draft.isFavorite || draft.isLight);
+            const hasTime = draft.durationMinutes !== null || draft.servings !== null;
+            const hasSteps = Boolean(stepsText.trim());
+            const hasNotes = Boolean(draft.notes.trim());
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <HomeTogglePill
-                checked={draft.isFavorite}
-                onChange={next => update('isFavorite', next)}
-                label="في المفضلة"
-                icon={<Heart />}
-                tone="danger"
-              />
-              <HomeTogglePill
-                checked={draft.isLight}
-                onChange={next => update('isLight', next)}
-                label="وصفة خفيفة"
-                icon={<Leaf />}
-                tone="success"
-              />
-            </div>
-          </div>
+            const showTime = hasTime || focus.activeSection === 'time';
+            const showSteps = hasSteps || focus.activeSection === 'steps';
+            const showNotes = hasNotes || focus.activeSection === 'notes';
 
-          <div className="flex flex-col gap-3 rounded-2xl border border-border-default bg-bg-subtle/45 p-3.5">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs font-bold text-text-secondary">
-                <span>المكونات</span>
-                {draft.ingredients.length > 0 && (
-                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
-                    {draft.ingredients.length}
-                  </span>
-                )}
-              </div>
-              <p className="m-0 mt-0.5 text-[11px] font-medium text-text-muted">
-                اربطها بكتالوج الخزين لمعرفة المتوفر تلقائياً
-              </p>
-            </div>
+            return (
+              <>
+                {/* Primary Card: Meal Types + Quick Traits */}
+                <HomeFocusSection
+                  title="نوع الوجبة والصفات"
+                  icon={<UtensilsCrossed />}
+                  open={focus.isOpen('meals')}
+                  onOpen={() => focus.openSection('meals')}
+                  onDone={() => focus.closeSection('meals')}
+                  onClear={
+                    hasMeals
+                      ? () => {
+                          update('mealTypes', []);
+                          update('isFavorite', false);
+                          update('isLight', false);
+                        }
+                      : undefined
+                  }
+                  emptySummary="بدون تصنيف"
+                  summary={
+                    hasMeals ? (
+                      <>
+                        {draft.mealTypes.map(typeId => {
+                          const meta = getMealSlotMeta(typeId, prefs);
+                          return (
+                            <HomeSummaryPill key={typeId} tone="primary">
+                              {meta.emoji} {meta.label}
+                            </HomeSummaryPill>
+                          );
+                        })}
+                        {draft.isFavorite && (
+                          <HomeSummaryPill tone="danger">في المفضلة</HomeSummaryPill>
+                        )}
+                        {draft.isLight && (
+                          <HomeSummaryPill tone="success">خفيفة</HomeSummaryPill>
+                        )}
+                      </>
+                    ) : undefined
+                  }
+                >
+                  <div className="flex flex-col gap-2">
+                    <HomeFieldLabel hint="يمكن اختيار أكثر من وجبة أو تركها دون تصنيف">
+                      نوع الوجبة
+                    </HomeFieldLabel>
+                    <CreatableChipPicker
+                      multiple
+                      options={orderedMealSlots.map(slot => ({
+                        value: slot.id,
+                        label: slot.label,
+                        icon: <span>{slot.emoji}</span>,
+                      }))}
+                      value={draft.mealTypes}
+                      onChange={next => {
+                        if (Array.isArray(next)) update('mealTypes', next);
+                      }}
+                      onCreateNew={raw => {
+                        const created = addCustomMealSlot(raw, '🍽️', true);
+                        return created?.id ?? null;
+                      }}
+                      createLabel="وجبة جديدة"
+                      createPlaceholder="مثال: سحور، لانش بوكس، تحلية…"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <HomeTogglePill
+                      checked={draft.isFavorite}
+                      onChange={next => update('isFavorite', next)}
+                      label="في المفضلة"
+                      icon={<Heart />}
+                      tone="danger"
+                    />
+                    <HomeTogglePill
+                      checked={draft.isLight}
+                      onChange={next => update('isLight', next)}
+                      label="وصفة خفيفة"
+                      icon={<Leaf />}
+                      tone="success"
+                    />
+                  </div>
+                </HomeFocusSection>
+
+                {/* Primary Card: Ingredients */}
+                <HomeFocusSection
+                  title="المكونات"
+                  icon={<Sparkles />}
+                  badge={filledIngredients.length > 0 ? filledIngredients.length : undefined}
+                  hint="اربطها بكتالوج الخزين لمعرفة المتوفر تلقائياً"
+                  desktopMaxWidth="max-w-lg"
+                  open={focus.isOpen('ingredients')}
+                  onOpen={() => focus.openSection('ingredients')}
+                  onDone={() => focus.closeSection('ingredients')}
+                  emptySummary="لم تُضف مكونات بعد"
+                  summary={
+                    filledIngredients.length > 0 ? (
+                      <>
+                        <HomeSummaryPill tone="primary">
+                          {filledIngredients.length} مكونات
+                        </HomeSummaryPill>
+                        {filledIngredients.slice(0, 2).map((ing, i) => (
+                          <HomeSummaryPill key={i}>{ing.name.trim()}</HomeSummaryPill>
+                        ))}
+                        {filledIngredients.length > 2 && (
+                          <HomeSummaryPill>+{filledIngredients.length - 2}</HomeSummaryPill>
+                        )}
+                      </>
+                    ) : undefined
+                  }
+                >
 
             <datalist id="recipe-catalog-list">
               {catalog.map(c => (
@@ -829,28 +891,25 @@ export function RecipeDialog({
                           </button>
                         </div>
 
-                        <select
-                          aria-label={'وحدة المكون ' + (index + 1)}
+                        <HomeSelectPicker
+                          ariaLabel={'وحدة المكون ' + (index + 1)}
+                          title="وحدة المكون"
+                          emptyLabel="بدون وحدة"
                           value={parsed.unit}
-                          onChange={event =>
+                          options={unitChoices.map(u => ({ value: u, label: u }))}
+                          onChange={nextUnit =>
                             update(
                               'ingredients',
                               draft.ingredients.map((item, i) =>
                                 i === index
-                                  ? { ...item, quantity: composeIngredientQuantity(parsed.qty, event.target.value) }
+                                  ? { ...item, quantity: composeIngredientQuantity(parsed.qty, nextUnit) }
                                   : item
                               )
                             )
                           }
-                          className="h-9 w-full min-w-0 rounded-xl border border-border-default bg-bg-surface px-2.5 text-xs font-semibold text-text-primary transition-colors focus:border-space-primary focus:outline-none focus:ring-2 focus:ring-space-primary/15"
-                        >
-                          <option value="">بدون وحدة</option>
-                          {unitChoices.map(u => (
-                            <option key={u} value={u}>
-                              {u}
-                            </option>
-                          ))}
-                        </select>
+                          onCreateNew={raw => addCustomUnit(raw, 1)?.label ?? raw}
+                          createPlaceholder="وحدة جديدة (مثل: باكو، ربطة)…"
+                        />
                       </div>
                     </div>
                   );
@@ -870,90 +929,136 @@ export function RecipeDialog({
                 </button>
               </div>
             )}
-          </div>
-          {/* SECTION 4: Modular Optional Sections */}
-          {showTimeServings && (
-            <HomeOptionalSection
-              title="المدة وعدد الأفراد"
-              icon={<Clock3 />}
-              canHide={draft.durationMinutes === null && draft.servings === null}
-              onHide={() => setShowTimeServings(false)}
-            >
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <DurationPickerField
-                  label="مدة التحضير"
-                  variant="recipe"
-                  icon={<Clock3 />}
-                  value={draft.durationMinutes}
-                  onChange={val => update('durationMinutes', val)}
+                </HomeFocusSection>
+
+                {/* Optional Card: Time & Servings */}
+                {showTime && (
+                  <HomeFocusSection
+                    title="المدة وعدد الأفراد"
+                    icon={<Clock3 />}
+                    desktopMaxWidth="max-w-lg"
+                    open={focus.isOpen('time')}
+                    onOpen={() => focus.openSection('time')}
+                    onDone={() => focus.closeSection('time')}
+                    onClear={() => {
+                      update('durationMinutes', null);
+                      update('servings', null);
+                    }}
+                    isEmptyOptional={!hasTime}
+                    summary={
+                      <>
+                        {draft.durationMinutes !== null && (
+                          <HomeSummaryPill tone="primary">
+                            {draft.durationMinutes} د
+                          </HomeSummaryPill>
+                        )}
+                        {draft.servings !== null && (
+                          <HomeSummaryPill>{draft.servings} أفراد</HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <DurationPickerField
+                        label="مدة التحضير"
+                        variant="recipe"
+                        icon={<Clock3 />}
+                        value={draft.durationMinutes}
+                        onChange={val => update('durationMinutes', val)}
+                      />
+                      <StepperPresetField
+                        label="عدد الأفراد"
+                        value={draft.servings}
+                        onChange={val => update('servings', val !== null ? Math.max(1, Math.min(100, Math.round(val))) : null)}
+                        presets={[1, 2, 4, 6, 8]}
+                        min={1}
+                        max={100}
+                        extraChip={{
+                          label: `الأسرة (${prefs.smartDefaults.defaultServings})`,
+                          value: prefs.smartDefaults.defaultServings,
+                        }}
+                        hint="الافتراضي من تخصيص المساحة"
+                      />
+                    </div>
+                  </HomeFocusSection>
+                )}
+
+                {/* Optional Card: Steps */}
+                {showSteps && (
+                  <HomeFocusSection
+                    title="طريقة التحضير"
+                    icon={<ListOrdered />}
+                    badge={stepLineCount > 0 ? stepLineCount : undefined}
+                    hint="كل خطوة في سطر منفصل"
+                    open={focus.isOpen('steps')}
+                    onOpen={() => focus.openSection('steps')}
+                    onDone={() => focus.closeSection('steps')}
+                    onClear={() => setStepsText('')}
+                    isEmptyOptional={!hasSteps}
+                    summary={
+                      <>
+                        <HomeSummaryPill tone="primary">{stepLineCount} خطوات</HomeSummaryPill>
+                        {stepsText.split('\n').map(l => l.trim()).find(Boolean) && (
+                          <HomeSummaryPill className="max-w-[180px]">
+                            {stepsText.split('\n').map(l => l.trim()).find(Boolean)}
+                          </HomeSummaryPill>
+                        )}
+                      </>
+                    }
+                  >
+                    <Textarea
+                      rows={4}
+                      maxLength={400000}
+                      value={stepsText}
+                      onChange={event => setStepsText(event.target.value)}
+                      placeholder={'نتبل الفراخ.\nنشوح الفلفل ونضيف الفراخ.\nنجهز السندوتشات.'}
+                    />
+                  </HomeFocusSection>
+                )}
+
+                {/* Optional Card: Notes */}
+                {showNotes && (
+                  <HomeFocusSection
+                    title="ملاحظات وبدائل"
+                    icon={<StickyNote />}
+                    open={focus.isOpen('notes')}
+                    onOpen={() => focus.openSection('notes')}
+                    onDone={() => focus.closeSection('notes')}
+                    onClear={() => update('notes', '')}
+                    isEmptyOptional={!hasNotes}
+                    summary={
+                      <HomeSummaryPill className="max-w-[220px]">
+                        {draft.notes.trim()}
+                      </HomeSummaryPill>
+                    }
+                  >
+                    <Textarea
+                      rows={2}
+                      maxLength={8000}
+                      value={draft.notes}
+                      onChange={event => update('notes', event.target.value)}
+                      placeholder="بدائل، تجهيز من بليل، أو تعديل جربتوه…"
+                    />
+                  </HomeFocusSection>
+                )}
+
+                <HomeSectionLauncher
+                  title="إضافة تفاصيل للوصفة:"
+                  items={[
+                    ...(!showTime
+                      ? [{ key: 'time', label: 'المدة وعدد الأفراد', onOpen: () => focus.openSection('time') }]
+                      : []),
+                    ...(!showSteps
+                      ? [{ key: 'steps', label: 'طريقة التحضير', onOpen: () => focus.openSection('steps') }]
+                      : []),
+                    ...(!showNotes
+                      ? [{ key: 'notes', label: 'ملاحظات وبدائل', onOpen: () => focus.openSection('notes') }]
+                      : []),
+                  ]}
                 />
-                <StepperPresetField
-                  label="عدد الأفراد"
-                  value={draft.servings}
-                  onChange={val => update('servings', val !== null ? Math.max(1, Math.min(100, Math.round(val))) : null)}
-                  presets={[1, 2, 4, 6, 8]}
-                  min={1}
-                  max={100}
-                  extraChip={{
-                    label: `الأسرة (${prefs.smartDefaults.defaultServings})`,
-                    value: prefs.smartDefaults.defaultServings,
-                  }}
-                  hint="الافتراضي من تخصيص المساحة"
-                />
-              </div>
-            </HomeOptionalSection>
-          )}
-
-          {showSteps && (
-            <HomeOptionalSection
-              title="طريقة التحضير"
-              icon={<ListOrdered />}
-              badge={stepLineCount > 0 ? stepLineCount : undefined}
-              hint="كل خطوة في سطر منفصل"
-              canHide={!stepsText.trim()}
-              onHide={() => setShowSteps(false)}
-            >
-              <Textarea
-                rows={4}
-                maxLength={400000}
-                value={stepsText}
-                onChange={event => setStepsText(event.target.value)}
-                placeholder={'نتبل الفراخ.\nنشوح الفلفل ونضيف الفراخ.\nنجهز السندوتشات.'}
-              />
-            </HomeOptionalSection>
-          )}
-
-          {showNotes && (
-            <HomeOptionalSection
-              title="ملاحظات وبدائل"
-              icon={<StickyNote />}
-              canHide={!draft.notes.trim()}
-              onHide={() => setShowNotes(false)}
-            >
-              <Textarea
-                rows={2}
-                maxLength={8000}
-                value={draft.notes}
-                onChange={event => update('notes', event.target.value)}
-                placeholder="بدائل، تجهيز من بليل، أو تعديل جربتوه…"
-              />
-            </HomeOptionalSection>
-          )}
-
-          <HomeSectionLauncher
-            title="إضافة تفاصيل للوصفة:"
-            items={[
-              ...(!showTimeServings
-                ? [{ key: 'time', label: 'المدة وعدد الأفراد', onOpen: () => setShowTimeServings(true) }]
-                : []),
-              ...(!showSteps
-                ? [{ key: 'steps', label: 'طريقة التحضير', onOpen: () => setShowSteps(true) }]
-                : []),
-              ...(!showNotes
-                ? [{ key: 'notes', label: 'ملاحظات وبدائل', onOpen: () => setShowNotes(true) }]
-                : []),
-            ]}
-          />
+              </>
+            );
+          })()}
         </form> : <div className="recipe-dialog-body min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-4 sm:p-5 flex flex-col gap-4 [&>*]:shrink-0 [&_h3]:text-[15px] [&_h3]:font-extrabold [&_h3]:m-[0_0_8px] [&_h3]:text-[var(--recipe-ink)]">
           {image && !failedImage && <img className="recipe-detail-image w-full h-50 object-cover rounded-home-panel" src={image} alt={recipe?.title} referrerPolicy="no-referrer" onError={() => setFailedImage(true)} />}
           <div className="recipe-chips flex items-center gap-[5px] flex-wrap mb-1.5">{(recipe?.mealTypes ?? []).map(typeId => { const meta = getMealSlotMeta(typeId, prefs); return <span className="recipe-tag text-[10.5px] font-bold p-[2px_7px] rounded-[6px] bg-home-green-bg text-home-green-text border border-solid border-home-green-border" key={typeId}>{meta.emoji} {meta.label}</span>; })}{recipe?.isLight && <span className="recipe-tag text-[10.5px] font-bold p-[2px_7px] rounded-[6px] bg-home-green-bg text-home-green-text border border-solid border-home-green-border">🌿 خفيفة</span>}</div>

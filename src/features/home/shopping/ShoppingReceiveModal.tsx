@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Calendar,
   Layers,
+  MapPin,
   PackageCheck,
   StickyNote,
   Tag,
@@ -20,11 +21,12 @@ import {
 import {
   CreatableChipPicker,
   CurrencyField,
-  HomeFieldLabel,
-  HomeOptionalSection,
+  HomeFocusSection,
   HomeSectionLauncher,
+  HomeSummaryPill,
   HomeToggleCard,
   QuantityUnitField,
+  useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import {
   addCustomLocation,
@@ -91,16 +93,12 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
     !linkedBatch || linkedBatch.quantity === null
   );
   const [note, setNote] = useState('');
-  const [showExpiry, setShowExpiry] = useState(() => Boolean(linkedBatch?.expiresOn));
-  const [showBrandCost, setShowBrandCost] = useState(() => Boolean(linkedBatch?.brand?.trim()));
-  const [showBatchNote, setShowBatchNote] = useState(false);
+  const focus = useFormFocusSection<'qty' | 'location' | 'expiry' | 'brand' | 'batch'>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setShowExpiry(Boolean(linkedBatch?.expiresOn));
-    setShowBrandCost(Boolean(linkedBatch?.brand?.trim()));
-    setShowBatchNote(false);
+    focus.resetFocus(null);
   }, [item.id]);
 
   const locationChoices = useMemo(
@@ -399,126 +397,200 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
           </div>
         )}
 
-        {/* Unified Quantity & Unit Hybrid Stepper */}
-        <QuantityUnitField
-          label="الكمية والوحدة"
-          required
-          allowEmpty={false}
-          quantity={quantityInput}
-          unit={unit}
-          onQuantityChange={setQuantityInput}
-          onUnitChange={setUnit}
-          placeholder="مثال: 2"
-        />
+        {(() => {
+          const hasExpiry = Boolean(expiresOn);
+          const hasBrand = Boolean(brand.trim() || totalCostInput.trim());
+          const hasBatch = Boolean(
+            note.trim() ||
+              (linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && createNewBatch)
+          );
 
-        {/* Storage Location Chips (Creatable) */}
-        <div className="flex flex-col gap-2">
-          <HomeFieldLabel>مكان التخزين</HomeFieldLabel>
-          <CreatableChipPicker
-            options={locationChoices.map(loc => ({ value: loc, label: loc }))}
-            value={location}
-            onChange={next => {
-              if (typeof next === 'string') setLocation(next);
-            }}
-            onCreateNew={raw => addCustomLocation(raw)}
-            createLabel="مكان جديد"
-            createPlaceholder="مثال: دولاب المطبخ، ضلفة التوابل…"
-          />
-        </div>
+          const showExpiry = hasExpiry || focus.activeSection === 'expiry';
+          const showBrand = hasBrand || focus.activeSection === 'brand';
+          const showBatch = hasBatch || focus.activeSection === 'batch';
 
-        {/* Modular Optional Sections */}
-        {showExpiry && (
-          <HomeOptionalSection
-            title="تاريخ الصلاحية"
-            icon={<Calendar />}
-            canHide={!expiresOn}
-            onHide={() => setShowExpiry(false)}
-          >
-            <DatePicker
-              ariaLabel="تاريخ الصلاحية"
-              presetContext="expiry"
-              value={expiresOn}
-              onChange={setExpiresOn}
-              placeholder="اختر تاريخ الصلاحية…"
-            />
-          </HomeOptionalSection>
-        )}
-
-        {showBrandCost && (
-          <HomeOptionalSection
-            title="الماركة والتكلفة"
-            icon={<Tag />}
-            canHide={!brand.trim() && !totalCostInput.trim()}
-            onHide={() => setShowBrandCost(false)}
-          >
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                <span>الماركة</span>
-                <Input
-                  value={brand}
-                  onChange={e => setBrand(e.target.value)}
-                  placeholder="جهينة، المراعي…"
-                  maxLength={120}
-                />
-              </label>
-              <CurrencyField
-                label="التكلفة الإجمالية"
-                value={totalCostInput}
-                onChange={setTotalCostInput}
-                helperText={
-                  unitCostEstimate !== null && unit.trim() ? (
-                    <span className="font-bold text-space-text tabular-nums">
-                      ≈ {unitCostEstimate} {prefs.smartDefaults.currency} / {unit.trim()}
-                    </span>
-                  ) : undefined
+          return (
+            <>
+              <HomeFocusSection
+                title="الكمية والوحدة"
+                icon={<PackageCheck />}
+                open={focus.isOpen('qty')}
+                onOpen={() => focus.openSection('qty')}
+                onDone={() => focus.closeSection('qty')}
+                summary={
+                  <HomeSummaryPill tone="primary">
+                    {quantityInput.trim() || '—'} {unit.trim()}
+                  </HomeSummaryPill>
                 }
-              />
-            </div>
-          </HomeOptionalSection>
-        )}
+              >
+                <QuantityUnitField
+                  label="الكمية والوحدة"
+                  required
+                  allowEmpty={false}
+                  quantity={quantityInput}
+                  unit={unit}
+                  onQuantityChange={setQuantityInput}
+                  onUnitChange={setUnit}
+                  placeholder="مثال: 2"
+                />
+              </HomeFocusSection>
 
-        {showBatchNote && (
-          <HomeOptionalSection
-            title="دفعة منفصلة وملاحظة"
-            icon={<StickyNote />}
-            canHide={!note.trim()}
-            onHide={() => setShowBatchNote(false)}
-          >
-            {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
-              <HomeToggleCard
-                checked={createNewBatch}
-                onChange={setCreateNewBatch}
-                label="إنشاء دفعة منفصلة في الخزين"
-                description="بدلاً من الإضافة إلى الرصيد الحالي لنفس الصنف"
-                icon={<Layers />}
-              />
-            )}
+              <HomeFocusSection
+                title="مكان التخزين"
+                icon={<MapPin />}
+                open={focus.isOpen('location')}
+                onOpen={() => focus.openSection('location')}
+                onDone={() => focus.closeSection('location')}
+                summary={<HomeSummaryPill>{location}</HomeSummaryPill>}
+              >
+                <CreatableChipPicker
+                  options={locationChoices.map(loc => ({ value: loc, label: loc }))}
+                  value={location}
+                  onChange={next => {
+                    if (typeof next === 'string') setLocation(next);
+                  }}
+                  onCreateNew={raw => addCustomLocation(raw)}
+                  createLabel="مكان جديد"
+                  createPlaceholder="مثال: دولاب المطبخ، ضلفة التوابل…"
+                />
+              </HomeFocusSection>
 
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-              <span>ملاحظة الجرد</span>
-              <Input
-                value={note}
-                onChange={e => setNote(e.target.value)}
-                placeholder="مثال: عبوة عرض العيلة"
-              />
-            </label>
-          </HomeOptionalSection>
-        )}
+              {showExpiry && (
+                <HomeFocusSection
+                  title="تاريخ الصلاحية"
+                  icon={<Calendar />}
+                  open={focus.isOpen('expiry')}
+                  onOpen={() => focus.openSection('expiry')}
+                  onDone={() => focus.closeSection('expiry')}
+                  onClear={() => setExpiresOn(null)}
+                  isEmptyOptional={!hasExpiry}
+                  summary={
+                    expiresOn ? (
+                      <HomeSummaryPill tone="warning">{expiresOn}</HomeSummaryPill>
+                    ) : undefined
+                  }
+                >
+                  <DatePicker
+                    ariaLabel="تاريخ الصلاحية"
+                    presetContext="expiry"
+                    value={expiresOn}
+                    onChange={setExpiresOn}
+                    placeholder="اختر تاريخ الصلاحية…"
+                  />
+                </HomeFocusSection>
+              )}
 
-        <HomeSectionLauncher
-          title="إضافة تفاصيل الاستلام:"
-          items={[
-            ...(!showExpiry
-              ? [{ key: 'expiry', label: 'تاريخ الصلاحية', onOpen: () => setShowExpiry(true) }]
-              : []),
-            ...(!showBrandCost
-              ? [{ key: 'brand', label: 'الماركة والتكلفة', onOpen: () => setShowBrandCost(true) }]
-              : []),
-            ...(!showBatchNote
-              ? [{ key: 'batch', label: 'دفعة منفصلة وملاحظة', onOpen: () => setShowBatchNote(true) }]
-              : []),
-          ]}
-        />
+              {showBrand && (
+                <HomeFocusSection
+                  title="الماركة والتكلفة"
+                  icon={<Tag />}
+                  desktopMaxWidth="max-w-lg"
+                  open={focus.isOpen('brand')}
+                  onOpen={() => focus.openSection('brand')}
+                  onDone={() => focus.closeSection('brand')}
+                  onClear={() => {
+                    setBrand('');
+                    setTotalCostInput('');
+                  }}
+                  isEmptyOptional={!hasBrand}
+                  summary={
+                    <>
+                      {brand.trim() && <HomeSummaryPill>{brand.trim()}</HomeSummaryPill>}
+                      {totalCostInput.trim() && (
+                        <HomeSummaryPill tone="success">
+                          {totalCostInput.trim()} {prefs.smartDefaults.currency}
+                        </HomeSummaryPill>
+                      )}
+                    </>
+                  }
+                >
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                      <span>الماركة</span>
+                      <Input
+                        value={brand}
+                        onChange={e => setBrand(e.target.value)}
+                        placeholder="جهينة، المراعي…"
+                        maxLength={120}
+                      />
+                    </label>
+                    <CurrencyField
+                      label="التكلفة الإجمالية"
+                      value={totalCostInput}
+                      onChange={setTotalCostInput}
+                      helperText={
+                        unitCostEstimate !== null && unit.trim() ? (
+                          <span className="font-bold text-space-text tabular-nums">
+                            ≈ {unitCostEstimate} {prefs.smartDefaults.currency} / {unit.trim()}
+                          </span>
+                        ) : undefined
+                      }
+                    />
+                  </div>
+                </HomeFocusSection>
+              )}
+
+              {showBatch && (
+                <HomeFocusSection
+                  title="دفعة منفصلة وملاحظة"
+                  icon={<StickyNote />}
+                  open={focus.isOpen('batch')}
+                  onOpen={() => focus.openSection('batch')}
+                  onDone={() => focus.closeSection('batch')}
+                  onClear={() => {
+                    setNote('');
+                    setCreateNewBatch(false);
+                  }}
+                  isEmptyOptional={!hasBatch}
+                  summary={
+                    <>
+                      {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && createNewBatch && (
+                        <HomeSummaryPill tone="primary">دفعة منفصلة</HomeSummaryPill>
+                      )}
+                      {note.trim() && (
+                        <HomeSummaryPill className="max-w-[180px]">{note.trim()}</HomeSummaryPill>
+                      )}
+                    </>
+                  }
+                >
+                  {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
+                    <HomeToggleCard
+                      checked={createNewBatch}
+                      onChange={setCreateNewBatch}
+                      label="إنشاء دفعة منفصلة في الخزين"
+                      description="بدلاً من الإضافة إلى الرصيد الحالي لنفس الصنف"
+                      icon={<Layers />}
+                    />
+                  )}
+
+                  <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+                    <span>ملاحظة الجرد</span>
+                    <Input
+                      value={note}
+                      onChange={e => setNote(e.target.value)}
+                      placeholder="مثال: عبوة عرض العيلة"
+                    />
+                  </label>
+                </HomeFocusSection>
+              )}
+
+              <HomeSectionLauncher
+                title="إضافة تفاصيل الاستلام:"
+                items={[
+                  ...(!showExpiry
+                    ? [{ key: 'expiry', label: 'تاريخ الصلاحية', onOpen: () => focus.openSection('expiry') }]
+                    : []),
+                  ...(!showBrand
+                    ? [{ key: 'brand', label: 'الماركة والتكلفة', onOpen: () => focus.openSection('brand') }]
+                    : []),
+                  ...(!showBatch
+                    ? [{ key: 'batch', label: 'دفعة منفصلة وملاحظة', onOpen: () => focus.openSection('batch') }]
+                    : []),
+                ]}
+              />
+            </>
+          );
+        })()}
       </form>
     </ResponsiveOverlay>
   );

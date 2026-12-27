@@ -396,33 +396,35 @@ export function HomeCustomizeSheet({
                     );
                   })}
                 </div>
-                <div className="flex items-center gap-2 pt-1">
-                  <Input
-                    value={newUnitLabel}
-                    onChange={e => setNewUnitLabel(e.target.value)}
-                    placeholder="وحدة جديدة (ربطة، طبق، دستة…)"
-                    className="h-9.5 flex-1 text-xs"
-                    maxLength={40}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddUnit();
-                      }
-                    }}
-                  />
-                  <select
-                    aria-label="خطوة الزيادة"
+                <div className="flex flex-col gap-2 pt-1">
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={newUnitLabel}
+                      onChange={e => setNewUnitLabel(e.target.value)}
+                      placeholder="وحدة جديدة (ربطة، طبق، دستة…)"
+                      className="h-9.5 flex-1 text-xs"
+                      maxLength={40}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddUnit();
+                        }
+                      }}
+                    />
+                    <Button type="button" size="sm" disabled={!newUnitLabel.trim()} onClick={handleAddUnit} className="h-9.5">
+                      <Plus className="size-3.5" />
+                    </Button>
+                  </div>
+                  <HomeSegmentedControl
+                    label="خطوة الزيادة"
                     value={newUnitStep}
-                    onChange={e => setNewUnitStep(e.target.value as '0.25' | '1' | '50')}
-                    className="h-9.5 rounded-xl border border-input bg-card px-2 text-xs font-bold text-foreground"
-                  >
-                    <option value="1">±1</option>
-                    <option value="0.25">±¼</option>
-                    <option value="50">±50</option>
-                  </select>
-                  <Button type="button" size="sm" disabled={!newUnitLabel.trim()} onClick={handleAddUnit} className="h-9.5">
-                    <Plus className="size-3.5" />
-                  </Button>
+                    onChange={setNewUnitStep}
+                    options={[
+                      { value: '1', label: '±1', tone: 'primary' },
+                      { value: '0.25', label: '±¼', tone: 'primary' },
+                      { value: '50', label: '±50', tone: 'primary' },
+                    ]}
+                  />
                 </div>
               </section>
 

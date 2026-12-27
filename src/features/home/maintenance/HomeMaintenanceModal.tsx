@@ -9,10 +9,12 @@ import { X, Wrench, Calendar, Repeat, StickyNote } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { DatePicker } from '../../../components/ui/date-picker';
 import {
-  HomeOptionalSection,
+  HomeFocusSection,
   HomeSectionLauncher,
   HomeSegmentedControl,
+  HomeSummaryPill,
   HomeToggleCard,
+  useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import { LifeTask, TaskPriority } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
@@ -50,16 +52,12 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
   const [dueDate, setDueDate] = useState('');
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceRule, setRecurrenceRule] = useState<'daily' | 'weekdays' | 'weekly'>('weekly');
-  const [showSchedule, setShowSchedule] = useState(false);
-  const [showRecurring, setShowRecurring] = useState(false);
-  const [showNotes, setShowNotes] = useState(false);
+  const focus = useFormFocusSection<'type' | 'schedule' | 'recurring' | 'notes'>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
     setConfirmDiscard(false);
-    setShowSchedule(Boolean(initialTask?.dueDate));
-    setShowRecurring(Boolean(initialTask?.isRecurring));
-    setShowNotes(Boolean(initialTask?.description?.trim()));
+    focus.resetFocus(null);
     if (initialTask) {
       // Parse category tag from title if present
       let cleanTitle = initialTask.title;
@@ -172,125 +170,192 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
             />
           </div>
 
-          {/* Category selection */}
-          <div>
-            <label className="block text-xs font-bold text-text-primary mb-1.5">
-              تصنيف الصيانة
-            </label>
-            <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
-              {(Object.keys(CATEGORY_LABELS) as MaintenanceCategory[]).map((catKey) => {
-                const item = CATEGORY_LABELS[catKey];
-                const active = category === catKey;
-                return (
-                  <button
-                    key={catKey}
-                    type="button"
-                    onClick={() => setCategory(catKey)}
-                    className={cn(
-                      'snap-start shrink-0 min-h-10 px-3 rounded-full text-xs font-bold border inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap',
-                      active
-                        ? 'bg-space-soft border-space-border text-space-text shadow-2xs'
-                        : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
-                    )}
+          {(() => {
+            const hasSchedule = Boolean(dueDate);
+            const hasRecurring = isRecurring;
+            const hasNotes = Boolean(description.trim());
+            const showSchedule = hasSchedule || focus.activeSection === 'schedule';
+            const showRecurring = hasRecurring || focus.activeSection === 'recurring';
+            const showNotes = hasNotes || focus.activeSection === 'notes';
+            const activeCat = CATEGORY_LABELS[category];
+            const recLabel =
+              recurrenceRule === 'daily'
+                ? 'يومياً'
+                : recurrenceRule === 'weekdays'
+                  ? 'أيام العمل'
+                  : 'أسبوعياً';
+
+            return (
+              <>
+                <HomeFocusSection
+                  title="التصنيف والعجلة"
+                  icon={<Wrench />}
+                  open={focus.isOpen('type')}
+                  onOpen={() => focus.openSection('type')}
+                  onDone={() => focus.closeSection('type')}
+                  summary={
+                    <>
+                      <HomeSummaryPill tone="primary">
+                        {activeCat.icon} {activeCat.label}
+                      </HomeSummaryPill>
+                      <HomeSummaryPill
+                        tone={
+                          priority === 'high'
+                            ? 'danger'
+                            : priority === 'medium'
+                              ? 'warning'
+                              : 'neutral'
+                        }
+                      >
+                        {priority === 'high' ? 'عاجلة' : priority === 'medium' ? 'وقائية' : 'مرنة'}
+                      </HomeSummaryPill>
+                    </>
+                  }
+                >
+                  <div>
+                    <label className="block text-xs font-bold text-text-primary mb-1.5">
+                      تصنيف الصيانة
+                    </label>
+                    <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+                      {(Object.keys(CATEGORY_LABELS) as MaintenanceCategory[]).map((catKey) => {
+                        const item = CATEGORY_LABELS[catKey];
+                        const active = category === catKey;
+                        return (
+                          <button
+                            key={catKey}
+                            type="button"
+                            onClick={() => setCategory(catKey)}
+                            className={cn(
+                              'snap-start shrink-0 min-h-10 px-3 rounded-full text-xs font-bold border inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap',
+                              active
+                                ? 'bg-space-soft border-space-border text-space-text shadow-2xs'
+                                : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
+                            )}
+                          >
+                            <span>{item.icon}</span>
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <HomeSegmentedControl
+                    label="درجة العجلة"
+                    value={priority}
+                    onChange={setPriority}
+                    options={[
+                      { value: 'high', label: 'عاجلة', tone: 'danger' },
+                      { value: 'medium', label: 'وقائية', tone: 'warning' },
+                      { value: 'low', label: 'مرنة', tone: 'primary' },
+                    ]}
+                  />
+                </HomeFocusSection>
+
+                {showSchedule && (
+                  <HomeFocusSection
+                    title="موعد الصيانة"
+                    icon={<Calendar />}
+                    open={focus.isOpen('schedule')}
+                    onOpen={() => focus.openSection('schedule')}
+                    onDone={() => focus.closeSection('schedule')}
+                    onClear={() => setDueDate('')}
+                    isEmptyOptional={!hasSchedule}
+                    summary={
+                      dueDate ? (
+                        <HomeSummaryPill tone="primary">{dueDate}</HomeSummaryPill>
+                      ) : undefined
+                    }
                   >
-                    <span>{item.icon}</span>
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                    <DatePicker
+                      ariaLabel="الموعد المحدد للصيانة"
+                      presetContext="schedule"
+                      value={dueDate || null}
+                      onChange={val => setDueDate(val ?? '')}
+                      placeholder="اختر موعد الصيانة…"
+                    />
+                  </HomeFocusSection>
+                )}
 
-          {/* Compact Single-Row Segmented Urgency / Priority */}
-          <HomeSegmentedControl
-            label="درجة العجلة"
-            value={priority}
-            onChange={setPriority}
-            options={[
-              { value: 'high', label: 'عاجلة', tone: 'danger' },
-              { value: 'medium', label: 'وقائية', tone: 'warning' },
-              { value: 'low', label: 'مرنة', tone: 'primary' },
-            ]}
-          />
+                {showRecurring && (
+                  <HomeFocusSection
+                    title="صيانة دورية متكررة"
+                    icon={<Repeat />}
+                    open={focus.isOpen('recurring')}
+                    onOpen={() => focus.openSection('recurring')}
+                    onDone={() => focus.closeSection('recurring')}
+                    onClear={() => setIsRecurring(false)}
+                    isEmptyOptional={!hasRecurring}
+                    summary={
+                      isRecurring ? (
+                        <HomeSummaryPill tone="primary">{recLabel}</HomeSummaryPill>
+                      ) : undefined
+                    }
+                  >
+                    <HomeToggleCard
+                      checked={isRecurring}
+                      onChange={setIsRecurring}
+                      label="صيانة دورية متكررة؟"
+                      description="تُعاد تلقائياً للتذكير الوقائي"
+                      icon={<Repeat />}
+                    />
+                    {isRecurring && (
+                      <HomeSegmentedControl
+                        label="معدل التكرار"
+                        value={recurrenceRule}
+                        onChange={setRecurrenceRule}
+                        options={[
+                          { value: 'daily', label: 'يومياً', tone: 'primary' },
+                          { value: 'weekdays', label: 'أيام العمل', tone: 'primary' },
+                          { value: 'weekly', label: 'أسبوعياً', tone: 'primary' },
+                        ]}
+                      />
+                    )}
+                  </HomeFocusSection>
+                )}
 
-          {/* Modular Optional Sections */}
-          {showSchedule && (
-            <HomeOptionalSection
-              title="موعد الصيانة"
-              icon={<Calendar />}
-              canHide={!dueDate}
-              onHide={() => setShowSchedule(false)}
-            >
-              <DatePicker
-                ariaLabel="الموعد المحدد للصيانة"
-                presetContext="schedule"
-                value={dueDate || null}
-                onChange={val => setDueDate(val ?? '')}
-                placeholder="اختر موعد الصيانة…"
-              />
-            </HomeOptionalSection>
-          )}
+                {showNotes && (
+                  <HomeFocusSection
+                    title="ملاحظات ومواصفات الفني"
+                    icon={<StickyNote />}
+                    open={focus.isOpen('notes')}
+                    onOpen={() => focus.openSection('notes')}
+                    onDone={() => focus.closeSection('notes')}
+                    onClear={() => setDescription('')}
+                    isEmptyOptional={!hasNotes}
+                    summary={
+                      <HomeSummaryPill className="max-w-[220px]">
+                        {description.trim()}
+                      </HomeSummaryPill>
+                    }
+                  >
+                    <Textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="رقم الفني، قطع الغيار المطلوبة، أو ملاحظات الصيانة السابقة..."
+                      rows={2}
+                      className="w-full"
+                    />
+                  </HomeFocusSection>
+                )}
 
-          {showRecurring && (
-            <HomeOptionalSection
-              title="صيانة دورية متكررة"
-              icon={<Repeat />}
-              canHide={!isRecurring}
-              onHide={() => setShowRecurring(false)}
-            >
-              <HomeToggleCard
-                checked={isRecurring}
-                onChange={setIsRecurring}
-                label="صيانة دورية متكررة؟"
-                description="تُعاد تلقائياً للتذكير الوقائي"
-                icon={<Repeat />}
-              />
-              {isRecurring && (
-                <HomeSegmentedControl
-                  label="معدل التكرار"
-                  value={recurrenceRule}
-                  onChange={setRecurrenceRule}
-                  options={[
-                    { value: 'daily', label: 'يومياً', tone: 'primary' },
-                    { value: 'weekdays', label: 'أيام العمل', tone: 'primary' },
-                    { value: 'weekly', label: 'أسبوعياً', tone: 'primary' },
+                <HomeSectionLauncher
+                  title="إضافة تفاصيل للصيانة:"
+                  items={[
+                    ...(!showSchedule
+                      ? [{ key: 'schedule', label: 'موعد الصيانة', onOpen: () => focus.openSection('schedule') }]
+                      : []),
+                    ...(!showRecurring
+                      ? [{ key: 'recurring', label: 'صيانة دورية متكررة', onOpen: () => focus.openSection('recurring') }]
+                      : []),
+                    ...(!showNotes
+                      ? [{ key: 'notes', label: 'ملاحظات ومواصفات الفني', onOpen: () => focus.openSection('notes') }]
+                      : []),
                   ]}
                 />
-              )}
-            </HomeOptionalSection>
-          )}
-
-          {showNotes && (
-            <HomeOptionalSection
-              title="ملاحظات ومواصفات الفني"
-              icon={<StickyNote />}
-              canHide={!description.trim()}
-              onHide={() => setShowNotes(false)}
-            >
-              <Textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="رقم الفني، قطع الغيار المطلوبة، أو ملاحظات الصيانة السابقة..."
-                rows={2}
-                className="w-full"
-              />
-            </HomeOptionalSection>
-          )}
-
-          <HomeSectionLauncher
-            title="إضافة تفاصيل للصيانة:"
-            items={[
-              ...(!showSchedule
-                ? [{ key: 'schedule', label: 'موعد الصيانة', onOpen: () => setShowSchedule(true) }]
-                : []),
-              ...(!showRecurring
-                ? [{ key: 'recurring', label: 'صيانة دورية متكررة', onOpen: () => setShowRecurring(true) }]
-                : []),
-              ...(!showNotes
-                ? [{ key: 'notes', label: 'ملاحظات ومواصفات الفني', onOpen: () => setShowNotes(true) }]
-                : []),
-            ]}
-          />
+              </>
+            );
+          })()}
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">
