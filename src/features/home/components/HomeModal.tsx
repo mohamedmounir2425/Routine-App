@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
+import { useBackClose } from '../../../hooks/useBackClose';
 
 /** Common focus management, RTL portal theme, unified z-index & responsive bottom-drawer surface. */
 export function HomeModal({
@@ -12,6 +13,7 @@ export function HomeModal({
   className = '',
   onKeyDown,
   keyboard = true,
+  kind = 'form',
 }: {
   open: boolean;
   onClose: () => void;
@@ -21,10 +23,15 @@ export function HomeModal({
   className?: string;
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   keyboard?: boolean;
+  /** `form` protects entered data from accidental backdrop taps; `details` exposes side margins and allows tap-outside dismiss. */
+  kind?: 'details' | 'form';
 }) {
   const content = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const isDetails = kind === 'details';
+
+  useBackClose(open, () => onCloseRef.current());
 
   useEffect(() => {
     if (!open) return;
@@ -64,9 +71,9 @@ export function HomeModal({
       animate={{ opacity: 1 }}
       transition={{ duration: 0.16 }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (isDetails && event.target === event.currentTarget) onClose();
       }}
-      className="home-theme fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-[var(--bg-overlay)] p-4 backdrop-blur-[3px] max-md:items-end max-md:p-0"
+      className={`home-theme fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-[var(--bg-overlay)] p-4 backdrop-blur-[3px] max-md:items-end max-md:pb-0 ${isDetails ? 'max-md:px-3.5' : 'max-md:px-0'}`}
       dir="rtl"
       role="dialog"
       aria-modal="true"
@@ -79,7 +86,7 @@ export function HomeModal({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
         style={{ width: `min(${width}px, calc(100vw - 24px))` }}
-        className={`home-modal home-modal-content relative z-[var(--z-modal)] flex min-h-0 max-h-[calc(100dvh_-_48px)] flex-col overflow-hidden rounded-2xl border border-border-default bg-bg-surface-elevated shadow-[var(--shadow-elevated)] [&>header]:shrink-0 [&>footer]:shrink-0 [&>form]:min-h-0 max-md:max-h-[92dvh] max-md:!w-full max-md:rounded-t-3xl max-md:rounded-b-none max-md:pb-[env(safe-area-inset-bottom)] ${className}`}
+        className={`home-modal home-modal-content relative z-[var(--z-modal)] flex min-h-0 max-h-[calc(100dvh_-_48px)] flex-col overflow-hidden rounded-2xl border border-border-default bg-bg-surface-elevated shadow-[var(--shadow-elevated)] [&>header]:shrink-0 [&>footer]:shrink-0 [&>form]:min-h-0 max-md:max-h-[92dvh] max-md:rounded-t-3xl max-md:rounded-b-none max-md:pb-[env(safe-area-inset-bottom)] ${isDetails ? 'max-md:!w-full max-md:max-w-[calc(100vw-28px)]' : 'max-md:!w-full'} ${className}`}
         onKeyDown={onKeyDown}
       >
         <div

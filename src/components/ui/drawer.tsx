@@ -35,16 +35,26 @@ const DrawerOverlay = forwardRef<
 ));
 DrawerOverlay.displayName = DrawerPrimitive.Overlay.displayName;
 
+export interface DrawerContentProps
+  extends ComponentPropsWithoutRef<typeof DrawerPrimitive.Content> {
+  /**
+   * `details`: leaves crisp clickable side margins (`inset-x-3.5`) exposing the backdrop.
+   * `form`: full-width sheet (`inset-x-0`) for comfortable form inputs.
+   */
+  variant?: 'details' | 'form';
+}
+
 const DrawerContent = forwardRef<
   ElementRef<typeof DrawerPrimitive.Content>,
-  ComponentPropsWithoutRef<typeof DrawerPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  DrawerContentProps
+>(({ className, children, variant = 'details', ...props }, ref) => (
   <DrawerPortal>
     <DrawerOverlay />
     <DrawerPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-x-0 bottom-0 z-[var(--z-modal)] mt-24 flex h-auto max-h-[92dvh] flex-col rounded-t-3xl border-x border-t border-border bg-card text-card-foreground shadow-[var(--shadow-elevated)] pb-[max(1.25rem,env(safe-area-inset-bottom))] outline-none',
+        'fixed bottom-0 z-[var(--z-modal)] mt-24 flex h-auto max-h-[92dvh] flex-col rounded-t-3xl border-x border-t border-border bg-card text-card-foreground shadow-[var(--shadow-elevated)] pb-[max(1.25rem,env(safe-area-inset-bottom))] outline-none',
+        variant === 'details' ? 'inset-x-3.5' : 'inset-x-0',
         className
       )}
       {...props}

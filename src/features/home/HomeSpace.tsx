@@ -10,6 +10,7 @@ import {
   Check,
   ChefHat,
   ChevronDown,
+  CircleX,
   Cloud,
   FolderKanban,
   House,
@@ -53,6 +54,7 @@ import {
 } from './sharing/notificationCenterStore';
 import { QuickShareModal } from './sharing/QuickShareModal';
 import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
+import { useBackClose } from '../../hooks/useBackClose';
 import './home.css';
 
 const RecipeLibrary = lazy(() => import('./recipes/RecipeLibrary').then(m => ({ default: m.RecipeLibrary })));
@@ -389,6 +391,16 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
       setNavHidden(false);
     }
   };
+
+  const scrollListToTop = () => {
+    if (typeof window !== 'undefined' && window.scrollY > 40) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  // Consume mobile Back button to close Hub drawer or expanded Search bar without leaving the page
+  useBackClose(hubOpen, () => setHubOpen(false));
+  useBackClose(searchPillExpanded, closeSearchPill);
 
   // Auto-focus expanded floating search pill input
   useEffect(() => {
@@ -888,26 +900,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         className="home-theme"
       />
 
-      {/* ================= FLOATING SEARCH BACKDROP BLUR MASK ================= */}
-      <AnimatePresence>
-        {searchPillExpanded && !hubOpen && isSearchableRoute && (
-          <motion.div
-            key="floating-search-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            aria-hidden="true"
-            onClick={e => {
-              e.stopPropagation();
-              closeSearchPill();
-            }}
-            className="fixed inset-0 z-[var(--z-sticky)] bg-black/20 dark:bg-black/35 backdrop-blur-[2px] md:hidden"
-          />
-        )}
-      </AnimatePresence>
-
-      {/* ================= FLOATING THUMB-ZONE SEARCH PILL (When bottom nav hides on scroll) ================= */}
+      {/* ================= FLOATING THUMB-ZONE SEARCH PILL (No Backdrop Mask) ================= */}
       <AnimatePresence>
         {(navHidden || searchPillExpanded) && !hubOpen && isSearchableRoute && (
           <motion.div
@@ -920,104 +913,131 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
             className="pointer-events-none fixed inset-x-4 bottom-[max(14px,env(safe-area-inset-bottom))] z-[var(--z-nav)] flex justify-center md:hidden"
           >
             {searchPillExpanded ? (
-              <form
-                onSubmit={e => {
-                  e.preventDefault();
-                  closeSearchPill();
-                }}
-                className="pointer-events-auto flex h-12 w-full max-w-md items-center gap-2 rounded-full border border-border bg-card/95 px-3 shadow-[var(--shadow-elevated)] backdrop-blur-xl"
-              >
-                <Search className="size-4 shrink-0 text-primary" />
-                <input
-                  ref={pillInputRef}
-                  type="text"
-                  enterKeyHint="search"
-                  value={pillInput}
-                  onChange={e => {
-                    const next = e.target.value;
-                    setPillInput(next);
-                    updateUrlQuery(next);
+              <div className="pointer-events-auto flex w-full max-w-md items-center gap-2">
+                <form
+                  onSubmit={e => {
+                    e.preventDefault();
+                    pillInputRef.current?.blur();
+                    scrollListToTop();
                   }}
-                  onKeyDown={e => {
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
-                      closeSearchPill();
-                    }
-                  }}
-                  placeholder="ابحث سريعًا…"
-                  aria-label="بحث سريع"
-                  className="input-bare min-w-0 flex-1 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground"
-                />
-                {pillInput && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPillInput('');
-                      updateUrlQuery('');
-                      pillInputRef.current?.focus();
+                  className="flex h-12 min-w-0 flex-1 items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 shadow-[var(--shadow-elevated)] backdrop-blur-xl"
+                >
+                  <Search className="size-4 shrink-0 text-primary" />
+                  <input
+                    ref={pillInputRef}
+                    type="text"
+                    enterKeyHint="search"
+                    value={pillInput}
+                    onChange={e => {
+                      const next = e.target.value;
+                      setPillInput(next);
+                      updateUrlQuery(next);
+                      if (next.length > 0) scrollListToTop();
                     }}
-                    aria-label="مسح البحث"
-                    className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                )}
-                {hasFilterSheetRoute ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeSearchPill();
-                      window.dispatchEvent(new CustomEvent('home:open-filters'));
+                    onKeyDown={e => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        closeSearchPill();
+                      }
                     }}
-                    aria-label="خيارات التصفية والترتيب"
-                    title="خيارات التصفية والترتيب"
-                    className={`relative grid size-8.5 shrink-0 place-items-center rounded-full border transition-colors active:scale-95 ${
-                      routeFilterCount > 0
-                        ? 'border-primary/40 bg-primary/14 text-primary'
-                        : 'border-border bg-muted/70 text-foreground'
-                    }`}
-                  >
-                    <SlidersHorizontal className="size-4" />
-                    {routeFilterCount > 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -top-1 -start-1 grid size-4 place-items-center rounded-full bg-primary text-[9px] font-black tabular-nums text-primary-foreground"
-                      >
-                        {routeFilterCount}
-                      </span>
-                    )}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={closeSearchPill}
-                    aria-label="طي شريط البحث"
-                    className="grid size-8.5 shrink-0 place-items-center rounded-full bg-muted/70 text-foreground transition-colors active:scale-95"
-                  >
-                    <ChevronDown className="size-4" />
-                  </button>
-                )}
-              </form>
+                    placeholder="ابحث سريعًا…"
+                    aria-label="بحث سريع"
+                    className="input-bare min-w-0 flex-1 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground"
+                  />
+                  {pillInput && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPillInput('');
+                        updateUrlQuery('');
+                        pillInputRef.current?.focus();
+                      }}
+                      aria-label="مسح نص البحث"
+                      title="مسح النص"
+                      className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                    >
+                      <CircleX className="size-4" />
+                    </button>
+                  )}
+                  {hasFilterSheetRoute && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.dispatchEvent(new CustomEvent('home:open-filters'));
+                      }}
+                      aria-label="خيارات التصفية والترتيب"
+                      title="خيارات التصفية والترتيب"
+                      className={`relative grid size-8.5 shrink-0 place-items-center rounded-full border transition-colors active:scale-95 cursor-pointer ${
+                        routeFilterCount > 0
+                          ? 'border-primary/40 bg-primary/14 text-primary'
+                          : 'border-border bg-muted/70 text-foreground'
+                      }`}
+                    >
+                      <SlidersHorizontal className="size-4" />
+                      {routeFilterCount > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1 -start-1 grid size-4 place-items-center rounded-full bg-primary text-[9px] font-black tabular-nums text-primary-foreground"
+                        >
+                          {routeFilterCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </form>
+                <button
+                  type="button"
+                  onClick={closeSearchPill}
+                  aria-label="إغلاق شريط البحث"
+                  title="إغلاق البحث"
+                  className="grid size-12 shrink-0 place-items-center rounded-full border border-border bg-card/95 text-foreground shadow-[var(--shadow-elevated)] backdrop-blur-xl transition-transform active:scale-95 cursor-pointer"
+                >
+                  <X className="size-5" />
+                </button>
+              </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setSearchPillExpanded(true)}
-                aria-label="فتح البحث السريع"
-                className="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card/95 px-5 text-xs font-bold text-foreground shadow-[var(--shadow-elevated)] backdrop-blur-xl transition-transform active:scale-95"
-              >
-                <Search className="size-4 text-primary" />
-                <span className="max-w-[160px] truncate">
-                  {urlQuery ? urlQuery : 'بحث سريع…'}
-                </span>
-                {hasFilterSheetRoute && routeFilterCount > 0 && (
-                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/15 px-1.5 text-[10px] font-extrabold tabular-nums text-primary">
-                    {routeFilterCount}
+              <div className="pointer-events-auto inline-flex h-11 items-center gap-1 rounded-full border border-border bg-card/95 ps-4 pe-1.5 shadow-[var(--shadow-elevated)] backdrop-blur-xl">
+                <button
+                  type="button"
+                  onClick={() => setSearchPillExpanded(true)}
+                  aria-label="فتح البحث السريع"
+                  className="inline-flex h-full items-center gap-2 pe-1.5 text-xs font-bold text-foreground transition-transform active:scale-95 cursor-pointer"
+                >
+                  <Search className="size-4 text-primary" />
+                  <span className="max-w-[160px] truncate">
+                    {urlQuery ? urlQuery : 'بحث سريع…'}
                   </span>
+                  {urlQuery && (
+                    <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                  )}
+                </button>
+                {hasFilterSheetRoute && (
+                  <>
+                    <span aria-hidden="true" className="h-5 w-px bg-border" />
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('home:open-filters'))}
+                      aria-label="خيارات التصفية والترتيب"
+                      title="خيارات التصفية والترتيب"
+                      className={`relative grid size-8 shrink-0 place-items-center rounded-full transition-colors active:scale-95 cursor-pointer ${
+                        routeFilterCount > 0
+                          ? 'bg-primary/14 text-primary'
+                          : 'text-foreground hover:bg-muted/70'
+                      }`}
+                    >
+                      <SlidersHorizontal className="size-4" />
+                      {routeFilterCount > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-0.5 -start-0.5 grid size-4 place-items-center rounded-full bg-primary text-[9px] font-black tabular-nums text-primary-foreground"
+                        >
+                          {routeFilterCount}
+                        </span>
+                      )}
+                    </button>
+                  </>
                 )}
-                {urlQuery && !routeFilterCount && (
-                  <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                )}
-              </button>
+              </div>
             )}
           </motion.div>
         )}
@@ -1034,6 +1054,9 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         styles={{
           body: { padding: 0, background: 'transparent' },
           wrapper: {
+            left: 14,
+            right: 14,
+            width: 'auto',
             boxShadow: '0 -14px 40px rgba(0,0,0,0.3)',
             borderRadius: '24px 24px 0 0',
             overflow: 'hidden',

@@ -31,7 +31,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose, shortcuts = DEFAULT_SH
 
 
 
-        <HomeModal open={isOpen} onClose={onClose} title={'اختصارات لوحة المفاتيح'} width={540} className="home-shortcuts-dialog bg-home-panel border border-solid border-home-border [box-shadow:0_20px_60px_rgba(0,_0,_0,_0.3)] flex flex-col overflow-hidden">
+        <HomeModal open={isOpen} onClose={onClose} kind="details" title={'اختصارات لوحة المفاتيح'} width={540} className="home-shortcuts-dialog bg-home-panel border border-solid border-home-border [box-shadow:0_20px_60px_rgba(0,_0,_0,_0.3)] flex flex-col overflow-hidden">
           <header className="home-shortcuts-header flex items-center justify-between p-[14px_18px] border-b border-solid border-b-home-border">
             <div className="home-shortcuts-title-wrap flex items-center gap-2 text-[15px] font-extrabold text-home-text">
               <Keyboard size={18} className="text-amber-500" />

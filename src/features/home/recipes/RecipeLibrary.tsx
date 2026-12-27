@@ -68,6 +68,8 @@ import {
 import { Button } from '../../../components/ui/button';
 import { IconBadge } from '../../../components/ui/MotionPrimitives';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { useIsMobile } from '../../../hooks/useIsMobile';
+import { useBackClose } from '../../../hooks/useBackClose';
 import { cn } from '../../../lib/utils';
 import './recipes.css';
 
@@ -131,11 +133,14 @@ export function RecipeLibrary() {
   };
 
   // Side drawer for viewing vs RecipeDialog for editing/creating
+  const isMobile = useIsMobile();
   const [drawerRecipeId, setDrawerRecipeId] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<Recipe | 'new' | null>(null);
   const [sharedDraft, setSharedDraft] = useState<SharedRecipePayload | null>(null);
   const [showInlineVideo, setShowInlineVideo] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+
+  useBackClose(Boolean(drawerRecipeId), () => setDrawerRecipeId(null));
 
   useEffect(() => {
     setShowInlineVideo(false);
@@ -939,9 +944,25 @@ export function RecipeLibrary() {
         open={Boolean(drawerRecipe)}
         onClose={() => setDrawerRecipeId(null)}
         title={drawerRecipe?.title ?? ''}
-        placement="left"
-        width={480}
+        placement={isMobile ? 'bottom' : 'left'}
+        width={isMobile ? undefined : 480}
+        height={isMobile ? '88dvh' : undefined}
+        maskClosable
         destroyOnHidden
+        styles={
+          isMobile
+            ? {
+                wrapper: {
+                  left: 14,
+                  right: 14,
+                  width: 'auto',
+                  borderRadius: '24px 24px 0 0',
+                  overflow: 'hidden',
+                  boxShadow: '0 -14px 40px rgba(0,0,0,0.3)',
+                },
+              }
+            : undefined
+        }
         footer={
           drawerRecipe && (
             <div dir="rtl" className="flex flex-wrap items-center gap-2">
@@ -1220,6 +1241,7 @@ export function RecipeLibrary() {
       {/* Unified Filter & Sort Bottom Sheet */}
       <ResponsiveOverlay
         open={filtersOpen}
+        kind="details"
         onOpenChange={setFiltersOpen}
         title="تصفية وترتيب الأكلات"
         description="اختر نوع الوجبة أو الخصائص أو طريقة الترتيب"

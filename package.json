@@ -11,6 +11,7 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "test": "node scripts/check-boundaries.mjs && node scripts/test-boundaries.mjs && node scripts/run-tests.mjs",
     "preview": "vite preview"
+    ,"host":"vite --host"
   },
   "dependencies": {
     "@ant-design/cssinjs": "2.1.2",

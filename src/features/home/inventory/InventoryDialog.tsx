@@ -299,6 +299,7 @@ export function InventoryDialog({
     <>
       <ResponsiveOverlay
         open
+        kind="form"
         onOpenChange={next => {
           if (!next) requestClose();
         }}

@@ -309,6 +309,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   return (
     <ResponsiveOverlay
       open
+      kind="form"
       onOpenChange={next => {
         if (!next && !submitting) onClose();
       }}

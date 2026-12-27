@@ -1,5 +1,6 @@
 import type { KeyboardEventHandler, ReactNode } from 'react';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useBackClose } from '../../hooks/useBackClose';
 import { cn } from '../../lib/utils';
 import { Button } from './button';
 import {
@@ -38,6 +39,11 @@ export interface ResponsiveOverlayProps {
    * `modal`: Centered Dialog on desktop (`>= 768px`), bottom `Drawer` sheet on mobile (`< 768px`).
    * `side`: Left side `Sheet` on desktop (`>= 768px`), bottom `Drawer` sheet on mobile (`< 768px`).
    */
+  /**
+   * `details`: preview/detail/filter overlay — exposes clickable side margins on mobile and allows backdrop dismiss.
+   * `form`: data-entry or destructive confirmation overlay — full width on mobile and protected from accidental outside taps.
+   */
+  kind?: 'details' | 'form';
   desktopVariant?: 'modal' | 'side';
   desktopClassName?: string;
   bodyClassName?: string;
@@ -57,6 +63,7 @@ export function ResponsiveOverlay({
   icon,
   children,
   footer,
+  kind = 'details',
   desktopVariant = 'modal',
   desktopClassName,
   bodyClassName,
@@ -64,11 +71,20 @@ export function ResponsiveOverlay({
   onKeyDown,
 }: ResponsiveOverlayProps) {
   const isMobile = useIsMobile();
+  const isForm = kind === 'form';
+
+  useBackClose(open, () => onOpenChange(false));
 
   if (isMobile) {
     return (
-      <Drawer open={open} onOpenChange={onOpenChange}>
-        <DrawerContent dir={dir} onKeyDown={onKeyDown}>
+      <Drawer open={open} onOpenChange={onOpenChange} dismissible={!isForm}>
+        <DrawerContent
+          dir={dir}
+          variant={kind}
+          onKeyDown={onKeyDown}
+          onPointerDownOutside={isForm ? e => e.preventDefault() : undefined}
+          onInteractOutside={isForm ? e => e.preventDefault() : undefined}
+        >
           <DrawerHeader className="border-b border-border/70 pb-3 text-start">
             <div className="flex items-center gap-3">
               {icon}
@@ -102,6 +118,8 @@ export function ResponsiveOverlay({
           side="left"
           dir={dir}
           onKeyDown={onKeyDown}
+          onPointerDownOutside={isForm ? e => e.preventDefault() : undefined}
+          onInteractOutside={isForm ? e => e.preventDefault() : undefined}
           className={cn('flex w-full flex-col gap-0 p-0 sm:max-w-md', desktopClassName)}
         >
           <SheetHeader className="border-b border-border px-6 pt-5 pb-4 pe-14">
@@ -129,6 +147,8 @@ export function ResponsiveOverlay({
       <DialogContent
         dir={dir}
         onKeyDown={onKeyDown}
+        onPointerDownOutside={isForm ? e => e.preventDefault() : undefined}
+        onInteractOutside={isForm ? e => e.preventDefault() : undefined}
         className={cn('max-w-lg', desktopClassName)}
       >
         <DialogHeader className="border-b border-border pe-14">
@@ -178,6 +198,7 @@ export function ConfirmOverlay({
   return (
     <ResponsiveOverlay
       open={open}
+      kind="form"
       onOpenChange={next => {
         if (!next && !busy) onCancel();
       }}

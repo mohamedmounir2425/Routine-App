@@ -1916,6 +1916,7 @@ export function InventoryLibrary() {
         {/* ================= 7. ITEM DETAILS: MOBILE BOTTOM DRAWER (INLINE STEPPER) / DESKTOP SHEET ================= */}
         <ResponsiveOverlay
           open={Boolean(drawerItem)}
+          kind="details"
           onOpenChange={next => {
             if (!next) setDrawerItemId(null);
           }}
@@ -2136,6 +2137,7 @@ export function InventoryLibrary() {
         {/* ================= UNIFIED FILTER & SORT BOTTOM SHEET (Matches + Hub UX) ================= */}
         <ResponsiveOverlay
           open={filtersOpen}
+          kind="details"
           onOpenChange={setFiltersOpen}
           title="تصفية وترتيب الخزين"
           description="اختر مكان التخزين أو التصنيف أو طريقة الترتيب"

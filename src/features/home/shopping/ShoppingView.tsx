@@ -1759,6 +1759,7 @@ export const ShoppingView: React.FC = () => {
         {/* ================= 6. UNIFIED FILTER & SORT BOTTOM SHEET ================= */}
         <ResponsiveOverlay
           open={filtersOpen}
+          kind="details"
           onOpenChange={setFiltersOpen}
           title="تصفية وترتيب المشتريات"
           description="اختر جهة الشراء أو الأولوية أو طريقة الترتيب"
@@ -2013,6 +2014,7 @@ export const ShoppingView: React.FC = () => {
         {/* ================= 7. ADD SHOPPING ITEM BOTTOM SHEET ================= */}
         <ResponsiveOverlay
           open={addSheetOpen}
+          kind="form"
           onOpenChange={next => {
             if (!next && busyId !== 'sheet-add') setAddSheetOpen(false);
           }}
@@ -2203,6 +2205,7 @@ export const ShoppingView: React.FC = () => {
         {/* ================= 8. ITEM DETAILS DRAWER ================= */}
         <ResponsiveOverlay
           open={Boolean(detailsItem)}
+          kind="details"
           onOpenChange={next => {
             if (!next) setDetailsItemId(null);
           }}

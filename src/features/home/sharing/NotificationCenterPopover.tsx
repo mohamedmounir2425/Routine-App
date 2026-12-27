@@ -36,6 +36,7 @@ import {
   type StoredNotification,
 } from './notificationCenterStore';
 import { useSharedHome } from './SharedHomeContext';
+import { useBackClose } from '../../../hooks/useBackClose';
 
 function formatRelativeTime(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
@@ -148,6 +149,7 @@ export const NotificationCenterPopover: React.FC<NotificationCenterPopoverProps>
     if (controlledOpen === undefined) setInternalOpen(next);
     onOpenChange?.(next);
   };
+  useBackClose(isMobile && open, () => setOpen(false));
   const [tab, setTab] = useState<'important' | 'ambient'>('important');
   const [items, setItems] = useState<StoredNotification[]>(() => loadNotifications());
   const [quietMode, setQuietMode] = useState<boolean>(() => isNotificationQuietMode());
@@ -574,7 +576,14 @@ export const NotificationCenterPopover: React.FC<NotificationCenterPopoverProps>
           zIndex={1600}
           styles={{
             body: { padding: 0, background: 'transparent', overflow: 'hidden' },
-            wrapper: { boxShadow: '0 -12px 40px rgba(0,0,0,0.28)', borderRadius: '24px 24px 0 0', overflow: 'hidden' },
+            wrapper: {
+              left: 14,
+              right: 14,
+              width: 'auto',
+              boxShadow: '0 -12px 40px rgba(0,0,0,0.28)',
+              borderRadius: '24px 24px 0 0',
+              overflow: 'hidden',
+            },
             section: { background: 'transparent', borderRadius: '24px 24px 0 0', overflow: 'hidden' },
           }}
         >

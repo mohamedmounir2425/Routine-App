@@ -14,6 +14,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { db } from '../../db/database';
+import { useBackClose } from '../../hooks/useBackClose';
 import type { Recipe } from './recipes/recipeModel';
 import type { InventoryItem } from './inventory/inventoryModel';
 import {
@@ -52,6 +53,8 @@ export function HomeCommandPalette({
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [shopping, setShopping] = useState<ShoppingItem[]>([]);
+
+  useBackClose(open, onClose);
 
   useEffect(() => {
     if (!open) return;
