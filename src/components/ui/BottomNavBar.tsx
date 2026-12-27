@@ -1,6 +1,6 @@
 import type { ComponentType, CSSProperties } from 'react';
 import { motion } from 'framer-motion';
-import { Plus } from 'lucide-react';
+import { ChevronUp, Plus } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 export type BottomNavIcon = ComponentType<{
@@ -15,6 +15,8 @@ export interface BottomNavTab {
   icon: BottomNavIcon;
   badge?: number;
   ariaLabel?: string;
+  hasFilterMenu?: boolean;
+  hasActiveFilter?: boolean;
 }
 
 export interface BottomNavBarProps {
@@ -79,22 +81,30 @@ export function BottomNavBar({
             )}
             strokeWidth={isActive ? 2.35 : 1.85}
           />
-          {badgeCount > 0 && (
+          {badgeCount > 0 ? (
             <span
               aria-hidden="true"
               className="absolute -top-1.5 -end-2 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none tabular-nums text-destructive-foreground shadow-xs"
             >
               {badgeCount > 99 ? '99+' : badgeCount}
             </span>
-          )}
+          ) : tab.hasActiveFilter ? (
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -end-1.5 size-2 rounded-full bg-primary ring-2 ring-card"
+            />
+          ) : null}
         </span>
         <span
           className={cn(
-            'max-w-full truncate whitespace-nowrap text-[11px] leading-none transition-colors duration-150 ease-out',
+            'inline-flex max-w-full items-center gap-0.5 truncate whitespace-nowrap text-[11px] leading-none transition-colors duration-150 ease-out',
             isActive ? 'font-semibold text-primary' : 'font-medium text-muted-foreground'
           )}
         >
-          {tab.label}
+          <span className="truncate">{tab.label}</span>
+          {isActive && tab.hasFilterMenu && (
+            <ChevronUp className="size-3 shrink-0 opacity-80" strokeWidth={2.4} aria-hidden="true" />
+          )}
         </span>
       </button>
     );

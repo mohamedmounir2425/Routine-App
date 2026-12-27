@@ -90,7 +90,13 @@ export const MobileDock: React.FC = () => {
 
   const activeTabPath = getActiveTabPath();
 
-  if (sessionActive || isAzkarSessionActive() || currentPath.startsWith('/home') || currentPath.startsWith('/worship')) {
+  if (
+    sessionActive ||
+    isAzkarSessionActive() ||
+    currentPath.startsWith('/home') ||
+    currentPath.startsWith('/worship') ||
+    currentPath.startsWith('/plans')
+  ) {
     return null;
   }
 

@@ -1,8 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
-import { X, Milestone, Calendar } from 'lucide-react';
-import { PlanMilestone, GoalPlan } from '../../../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calendar, CheckCircle2, Milestone } from 'lucide-react';
+import { GoalPlan, PlanMilestone } from '../../../types';
 import { saveMilestone } from '../../../db/goalPlanQueries';
+import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { DatePicker } from '../../../components/ui/date-picker';
+import {
+  FormFocusSection,
+  FormSectionLauncher,
+  FormSegmentedControl,
+  FormSelectPicker,
+  FormSummaryPill,
+  useFormFocusSection,
+} from '../../../components/ui/form-primitives';
+import { blurActiveElement } from '../../../hooks/useVisualViewport';
 
 interface MilestoneModalProps {
   isOpen: boolean;
@@ -21,29 +31,63 @@ export const MilestoneModal: React.FC<MilestoneModalProps> = ({
   defaultPlanId,
   initialMilestone,
 }) => {
+  const focus = useFormFocusSection<'schedule'>(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
+
   const [planId, setPlanId] = useState('');
   const [title, setTitle] = useState('');
   const [order, setOrder] = useState<number>(1);
   const [targetDate, setTargetDate] = useState('');
   const [isCompleted, setIsCompleted] = useState(false);
+  const [initialSnap, setInitialSnap] = useState('');
 
   useEffect(() => {
-    if (initialMilestone) {
-      setPlanId(initialMilestone.planId);
-      setTitle(initialMilestone.title);
-      setOrder(initialMilestone.order);
-      setTargetDate(initialMilestone.targetDate || '');
-      setIsCompleted(initialMilestone.isCompleted);
-    } else {
-      setPlanId(defaultPlanId || (plans[0]?.id || ''));
-      setTitle('');
-      setOrder(1);
-      setTargetDate('');
-      setIsCompleted(false);
-    }
+    if (!isOpen) return;
+    focus.closeSection();
+    setDiscardOpen(false);
+    const nextPlanId = initialMilestone?.planId || defaultPlanId || plans[0]?.id || '';
+    const nextTitle = initialMilestone?.title || '';
+    const nextOrder = initialMilestone?.order || 1;
+    const nextDate = initialMilestone?.targetDate || '';
+    const nextDone = initialMilestone?.isCompleted || false;
+
+    setPlanId(nextPlanId);
+    setTitle(nextTitle);
+    setOrder(nextOrder);
+    setTargetDate(nextDate);
+    setIsCompleted(nextDone);
+    setInitialSnap(JSON.stringify({ nextPlanId, nextTitle, nextOrder, nextDate, nextDone }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMilestone, isOpen, defaultPlanId, plans]);
 
-  if (!isOpen || typeof document === 'undefined') return null;
+  const isDirty = useMemo(() => {
+    if (!initialSnap) return false;
+    return (
+      JSON.stringify({
+        nextPlanId: planId,
+        nextTitle: title,
+        nextOrder: order,
+        nextDate: targetDate,
+        nextDone: isCompleted,
+      }) !== initialSnap
+    );
+  }, [initialSnap, planId, title, order, targetDate, isCompleted]);
+
+  const forceClose = () => {
+    blurActiveElement();
+    focus.closeSection();
+    setDiscardOpen(false);
+    onClose();
+  };
+
+  const requestClose = () => {
+    if (isDirty) {
+      blurActiveElement();
+      setDiscardOpen(true);
+      return;
+    }
+    forceClose();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,136 +104,159 @@ export const MilestoneModal: React.FC<MilestoneModalProps> = ({
     });
 
     onMilestoneSaved();
-    onClose();
+    forceClose();
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-200"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="relative z-[var(--z-modal)] w-full max-w-md bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right font-['Tajawal'] max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
-        dir="rtl"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Milestone className="w-5 h-5 text-space-text shrink-0" />
-            <h2 className="text-base sm:text-lg font-black text-text-primary truncate">
-              {initialMilestone ? 'تعديل المرحلة' : 'إضافة مرحلة أو هدف مرحلي'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="إغلاق"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+  const showSchedule = Boolean(targetDate) || focus.activeSection === 'schedule';
 
-        {/* Form */}
-        <form id="milestone-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-          {/* Plan selector */}
-          <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1.5">
-              الخطة التابعة لها هذه المرحلة <span className="text-danger-text">*</span>
-            </label>
-            <select
-              value={planId}
-              onChange={(e) => setPlanId(e.target.value)}
-              required
-              className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary cursor-pointer"
+  return (
+    <>
+      <ResponsiveOverlay
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) requestClose();
+        }}
+        kind="form"
+        title={initialMilestone ? 'تعديل المرحلة' : 'إضافة مرحلة جديدة'}
+        description="حدّد محطة واضحة داخل خارطة خطتك"
+        icon={
+          <div className="size-10 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
+            <Milestone className="size-5" strokeWidth={1.75} />
+          </div>
+        }
+        desktopClassName="max-w-md"
+        footer={
+          <div className="flex items-center justify-end gap-2 w-full">
+            <button
+              type="button"
+              onClick={requestClose}
+              className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
             >
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              form="milestone-form"
+              className="min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+            >
+              {initialMilestone ? 'حفظ التعديلات' : 'إضافة المرحلة'}
+            </button>
           </div>
-
+        }
+      >
+        <form
+          id="milestone-form"
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']"
+        >
           {/* Title */}
           <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1.5">
-              عنوان المرحلة (Milestone) <span className="text-danger-text">*</span>
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5">
+              <span>عنوان المرحلة</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
             </label>
             <input
               type="text"
+              autoFocus={!initialMilestone}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="مثال: إتمام بناء الـ API ونظام الصلاحيات..."
+              placeholder="مثال: إتمام بناء الـ API ونظام الصلاحيات…"
               required
-              className="w-full min-h-11 px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-text-primary placeholder:text-text-muted text-xs focus:outline-none focus:border-space-primary"
+              className="w-full min-h-11 px-4 rounded-xl bg-bg-subtle border border-border-default text-text-primary placeholder:text-text-muted text-sm focus:outline-none focus:border-space-primary"
             />
           </div>
 
-          {/* Order & Target Date */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1.5">
-                الترتيب في الخارطة
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={order}
-                onChange={(e) => setOrder(Number(e.target.value))}
-                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-text-secondary mb-1.5 flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-space-text" />
-                <span>الموعد المستهدف</span>
-              </label>
-              <input
-                type="date"
-                value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)}
-                className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary"
-              />
-            </div>
+          {/* Plan Picker (Radix FormSelectPicker) */}
+          <div>
+            <label className="block text-xs font-bold text-text-secondary mb-1.5">
+              الخطة التابعة لها
+            </label>
+            <FormSelectPicker
+              title="اختر الخطة"
+              value={planId}
+              onChange={setPlanId}
+              options={plans.map((p) => ({ value: p.id, label: p.title }))}
+            />
           </div>
 
-          {/* Completed Checkbox */}
-          <label className="flex items-center justify-between gap-2 min-h-11 p-3 rounded-2xl bg-bg-subtle border border-border-default cursor-pointer">
-            <span className="text-xs font-bold text-text-secondary">
-              تعليم المرحلة كمنجزة بالكامل؟
-            </span>
+          {/* Order Stepper Input */}
+          <div>
+            <label className="block text-xs font-bold text-text-secondary mb-1.5">
+              الترتيب في الخارطة
+            </label>
             <input
-              type="checkbox"
-              checked={isCompleted}
-              onChange={(e) => setIsCompleted(e.target.checked)}
-              className="w-5 h-5 rounded accent-space-primary border-border-strong focus:ring-0 cursor-pointer"
+              type="number"
+              min={1}
+              value={order}
+              onChange={(e) => setOrder(Math.max(1, Number(e.target.value) || 1))}
+              className="w-full min-h-11 px-4 rounded-xl bg-bg-subtle border border-border-default text-text-primary font-mono tabular-nums text-sm focus:outline-none focus:border-space-primary"
             />
-          </label>
-        </form>
+          </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-border-default bg-bg-surface shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
-          >
-            إلغاء
-          </button>
-          <button
-            type="submit"
-            form="milestone-form"
-            className="min-h-11 px-5 py-2.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black shadow-lg active:scale-[0.98] transition-all cursor-pointer"
-          >
-            {initialMilestone ? 'حفظ التعديلات' : 'إضافة المرحلة'}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body
+          {/* Completion Status */}
+          <div>
+            <label className="block text-xs font-bold text-text-secondary mb-1.5">
+              الحالة
+            </label>
+            <FormSegmentedControl
+              columns={2}
+              value={isCompleted ? 'done' : 'open'}
+              onChange={(val) => setIsCompleted(val === 'done')}
+              options={[
+                { value: 'open', label: 'قيد التنفيذ' },
+                {
+                  value: 'done',
+                  label: 'مكتملة',
+                  icon: <CheckCircle2 />,
+                  activeClass: 'border-success-border bg-success-soft text-success-text',
+                },
+              ]}
+            />
+          </div>
+
+          {/* Optional Target Date Sub-Sheet */}
+          {showSchedule && (
+            <FormFocusSection
+              title="الموعد المستهدف"
+              icon={<Calendar />}
+              open={focus.isOpen('schedule')}
+              onOpen={() => focus.openSection('schedule')}
+              onDone={focus.closeSection}
+              onClear={() => setTargetDate('')}
+              isEmptyOptional={!targetDate}
+              summary={
+                targetDate ? <FormSummaryPill tone="primary">{targetDate}</FormSummaryPill> : undefined
+              }
+            >
+              <DatePicker
+                value={targetDate || null}
+                onChange={(iso) => setTargetDate(iso || '')}
+                presetContext="schedule"
+                placeholder="اختر الموعد المستهدف…"
+              />
+            </FormFocusSection>
+          )}
+
+          <FormSectionLauncher
+            items={
+              showSchedule
+                ? []
+                : [{ key: 'schedule', label: 'موعد مستهدف', icon: <Calendar />, onClick: () => focus.openSection('schedule') }]
+            }
+          />
+        </form>
+      </ResponsiveOverlay>
+
+      <ConfirmOverlay
+        open={discardOpen}
+        tone="warning"
+        title="تجاهل التعديلات غير المحفوظة؟"
+        description="لديك بيانات لم تُحفظ بعد في هذه المرحلة."
+        confirmLabel="تجاهل"
+        cancelLabel="متابعة"
+        onConfirm={forceClose}
+        onCancel={() => setDiscardOpen(false)}
+      />
+    </>
   );
 };

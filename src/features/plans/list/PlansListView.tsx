@@ -1,18 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { AnimatePresence, motion } from 'framer-motion';
 import NumberFlow from '@number-flow/react';
-import { CheckCircle, Clock, Target } from '@phosphor-icons/react';
+import { CheckCircle, Clock, HandsClapping, Target, Users } from '@phosphor-icons/react';
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   Edit3,
   MoreHorizontal,
   PauseCircle,
   PlayCircle,
   Plus,
+  Search,
+  Share2,
+  SlidersHorizontal,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '../../../db/database';
@@ -34,7 +39,8 @@ import {
 import { getUnitLabelAr } from '../../../db/learningPacingStore';
 import { celebrateCalmly } from '../../../utils/celebrate';
 import { cn } from '../../../lib/utils';
-import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { QuickShareModal } from '../../../components/sharing/QuickShareModal';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,6 +50,8 @@ import {
 import { CATEGORY_LABELS_AR } from '../planCockpitEngine';
 import { PLAN_CATEGORY_THEME } from '../planCategoryTheme';
 import { PlanCategoryIcon } from '../components/PlanCategoryIcon';
+import { usePlansSharing } from '../sharing/PlansSharingContext';
+import { CHEER_PRESETS } from '../sharing/plansSharingService';
 import { PlanModal } from './PlanModal';
 
 const FILTER_OPTIONS: Array<{ key: 'all' | PlanCategory; label: string }> = [
@@ -67,20 +75,83 @@ function getNextStepPreview(nextStep: PlanNextStep): string {
 
 export const PlansListView: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlQuery = (searchParams.get('q') ?? '').trim();
+  const rawCat = searchParams.get('cat');
+  const categoryFilter: 'all' | PlanCategory =
+    rawCat === 'faith' ||
+    rawCat === 'career' ||
+    rawCat === 'finance' ||
+    rawCat === 'health' ||
+    rawCat === 'personal'
+      ? rawCat
+      : 'all';
+
+  const setCategoryFilter = useCallback(
+    (nextCat: 'all' | PlanCategory) => {
+      setSearchParams(
+        (curr) => {
+          const next = new URLSearchParams(curr);
+          if (nextCat !== 'all') next.set('cat', nextCat);
+          else next.delete('cat');
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
+
+  const {
+    pendingIncomingInvites,
+    acceptedPartnerPlans,
+    participantProfiles,
+    respondToInvite,
+    sendCheer,
+    refresh: refreshSharing,
+  } = usePlansSharing();
 
   const [plans, setPlans] = useState<GoalPlan[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, number>>({});
   const [nextStepMap, setNextStepMap] = useState<Record<string, PlanNextStep>>({});
   const [partnerInitialsMap, setPartnerInitialsMap] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
-  const [categoryFilter, setCategoryFilter] = useState<'all' | PlanCategory>('all');
   const [showCompleted, setShowCompleted] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [wipSnoozed, setWipSnoozed] = useState<boolean>(() => isWipBannerSnoozed('plans'));
   const [metaVersion, setMetaVersion] = useState(0);
 
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<GoalPlan | null>(null);
+  const [sharePlanTarget, setSharePlanTarget] = useState<GoalPlan | null>(null);
   const [deletePlanTarget, setDeletePlanTarget] = useState<GoalPlan | null>(null);
+
+  // Open new plan modal when navigated with ?new=1
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    setEditingPlan(null);
+    setPlanModalOpen(true);
+    setSearchParams(
+      (curr) => {
+        const next = new URLSearchParams(curr);
+        next.delete('new');
+        return next;
+      },
+      { replace: true }
+    );
+  }, [searchParams, setSearchParams]);
+
+  // Wire floating search pill filter button & active filter badge count
+  useEffect(() => {
+    const onOpenFilters = () => setFilterSheetOpen(true);
+    window.addEventListener('plans:open-filters', onOpenFilters);
+    return () => window.removeEventListener('plans:open-filters', onOpenFilters);
+  }, []);
+
+  useEffect(() => {
+    const count = (categoryFilter !== 'all' ? 1 : 0) + (showCompleted ? 1 : 0);
+    window.dispatchEvent(new CustomEvent('plans:filter-count', { detail: { count } }));
+  }, [categoryFilter, showCompleted]);
 
   const loadAll = useCallback(async () => {
     const [allPlans, allGrants] = await Promise.all([
@@ -145,10 +216,15 @@ export const PlansListView: React.FC = () => {
     return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
   }, []);
 
-  const filteredPlans = useMemo(
-    () => plans.filter((p) => categoryFilter === 'all' || p.category === categoryFilter),
-    [plans, categoryFilter]
-  );
+  const filteredPlans = useMemo(() => {
+    const q = urlQuery.toLocaleLowerCase('ar');
+    return plans.filter((p) => {
+      if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
+      if (!q) return true;
+      const haystack = `${p.title} ${p.description ?? ''}`.toLocaleLowerCase('ar');
+      return haystack.includes(q);
+    });
+  }, [plans, categoryFilter, urlQuery]);
 
   const activePlans = useMemo(
     () => filteredPlans.filter((p) => p.status === 'active'),
@@ -287,6 +363,10 @@ export const PlansListView: React.FC = () => {
                     <Edit3 strokeWidth={1.75} />
                     <span>تعديل</span>
                   </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setSharePlanTarget(plan)}>
+                    <Share2 strokeWidth={1.75} />
+                    <span>مشاركة الخطة</span>
+                  </DropdownMenuItem>
                   {isActive ? (
                     <DropdownMenuItem onSelect={() => void handleMoveStatus(plan, 'paused')}>
                       <PauseCircle strokeWidth={1.75} />
@@ -350,6 +430,7 @@ export const PlansListView: React.FC = () => {
 
   return (
     <SpaceShell
+      backTo="/spaces"
       icon={
         <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center">
           <Target className="size-5" weight="duotone" />
@@ -371,9 +452,64 @@ export const PlansListView: React.FC = () => {
         </button>
       }
     >
-      <div className="space-y-6 pb-20 text-right font-['Tajawal']">
-        {/* Clean Category Filter Strip (No emojis) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+      <div className="space-y-6 pb-32 md:pb-20 text-right font-['Tajawal']">
+        {urlQuery && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-space-border bg-space-soft/60 px-3.5 py-2 text-xs font-bold text-space-text">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Search className="size-3.5 shrink-0" />
+              <span className="truncate">نتائج البحث: «{urlQuery}»</span>
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setSearchParams(
+                  (curr) => {
+                    const next = new URLSearchParams(curr);
+                    next.delete('q');
+                    return next;
+                  },
+                  { replace: true }
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] hover:bg-space-soft cursor-pointer shrink-0"
+            >
+              <X className="size-3.5" />
+              <span>مسح</span>
+            </button>
+          </div>
+        )}
+        {/* Mobile Active Filter Chip (shown only when filtered) */}
+        {(categoryFilter !== 'all' || showCompleted) && (
+          <div className="flex md:hidden items-center gap-2">
+            <div className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-space-border bg-space-soft ps-3 pe-1.5 text-xs font-bold text-space-text">
+              <button
+                type="button"
+                onClick={() => setFilterSheetOpen(true)}
+                className="inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <SlidersHorizontal className="size-3.5 shrink-0" />
+                <span>
+                  {FILTER_OPTIONS.find((o) => o.key === categoryFilter)?.label ?? 'الكل'}
+                  {showCompleted ? ' · شامل المكتملة' : ''}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="مسح التصفية"
+                onClick={() => {
+                  setCategoryFilter('all');
+                  setShowCompleted(false);
+                }}
+                className="grid size-6 place-items-center rounded-full hover:bg-bg-surface/60 cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Clean Category Filter Strip (Desktop only — mobile uses re-tap on bottom tab) */}
+        <div className="hidden md:flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
           {FILTER_OPTIONS.map((opt) => {
             const active = categoryFilter === opt.key;
             return (
@@ -482,7 +618,131 @@ export const PlansListView: React.FC = () => {
               )}
             </section>
 
-            {/* 3. COMPLETED GROUP */}
+            {/* 3. SHARED WITH ME GROUP */}
+            {(pendingIncomingInvites.length > 0 || acceptedPartnerPlans.length > 0) && (
+              <section className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Users className="size-4.5 text-space-text" weight="duotone" />
+                  <h2 className="text-sm sm:text-base font-black text-text-primary">مشتركة معي</h2>
+                  <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
+                    ({acceptedPartnerPlans.length})
+                  </span>
+                </div>
+
+                {pendingIncomingInvites.map((grant) => {
+                  const inviterName =
+                    participantProfiles[grant.invitedByUserId] || grant.partnerDisplayName || 'شريك';
+                  return (
+                    <div
+                      key={grant.id}
+                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-space-border bg-space-soft/45 px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-text-primary">
+                          دعوة مشاركة هدف من {inviterName}
+                        </div>
+                        <div className="text-[11px] text-text-muted">
+                          {grant.permission === 'edit' ? 'هدف مشترك (تعديل ومتابعة)' : 'شريك التزام (متابعة وتشجيع)'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void respondToInvite(grant, 'accepted')}
+                          className="min-h-9 px-3 rounded-xl bg-success-base text-xs font-bold text-on-accent inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Check className="size-3.5" />
+                          <span>قبول</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void respondToInvite(grant, 'declined')}
+                          className="min-h-9 px-3 rounded-xl border border-border-default bg-bg-surface text-xs font-bold text-text-muted hover:text-danger-text inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="size-3.5" />
+                          <span>رفض</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {acceptedPartnerPlans.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {acceptedPartnerPlans.map((item) => (
+                      <article
+                        key={item.plan.id}
+                        onClick={() => navigate(`/plans/roadmap/${item.plan.id}`)}
+                        className="rounded-2xl border border-space-border/70 bg-bg-surface p-4 sm:p-5 flex flex-col justify-between gap-3.5 cursor-pointer hover:border-space-primary transition-colors shadow-[var(--shadow-card)]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-space-soft text-xs font-black text-space-text">
+                              {item.ownerName.trim().charAt(0)}
+                            </span>
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-bold text-text-primary truncate">
+                                {item.plan.title}
+                              </h3>
+                              <span className="text-[11px] text-text-muted">
+                                {item.ownerName} ·{' '}
+                                {item.grant.permission === 'edit' ? 'هدف مشترك' : 'شريك التزام'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              sendCheer({
+                                ownerUserId: item.grant.invitedByUserId,
+                                goalPlanId: item.plan.id,
+                                planTitle: item.plan.title,
+                                message: CHEER_PRESETS[0].message,
+                              });
+                            }}
+                            className="min-h-8.5 px-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-[11px] font-bold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <HandsClapping className="size-3.5" weight="duotone" />
+                            <span>تشجيع</span>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex-1 h-1.5 rounded-full bg-bg-subtle overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-space-primary transition-all"
+                              style={{ width: `${item.progress}%` }}
+                            />
+                          </div>
+                          <NumberFlow
+                            value={item.progress}
+                            suffix="%"
+                            locales="en-US"
+                            className="font-mono tabular-nums text-xs font-bold text-text-primary shrink-0"
+                          />
+                        </div>
+
+                        <div className="border-t border-border-subtle pt-2.5 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-text-muted truncate">
+                            {item.latestCompletedMilestone
+                              ? `آخر إنجاز: «${item.latestCompletedMilestone.title}»`
+                              : 'في انتظار أول خطوة'}
+                          </span>
+                          <span className="font-bold text-space-text inline-flex items-center gap-1 shrink-0">
+                            <span>الخريطة</span>
+                            <ArrowLeft className="size-3.5" />
+                          </span>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* 4. COMPLETED GROUP */}
             {completedPlans.length > 0 && (
               <section className="space-y-3">
                 <button
@@ -521,6 +781,106 @@ export const PlansListView: React.FC = () => {
           onPlanSaved={() => setMetaVersion((v) => v + 1)}
           initialPlan={editingPlan}
         />
+
+        {sharePlanTarget && (
+          <QuickShareModal
+            open={Boolean(sharePlanTarget)}
+            onOpenChange={(open) => {
+              if (!open) setSharePlanTarget(null);
+            }}
+            goalPlanId={sharePlanTarget.id}
+            goalPlanTitle={sharePlanTarget.title}
+            onChanged={() => {
+              setMetaVersion((v) => v + 1);
+              void refreshSharing();
+            }}
+          />
+        )}
+
+        <ResponsiveOverlay
+          open={filterSheetOpen}
+          onOpenChange={setFilterSheetOpen}
+          kind="details"
+          title="تصفية الخطط"
+          icon={
+            <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
+              <SlidersHorizontal className="size-4" />
+            </div>
+          }
+          desktopClassName="max-w-md"
+          footer={
+            <div className="flex items-center justify-between gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter('all');
+                  setShowCompleted(false);
+                  setFilterSheetOpen(false);
+                }}
+                className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary cursor-pointer"
+              >
+                إعادة ضبط
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterSheetOpen(false)}
+                className="min-h-11 px-5 rounded-xl bg-space-primary text-space-primary-fg text-xs font-black cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4 font-['Tajawal']">
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-text-secondary block">المجال</span>
+              <div className="flex flex-wrap gap-1.5">
+                {FILTER_OPTIONS.map((opt) => {
+                  const active = categoryFilter === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        setCategoryFilter(opt.key);
+                        setFilterSheetOpen(false);
+                      }}
+                      className={cn(
+                        'min-h-10 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
+                        active
+                          ? 'bg-space-soft border-space-border text-space-text'
+                          : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      {opt.key !== 'all' && (
+                        <PlanCategoryIcon category={opt.key} className="size-3.5 shrink-0" />
+                      )}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              aria-pressed={showCompleted}
+              onClick={() => setShowCompleted((v) => !v)}
+              className={cn(
+                'flex min-h-11 w-full items-center justify-between rounded-2xl border px-4 text-xs font-bold cursor-pointer transition-colors',
+                showCompleted
+                  ? 'border-success-border bg-success-soft text-success-text'
+                  : 'border-border-default bg-bg-subtle text-text-secondary'
+              )}
+            >
+              <span>إظهار الخطط المكتملة ({completedPlans.length})</span>
+              <CheckCircle
+                className="size-4 shrink-0"
+                weight={showCompleted ? 'duotone' : 'regular'}
+              />
+            </button>
+          </div>
+        </ResponsiveOverlay>
 
         <ConfirmOverlay
           open={Boolean(deletePlanTarget)}

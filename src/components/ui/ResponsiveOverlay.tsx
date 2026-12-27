@@ -1,8 +1,9 @@
-import type { KeyboardEventHandler, ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle, AlertTriangle, Trash2 } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useBackClose } from '../../hooks/useBackClose';
+import { scrollFocusedFieldIntoView, useVisualViewport } from '../../hooks/useVisualViewport';
 import { cn } from '../../lib/utils';
 import { Button } from './button';
 import {
@@ -74,8 +75,16 @@ export function ResponsiveOverlay({
 }: ResponsiveOverlayProps) {
   const isMobile = useIsMobile();
   const isForm = kind === 'form';
+  const mobileBodyRef = useRef<HTMLDivElement>(null);
+  const { viewportHeight, isKeyboardOpen } = useVisualViewport(open && isMobile);
 
   useBackClose(open, () => onOpenChange(false));
+
+  useEffect(() => {
+    if (!open || !isMobile || viewportHeight === null) return;
+    const timer = window.setTimeout(() => scrollFocusedFieldIntoView(mobileBodyRef.current, 'auto'), 120);
+    return () => window.clearTimeout(timer);
+  }, [open, isMobile, viewportHeight]);
 
   if (isMobile) {
     return (
@@ -101,7 +110,14 @@ export function ResponsiveOverlay({
             </div>
           </DrawerHeader>
           <div
+            ref={mobileBodyRef}
             data-vaul-no-drag
+            onFocusCapture={() => {
+              if (!isMobile || !isKeyboardOpen) return;
+              window.requestAnimationFrame(() =>
+                scrollFocusedFieldIntoView(mobileBodyRef.current, 'smooth')
+              );
+            }}
             className={cn(
               'min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 py-4 sm:px-5',
               bodyClassName

@@ -71,6 +71,7 @@ export function App() {
 function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const location = useLocation();
   const isHomeSpace = location.pathname.startsWith('/home');
+  const isPlansSpace = location.pathname.startsWith('/plans');
   const routeSpace: CanonicalSpaceId | undefined = normalizeSpaceId(location.pathname.split('/')[1]);
   const { settings, isTvMode, setIsTvMode, theme, handleToggleTheme, handleSetTheme,
     handleInstallPwa, handleInstallSpacePwa, deferredPrompt, promptSpaceId, activePwaSpace,
@@ -164,7 +165,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       <SpaceContextBar />
 
       {/* Main Routed Container */}
-      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12 relative z-10 ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''}`}>
+      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12 relative z-10 ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isPlansSpace ? 'max-md:pt-0' : ''}`}>
         <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<p role="status" className="p-6 text-center">جارٍ تحميل المساحة…</p>}><Routes>
           {/* Canonical Today Route */}
           <Route path="/" element={<Navigate to="/today" replace />} />
@@ -200,7 +201,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
           <Route path="/home/*" element={<HomeSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
 
           {/* 🎯 Plans Space */}
-          <Route path="/plans/*" element={<PlansSpace />} />
+          <Route path="/plans/*" element={<PlansSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
 
           {/* 📊 Global Progress */}
           <Route path="/progress/*" element={<GlobalProgressSpace />} />

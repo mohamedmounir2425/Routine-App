@@ -303,38 +303,80 @@ export const PlanModal: React.FC<PlanModalProps> = ({
             />
           </div>
 
-          {/* Financial Amount Inputs */}
+          {/* Financial Amount Inputs + Quick-Pick Chips */}
           {planMode === 'financial' && (
-            <div className="grid grid-cols-3 gap-2.5 rounded-2xl bg-bg-subtle border border-border-default p-3 shrink-0">
-              <div>
-                <label className="block text-[11px] font-bold text-text-secondary mb-1">المستهدف</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={targetAmount}
-                  onChange={(e) => setTargetAmount(e.target.value)}
-                  className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-success-base"
-                />
+            <div className="space-y-3 rounded-2xl bg-bg-subtle border border-border-default p-3.5 shrink-0">
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-text-secondary mb-1">المستهدف</label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={targetAmount}
+                    onChange={(e) => setTargetAmount(e.target.value)}
+                    className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs font-mono tabular-nums text-text-primary focus:outline-none focus:border-success-base"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-text-secondary mb-1">الرصيد الحالي</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={currentAmount}
+                    onChange={(e) => setCurrentAmount(e.target.value)}
+                    className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs font-mono tabular-nums text-text-primary focus:outline-none focus:border-success-base"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-text-secondary mb-1">العملة</label>
+                  <input
+                    type="text"
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value)}
+                    className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-success-base"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-[11px] font-bold text-text-secondary mb-1">الرصيد الحالي</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={currentAmount}
-                  onChange={(e) => setCurrentAmount(e.target.value)}
-                  className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-success-base"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-text-secondary mb-1">العملة</label>
-                <input
-                  type="text"
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-success-base"
-                />
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[5000, 10000, 25000, 50000].map((preset) => {
+                  const active = String(preset) === targetAmount;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setTargetAmount(String(preset))}
+                      className={cn(
+                        'min-h-8 rounded-full border px-2.5 text-[11px] font-mono font-bold tabular-nums cursor-pointer transition-colors',
+                        active
+                          ? 'border-success-border bg-success-soft text-success-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      {preset.toLocaleString('en-US')}
+                    </button>
+                  );
+                })}
+                <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border-default" />
+                {['ج.م', 'ر.س', '$', 'د.إ'].map((cur) => {
+                  const active = cur === currency.trim();
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => setCurrency(cur)}
+                      className={cn(
+                        'min-h-8 rounded-full border px-2.5 text-[11px] font-bold cursor-pointer transition-colors',
+                        active
+                          ? 'border-space-border bg-space-soft text-space-text'
+                          : 'border-border-default bg-bg-surface text-text-muted hover:text-text-primary'
+                      )}
+                    >
+                      {cur}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

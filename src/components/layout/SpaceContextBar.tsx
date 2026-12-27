@@ -122,7 +122,7 @@ export const SpaceContextBar: React.FC = () => {
   }
 
   return (
-    <div className="w-full border-b border-border-default bg-bg-surface/85 backdrop-blur-md sticky top-14 sm:top-16 z-[var(--z-sticky)] transition-all">
+    <div className={`w-full border-b border-border-default bg-bg-surface/85 backdrop-blur-md sticky top-14 sm:top-16 z-[var(--z-sticky)] transition-all ${activeSpace.id === 'plans' ? 'hidden md:block' : ''}`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
         {/* Space Title & Return Button */}
         <div className="flex items-center gap-2 shrink-0">

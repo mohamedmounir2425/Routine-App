@@ -1,19 +1,25 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
+  Calendar,
   CalendarCheck2,
   CalendarPlus,
   Check,
   ChevronDown,
   Edit3,
+  ListChecks,
   MoreVertical,
   Plus,
   Repeat,
+  Search,
+  SlidersHorizontal,
   Target,
   Trash2,
   Wrench,
+  X,
 } from 'lucide-react';
 import { db } from '../../../db/database';
 import { SpaceShell } from '../../../components/layout/SpaceShell';
@@ -30,7 +36,13 @@ import { getLocalDateString } from '../../../utils/dateUtils';
 import { cn } from '../../../lib/utils';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { DatePicker } from '../../../components/ui/date-picker';
-import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import {
+  FormFocusSection,
+  FormSectionLauncher,
+  FormSelectPicker,
+  FormSummaryPill,
+  useFormFocusSection,
+} from '../../../components/ui/form-primitives';
 import { blurActiveElement } from '../../../hooks/useVisualViewport';
 import {
   DropdownMenu,
@@ -38,7 +50,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../../../components/ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 
 const SPACE_OPTIONS: Array<{ id: LifeSpaceId; label: string; badgeClass: string }> = [
   { id: 'plans', label: 'الخطط', badgeClass: 'bg-space-soft text-space-text border-space-border' },
@@ -55,24 +66,49 @@ const SPACE_MAP = Object.fromEntries(SPACE_OPTIONS.map((s) => [s.id, s])) as Rec
 
 export const PlansMasterTasksView: React.FC = () => {
   const todayStr = useMemo(() => getLocalDateString(), []);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlQuery = (searchParams.get('q') ?? '').trim();
+  const quickInputRef = useRef<HTMLInputElement>(null);
+
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [plans, setPlans] = useState<GoalPlan[]>([]);
   const [dayPlan, setDayPlan] = useState<DayPlan | undefined>(undefined);
   const [loading, setLoading] = useState(true);
 
-  // Filters
-  const [spaceFilter, setSpaceFilter] = useState<'all' | LifeSpaceId>('all');
+  // Filters (spaceFilter synced with ?space= URL param for mobile 1-tap thumb strip)
+  const rawSpace = searchParams.get('space');
+  const spaceFilter: 'all' | LifeSpaceId =
+    rawSpace === 'plans' ||
+    rawSpace === 'work' ||
+    rawSpace === 'worship' ||
+    rawSpace === 'home' ||
+    rawSpace === 'health'
+      ? rawSpace
+      : 'all';
+
+  const setSpaceFilter = (nextSpace: 'all' | LifeSpaceId) => {
+    setSearchParams(
+      (curr) => {
+        const next = new URLSearchParams(curr);
+        if (nextSpace !== 'all') next.set('space', nextSpace);
+        else next.delete('space');
+        return next;
+      },
+      { replace: true }
+    );
+  };
   const [showRecurring, setShowRecurring] = useState(false); // Hidden by default (Anti-Noise!)
   const [showCompleted, setShowCompleted] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
   // Quick-Add Bar State
   const [quickTitle, setQuickTitle] = useState('');
   const [quickSpace, setQuickSpace] = useState<LifeSpaceId>('plans');
   const [quickPlanId, setQuickPlanId] = useState<string>('');
   const [quickMaintenance, setQuickMaintenance] = useState(false);
-  const [planPopoverOpen, setPlanPopoverOpen] = useState(false);
 
   // Edit / Delete Overlays
+  const editFocus = useFormFocusSection<'details' | 'plan'>(null);
   const [editingTask, setEditingTask] = useState<LifeTask | null>(null);
   const [editInitialSnap, setEditInitialSnap] = useState('');
   const [discardEditOpen, setDiscardEditOpen] = useState(false);
@@ -106,6 +142,31 @@ export const PlansMasterTasksView: React.FC = () => {
     return () => sub.unsubscribe();
   }, [todayStr]);
 
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    requestAnimationFrame(() => quickInputRef.current?.focus());
+    setSearchParams(
+      (curr) => {
+        const next = new URLSearchParams(curr);
+        next.delete('new');
+        return next;
+      },
+      { replace: true }
+    );
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const onOpenFilters = () => setFilterSheetOpen(true);
+    window.addEventListener('plans:open-filters', onOpenFilters);
+    return () => window.removeEventListener('plans:open-filters', onOpenFilters);
+  }, []);
+
+  useEffect(() => {
+    const count =
+      (spaceFilter !== 'all' ? 1 : 0) + (showRecurring ? 1 : 0) + (showCompleted ? 1 : 0);
+    window.dispatchEvent(new CustomEvent('plans:filter-count', { detail: { count } }));
+  }, [spaceFilter, showRecurring, showCompleted]);
+
   const planMap = useMemo(() => new Map(plans.map((p) => [p.id, p])), [plans]);
 
   const isDone = (t: LifeTask) =>
@@ -120,12 +181,15 @@ export const PlansMasterTasksView: React.FC = () => {
   );
 
   const visibleTasks = useMemo(() => {
+    const q = urlQuery.toLocaleLowerCase('ar');
     return tasks.filter((t) => {
       if (spaceFilter !== 'all' && t.spaceId !== spaceFilter) return false;
       if (!showRecurring && t.isRecurring) return false;
-      return true;
+      if (!q) return true;
+      const linkedTitle = t.planId ? (planMap.get(t.planId)?.title ?? '') : '';
+      return `${t.title} ${linkedTitle}`.toLocaleLowerCase('ar').includes(q);
     });
-  }, [tasks, spaceFilter, showRecurring]);
+  }, [tasks, spaceFilter, showRecurring, urlQuery, planMap]);
 
   const { todayOrSoon, otherOpen, completedTasks } = useMemo(() => {
     const todayArr: LifeTask[] = [];
@@ -205,6 +269,7 @@ export const PlansMasterTasksView: React.FC = () => {
     const tPlan = task.planId || '';
     const tDue = task.dueDate || '';
     const tMaint = task.taskCategory === 'maintenance';
+    editFocus.closeSection();
     setEditingTask(task);
     setEditTitle(tTitle);
     setEditSpace(tSpace);
@@ -230,6 +295,7 @@ export const PlansMasterTasksView: React.FC = () => {
 
   const forceCloseEdit = () => {
     blurActiveElement();
+    editFocus.closeSection();
     setDiscardEditOpen(false);
     setEditingTask(null);
   };
@@ -364,15 +430,44 @@ export const PlansMasterTasksView: React.FC = () => {
     );
   };
 
-  const selectedQuickPlan = quickPlanId ? planMap.get(quickPlanId) : undefined;
-
   return (
     <SpaceShell
-      icon="✅"
+      backTo="/spaces"
+      icon={
+        <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center">
+          <ListChecks className="size-5" />
+        </div>
+      }
       title="كل المهام"
       subtitle="إضافة وتعديل مباشر لكل مهامك عبر كل المساحات — أي تغيير يسمّع في مساحته فوراً"
     >
-      <div className="space-y-5 pb-20 text-right font-['Tajawal']">
+      <div className="space-y-5 pb-32 md:pb-20 text-right font-['Tajawal']">
+        {urlQuery && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-space-border bg-space-soft/60 px-3.5 py-2 text-xs font-bold text-space-text">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Search className="size-3.5 shrink-0" />
+              <span className="truncate">نتائج البحث: «{urlQuery}»</span>
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setSearchParams(
+                  (curr) => {
+                    const next = new URLSearchParams(curr);
+                    next.delete('q');
+                    return next;
+                  },
+                  { replace: true }
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] hover:bg-space-soft cursor-pointer shrink-0"
+            >
+              <X className="size-3.5" />
+              <span>مسح</span>
+            </button>
+          </div>
+        )}
+
         {/* Inline Quick-Add Bar (Zero Modals!) */}
         <form
           onSubmit={handleQuickAdd}
@@ -382,6 +477,7 @@ export const PlansMasterTasksView: React.FC = () => {
             <div className="flex-1 flex items-center gap-2 min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default focus-within:border-space-primary">
               <Plus className="size-4 text-space-text shrink-0" />
               <input
+                ref={quickInputRef}
                 type="text"
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
@@ -434,56 +530,64 @@ export const PlansMasterTasksView: React.FC = () => {
               </button>
             )}
 
-            <Popover open={planPopoverOpen} onOpenChange={setPlanPopoverOpen}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className={cn(
-                    'snap-start shrink-0 min-h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer',
-                    selectedQuickPlan
-                      ? 'bg-space-soft border-space-border text-space-text'
-                      : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
-                  )}
-                >
-                  <Target className="size-3" />
-                  <span className="max-w-[120px] truncate">
-                    {selectedQuickPlan ? selectedQuickPlan.title : 'ربط بخطة'}
-                  </span>
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="start" className="w-60 p-1.5 font-['Tajawal']">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickPlanId('');
-                    setPlanPopoverOpen(false);
-                  }}
-                  className="w-full min-h-9 px-3 rounded-xl text-xs font-bold text-text-muted hover:bg-bg-subtle text-right cursor-pointer"
-                >
-                  بدون ربط بخطة
-                </button>
-                {plans
+            <div className="snap-start shrink-0 min-w-[126px] max-w-[170px]">
+              <FormSelectPicker
+                title="ربط بخطة"
+                ariaLabel="ربط المهمة بخطة"
+                value={quickPlanId}
+                onChange={setQuickPlanId}
+                emptyLabel="بدون ربط بخطة"
+                placeholder="ربط بخطة"
+                options={plans
                   .filter((p) => p.status !== 'completed')
-                  .map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        setQuickPlanId(p.id);
-                        setPlanPopoverOpen(false);
-                      }}
-                      className="w-full min-h-9 px-3 rounded-xl text-xs font-bold text-text-primary hover:bg-space-soft text-right truncate cursor-pointer"
-                    >
-                      {p.title}
-                    </button>
-                  ))}
-              </PopoverContent>
-            </Popover>
+                  .map((p) => ({ value: p.id, label: p.title }))}
+                className={cn(
+                  'min-h-8 h-8 rounded-lg px-2.5 text-[11px]',
+                  quickPlanId && 'border-space-border bg-space-soft text-space-text'
+                )}
+              />
+            </div>
           </div>
         </form>
 
-        {/* Filter Bar + Recurring Toggle (Hidden by Default!) */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Mobile Active Filter Chip (shown only when filtered) */}
+        {(spaceFilter !== 'all' || showRecurring || showCompleted) && (
+          <div className="flex md:hidden items-center gap-2">
+            <div className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-space-border bg-space-soft ps-3 pe-1.5 text-xs font-bold text-space-text">
+              <button
+                type="button"
+                onClick={() => setFilterSheetOpen(true)}
+                className="inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <SlidersHorizontal className="size-3.5 shrink-0" />
+                <span>
+                  {[
+                    spaceFilter !== 'all' ? SPACE_MAP[spaceFilter]?.label : null,
+                    showRecurring ? 'شامل الروتين' : null,
+                    showCompleted ? 'شامل المكتملة' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="مسح التصفية"
+                onClick={() => {
+                  setSpaceFilter('all');
+                  setShowRecurring(false);
+                  setShowCompleted(false);
+                }}
+                className="grid size-6 place-items-center rounded-full hover:bg-bg-surface/60 cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Filter Bar + Recurring Toggle (Desktop only — mobile uses re-tap on bottom tab) */}
+        <div className="hidden md:flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5 max-w-full">
             <button
               type="button"
@@ -626,6 +730,7 @@ export const PlansMasterTasksView: React.FC = () => {
               <label className="block text-xs font-bold text-text-secondary mb-1.5">العنوان</label>
               <input
                 type="text"
+                autoFocus={false}
                 required
                 value={editTitle}
                 onChange={(e) => setEditTitle(e.target.value)}
@@ -633,18 +738,38 @@ export const PlansMasterTasksView: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-text-secondary mb-1.5">المساحة</label>
+            <FormFocusSection
+              title="المساحة والتاريخ"
+              icon={<Calendar />}
+              open={editFocus.isOpen('details')}
+              onOpen={() => editFocus.openSection('details')}
+              onDone={editFocus.closeSection}
+              summary={
+                <>
+                  <FormSummaryPill>{SPACE_MAP[editSpace]?.label ?? editSpace}</FormSummaryPill>
+                  {editDueDate && <FormSummaryPill tone="primary">{editDueDate}</FormSummaryPill>}
+                  {editSpace === 'home' && editMaint && (
+                    <FormSummaryPill tone="warning">صيانة</FormSummaryPill>
+                  )}
+                </>
+              }
+            >
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-text-secondary">المساحة</label>
                 <FormSelectPicker
                   title="اختر المساحة"
                   value={editSpace}
-                  onChange={(val) => setEditSpace(val as LifeSpaceId)}
+                  onChange={(val) => {
+                    const next = val as LifeSpaceId;
+                    setEditSpace(next);
+                    if (next !== 'home') setEditMaint(false);
+                  }}
                   options={SPACE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
                 />
               </div>
-              <div>
-                <label className="block text-xs font-bold text-text-secondary mb-1.5">التاريخ</label>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-text-secondary">التاريخ</label>
                 <DatePicker
                   value={editDueDate || null}
                   onChange={(iso) => setEditDueDate(iso || '')}
@@ -652,31 +777,164 @@ export const PlansMasterTasksView: React.FC = () => {
                   placeholder="اختر تاريخاً…"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1.5">ربط بخطة (اختياري)</label>
-              <FormSelectPicker
+              {editSpace === 'home' && (
+                <label className="flex items-center gap-2 text-xs font-bold text-text-secondary cursor-pointer min-h-10 rounded-xl border border-border-default bg-bg-subtle px-3">
+                  <input
+                    type="checkbox"
+                    checked={editMaint}
+                    onChange={(e) => setEditMaint(e.target.checked)}
+                    className="size-4 accent-amber-500"
+                  />
+                  <span>تصنيف كمهمة صيانة منزلية</span>
+                </label>
+              )}
+            </FormFocusSection>
+
+            {(Boolean(editPlanId) || editFocus.activeSection === 'plan') && (
+              <FormFocusSection
                 title="ربط بخطة"
-                value={editPlanId}
-                onChange={setEditPlanId}
-                emptyLabel="بدون ربط"
-                options={plans.map((p) => ({ value: p.id, label: p.title }))}
-              />
+                icon={<Target />}
+                open={editFocus.isOpen('plan')}
+                onOpen={() => editFocus.openSection('plan')}
+                onDone={editFocus.closeSection}
+                onClear={() => setEditPlanId('')}
+                isEmptyOptional={!editPlanId}
+                summary={
+                  editPlanId ? (
+                    <FormSummaryPill tone="primary">
+                      {planMap.get(editPlanId)?.title ?? 'خطة مرتبطة'}
+                    </FormSummaryPill>
+                  ) : undefined
+                }
+              >
+                <FormSelectPicker
+                  title="ربط بخطة"
+                  value={editPlanId}
+                  onChange={setEditPlanId}
+                  emptyLabel="بدون ربط"
+                  options={plans.map((p) => ({ value: p.id, label: p.title }))}
+                />
+              </FormFocusSection>
+            )}
+
+            <FormSectionLauncher
+              items={
+                Boolean(editPlanId) || editFocus.activeSection === 'plan'
+                  ? []
+                  : [{ key: 'plan', label: 'ربط بخطة', icon: <Target />, onClick: () => editFocus.openSection('plan') }]
+              }
+            />
+          </form>
+        </ResponsiveOverlay>
+
+        <ResponsiveOverlay
+          open={filterSheetOpen}
+          onOpenChange={setFilterSheetOpen}
+          kind="details"
+          title="تصفية المهام"
+          icon={
+            <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
+              <SlidersHorizontal className="size-4" />
+            </div>
+          }
+          desktopClassName="max-w-md"
+          footer={
+            <div className="flex items-center justify-between gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setSpaceFilter('all');
+                  setShowRecurring(false);
+                  setShowCompleted(false);
+                  setFilterSheetOpen(false);
+                }}
+                className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary cursor-pointer"
+              >
+                إعادة ضبط
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterSheetOpen(false)}
+                className="min-h-11 px-5 rounded-xl bg-space-primary text-space-primary-fg text-xs font-black cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4 font-['Tajawal']">
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-text-secondary block">المساحة</span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpaceFilter('all');
+                    setFilterSheetOpen(false);
+                  }}
+                  className={cn(
+                    'min-h-10 px-3.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors',
+                    spaceFilter === 'all'
+                      ? 'bg-space-soft border-space-border text-space-text'
+                      : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  الكل
+                </button>
+                {SPACE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSpaceFilter(opt.id);
+                      setFilterSheetOpen(false);
+                    }}
+                    className={cn(
+                      'min-h-10 px-3.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors',
+                      spaceFilter === opt.id
+                        ? opt.badgeClass
+                        : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {editSpace === 'home' && (
-              <label className="flex items-center gap-2 text-xs font-bold text-text-secondary cursor-pointer min-h-10">
-                <input
-                  type="checkbox"
-                  checked={editMaint}
-                  onChange={(e) => setEditMaint(e.target.checked)}
-                  className="size-4 accent-amber-500"
-                />
-                <span>تصنيف كمهمة صيانة منزلية</span>
-              </label>
-            )}
-          </form>
+            <div className="space-y-2">
+              <button
+                type="button"
+                aria-pressed={showRecurring}
+                onClick={() => setShowRecurring((v) => !v)}
+                className={cn(
+                  'flex min-h-11 w-full items-center justify-between rounded-2xl border px-4 text-xs font-bold cursor-pointer transition-colors',
+                  showRecurring
+                    ? 'border-space-border bg-space-soft text-space-text'
+                    : 'border-border-default bg-bg-subtle text-text-secondary'
+                )}
+              >
+                <span>إظهار الروتين المتكرر ({recurringCount})</span>
+                <Repeat className="size-4 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={showCompleted}
+                onClick={() => setShowCompleted((v) => !v)}
+                className={cn(
+                  'flex min-h-11 w-full items-center justify-between rounded-2xl border px-4 text-xs font-bold cursor-pointer transition-colors',
+                  showCompleted
+                    ? 'border-success-border bg-success-soft text-success-text'
+                    : 'border-border-default bg-bg-subtle text-text-secondary'
+                )}
+              >
+                <span>إظهار المهام المكتملة ({completedTasks.length})</span>
+                <Check className="size-4 shrink-0" />
+              </button>
+            </div>
+          </div>
         </ResponsiveOverlay>
 
         <ConfirmOverlay
