@@ -49,6 +49,9 @@ export interface TranslationDictionary {
   spaceNavShopping: string;
   spaceNavHomeManagement: string;
   spaceNavPlansList: string;
+  spaceNavFocusBoard: string;
+  spaceNavLearning: string;
+  spaceNavAllTasks: string;
   spaceNavGoals: string;
   spaceNavActivePlans: string;
   spaceNavMilestones: string;

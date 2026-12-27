@@ -1,20 +1,20 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { PlansOverview } from './PlansOverview';
-import { SpaceTasksView } from '../spaces/ui';
 import { PlansListView } from './list/PlansListView';
-import { PlansGoalsView } from './goals/PlansGoalsView';
-import { PlansProgressView } from './progress/PlansProgressView';
+import { PlansLearningView } from './learning/PlansLearningView';
+import { PlansMasterTasksView } from './tasks/PlansMasterTasksView';
 
 export const PlansSpace: React.FC = () => {
   return (
     <div className="w-full">
       <Routes>
         <Route index element={<PlansOverview />} />
-        <Route path="tasks" element={<SpaceTasksView spaceId="plans" />} />
         <Route path="list" element={<PlansListView />} />
-        <Route path="goals" element={<PlansGoalsView />} />
-        <Route path="progress" element={<PlansProgressView />} />
+        <Route path="learning" element={<PlansLearningView />} />
+        <Route path="tasks" element={<PlansMasterTasksView />} />
+        <Route path="goals" element={<Navigate to="/plans/list" replace />} />
+        <Route path="progress" element={<Navigate to="/plans" replace />} />
         <Route path="*" element={<Navigate to="/plans" replace />} />
       </Routes>
     </div>

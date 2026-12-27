@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { LIFE_SPACES_CONFIG } from "../../config/spacesConfig";
 import { getSpaceLogoUrl } from "../../config/pwaSpaces";
 import { type TranslationDictionary, useTranslation } from "../../i18n";
+import { motion } from "framer-motion";
 import {
   Compass,
   BookOpen,
@@ -21,6 +22,7 @@ import {
   ArrowRight,
   FolderKanban,
   Wrench,
+  GraduationCap,
 } from "lucide-react";
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -40,6 +42,7 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   Milestone,
   FolderKanban,
   Wrench,
+  GraduationCap,
 };
 
 export const SpaceContextBar: React.FC = () => {
@@ -145,7 +148,7 @@ export const SpaceContextBar: React.FC = () => {
         </div>
 
         {/* Sub-Nav Items */}
-        <nav className="flex items-center gap-1.5 sm:gap-2 shrink-0 overflow-x-auto py-0.5">
+        <nav className="flex items-center gap-1.5 sm:gap-2 shrink-0 overflow-x-auto snap-x no-scrollbar py-0.5">
           {activeSpace.navigation.map((item) => {
             const IconComponent = ICON_MAP[item.iconName] || Compass;
             const isExactActive = currentPath === item.path;
@@ -159,12 +162,19 @@ export const SpaceContextBar: React.FC = () => {
                 key={item.id}
                 ref={isActive ? activeTabRef : undefined}
                 onClick={() => navigate(item.path)}
-                className={`min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs transition-all shrink-0 cursor-pointer select-none border ${
+                className={`relative snap-start min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs transition-all shrink-0 cursor-pointer select-none border ${
                   isActive
-                    ? "bg-space-soft text-space-text border-space-border shadow-sm font-bold"
+                    ? "text-space-text border-space-border shadow-sm font-bold"
                     : "text-text-muted hover:text-text-primary hover:bg-bg-subtle border-transparent font-medium"
                 }`}
               >
+                {isActive && (
+                  <motion.span
+                    layoutId={`space-context-active-${activeSpace.id}`}
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-space-soft -z-10"
+                  />
+                )}
                 <IconComponent
                   className={`w-3.5 h-3.5 ${
                     isActive ? "text-space-text" : "text-text-muted"

@@ -1,5 +1,7 @@
 import { db } from './database';
-import { GoalPlan, PlanMilestone } from '../types';
+import { GoalPlan, PlanMilestone, LifeTask, LearningItem } from '../types';
+import { deletePlanFinancialMeta, getPlanFinancialMeta, type PlanFinancialMeta } from './planMetaStore';
+import { updateLearningItem } from './learningQueries';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { 
   syncSinglePlan, 
@@ -8,39 +10,58 @@ import {
   syncSingleMilestoneDelete 
 } from './syncEngine';
 
+export type PlanNextStep =
+  | { kind: 'financial'; meta: PlanFinancialMeta }
+  | { kind: 'milestone'; milestone: PlanMilestone }
+  | { kind: 'task'; task: LifeTask }
+  | { kind: 'learning'; item: LearningItem }
+  | null;
+
 /**
  * Deterministically calculate a plan's progress percentage:
- * - Macro Milestones represent equal segments of the overall roadmap (100% / N).
- * - Open milestones earn proportional progress from their completed micro-tasks (milestoneId).
- * - Fully completed milestones lock in 100% of their segment.
- * - If no milestones exist, falls back to direct linked task completion percentage.
+ * - Financial goals: currentAmount / targetAmount.
+ * - Milestones + linked LearningItems (non-archived): equal-weight segments.
+ *   Open milestones earn proportional progress from their completed micro-tasks (milestoneId).
+ *   Linked LearningItems contribute completedUnits / totalUnits.
+ * - Falls back to direct linked task completion percentage if neither exists.
  */
 export async function calculatePlanProgress(planId: string): Promise<number> {
   try {
-    const milestones = await db.planMilestones.where('planId').equals(planId).sortBy('order');
-    const linkedTasks = await db.tasks.where('planId').equals(planId).toArray();
+    const finMeta = getPlanFinancialMeta(planId);
+    if (finMeta && finMeta.targetAmount > 0) {
+      return Math.min(100, Math.max(0, Math.round((finMeta.currentAmount / finMeta.targetAmount) * 100)));
+    }
 
-    // Case 1: Plan has defined roadmap milestones
-    if (milestones.length > 0) {
-      let totalMilestoneScore = 0;
+    const [milestones, linkedTasks, allLinkedLearning] = await Promise.all([
+      db.planMilestones.where('planId').equals(planId).sortBy('order'),
+      db.tasks.where('planId').equals(planId).toArray(),
+      db.learningItems.where('goalPlanId').equals(planId).toArray(),
+    ]);
+    const linkedLearning = allLinkedLearning.filter((item) => item.status !== 'archived');
+
+    const totalSegments = milestones.length + linkedLearning.length;
+    if (totalSegments > 0) {
+      let totalScore = 0;
 
       for (const m of milestones) {
         if (m.isCompleted) {
-          totalMilestoneScore += 1.0;
+          totalScore += 1.0;
         } else {
-          // Check micro-tasks specifically assigned to this milestone
           const milestoneTasks = linkedTasks.filter((t) => t.milestoneId === m.id);
           if (milestoneTasks.length > 0) {
             const completedCount = milestoneTasks.filter((t) => t.isCompleted).length;
-            totalMilestoneScore += completedCount / milestoneTasks.length;
+            totalScore += completedCount / milestoneTasks.length;
           }
         }
       }
 
-      return Math.min(100, Math.max(0, Math.round((totalMilestoneScore / milestones.length) * 100)));
+      for (const item of linkedLearning) {
+        totalScore += Math.min(1, Math.max(0, item.completedUnits / Math.max(1, item.totalUnits)));
+      }
+
+      return Math.min(100, Math.max(0, Math.round((totalScore / totalSegments) * 100)));
     }
 
-    // Case 2: Plan has no milestones, only direct linked tasks
     if (linkedTasks.length > 0) {
       const completedTasks = linkedTasks.filter((t) => t.isCompleted).length;
       return Math.min(100, Math.max(0, Math.round((completedTasks / linkedTasks.length) * 100)));
@@ -51,6 +72,35 @@ export async function calculatePlanProgress(planId: string): Promise<number> {
     console.error(`Failed to calculate progress for plan ${planId}:`, error);
     return 0;
   }
+}
+
+/**
+ * Returns the single actionable "Next Step" for a plan on the Calm Focus Board.
+ */
+export async function getPlanNextStep(planId: string): Promise<PlanNextStep> {
+  const finMeta = getPlanFinancialMeta(planId);
+  if (finMeta && finMeta.targetAmount > 0) {
+    return { kind: 'financial', meta: finMeta };
+  }
+
+  const [milestones, tasks, learning] = await Promise.all([
+    db.planMilestones.where('planId').equals(planId).sortBy('order'),
+    db.tasks.where('planId').equals(planId).toArray(),
+    db.learningItems.where('goalPlanId').equals(planId).toArray(),
+  ]);
+
+  const nextMilestone = milestones.find((m) => !m.isCompleted);
+  if (nextMilestone) return { kind: 'milestone', milestone: nextMilestone };
+
+  const nextTask = tasks.find((t) => !t.isCompleted && !t.isRecurring);
+  if (nextTask) return { kind: 'task', task: nextTask };
+
+  const nextCourse = learning.find(
+    (item) => item.status === 'active' && item.completedUnits < item.totalUnits
+  );
+  if (nextCourse) return { kind: 'learning', item: nextCourse };
+
+  return null;
 }
 
 /**
@@ -145,6 +195,12 @@ export async function updatePlan(id: string, partial: Partial<GoalPlan>): Promis
  */
 export async function deletePlan(id: string): Promise<void> {
   try {
+    const linkedCourses = await db.learningItems.where('goalPlanId').equals(id).toArray();
+    for (const course of linkedCourses) {
+      await updateLearningItem(course.id, { goalPlanId: null });
+    }
+    deletePlanFinancialMeta(id);
+
     await db.plans.delete(id);
     await db.planMilestones.where('planId').equals(id).delete();
     await db.tasks.where('planId').equals(id).delete();

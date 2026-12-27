@@ -51,6 +51,8 @@ try {
   extraResults.push(...await slice5.runSlice5Tests());
   const kitchenBackup = await server.ssrLoadModule('/src/features/home/inventory/kitchenBackup.test.ts');
   extraResults.push(...await kitchenBackup.runKitchenBackupTests());
+  const plansLearning = await server.ssrLoadModule('/src/db/plansAndLearningSync.test.ts');
+  extraResults.push(...await plansLearning.runPlansAndLearningSyncTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);
