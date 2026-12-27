@@ -1197,25 +1197,9 @@ export function HomeFocusSection({
 }) {
   const isMobile = useIsMobile();
   const bodyRef = useRef<HTMLDivElement>(null);
-  const focusTimersRef = useRef<number[]>([]);
   const { keyboardInset, viewportHeight, isKeyboardOpen } = useVisualViewport(open && isMobile);
 
-  const clearFocusTimers = () => {
-    for (const id of focusTimersRef.current) window.clearTimeout(id);
-    focusTimersRef.current = [];
-  };
-
-  const scheduleScrollSync = (delays: number[]) => {
-    clearFocusTimers();
-    for (const delay of delays) {
-      focusTimersRef.current.push(
-        window.setTimeout(() => scrollFocusedFieldIntoView(bodyRef.current), delay)
-      );
-    }
-  };
-
   const handleDone = () => {
-    clearFocusTimers();
     blurActiveElement();
     onDone();
   };
@@ -1224,15 +1208,9 @@ export function HomeFocusSection({
 
   useEffect(() => {
     if (!open || !isMobile || viewportHeight === null) return;
-    const raf = window.requestAnimationFrame(() => scrollFocusedFieldIntoView(bodyRef.current));
-    const timer = window.setTimeout(() => scrollFocusedFieldIntoView(bodyRef.current), 240);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.clearTimeout(timer);
-    };
+    const timer = window.setTimeout(() => scrollFocusedFieldIntoView(bodyRef.current, 'auto'), 120);
+    return () => window.clearTimeout(timer);
   }, [open, isMobile, viewportHeight]);
-
-  useEffect(() => () => clearFocusTimers(), []);
 
   const showRow = !(isEmptyOptional && open);
 
@@ -1315,7 +1293,7 @@ export function HomeFocusSection({
             className={
               isMobile
                 ? cn(
-                    'fixed inset-x-0 z-[120] flex w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none transition-[bottom,max-height] duration-200 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6',
+                    'fixed inset-x-0 z-[120] flex w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6',
                     isKeyboardOpen ? 'pb-2' : 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'
                   )
                 : cn(
@@ -1359,8 +1337,10 @@ export function HomeFocusSection({
               ref={bodyRef}
               data-vaul-no-drag
               onFocusCapture={() => {
-                if (!isMobile) return;
-                scheduleScrollSync([80, 260]);
+                if (!isMobile || !isKeyboardOpen) return;
+                window.requestAnimationFrame(() =>
+                  scrollFocusedFieldIntoView(bodyRef.current, 'smooth')
+                );
               }}
               className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 [&>*]:shrink-0"
             >
@@ -1645,7 +1625,7 @@ export function HomeSelectPicker({
                 maxHeight: viewportHeight ? `${Math.max(200, viewportHeight - 12)}px` : '75dvh',
               }}
               className={cn(
-                'fixed inset-x-0 z-[var(--z-popover)] flex w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated p-4 text-text-primary shadow-[var(--shadow-elevated)] outline-none transition-[bottom,max-height] duration-200 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6',
+                'fixed inset-x-0 z-[var(--z-popover)] flex w-full pointer-events-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated p-4 text-text-primary shadow-[var(--shadow-elevated)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-6 data-[state=open]:slide-in-from-bottom-6',
                 isKeyboardOpen ? 'pb-3' : 'pb-[max(1rem,env(safe-area-inset-bottom))]'
               )}
             >

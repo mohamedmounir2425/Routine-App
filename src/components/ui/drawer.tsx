@@ -61,7 +61,7 @@ const DrawerContent = forwardRef<
           ...style,
         }}
         className={cn(
-          'fixed inset-x-0 z-[var(--z-modal)] mt-16 flex h-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-card text-card-foreground shadow-[var(--shadow-elevated)] outline-none transition-[bottom,max-height] duration-200 ease-out',
+          'fixed inset-x-0 z-[var(--z-modal)] mt-16 flex h-auto flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-card text-card-foreground shadow-[var(--shadow-elevated)] outline-none',
           isKeyboardOpen ? 'pb-2' : 'pb-[max(1rem,env(safe-area-inset-bottom))]',
           className
         )}

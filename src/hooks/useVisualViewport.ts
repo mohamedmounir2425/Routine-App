@@ -28,7 +28,10 @@ export function blurActiveElement(): void {
  * Scrolls ONLY the given sheet body so the currently focused input (or its
  * `[data-focus-card]` wrapper) sits cleanly in view above the virtual keyboard.
  */
-export function scrollFocusedFieldIntoView(container: HTMLElement | null): void {
+export function scrollFocusedFieldIntoView(
+  container: HTMLElement | null,
+  behavior: ScrollBehavior = 'auto'
+): void {
   if (!container || typeof document === 'undefined') return;
   const active = document.activeElement;
   if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return;
@@ -39,10 +42,10 @@ export function scrollFocusedFieldIntoView(container: HTMLElement | null): void 
   if (
     tRect.bottom > cRect.bottom - 8 ||
     tRect.top < cRect.top + 8 ||
-    tRect.top - cRect.top > 72
+    (cRect.height < 360 && tRect.top - cRect.top > 96)
   ) {
     const nextTop = container.scrollTop + (tRect.top - cRect.top) - 12;
-    container.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+    container.scrollTo({ top: Math.max(0, nextTop), behavior });
   }
 }
 
