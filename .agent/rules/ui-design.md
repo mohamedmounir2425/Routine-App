@@ -11,3 +11,4 @@
    - Use horizontal snap-scrolling (`flex overflow-x-auto snap-x no-scrollbar`) for categories, filters, and featured cards instead of stacking everything vertically.
    - Maintain smart information density: crisp spacing, clear visual hierarchy, sticky headers/bottom navigation where appropriate, and zero horizontal page overflow.
 5. **Color & Surface Polish:** Use a cohesive theme with clear contrast between the page background (`muted/30` or subtle off-white/slate) and elevated white/surface cards with delicate `1px` borders and soft shadows.
+6. **Follow the UX Patterns Playbook:** Before building or modifying any form, modal, bottom sheet, picker, keyboard-interactive view, or toast in any space, consult and reuse the documented patterns and shared primitives in `docs/architecture/ux-patterns-playbook.md`.
