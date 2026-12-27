@@ -5,7 +5,12 @@ export const MEAL_TYPES = [
   { id: 'snack', label: 'الوجبات الخفيفة', icon: '🍿' },
   { id: 'sandwich', label: 'السندويشات', icon: '🥪' },
 ] as const;
-export type MealType = typeof MEAL_TYPES[number]['id'];
+export const CUSTOM_MEAL_TYPE_RE = /^custom_[a-z0-9_-]{2,48}$/;
+export type BuiltInMealType = typeof MEAL_TYPES[number]['id'];
+export type MealType = BuiltInMealType | (string & {});
+export function isValidMealType(id: string): boolean {
+  return MEAL_TYPES.some(item => item.id === id) || CUSTOM_MEAL_TYPE_RE.test(id);
+}
 export interface RecipeIngredient {
   name: string;
   quantity: string;
@@ -182,7 +187,7 @@ export function parseSharedRecipeInput(input: {
 export function cleanRecipeDraft(draft: RecipeDraft): RecipeDraft {
   const title = draft.title.trim();
   if (!title || title.length > 160) throw new Error('اسم الأكلة مطلوب، بحد أقصى ١٦٠ حرف.');
-  if (draft.mealTypes.some(type => !MEAL_TYPES.some(item => item.id === type))) throw new Error('تصنيف الوجبة غير صحيح.');
+  if (draft.mealTypes.some(type => !isValidMealType(type))) throw new Error('تصنيف الوجبة غير صحيح.');
   if (draft.ingredients.length > 100 || draft.steps.length > 100) throw new Error('الحد الأقصى ١٠٠ مكون و١٠٠ خطوة.');
   if (draft.ingredients.some(item => !item.name.trim() && item.quantity.trim())) throw new Error('اكتب اسم المكون بجانب كميته.');
   if (draft.ingredients.some(item => item.name.length > 160 || item.quantity.length > 120) || draft.steps.some(step => step.length > 4000) || draft.notes.length > 8000) throw new Error('التفاصيل أطول من الحد المسموح.');
@@ -213,12 +218,12 @@ export function validateRecipeRecord(value: unknown): asserts value is Recipe {
 }
 export interface RecipeFilters { meal: MealType | 'all'; query: string; ingredients: string; favorites: boolean; light: boolean; quick: boolean; sort: 'recent' | 'title' | 'duration' }
 export const defaultRecipeFilters: RecipeFilters = { meal: 'all', query: '', ingredients: '', favorites: false, light: false, quick: false, sort: 'recent' };
-export function filterRecipes(recipes: Recipe[], filter: RecipeFilters): Recipe[] {
+export function filterRecipes(recipes: Recipe[], filter: RecipeFilters, quickMaxMinutes = 30): Recipe[] {
   const query = normalizeFoodText(filter.query);
   const wanted = filter.ingredients.split(/[,،\n]+/).map(normalizeFoodText).filter(Boolean);
   return recipes.filter(recipe => (filter.meal === 'all' || recipe.mealTypes.includes(filter.meal))
     && (!filter.favorites || recipe.isFavorite) && (!filter.light || recipe.isLight)
-    && (!filter.quick || recipe.durationMinutes !== null && recipe.durationMinutes <= 30)
+    && (!filter.quick || recipe.durationMinutes !== null && recipe.durationMinutes <= quickMaxMinutes)
     && (!query || normalizeFoodText([recipe.title, recipe.notes, ...recipe.ingredients.map(item => item.name)].join(' ')).includes(query))
     && wanted.every(term => recipe.ingredients.some(item => normalizeFoodText(item.name).includes(term))))
     .sort((a, b) => filter.sort === 'title' ? a.title.localeCompare(b.title, 'ar') : filter.sort === 'duration' ? (a.durationMinutes ?? Infinity) - (b.durationMinutes ?? Infinity) || a.title.localeCompare(b.title, 'ar') : b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title, 'ar'));

@@ -54,7 +54,8 @@ import type { InventoryItem } from '../inventory/inventoryModel';
 import type { HouseholdItem } from '../inventory/householdItemModel';
 import { addRecipeIngredientsToShopping } from '../shopping/shoppingRepository';
 import { emptyShoppingDraft } from '../shopping/shoppingModel';
-import { MEAL_SLOT_META, setMealForSlot, type MealSlotId } from '../homeMealPlan';
+import { getMealSlotMeta, isBuiltInMealSlot, setMealForSlot, type MealSlotId } from '../homeMealPlan';
+import { getOrderedMealSlots, useHomePreferences } from '../homePreferences';
 import { KeyboardShortcutsModal } from '../components/KeyboardShortcutsModal';
 import { useSharedHome } from '../sharing/SharedHomeContext';
 import { SharedSectionGate, ReadOnlyBanner } from '../sharing/SharedSectionGate';
@@ -93,6 +94,8 @@ export function RecipeLibrary() {
   const { message: antMessage } = App.useApp();
   const [params, setParams] = useSearchParams();
   const today = getLocalDateString();
+  const prefs = useHomePreferences();
+  const orderedMealSlots = useMemo(() => getOrderedMealSlots(prefs), [prefs]);
   const { user } = useAuth();
   const {
     activeSharedOwnerId,
@@ -277,12 +280,12 @@ export function RecipeLibrary() {
   }, [inventory]);
 
   const visible = useMemo(() => {
-    const base = filterRecipes(recipes, filters);
+    const base = filterRecipes(recipes, filters, prefs.smartDefaults.quickRecipeMaxMinutes);
     if (!onlyAvailable) return base;
     return base
       .filter(r => matchMap.get(r.id)?.isReady70Plus)
       .sort((a, b) => (matchMap.get(b.id)?.matchPercent ?? 0) - (matchMap.get(a.id)?.matchPercent ?? 0));
-  }, [recipes, filters, onlyAvailable, matchMap]);
+  }, [recipes, filters, onlyAvailable, matchMap, prefs.smartDefaults.quickRecipeMaxMinutes]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -365,17 +368,17 @@ export function RecipeLibrary() {
     }
   };
 
-  const activeMealLabel = MEAL_TYPES.find(m => m.id === filters.meal)?.label ?? '';
+  const activeMealLabel = filters.meal === 'all' ? '' : getMealSlotMeta(filters.meal, prefs).label;
   const activeSortLabel = SORT_OPTIONS.find(o => o.value === filters.sort)?.label ?? '';
 
   const mealMenuFor = (recipe: Recipe): MenuProps => ({
-    items: (['breakfast', 'lunch', 'dinner', 'snack', 'sandwich'] as MealSlotId[]).map(slot => ({
-      key: slot,
-      icon: <MealDuotoneIcon type={slot} size={16} />,
-      label: MEAL_SLOT_META[slot].label,
+    items: orderedMealSlots.map(slot => ({
+      key: slot.id as MealSlotId,
+      icon: isBuiltInMealSlot(slot.id) ? <MealDuotoneIcon type={slot.id} size={16} /> : <span>{slot.emoji}</span>,
+      label: slot.label,
       onClick: () => {
-        setMealForSlot(slot, recipe.id, today);
-        antMessage.success(`تمت إضافة «${recipe.title}» إلى ${MEAL_SLOT_META[slot].label} اليوم`);
+        setMealForSlot(slot.id, recipe.id, today);
+        antMessage.success(`تمت إضافة «${recipe.title}» إلى ${slot.label} اليوم`);
       },
     })),
   });
@@ -825,16 +828,19 @@ export function RecipeLibrary() {
 
                     <div className="flex flex-1 flex-col gap-1.5 p-2.5 sm:gap-2 sm:p-3.5">
                       <div className="flex flex-wrap items-center gap-1">
-                        {MEAL_TYPES.filter(t => recipe.mealTypes.includes(t.id))
+                        {recipe.mealTypes
                           .slice(0, 1)
-                          .map(t => (
-                            <span
-                              key={t.id}
-                              className="rounded-md bg-home-raised px-1.5 py-0.5 text-[10px] font-bold text-home-muted"
-                            >
-                              {t.label}
-                            </span>
-                          ))}
+                          .map(typeId => {
+                            const meta = getMealSlotMeta(typeId, prefs);
+                            return (
+                              <span
+                                key={typeId}
+                                className="rounded-md bg-home-raised px-1.5 py-0.5 text-[10px] font-bold text-home-muted"
+                              >
+                                {meta.label}
+                              </span>
+                            );
+                          })}
                         {recipe.isLight && (
                           <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                             <RecipeTraitIcon trait="light" size={11} />
@@ -953,9 +959,9 @@ export function RecipeLibrary() {
           isMobile
             ? {
                 wrapper: {
-                  left: 14,
-                  right: 14,
-                  width: 'auto',
+                  left: 0,
+                  right: 0,
+                  width: '100%',
                   borderRadius: '24px 24px 0 0',
                   overflow: 'hidden',
                   boxShadow: '0 -14px 40px rgba(0,0,0,0.3)',
@@ -1317,7 +1323,7 @@ export function RecipeLibrary() {
                 </span>
               </button>
 
-              {MEAL_TYPES.map(m => {
+              {orderedMealSlots.map(m => {
                 const mealId = m.id as MealType;
                 const active = filters.meal === mealId;
                 const count = mealCounts.get(mealId) ?? 0;
@@ -1341,7 +1347,11 @@ export function RecipeLibrary() {
                           active ? 'bg-primary/15' : 'bg-card'
                         )}
                       >
-                        <MealDuotoneIcon type={toMealIconType(m.id)} size={16} />
+                        {isBuiltInMealSlot(m.id) ? (
+                          <MealDuotoneIcon type={toMealIconType(m.id)} size={16} />
+                        ) : (
+                          <span className="text-sm">{m.emoji}</span>
+                        )}
                       </span>
                       <span className="truncate text-xs font-bold">{m.label}</span>
                     </span>

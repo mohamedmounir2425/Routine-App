@@ -1,11 +1,17 @@
 import { HomePanel } from '../components/HomeLayouts';
 import { HomeButton } from '../components/HomeButton';
-import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
-import { HomeSelect } from '../HomeSelect';
+import { Input } from '../../../components/ui/input';
+import { Textarea } from '../../../components/ui/textarea';
 import { HomeWorkflowDialog } from '../HomeWorkflowDialog';
+import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, Calendar, ChevronDown, Folder } from 'lucide-react';
-import { cn } from '../../../lib/utils';
+import { X, Plus, Trash2, Calendar, Folder, StickyNote } from 'lucide-react';
+import { DatePicker } from '../../../components/ui/date-picker';
+import {
+  HomeOptionalSection,
+  HomeSectionLauncher,
+  HomeSegmentedControl,
+} from '../components/HomeFormPrimitives';
 import { HomeProject, ProjectStep } from '../../../types';
 import { createHomeProject, updateProject } from '../../../db/projectQueries';
 
@@ -29,10 +35,21 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
   const [reviewDate, setReviewDate] = useState('');
   const [steps, setSteps] = useState<Array<{ id: string; title: string; isCompleted: boolean; order: number }>>([]);
   const [newStepText, setNewStepText] = useState('');
-  const [showExtra, setShowExtra] = useState(false);
+  const [showTimeline, setShowTimeline] = useState(false);
+  const [showDescription, setShowDescription] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
-    setShowExtra(false);
+    setConfirmDiscard(false);
+    setShowTimeline(
+      Boolean(
+        initialProject &&
+          (initialProject.status !== 'in_progress' ||
+            initialProject.targetDate ||
+            initialProject.reviewDate)
+      )
+    );
+    setShowDescription(Boolean(initialProject?.description?.trim()));
     if (initialProject) {
       setTitle(initialProject.title);
       setDescription(initialProject.description || '');
@@ -76,13 +93,6 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
     setSteps(next);
   };
 
-  const optionalFilledCount = [
-    description.trim(),
-    targetDate,
-    reviewDate,
-    status !== 'in_progress' ? status : '',
-  ].filter(Boolean).length;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -115,14 +125,31 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
     onClose();
   };
 
+  const dirty = initialProject
+    ? (
+        title !== initialProject.title ||
+        description !== (initialProject.description || '') ||
+        status !== initialProject.status ||
+        targetDate !== (initialProject.targetDate || '') ||
+        reviewDate !== (initialProject.reviewDate || '') ||
+        JSON.stringify(steps) !== JSON.stringify(initialProject.steps || [])
+      )
+    : Boolean(title.trim() || description.trim() || targetDate || reviewDate || newStepText.trim() || steps.some(s => s.title.trim()));
+
+  const requestClose = () => {
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  };
+
   return (
-    <HomeWorkflowDialog open={isOpen} onClose={onClose} title="مشروع منزلي">
-      <HomePanel className="home-form-surface relative max-w-lg max-h-[90vh] overflow-y-auto p-6 sm:p-7 text-right no-scrollbar [.home-modal-content>&]:overflow-y-auto w-full border-0 bg-home-panel font-home text-home-text shadow-none">
+    <>
+    <HomeWorkflowDialog open={isOpen} onClose={requestClose} title="مشروع منزلي">
+      <HomePanel className="home-form-surface relative min-h-0 flex-1 max-w-lg touch-pan-y overflow-y-auto overscroll-contain p-4 sm:p-6 text-right no-scrollbar w-full border-0 bg-home-panel font-home text-home-text shadow-none">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-home-border mb-5">
           <HomeButton icon={<X className="w-5 h-5" />}
             aria-label="إغلاق النافذة"
-            onClick={onClose}
+            onClick={requestClose}
             className="p-2 rounded-xl text-home-muted hover:text-home-text hover:bg-home-selection transition-colors cursor-pointer"
           >
           </HomeButton>
@@ -135,7 +162,7 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
           {/* Title */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5">
@@ -143,7 +170,7 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
               <span className="font-bold text-danger-base" aria-hidden="true">*</span>
               <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
-            <HomeTextField
+            <Input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -172,12 +199,12 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
                   <span className="w-6 h-6 rounded-lg bg-space-soft text-space-text border border-space-border text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
                     {idx + 1}
                   </span>
-                  <HomeTextField
+                  <Input
                     type="text"
                     value={step.title}
                     onChange={(e) => handleStepTitleChange(idx, e.target.value)}
                     placeholder={`الخطوة ${idx + 1}...`}
-                    className="w-full"
+                    className="h-10 w-full"
                   />
                   {steps.length > 1 && (
                     <HomeButton icon={<Trash2 className="w-3.5 h-3.5" />}
@@ -193,7 +220,7 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
 
             {/* Add Step Input */}
             <div className="flex gap-2 pt-1">
-              <HomeTextField
+              <Input
                 type="text"
                 value={newStepText}
                 onChange={(e) => setNewStepText(e.target.value)}
@@ -203,8 +230,8 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
                     handleAddStep();
                   }
                 }}
-                placeholder="أضف خطوة جديدة واضغط Enter..."
-                className="w-full"
+                placeholder="أضف خطوة جديدة…"
+                className="h-10 w-full"
               />
               <HomeButton
                 type="button"
@@ -217,99 +244,92 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
             </div>
           </div>
 
-          {/* Collapsible Optional Details */}
-          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
-            <button
-              type="button"
-              onClick={() => setShowExtra(v => !v)}
-              aria-expanded={showExtra}
-              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+          {/* Modular Optional Sections */}
+          {showTimeline && (
+            <HomeOptionalSection
+              title="الحالة والمواعيد"
+              icon={<Calendar />}
+              canHide={status === 'in_progress' && !targetDate && !reviewDate}
+              onHide={() => setShowTimeline(false)}
             >
-              <span className="inline-flex items-center gap-2">
-                <span>تفاصيل إضافية (اختياري)</span>
-                {optionalFilledCount > 0 && (
-                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
-                    {optionalFilledCount}
-                  </span>
-                )}
-              </span>
-              <ChevronDown
-                className={cn(
-                  'size-4 text-text-muted transition-transform duration-200',
-                  showExtra && 'rotate-180'
-                )}
+              <HomeSegmentedControl
+                label="حالة المشروع"
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { value: 'in_progress', label: 'قيد التنفيذ', tone: 'primary' },
+                  { value: 'backlog', label: 'لاحقًا', tone: 'warning' },
+                  { value: 'waiting', label: 'معلق', tone: 'info' },
+                  { value: 'completed', label: 'مكتمل', tone: 'success' },
+                ]}
               />
-            </button>
 
-            {showExtra && (
-              <div className="space-y-3.5 border-t border-border-default p-4">
-                {/* Description */}
-                <div>
-                  <label className="block text-xs font-bold text-text-primary mb-1.5">
-                    وصف المشروع وهدفه
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
+                    <Calendar className="w-3.5 h-3.5 text-space-text" />
+                    <span>الموعد المستهدف</span>
                   </label>
-                  <HomeTextArea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="ما هي النتيجة المرجوة من هذا المشروع المنزلي؟"
-                    rows={2}
-                    className="w-full"
+                  <DatePicker
+                    ariaLabel="الموعد المستهدف"
+                    presetContext="schedule"
+                    value={targetDate || null}
+                    onChange={val => setTargetDate(val ?? '')}
+                    placeholder="اختر الموعد المستهدف…"
                   />
                 </div>
 
-                {/* Compact 2-Column Status & Target Date */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-text-primary mb-1.5">
-                      حالة المشروع
-                    </label>
-                    <HomeSelect
-                      value={status}
-                      onChange={(e) => setStatus(e.target.value as 'backlog' | 'in_progress' | 'waiting' | 'completed')}
-                      className="w-full"
-                    >
-                      <option value="in_progress">قيد التنفيذ</option>
-                      <option value="backlog">لاحقًا / مؤجل</option>
-                      <option value="waiting">معلق</option>
-                      <option value="completed">مكتمل</option>
-                    </HomeSelect>
-                  </div>
-
-                  <div>
-                    <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-space-text" />
-                      <span>الموعد المستهدف</span>
-                    </label>
-                    <HomeTextField
-                      type="date"
-                      value={targetDate}
-                      onChange={(e) => setTargetDate(e.target.value)}
-                      className="w-full"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5">
+                <div className="flex flex-col gap-1.5">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
                     <Calendar className="w-3.5 h-3.5 text-space-text" />
                     <span>تاريخ المراجعة الدورية</span>
                   </label>
-                  <HomeTextField
-                    type="date"
-                    value={reviewDate}
-                    onChange={(e) => setReviewDate(e.target.value)}
-                    className="w-full"
+                  <DatePicker
+                    ariaLabel="تاريخ المراجعة الدورية"
+                    presetContext="schedule"
+                    value={reviewDate || null}
+                    onChange={val => setReviewDate(val ?? '')}
+                    placeholder="اختر تاريخ المراجعة…"
                   />
                 </div>
               </div>
-            )}
-          </div>
+            </HomeOptionalSection>
+          )}
+
+          {showDescription && (
+            <HomeOptionalSection
+              title="وصف المشروع وهدفه"
+              icon={<StickyNote />}
+              canHide={!description.trim()}
+              onHide={() => setShowDescription(false)}
+            >
+              <Textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="ما هي النتيجة المرجوة من هذا المشروع المنزلي؟"
+                rows={2}
+                className="w-full"
+              />
+            </HomeOptionalSection>
+          )}
+
+          <HomeSectionLauncher
+            title="إضافة تفاصيل للمشروع:"
+            items={[
+              ...(!showTimeline
+                ? [{ key: 'timeline', label: 'الحالة والمواعيد', onOpen: () => setShowTimeline(true) }]
+                : []),
+              ...(!showDescription
+                ? [{ key: 'desc', label: 'وصف المشروع وهدفه', onOpen: () => setShowDescription(true) }]
+                : []),
+            ]}
+          />
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">
             <HomeButton
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
             >
               إلغاء
@@ -324,5 +344,19 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
         </form>
       </HomePanel>
     </HomeWorkflowDialog>
+    <ConfirmOverlay
+      open={confirmDiscard}
+      title="تغييرات غير محفوظة"
+      description="لديك تعديلات لم تُحفظ بعد. هل تريد تجاهلها وإغلاق النافذة؟"
+      confirmLabel="تجاهل وإغلاق"
+      cancelLabel="متابعة التعديل"
+      tone="warning"
+      onCancel={() => setConfirmDiscard(false)}
+      onConfirm={() => {
+        setConfirmDiscard(false);
+        onClose();
+      }}
+    />
+    </>
   );
 };

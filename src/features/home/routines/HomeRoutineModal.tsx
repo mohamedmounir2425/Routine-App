@@ -1,10 +1,17 @@
 import { HomePanel } from '../components/HomeLayouts';
 import { HomeButton } from '../components/HomeButton';
-import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
+import { Input } from '../../../components/ui/input';
+import { Textarea } from '../../../components/ui/textarea';
 import { HomeWorkflowDialog } from '../HomeWorkflowDialog';
+import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, Clock, Sun, Moon, ChevronDown } from 'lucide-react';
-import { cn } from '../../../lib/utils';
+import { X, Sparkles, Clock, Sun, Moon, StickyNote } from 'lucide-react';
+import {
+  HomeOptionalSection,
+  HomeSectionLauncher,
+  HomeSegmentedControl,
+  SmartTimeField,
+} from '../components/HomeFormPrimitives';
 import { LifeTask } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
 
@@ -26,10 +33,14 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
   const [timeOfDay, setTimeOfDay] = useState<'morning' | 'evening' | 'any'>('morning');
   const [scheduledTime, setScheduledTime] = useState('');
   const [recurrenceRule, setRecurrenceRule] = useState<'daily' | 'weekdays' | 'weekly'>('daily');
-  const [showExtra, setShowExtra] = useState(false);
+  const [showTime, setShowTime] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
-    setShowExtra(false);
+    setConfirmDiscard(false);
+    setShowTime(Boolean(initialRoutine?.scheduledTime));
+    setShowNotes(Boolean(initialRoutine?.description?.trim()));
     if (initialRoutine) {
       setTitle(initialRoutine.title);
       setDescription(initialRoutine.description || '');
@@ -53,7 +64,19 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
 
   if (!isOpen) return null;
 
-  const optionalFilledCount = [description.trim(), scheduledTime].filter(Boolean).length;
+  const dirty = initialRoutine
+    ? (
+        title !== initialRoutine.title ||
+        description !== (initialRoutine.description || '') ||
+        scheduledTime !== (initialRoutine.scheduledTime || '') ||
+        recurrenceRule !== (initialRoutine.recurrenceRule || 'daily')
+      )
+    : Boolean(title.trim() || description.trim() || scheduledTime);
+
+  const requestClose = () => {
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,13 +103,14 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
   };
 
   return (
-    <HomeWorkflowDialog open={isOpen} onClose={onClose} title="روتين منزلي">
-      <HomePanel className="home-form-surface relative max-w-lg p-6 sm:p-7 text-right [.home-modal-content>&]:overflow-y-auto w-full border-0 bg-home-panel font-home text-home-text shadow-none">
+    <>
+    <HomeWorkflowDialog open={isOpen} onClose={requestClose} title="روتين منزلي">
+      <HomePanel className="home-form-surface relative min-h-0 flex-1 max-w-lg touch-pan-y overflow-y-auto overscroll-contain p-4 sm:p-6 text-right w-full border-0 bg-home-panel font-home text-home-text shadow-none">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-home-border mb-5">
           <HomeButton icon={<X className="w-5 h-5" />}
             aria-label="إغلاق النافذة"
-            onClick={onClose}
+            onClick={requestClose}
             className="p-2 rounded-xl text-home-muted hover:text-home-text hover:bg-home-selection transition-colors cursor-pointer"
           >
 
@@ -100,7 +124,7 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
           {/* Title */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5">
@@ -108,7 +132,7 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
               <span className="font-bold text-danger-base" aria-hidden="true">*</span>
               <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
-            <HomeTextField
+            <Input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -118,146 +142,82 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
             />
           </div>
 
-          {/* Compact Single-Row Segmented Period Selector */}
-          <div>
-            <label className="block text-xs font-bold text-text-primary mb-1.5">
-              فترة الروتين
-            </label>
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-border-default bg-bg-subtle p-1">
-              <button
-                type="button"
-                onClick={() => setTimeOfDay('morning')}
-                className={cn(
-                  'min-h-[40px] rounded-lg px-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap',
-                  timeOfDay === 'morning'
-                    ? 'bg-warning-soft border border-warning-border text-warning-text shadow-2xs'
-                    : 'text-text-muted hover:text-text-primary border border-transparent'
-                )}
-              >
-                <Sun className="w-3.5 h-3.5" />
-                <span>صباحي</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTimeOfDay('evening')}
-                className={cn(
-                  'min-h-[40px] rounded-lg px-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap',
-                  timeOfDay === 'evening'
-                    ? 'bg-info-soft border border-info-border text-info-text shadow-2xs'
-                    : 'text-text-muted hover:text-text-primary border border-transparent'
-                )}
-              >
-                <Moon className="w-3.5 h-3.5" />
-                <span>مسائي</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTimeOfDay('any')}
-                className={cn(
-                  'min-h-[40px] rounded-lg px-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap',
-                  timeOfDay === 'any'
-                    ? 'bg-success-soft border border-success-border text-success-text shadow-2xs'
-                    : 'text-text-muted hover:text-text-primary border border-transparent'
-                )}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>مرن</span>
-              </button>
-            </div>
+          {/* Period & Recurrence side-by-side on desktop */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <HomeSegmentedControl
+              label="فترة الروتين"
+              value={timeOfDay}
+              onChange={setTimeOfDay}
+              options={[
+                { value: 'morning', label: 'صباحي', icon: <Sun />, tone: 'warning' },
+                { value: 'evening', label: 'مسائي', icon: <Moon />, tone: 'info' },
+                { value: 'any', label: 'مرن', icon: <Sparkles />, tone: 'success' },
+              ]}
+            />
+
+            <HomeSegmentedControl
+              label="تكرار الروتين"
+              value={recurrenceRule}
+              onChange={setRecurrenceRule}
+              options={[
+                { value: 'daily', label: 'يومياً', tone: 'primary' },
+                { value: 'weekdays', label: 'أيام العمل', tone: 'primary' },
+                { value: 'weekly', label: 'أسبوعياً', tone: 'primary' },
+              ]}
+            />
           </div>
 
-          {/* Compact Single-Row Segmented Recurrence Rule */}
-          <div>
-            <label className="block text-xs font-bold text-text-primary mb-1.5">
-              تكرار الروتين
-            </label>
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-border-default bg-bg-subtle p-1">
-              {(
-                [
-                  { id: 'daily', label: 'يومياً' },
-                  { id: 'weekdays', label: 'أيام العمل' },
-                  { id: 'weekly', label: 'أسبوعياً' },
-                ] as const
-              ).map(rule => (
-                <button
-                  key={rule.id}
-                  type="button"
-                  onClick={() => setRecurrenceRule(rule.id)}
-                  className={cn(
-                    'min-h-[40px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
-                    recurrenceRule === rule.id
-                      ? 'bg-space-soft border border-space-border text-space-text shadow-2xs'
-                      : 'text-text-muted hover:text-text-primary border border-transparent'
-                  )}
-                >
-                  {rule.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Collapsible Optional Details */}
-          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
-            <button
-              type="button"
-              onClick={() => setShowExtra(v => !v)}
-              aria-expanded={showExtra}
-              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+          {/* Modular Optional Sections */}
+          {showTime && (
+            <HomeOptionalSection
+              title="وقت التذكير"
+              icon={<Clock />}
+              canHide={!scheduledTime}
+              onHide={() => setShowTime(false)}
             >
-              <span className="inline-flex items-center gap-2">
-                <span>تفاصيل إضافية (اختياري)</span>
-                {optionalFilledCount > 0 && (
-                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
-                    {optionalFilledCount}
-                  </span>
-                )}
-              </span>
-              <ChevronDown
-                className={cn(
-                  'size-4 text-text-muted transition-transform duration-200',
-                  showExtra && 'rotate-180'
-                )}
+              <SmartTimeField
+                label="وقت التذكير"
+                icon={<Clock />}
+                value={scheduledTime}
+                onChange={setScheduledTime}
               />
-            </button>
+            </HomeOptionalSection>
+          )}
 
-            {showExtra && (
-              <div className="space-y-3.5 border-t border-border-default p-4">
-                {/* Time input */}
-                <div>
-                  <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5">
-                    <Clock className="w-3.5 h-3.5 text-space-text" />
-                    <span>وقت التذكير</span>
-                  </label>
-                  <HomeTextField
-                    type="time"
-                    value={scheduledTime}
-                    onChange={(e) => setScheduledTime(e.target.value)}
-                    className="w-full"
-                  />
-                </div>
+          {showNotes && (
+            <HomeOptionalSection
+              title="إرشادات وملاحظات"
+              icon={<StickyNote />}
+              canHide={!description.trim()}
+              onHide={() => setShowNotes(false)}
+            >
+              <Textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="أي تفاصيل خاصة بتنفيذ هذا الروتين..."
+                rows={2}
+                className="w-full"
+              />
+            </HomeOptionalSection>
+          )}
 
-                {/* Description */}
-                <div>
-                  <label className="block text-xs font-bold text-text-primary mb-1.5">
-                    تفاصيل أو إرشادات
-                  </label>
-                  <HomeTextArea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="أي تفاصيل خاصة بتنفيذ هذا الروتين..."
-                    rows={2}
-                    className="w-full"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+          <HomeSectionLauncher
+            title="إضافة تفاصيل للروتين:"
+            items={[
+              ...(!showTime
+                ? [{ key: 'time', label: 'وقت التذكير', onOpen: () => setShowTime(true) }]
+                : []),
+              ...(!showNotes
+                ? [{ key: 'notes', label: 'إرشادات وملاحظات', onOpen: () => setShowNotes(true) }]
+                : []),
+            ]}
+          />
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">
             <HomeButton
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
             >
               إلغاء
@@ -272,5 +232,19 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
         </form>
       </HomePanel>
     </HomeWorkflowDialog>
+    <ConfirmOverlay
+      open={confirmDiscard}
+      title="تغييرات غير محفوظة"
+      description="لديك تعديلات لم تُحفظ بعد. هل تريد تجاهلها وإغلاق النافذة؟"
+      confirmLabel="تجاهل وإغلاق"
+      cancelLabel="متابعة التعديل"
+      tone="warning"
+      onCancel={() => setConfirmDiscard(false)}
+      onConfirm={() => {
+        setConfirmDiscard(false);
+        onClose();
+      }}
+    />
+    </>
   );
 };

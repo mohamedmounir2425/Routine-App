@@ -6,7 +6,9 @@ export const SHOPPING_STORE_CONTEXTS = [
   { id: 'family_visit', label: 'مشوار العيلة', icon: '🏠' },
 ] as const;
 
-export type ShoppingStoreContext = (typeof SHOPPING_STORE_CONTEXTS)[number]['id'];
+export const CUSTOM_STORE_CONTEXT_RE = /^custom_store_[a-z0-9_-]{2,48}$/;
+export type BuiltInShoppingStoreContext = (typeof SHOPPING_STORE_CONTEXTS)[number]['id'];
+export type ShoppingStoreContext = BuiltInShoppingStoreContext | (string & {});
 
 export const SHOPPING_CATEGORIES = [
   { id: 'general', label: 'عام' },
@@ -76,6 +78,9 @@ export interface StockReceipt {
 }
 
 const STORE_CONTEXT_SET = new Set<string>(SHOPPING_STORE_CONTEXTS.map(item => item.id));
+export function isValidStoreContext(id: string): boolean {
+  return STORE_CONTEXT_SET.has(id) || CUSTOM_STORE_CONTEXT_RE.test(id);
+}
 const PRIORITY_SET = new Set<string>(['high', 'medium', 'low']);
 const SOURCE_TYPE_SET = new Set<string>(['manual', 'inventory_low', 'recipe', 'legacy_task']);
 
@@ -153,7 +158,7 @@ export function cleanShoppingDraft(draft: ShoppingDraft): ShoppingDraft {
   const title = cleanText(draft.title, 160);
   if (!title) throw new Error('اسم الصنف مطلوب في قائمة المشتريات');
   const category = cleanText(draft.category || 'general', 120) || 'general';
-  if (!STORE_CONTEXT_SET.has(draft.storeContext)) {
+  if (!isValidStoreContext(draft.storeContext)) {
     throw new Error('جهة الشراء غير صالحة');
   }
   if (!PRIORITY_SET.has(draft.priority)) {

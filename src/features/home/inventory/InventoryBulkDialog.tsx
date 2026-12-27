@@ -647,7 +647,7 @@ export function InventoryBulkDialog({
             )}
 
             {/* Collapsible Advanced Audit Options */}
-            <div className="overflow-hidden rounded-2xl border border-border bg-muted/20">
+            <div className="shrink-0 overflow-hidden rounded-2xl border border-border bg-muted/20">
               <button
                 type="button"
                 onClick={() => setShowAdvanced(v => !v)}

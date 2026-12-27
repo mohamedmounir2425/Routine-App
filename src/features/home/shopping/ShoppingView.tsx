@@ -27,6 +27,7 @@ import {
   ShoppingBasket,
   ShoppingCart,
   SlidersHorizontal,
+  StickyNote,
   Store,
   Tag,
   Trash2,
@@ -64,8 +65,6 @@ import { Skeleton } from '../../../components/ui/skeleton';
 import { Textarea } from '../../../components/ui/textarea';
 import { inventoryFlags, numericInput, type InventoryItem } from '../inventory/inventoryModel';
 import {
-  SHOPPING_CATEGORIES,
-  SHOPPING_STORE_CONTEXTS,
   canReceiveShoppingItem,
   deriveShoppingState,
   emptyShoppingDraft,
@@ -76,6 +75,24 @@ import {
   type ShoppingPriority,
   type ShoppingStoreContext,
 } from './shoppingModel';
+import {
+  CreatableChipPicker,
+  HomeFieldLabel,
+  HomeOptionalSection,
+  HomeSectionLauncher,
+  HomeSegmentedControl,
+  QuantityUnitField,
+} from '../components/HomeFormPrimitives';
+import {
+  DEFAULT_HOME_STORES,
+  loadHomePreferences,
+  addCustomCategory,
+  addCustomStore,
+  getAllStores,
+  getVisibleCategories,
+  getVisibleStores,
+  useHomePreferences,
+} from '../homePreferences';
 import {
   CategoryIconTile,
   getCategoryDisplayLabel,
@@ -105,8 +122,6 @@ type ViewMode = 'list' | 'cards';
 
 const VIEW_STORAGE_KEY = 'lifeos_shopping_view_v1';
 const PAGE_SIZE = 24;
-const COMMON_UNITS = ['كيلو', 'جرام', 'لتر', 'كيس', 'قطعة', 'علبة', 'برطمان', 'زجاجة', 'شريط'];
-
 const SORT_OPTIONS: Array<{ value: ShoppingSort; label: string }> = [
   { value: 'priority', label: 'الأولوية والأحدث' },
   { value: 'recent', label: 'الأحدث إضافة' },
@@ -139,7 +154,12 @@ function getStoreMeta(storeId: ShoppingStoreContext): {
 }
 
 function getStoreLabel(storeId: ShoppingStoreContext): string {
-  return SHOPPING_STORE_CONTEXTS.find(s => s.id === storeId)?.label ?? 'المشتريات';
+  const all = getAllStores(loadHomePreferences());
+  return (
+    all.find(s => s.id === storeId)?.label ??
+    DEFAULT_HOME_STORES.find(s => s.id === storeId)?.label ??
+    'المشتريات'
+  );
 }
 
 function ShoppingSkeleton() {
@@ -224,6 +244,12 @@ function ShoppingEmptyIllustration() {
 }
 
 export const ShoppingView: React.FC = () => {
+  const prefs = useHomePreferences();
+  const allStores = useMemo(() => getAllStores(prefs), [prefs]);
+  const visibleStores = useMemo(() => getVisibleStores(prefs), [prefs]);
+  const visibleCategories = useMemo(() => getVisibleCategories(prefs), [prefs]);
+  const resolveStoreLabel = (storeId: ShoppingStoreContext): string =>
+    allStores.find(s => s.id === storeId)?.label ?? getStoreLabel(storeId);
   const [params, setParams] = useSearchParams();
   const today = getLocalDateString();
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
@@ -248,6 +274,7 @@ export const ShoppingView: React.FC = () => {
 
   // Add Item Sheet state
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [addSheetDiscardOpen, setAddSheetDiscardOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftQty, setDraftQty] = useState('');
   const [draftUnit, setDraftUnit] = useState('');
@@ -255,6 +282,8 @@ export const ShoppingView: React.FC = () => {
   const [draftCategory, setDraftCategory] = useState<string>('general');
   const [draftPriority, setDraftPriority] = useState<ShoppingPriority>('medium');
   const [draftNotes, setDraftNotes] = useState('');
+  const [showAddCatPriority, setShowAddCatPriority] = useState(false);
+  const [showAddNotes, setShowAddNotes] = useState(false);
 
   // Filtering, Sorting, View & Pagination
   const [activeTab, setActiveTab] = useState<ShoppingTab>('needed');
@@ -445,15 +474,21 @@ export const ShoppingView: React.FC = () => {
   const groupedByStore = useMemo(() => {
     if (storeFilter !== 'all') {
       return paginatedItems.length
-        ? [{ id: storeFilter, label: getStoreLabel(storeFilter), items: paginatedItems }]
+        ? [{ id: storeFilter, label: resolveStoreLabel(storeFilter), items: paginatedItems }]
         : [];
     }
-    return SHOPPING_STORE_CONTEXTS.map(st => ({
+    const groups = allStores.map(st => ({
       id: st.id,
       label: st.label,
       items: paginatedItems.filter(i => i.storeContext === st.id),
-    })).filter(g => g.items.length > 0);
-  }, [paginatedItems, storeFilter]);
+    }));
+    const knownIds = new Set(allStores.map(s => s.id));
+    const orphans = paginatedItems.filter(i => !knownIds.has(i.storeContext));
+    if (orphans.length > 0) {
+      groups.push({ id: 'any', label: 'أخرى', items: orphans });
+    }
+    return groups.filter(g => g.items.length > 0);
+  }, [paginatedItems, storeFilter, allStores]);
 
   const sheetFilterCount =
     (storeFilter !== 'all' ? 1 : 0) +
@@ -638,6 +673,8 @@ export const ShoppingView: React.FC = () => {
       setDraftNotes('');
       setDraftCategory('general');
       setDraftPriority('medium');
+      setShowAddCatPriority(false);
+      setShowAddNotes(false);
       setAddSheetOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'تعذر إضافة الصنف.');
@@ -825,7 +862,7 @@ export const ShoppingView: React.FC = () => {
       needed
         .map(i => {
           const q = formatShoppingQuantityBadge(i);
-          const store = SHOPPING_STORE_CONTEXTS.find(s => s.id === i.storeContext)?.label;
+          const store = resolveStoreLabel(i.storeContext);
           return `• ${i.title}${q ? ` (${q})` : ''}${store && i.storeContext !== 'any' ? ` — ${store}` : ''}`;
         })
         .join('\n');
@@ -1835,7 +1872,7 @@ export const ShoppingView: React.FC = () => {
                   </span>
                 </button>
 
-                {SHOPPING_STORE_CONTEXTS.map(st => {
+                {allStores.filter(st => !prefs.hiddenStoreIds.includes(st.id) || (storeCounts.get(st.id) ?? 0) > 0).map(st => {
                   const active = storeFilter === st.id;
                   const count = storeCounts.get(st.id) ?? 0;
                   const meta = getStoreMeta(st.id);
@@ -2016,7 +2053,13 @@ export const ShoppingView: React.FC = () => {
           open={addSheetOpen}
           kind="form"
           onOpenChange={next => {
-            if (!next && busyId !== 'sheet-add') setAddSheetOpen(false);
+            if (!next && busyId !== 'sheet-add') {
+              if (draftTitle.trim() || draftQty.trim() || draftNotes.trim()) {
+                setAddSheetDiscardOpen(true);
+              } else {
+                setAddSheetOpen(false);
+              }
+            }
           }}
           title="إضافة صنف للمشتريات"
           description="أضف الاسم والكمية والجهة والأولوية بسرعة."
@@ -2032,7 +2075,13 @@ export const ShoppingView: React.FC = () => {
                 type="button"
                 variant="outline"
                 disabled={busyId === 'sheet-add'}
-                onClick={() => setAddSheetOpen(false)}
+                onClick={() => {
+                  if (draftTitle.trim() || draftQty.trim() || draftNotes.trim()) {
+                    setAddSheetDiscardOpen(true);
+                  } else {
+                    setAddSheetOpen(false);
+                  }
+                }}
                 className="h-11"
               >
                 إلغاء
@@ -2052,7 +2101,7 @@ export const ShoppingView: React.FC = () => {
           <form
             id="shopping-add-sheet-form"
             onSubmit={e => void handleAddSheetSubmit(e)}
-            className="flex flex-col gap-4"
+            className="flex flex-col gap-4 [&>*]:shrink-0"
             data-vaul-no-drag
           >
             <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
@@ -2067,138 +2116,121 @@ export const ShoppingView: React.FC = () => {
               />
             </label>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-                <span>الكمية (اختياري)</span>
-                <Input
-                  inputMode="decimal"
-                  value={draftQty}
-                  onChange={e => setDraftQty(e.target.value)}
-                  placeholder="مثال: 2"
-                />
-              </label>
-              <div className="flex flex-col gap-1.5">
-                <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-                  <span>الوحدة</span>
-                  <Input
-                    value={draftUnit}
-                    onChange={e => setDraftUnit(e.target.value)}
-                    placeholder="كيلو، كيس، علبة…"
-                  />
-                </label>
-                <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
-                  {COMMON_UNITS.map(u => {
-                    const active = draftUnit.trim() === u;
-                    return (
-                      <button
-                        key={u}
-                        type="button"
-                        onClick={() => setDraftUnit(u)}
-                        className={cn(
-                          'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
-                          active
-                            ? 'border-primary/40 bg-primary/12 text-primary'
-                            : 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
-                        )}
-                      >
-                        {u}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+            <QuantityUnitField
+              label="الكمية والوحدة"
+              allowEmpty
+              emptyLabel="بدون كمية"
+              quantity={draftQty}
+              unit={draftUnit}
+              onQuantityChange={setDraftQty}
+              onUnitChange={setDraftUnit}
+              placeholder="مثال: 2"
+            />
 
             <div className="flex flex-col gap-2">
-              <span className="text-xs font-bold text-foreground">جهة الشراء</span>
-              <div className="grid grid-cols-2 gap-2">
-                {SHOPPING_STORE_CONTEXTS.map(st => {
-                  const active = draftStore === st.id;
+              <HomeFieldLabel>جهة الشراء</HomeFieldLabel>
+              <CreatableChipPicker
+                options={visibleStores.map(st => {
                   const meta = getStoreMeta(st.id);
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setDraftStore(st.id)}
-                      className={cn(
-                        'flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-bold transition-all cursor-pointer',
-                        active
-                          ? 'border-primary bg-primary/12 text-primary'
-                          : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      <span className="[&_svg]:size-3.5">{meta.icon}</span>
-                      <span className="truncate">{st.label}</span>
-                    </button>
-                  );
+                  return {
+                    value: st.id,
+                    label: st.label,
+                    icon: st.isBuiltIn ? meta.icon : <span>{st.icon}</span>,
+                  };
                 })}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-bold text-foreground">التصنيف (اختياري)</span>
-              <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
-                {SHOPPING_CATEGORIES.map(cat => {
-                  const active = draftCategory === cat.id;
-                  const vis = getCategoryVisual(cat.id);
-                  const CatIcon = vis.icon;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setDraftCategory(cat.id)}
-                      className={cn(
-                        'snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
-                        active
-                          ? vis.chipActiveClass
-                          : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      <CatIcon className={cn('size-3.5 shrink-0', !active && vis.iconClass)} />
-                      <span>{cat.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-bold text-foreground">الأولوية</span>
-              <div className="grid grid-cols-3 gap-2">
-                {PRIORITY_OPTIONS.map(opt => {
-                  const active = draftPriority === opt.value;
-                  const prVis = SHOPPING_PRIORITY_ICONS[opt.value];
-                  const PrIcon = prVis.icon;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setDraftPriority(opt.value)}
-                      className={cn(
-                        'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer',
-                        active
-                          ? 'border-warning/50 bg-warning/14 text-warning'
-                          : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      <PrIcon className={cn('size-3.5 shrink-0', !active && prVis.colorClass)} />
-                      <span>{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
-              <span>ملاحظات (اختياري)</span>
-              <Textarea
-                rows={2}
-                maxLength={2000}
-                value={draftNotes}
-                onChange={e => setDraftNotes(e.target.value)}
-                placeholder="ماركة مفضلة أو تفاصيل إضافية…"
+                value={draftStore}
+                onChange={next => {
+                  if (typeof next === 'string') setDraftStore(next);
+                }}
+                onCreateNew={raw => {
+                  const created = addCustomStore(raw, '📍');
+                  return created?.id ?? null;
+                }}
+                createLabel="جهة جديدة"
+                createPlaceholder="مثال: الجزار، العطار، الفرن…"
               />
-            </label>
+            </div>
+
+            {/* Modular Optional Sections */}
+            {showAddCatPriority && (
+              <HomeOptionalSection
+                title="التصنيف والأولوية"
+                icon={<Tag />}
+                canHide={draftCategory === 'general' && draftPriority === 'medium'}
+                onHide={() => setShowAddCatPriority(false)}
+              >
+                <div className="flex flex-col gap-2">
+                  <HomeFieldLabel>التصنيف</HomeFieldLabel>
+                  <CreatableChipPicker
+                    options={visibleCategories.map(cat => {
+                      const vis = getCategoryVisual(cat.id);
+                      const CatIcon = vis.icon;
+                      return {
+                        value: cat.id,
+                        label: cat.label,
+                        icon: <CatIcon className={cn('size-3.5 shrink-0', draftCategory !== cat.id && vis.iconClass)} />,
+                        activeClass: vis.chipActiveClass,
+                      };
+                    })}
+                    value={draftCategory}
+                    onChange={next => {
+                      if (typeof next === 'string') setDraftCategory(next);
+                    }}
+                    onCreateNew={raw => {
+                      const created = addCustomCategory(raw);
+                      return created?.id ?? null;
+                    }}
+                    createLabel="تصنيف جديد"
+                    createPlaceholder="مثال: قهوة، احتياجات أطفال…"
+                  />
+                </div>
+
+                <HomeSegmentedControl
+                  label="الأولوية"
+                  value={draftPriority}
+                  onChange={setDraftPriority}
+                  options={PRIORITY_OPTIONS.map(opt => {
+                    const prVis = SHOPPING_PRIORITY_ICONS[opt.value];
+                    const PrIcon = prVis.icon;
+                    return {
+                      value: opt.value,
+                      label: opt.label,
+                      icon: <PrIcon />,
+                      tone: opt.value === 'high' ? 'danger' : opt.value === 'medium' ? 'warning' : 'primary',
+                    };
+                  })}
+                />
+              </HomeOptionalSection>
+            )}
+
+            {showAddNotes && (
+              <HomeOptionalSection
+                title="ملاحظات"
+                icon={<StickyNote />}
+                canHide={!draftNotes.trim()}
+                onHide={() => setShowAddNotes(false)}
+              >
+                <Textarea
+                  rows={2}
+                  maxLength={2000}
+                  value={draftNotes}
+                  onChange={e => setDraftNotes(e.target.value)}
+                  placeholder="ماركة مفضلة أو تفاصيل إضافية…"
+                />
+              </HomeOptionalSection>
+            )}
+
+            <HomeSectionLauncher
+              title="إضافة تفاصيل للصنف:"
+              items={[
+                ...(!showAddCatPriority
+                  ? [{ key: 'cat-prio', label: 'التصنيف والأولوية', onOpen: () => setShowAddCatPriority(true) }]
+                  : []),
+                ...(!showAddNotes
+                  ? [{ key: 'notes', label: 'ملاحظات', onOpen: () => setShowAddNotes(true) }]
+                  : []),
+              ]}
+            />
           </form>
         </ResponsiveOverlay>
 
@@ -2347,6 +2379,29 @@ export const ShoppingView: React.FC = () => {
           })()}
         </ResponsiveOverlay>
 
+        {/* Discard Confirmation for Add Item Sheet */}
+        <ConfirmOverlay
+          open={addSheetDiscardOpen}
+          title="تغييرات غير محفوظة"
+          description="لديك بيانات لم تُضف إلى قائمة المشتريات بعد. هل تريد تجاهلها وإغلاق النافذة؟"
+          confirmLabel="تجاهل وإغلاق"
+          cancelLabel="متابعة الإضافة"
+          tone="warning"
+          onCancel={() => setAddSheetDiscardOpen(false)}
+          onConfirm={() => {
+            setAddSheetDiscardOpen(false);
+            setDraftTitle('');
+            setDraftQty('');
+            setDraftUnit('');
+            setDraftNotes('');
+            setDraftCategory('general');
+            setDraftPriority('medium');
+            setShowAddCatPriority(false);
+            setShowAddNotes(false);
+            setAddSheetOpen(false);
+          }}
+        />
+
         {/* Delete Confirmation */}
         <ConfirmOverlay
           open={Boolean(deleteTarget)}
@@ -2354,6 +2409,7 @@ export const ShoppingView: React.FC = () => {
           description="سيُحذف الصنف نهائيًا من قائمة المشتريات."
           confirmLabel="حذف نهائيًا"
           cancelLabel="تراجع"
+          tone="danger"
           destructive
           busy={Boolean(busyId)}
           onCancel={() => setDeleteTarget(null)}

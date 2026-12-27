@@ -224,7 +224,7 @@ export function HomeCommandPalette({
             placeholder="ابحث في الأكلات، الخزين، المشتريات، أو انتقل لقسم…"
             className="text-[15px]!"
           />
-          <kbd className="hidden rounded-md border border-home-border bg-home-raised px-1.5 py-0.5 text-[11px] font-semibold text-home-muted sm:inline-block">
+          <kbd className="hidden rounded-md border border-home-border bg-home-raised px-1.5 py-0.5 text-[11px] font-semibold text-home-muted md:inline-block">
             Esc
           </kbd>
         </div>
@@ -254,7 +254,7 @@ export function HomeCommandPalette({
                         <span className="block truncate text-xs text-home-muted">{entry.subtitle}</span>
                       )}
                     </span>
-                    {isSel && <CornerDownLeft size={14} className="shrink-0 opacity-70" />}
+                    {isSel && <CornerDownLeft size={14} className="hidden shrink-0 opacity-70 md:block" />}
                   </button>
                 );
               })}
@@ -262,7 +262,7 @@ export function HomeCommandPalette({
           ))}
         </div>
 
-        <div className="hidden items-center justify-between border-t border-home-border bg-home-raised/50 px-4 py-2 text-[11px] text-home-muted sm:flex">
+        <div className="hidden items-center justify-between border-t border-home-border bg-home-raised/50 px-4 py-2 text-[11px] text-home-muted md:flex">
           <div className="flex items-center gap-3">
             <span>↑↓ للتنقل</span>
             <span>Enter للفتح</span>

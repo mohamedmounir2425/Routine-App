@@ -300,7 +300,11 @@ export const QuickShareModal: React.FC = () => {
         </button>
       </header>
 
-      <form id="quick-share-form" onSubmit={e => void handleSubmit(e)} className="flex flex-col gap-4 p-5">
+      <form
+        id="quick-share-form"
+        onSubmit={e => void handleSubmit(e)}
+        className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-y-auto overscroll-contain p-4 sm:p-5 [&>*]:shrink-0"
+      >
         {/* Step 1: Person */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs font-bold text-home-muted">

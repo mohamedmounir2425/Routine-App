@@ -2,12 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
-  Check,
-  ChevronDown,
   Layers,
   PackageCheck,
+  StickyNote,
+  Tag,
 } from 'lucide-react';
-import { cn } from '../../../lib/utils';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { DatePicker } from '../../../components/ui/date-picker';
@@ -15,10 +14,23 @@ import { Input } from '../../../components/ui/input';
 import { IconBadge } from '../../../components/ui/MotionPrimitives';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import {
-  INVENTORY_LOCATIONS,
   numericInput,
   type InventoryItem,
 } from '../inventory/inventoryModel';
+import {
+  CreatableChipPicker,
+  CurrencyField,
+  HomeFieldLabel,
+  HomeOptionalSection,
+  HomeSectionLauncher,
+  HomeToggleCard,
+  QuantityUnitField,
+} from '../components/HomeFormPrimitives';
+import {
+  addCustomLocation,
+  getVisibleLocations,
+  useHomePreferences,
+} from '../homePreferences';
 import {
   normalizeShoppingKey,
   pendingStockQuantity,
@@ -37,8 +49,6 @@ interface ShoppingReceiveModalProps {
   onSuccess?: (message: string) => void;
 }
 
-const COMMON_UNITS = ['كيلو', 'جرام', 'لتر', 'كيس', 'قطعة', 'علبة', 'برطمان', 'زجاجة'];
-
 const makeOperationId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -50,6 +60,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const prefs = useHomePreferences();
   const { user } = useAuth();
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;
   const { isViewingShared, activeSharedOwnerId, currentActorName, mutateSharedRow } = useSharedHome();
@@ -80,25 +91,31 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
     !linkedBatch || linkedBatch.quantity === null
   );
   const [note, setNote] = useState('');
-  const [showExtra, setShowExtra] = useState(false);
+  const [showExpiry, setShowExpiry] = useState(() => Boolean(linkedBatch?.expiresOn));
+  const [showBrandCost, setShowBrandCost] = useState(() => Boolean(linkedBatch?.brand?.trim()));
+  const [showBatchNote, setShowBatchNote] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setShowExtra(false);
+    setShowExpiry(Boolean(linkedBatch?.expiresOn));
+    setShowBrandCost(Boolean(linkedBatch?.brand?.trim()));
+    setShowBatchNote(false);
   }, [item.id]);
 
-  const optionalFilledCount = [
-    expiresOn,
-    brand.trim(),
-    totalCostInput.trim(),
-    note.trim(),
-  ].filter(Boolean).length;
-
   const locationChoices = useMemo(
-    () => [...new Set([...INVENTORY_LOCATIONS, location].filter(Boolean))],
-    [location]
+    () => [...new Set([...getVisibleLocations(prefs), location].filter(Boolean))],
+    [prefs, location]
   );
+
+  const unitCostEstimate = useMemo(() => {
+    const qty = Number(quantityInput.trim().replace(/[٫,]/g, '.'));
+    const cost = Number(totalCostInput.trim().replace(/[٫,]/g, '.'));
+    if (Number.isFinite(qty) && qty > 0 && Number.isFinite(cost) && cost > 0) {
+      return Math.round((cost / qty) * 100) / 100;
+    }
+    return null;
+  }, [quantityInput, totalCostInput]);
 
   const batchWillSplitAutomatically = useMemo(() => {
     if (!linkedBatch || createNewBatch) return false;
@@ -355,7 +372,7 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
         </div>
       }
     >
-      <form id="shopping-receive-form" onSubmit={handleSubmit} className="flex flex-col gap-4" data-vaul-no-drag>
+      <form id="shopping-receive-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0" data-vaul-no-drag>
         {linkedBatch ? (
           <div className="rounded-2xl border border-border bg-muted/40 p-3.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-foreground">
@@ -382,175 +399,126 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
           </div>
         )}
 
-        {/* Compact 2-Column Quantity & Unit (even on mobile) */}
-        <div className="flex flex-col gap-1.5">
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-              <span className="inline-flex items-center gap-1">
-                <span>الكمية</span>
-                <span className="font-bold text-danger-base" aria-hidden="true">*</span>
-                <span className="rounded-full bg-danger-soft px-1.5 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
-              </span>
-              <Input
-                inputMode="decimal"
-                value={quantityInput}
-                onChange={e => setQuantityInput(e.target.value)}
-                placeholder="مثال: 2"
-                required
-              />
-            </label>
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-              <span className="inline-flex items-center gap-1">
-                <span>الوحدة</span>
-                <span className="font-bold text-danger-base" aria-hidden="true">*</span>
-              </span>
-              <Input
-                value={unit}
-                onChange={e => setUnit(e.target.value)}
-                placeholder="كيلو / لتر / علبة"
-              />
-            </label>
-          </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
-            {COMMON_UNITS.map(u => {
-              const active = unit.trim() === u;
-              return (
-                <button
-                  key={u}
-                  type="button"
-                  onClick={() => setUnit(u)}
-                  className={cn(
-                    'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
-                    active
-                      ? 'border-space-border bg-space-soft text-space-text'
-                      : 'border-border-default bg-bg-subtle text-text-muted hover:text-text-primary'
-                  )}
-                >
-                  {u}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Unified Quantity & Unit Hybrid Stepper */}
+        <QuantityUnitField
+          label="الكمية والوحدة"
+          required
+          allowEmpty={false}
+          quantity={quantityInput}
+          unit={unit}
+          onQuantityChange={setQuantityInput}
+          onUnitChange={setUnit}
+          placeholder="مثال: 2"
+        />
 
-        {/* Storage Location Chips */}
+        {/* Storage Location Chips (Creatable) */}
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-bold text-text-primary">مكان التخزين</span>
-          <div className="flex items-center gap-2 overflow-x-auto snap-x no-scrollbar pb-0.5">
-            {locationChoices.map(loc => {
-              const active = location === loc;
-              return (
-                <button
-                  key={loc}
-                  type="button"
-                  onClick={() => setLocation(loc)}
-                  className={cn(
-                    'snap-start min-h-10 shrink-0 rounded-full border px-3.5 text-xs font-bold transition-all active:scale-[0.97] cursor-pointer',
-                    active
-                      ? 'border-space-border bg-space-soft text-space-text shadow-2xs'
-                      : 'border-border-default bg-bg-subtle text-text-muted hover:text-text-primary'
-                  )}
-                >
-                  {loc}
-                </button>
-              );
-            })}
-          </div>
+          <HomeFieldLabel>مكان التخزين</HomeFieldLabel>
+          <CreatableChipPicker
+            options={locationChoices.map(loc => ({ value: loc, label: loc }))}
+            value={location}
+            onChange={next => {
+              if (typeof next === 'string') setLocation(next);
+            }}
+            onCreateNew={raw => addCustomLocation(raw)}
+            createLabel="مكان جديد"
+            createPlaceholder="مثال: دولاب المطبخ، ضلفة التوابل…"
+          />
         </div>
 
-        {/* Collapsible Optional Details */}
-        <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
-          <button
-            type="button"
-            onClick={() => setShowExtra(v => !v)}
-            aria-expanded={showExtra}
-            className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+        {/* Modular Optional Sections */}
+        {showExpiry && (
+          <HomeOptionalSection
+            title="تاريخ الصلاحية"
+            icon={<Calendar />}
+            canHide={!expiresOn}
+            onHide={() => setShowExpiry(false)}
           >
-            <span className="inline-flex items-center gap-2">
-              <span>تفاصيل إضافية (اختياري)</span>
-              {optionalFilledCount > 0 && (
-                <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
-                  {optionalFilledCount}
-                </span>
-              )}
-            </span>
-            <ChevronDown
-              className={cn(
-                'size-4 text-text-muted transition-transform duration-200',
-                showExtra && 'rotate-180'
-              )}
+            <DatePicker
+              ariaLabel="تاريخ الصلاحية"
+              presetContext="expiry"
+              value={expiresOn}
+              onChange={setExpiresOn}
+              placeholder="اختر تاريخ الصلاحية…"
             />
-          </button>
+          </HomeOptionalSection>
+        )}
 
-          {showExtra && (
-            <div className="flex flex-col gap-3.5 border-t border-border-default p-4">
-              {/* Expiry Arabic DatePicker */}
-              <div className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                <span className="inline-flex items-center gap-1.5">
-                  <Calendar className="size-3.5 text-text-muted" />
-                  تاريخ الصلاحية
-                </span>
-                <DatePicker
-                  ariaLabel="تاريخ الصلاحية"
-                  value={expiresOn}
-                  onChange={setExpiresOn}
-                  placeholder="اختر تاريخ الصلاحية…"
-                />
-              </div>
-
-              {/* Brand & Cost */}
-              <div className="grid grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                  <span>الماركة</span>
-                  <Input
-                    value={brand}
-                    onChange={e => setBrand(e.target.value)}
-                    placeholder="جهينة، المراعي…"
-                    maxLength={120}
-                  />
-                </label>
-                <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                  <span>التكلفة الإجمالية (ج.م)</span>
-                  <Input
-                    inputMode="decimal"
-                    value={totalCostInput}
-                    onChange={e => setTotalCostInput(e.target.value)}
-                    placeholder="مثال: 85"
-                  />
-                </label>
-              </div>
-
-              {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
-                <button
-                  type="button"
-                  onClick={() => setCreateNewBatch(v => !v)}
-                  className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border-default bg-bg-surface px-3.5 py-2.5 text-start text-xs font-semibold text-text-primary transition-colors hover:border-space-border cursor-pointer"
-                >
-                  <span
-                    className={cn(
-                      'grid size-6 shrink-0 place-items-center rounded-lg border transition-colors',
-                      createNewBatch
-                        ? 'border-space-primary bg-space-primary text-space-primary-fg'
-                        : 'border-border-default bg-bg-surface text-transparent'
-                    )}
-                  >
-                    <Check className="size-3.5" />
-                  </span>
-                  <span>إنشاء دفعة منفصلة في الخزين بدلاً من الإضافة للدفعة الحالية</span>
-                </button>
-              )}
-
+        {showBrandCost && (
+          <HomeOptionalSection
+            title="الماركة والتكلفة"
+            icon={<Tag />}
+            canHide={!brand.trim() && !totalCostInput.trim()}
+            onHide={() => setShowBrandCost(false)}
+          >
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
-                <span>ملاحظة الجرد</span>
+                <span>الماركة</span>
                 <Input
-                  value={note}
-                  onChange={e => setNote(e.target.value)}
-                  placeholder="مثال: عبوة عرض العيلة"
+                  value={brand}
+                  onChange={e => setBrand(e.target.value)}
+                  placeholder="جهينة، المراعي…"
+                  maxLength={120}
                 />
               </label>
+              <CurrencyField
+                label="التكلفة الإجمالية"
+                value={totalCostInput}
+                onChange={setTotalCostInput}
+                helperText={
+                  unitCostEstimate !== null && unit.trim() ? (
+                    <span className="font-bold text-space-text tabular-nums">
+                      ≈ {unitCostEstimate} {prefs.smartDefaults.currency} / {unit.trim()}
+                    </span>
+                  ) : undefined
+                }
+              />
             </div>
-          )}
-        </div>
+          </HomeOptionalSection>
+        )}
+
+        {showBatchNote && (
+          <HomeOptionalSection
+            title="دفعة منفصلة وملاحظة"
+            icon={<StickyNote />}
+            canHide={!note.trim()}
+            onHide={() => setShowBatchNote(false)}
+          >
+            {linkedBatch && !batchHasUnknownBaseline && !batchHasUnitMismatch && (
+              <HomeToggleCard
+                checked={createNewBatch}
+                onChange={setCreateNewBatch}
+                label="إنشاء دفعة منفصلة في الخزين"
+                description="بدلاً من الإضافة إلى الرصيد الحالي لنفس الصنف"
+                icon={<Layers />}
+              />
+            )}
+
+            <label className="flex flex-col gap-1.5 text-xs font-bold text-text-primary">
+              <span>ملاحظة الجرد</span>
+              <Input
+                value={note}
+                onChange={e => setNote(e.target.value)}
+                placeholder="مثال: عبوة عرض العيلة"
+              />
+            </label>
+          </HomeOptionalSection>
+        )}
+
+        <HomeSectionLauncher
+          title="إضافة تفاصيل الاستلام:"
+          items={[
+            ...(!showExpiry
+              ? [{ key: 'expiry', label: 'تاريخ الصلاحية', onOpen: () => setShowExpiry(true) }]
+              : []),
+            ...(!showBrandCost
+              ? [{ key: 'brand', label: 'الماركة والتكلفة', onOpen: () => setShowBrandCost(true) }]
+              : []),
+            ...(!showBatchNote
+              ? [{ key: 'batch', label: 'دفعة منفصلة وملاحظة', onOpen: () => setShowBatchNote(true) }]
+              : []),
+          ]}
+        />
       </form>
     </ResponsiveOverlay>
   );

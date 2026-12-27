@@ -1,18 +1,33 @@
 import { getLocalDateString } from '../../utils/dateUtils';
 import type { MealType } from './recipes/recipeModel';
+import {
+  getAllMealSlots,
+  getEnabledMealSlots,
+  loadHomePreferences,
+  type HomePreferences,
+} from './homePreferences';
 
 export type CoreMealSlot = 'breakfast' | 'lunch' | 'dinner';
-export type MealSlotId = CoreMealSlot | 'snack' | 'sandwich';
+export type MealSlotId = string;
 
 export interface TodayMealPlan {
   /** Recipe id per meal slot */
   slots: Partial<Record<MealSlotId, string>>;
-  /** Extra meal slots enabled for today (e.g., snack, sandwich) */
-  extraSlots: ('snack' | 'sandwich')[];
+  /** Extra one-off meal slots enabled for today (built-in or custom_*) */
+  extraSlots: string[];
+}
+
+export interface ResolvedMealSlotMeta {
+  id: string;
+  label: string;
+  short: string;
+  emoji: string;
+  mealType: MealType;
+  isBuiltIn: boolean;
 }
 
 export const MEAL_SLOT_META: Record<
-  MealSlotId,
+  'breakfast' | 'lunch' | 'dinner' | 'snack' | 'sandwich',
   { id: MealSlotId; label: string; short: string; emoji: string; mealType: MealType }
 > = {
   breakfast: { id: 'breakfast', label: 'الفطار', short: 'فطار', emoji: '☀️', mealType: 'breakfast' },
@@ -22,18 +37,72 @@ export const MEAL_SLOT_META: Record<
   sandwich: { id: 'sandwich', label: 'سندوتشات', short: 'سندوتشات', emoji: '🥪', mealType: 'sandwich' },
 };
 
+const BUILT_IN_SET = new Set(['breakfast', 'lunch', 'dinner', 'snack', 'sandwich']);
+
+export function isBuiltInMealSlot(slotId: string): slotId is 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'sandwich' {
+  return BUILT_IN_SET.has(slotId);
+}
+
+export function getMealSlotMeta(
+  slotId: string,
+  prefs: HomePreferences = loadHomePreferences()
+): ResolvedMealSlotMeta {
+  if (isBuiltInMealSlot(slotId)) {
+    return { ...MEAL_SLOT_META[slotId], isBuiltIn: true };
+  }
+  const found = getAllMealSlots(prefs).find(s => s.id === slotId);
+  if (found) {
+    return {
+      id: found.id,
+      label: found.label,
+      short: found.short,
+      emoji: found.emoji,
+      mealType: found.id as MealType,
+      isBuiltIn: Boolean(found.isBuiltIn),
+    };
+  }
+  return {
+    id: slotId,
+    label: 'وجبة',
+    short: 'وجبة',
+    emoji: '🍽️',
+    mealType: slotId as MealType,
+    isBuiltIn: false,
+  };
+}
+
 const EVENT_NAME = 'home-meal-plan-updated';
 
 function storageKey(date = getLocalDateString()) {
   return `home_meal_plan_${date}`;
 }
 
-/** Smart default meal slot based on current hour of the day. */
+/** Legacy smart default core meal slot based on current hour of the day. */
 export function getCurrentMealSlot(date = new Date()): CoreMealSlot {
   const hour = date.getHours();
   if (hour >= 5 && hour < 12) return 'breakfast';
   if (hour >= 12 && hour < 19) return 'lunch';
   return 'dinner';
+}
+
+function isHourInRange(hour: number, start?: number, end?: number): boolean {
+  if (start === undefined || end === undefined) return false;
+  if (start <= end) return hour >= start && hour < end;
+  return hour >= start || hour < end;
+}
+
+/** Smart default meal slot chosen from the user's currently enabled slots. */
+export function getSmartCurrentMealSlot(
+  prefs: HomePreferences = loadHomePreferences(),
+  date = new Date()
+): string {
+  const enabled = getEnabledMealSlots(prefs);
+  const hour = date.getHours();
+  const byHour = enabled.find(s => isHourInRange(hour, s.startHour, s.endHour));
+  if (byHour) return byHour.id;
+  const fallbackCore = getCurrentMealSlot(date);
+  if (enabled.some(s => s.id === fallbackCore)) return fallbackCore;
+  return enabled[0]?.id ?? fallbackCore;
 }
 
 export function loadTodayMealPlan(date = getLocalDateString()): TodayMealPlan {
@@ -44,7 +113,7 @@ export function loadTodayMealPlan(date = getLocalDateString()): TodayMealPlan {
       return {
         slots: parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : {},
         extraSlots: Array.isArray(parsed.extraSlots)
-          ? parsed.extraSlots.filter((s): s is 'snack' | 'sandwich' => s === 'snack' || s === 'sandwich')
+          ? parsed.extraSlots.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
           : [],
       };
     }
@@ -77,7 +146,8 @@ export function setMealForSlot(slot: MealSlotId, recipeId: string | null, date =
     delete nextSlots[slot];
   }
   const extraSlots = [...current.extraSlots];
-  if ((slot === 'snack' || slot === 'sandwich') && recipeId && !extraSlots.includes(slot)) {
+  const enabledIds = new Set(loadHomePreferences().enabledMealSlotIds);
+  if (recipeId && !enabledIds.has(slot) && !extraSlots.includes(slot)) {
     extraSlots.push(slot);
   }
   const next: TodayMealPlan = { slots: nextSlots, extraSlots };
@@ -85,7 +155,7 @@ export function setMealForSlot(slot: MealSlotId, recipeId: string | null, date =
   return next;
 }
 
-export function addExtraMealSlot(slot: 'snack' | 'sandwich', date = getLocalDateString()): TodayMealPlan {
+export function addExtraMealSlot(slot: string, date = getLocalDateString()): TodayMealPlan {
   const current = loadTodayMealPlan(date);
   if (current.extraSlots.includes(slot)) return current;
   const next: TodayMealPlan = { ...current, extraSlots: [...current.extraSlots, slot] };
@@ -93,7 +163,7 @@ export function addExtraMealSlot(slot: 'snack' | 'sandwich', date = getLocalDate
   return next;
 }
 
-export function removeExtraMealSlot(slot: 'snack' | 'sandwich', date = getLocalDateString()): TodayMealPlan {
+export function removeExtraMealSlot(slot: string, date = getLocalDateString()): TodayMealPlan {
   const current = loadTodayMealPlan(date);
   const nextSlots = { ...current.slots };
   delete nextSlots[slot];

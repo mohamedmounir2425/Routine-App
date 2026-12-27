@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useBackClose } from '../../hooks/useBackClose';
 import { cn } from '../../lib/utils';
 import { Button } from './button';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
@@ -13,18 +14,30 @@ export interface DatePickerProps {
   disabled?: boolean;
   ariaLabel?: string;
   showExpiryPresets?: boolean;
+  /** `expiry`: +3 days / +week / +month... `schedule`: today / tomorrow / +3 days / +week / +month */
+  presetContext?: 'expiry' | 'schedule';
   className?: string;
 }
 
 const WEEKDAYS_AR = ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];
 
-const EXPIRY_PRESETS = [
+type DatePreset = { label: string; days?: number; months?: number };
+
+const EXPIRY_PRESETS: readonly DatePreset[] = [
   { label: '+ 3 أيام', days: 3 },
   { label: '+ أسبوع', days: 7 },
   { label: '+ شهر', months: 1 },
   { label: '+ 3 شهور', months: 3 },
   { label: '+ 6 شهور', months: 6 },
-] as const;
+];
+
+const SCHEDULE_PRESETS: readonly DatePreset[] = [
+  { label: 'اليوم', days: 0 },
+  { label: 'بكرة', days: 1 },
+  { label: '+ 3 أيام', days: 3 },
+  { label: '+ أسبوع', days: 7 },
+  { label: '+ شهر', months: 1 },
+];
 
 function parseIsoDate(iso: string | null): Date | null {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
@@ -255,11 +268,15 @@ export function DatePicker({
   disabled = false,
   ariaLabel,
   showExpiryPresets = true,
+  presetContext = 'expiry',
   className,
 }: DatePickerProps) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
 
+  useBackClose(open, () => setOpen(false), isMobile);
+
+  const presets = presetContext === 'schedule' ? SCHEDULE_PRESETS : EXPIRY_PRESETS;
   const parsed = parseIsoDate(value);
   const labelText = parsed ? displayFormatter.format(parsed) : placeholder;
 
@@ -269,8 +286,8 @@ export function DatePicker({
   };
 
   const presetStrip = showExpiryPresets ? (
-    <div className="mt-2 flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
-      {EXPIRY_PRESETS.map(preset => {
+    <div className="mt-2 flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5 sm:flex-wrap">
+      {presets.map(preset => {
         const presetIso = addOffsetToToday(preset);
         const active = value === presetIso;
         return (

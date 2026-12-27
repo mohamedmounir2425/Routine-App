@@ -10,29 +10,12 @@ import {
 import { cn } from '../../../lib/utils';
 import { numericInput, type InventoryItem } from './inventoryModel';
 import { formatInventoryQuantity } from './inventoryPresentation';
-
-const COMMON_UNITS = [
-  'كيلو',
-  'جرام',
-  'لتر',
-  'كيس',
-  'قطعة',
-  'علبة',
-  'برطمان',
-  'زجاجة',
-  'شريط',
-];
-
-function computeStepSize(item: InventoryItem): number {
-  if (
-    ['كيلو', 'لتر'].includes(item.unit) &&
-    item.quantity !== null &&
-    (item.quantity % 1 !== 0 || item.quantity < 3)
-  ) {
-    return 0.25;
-  }
-  return 1;
-}
+import {
+  addCustomUnit,
+  getUnitMeta,
+  getVisibleUnits,
+  useHomePreferences,
+} from '../homePreferences';
 
 export interface HybridQuantityStepperProps {
   item: InventoryItem;
@@ -60,11 +43,15 @@ export function HybridQuantityStepper({
   editorMode = 'popover',
   onCommit,
 }: HybridQuantityStepperProps) {
+  const prefs = useHomePreferences();
+  const visibleUnits = getVisibleUnits(prefs);
   const [editing, setEditing] = useState(false);
   const [qtyText, setQtyText] = useState<string>(
     item.quantity !== null ? String(item.quantity) : ''
   );
   const [unitDraft, setUnitDraft] = useState(item.unit);
+  const [newUnitOpen, setNewUnitOpen] = useState(false);
+  const [newUnitText, setNewUnitText] = useState('');
   const [localError, setLocalError] = useState('');
 
   const openEditor = () => {
@@ -94,7 +81,13 @@ export function HybridQuantityStepper({
 
   const step = async (delta: -1 | 1) => {
     if (busy || item.quantity === null) return;
-    const stepSize = computeStepSize(item);
+    const { step: baseStep } = getUnitMeta(item.unit, prefs);
+    const stepSize =
+      ['كيلو', 'لتر', 'كجم', 'كغ'].includes(item.unit.trim()) &&
+      item.quantity % 1 === 0 &&
+      item.quantity >= 3
+        ? 1
+        : baseStep;
     const next = Math.max(0, Math.round((item.quantity + delta * stepSize) * 1000) / 1000);
     if (next === item.quantity) return;
     await onCommit(next, item.unit);
@@ -143,13 +136,13 @@ export function HybridQuantityStepper({
         data-vaul-no-drag
         className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5"
       >
-        {COMMON_UNITS.map(u => {
-          const active = unitDraft.trim() === u;
+        {visibleUnits.map(u => {
+          const active = unitDraft.trim() === u.label;
           return (
             <button
-              key={u}
+              key={u.id}
               type="button"
-              onClick={() => setUnitDraft(u)}
+              onClick={() => setUnitDraft(u.label)}
               className={cn(
                 'snap-start shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
                 active
@@ -157,11 +150,55 @@ export function HybridQuantityStepper({
                   : 'border-border bg-muted/60 text-muted-foreground hover:text-foreground'
               )}
             >
-              {u}
+              {u.label}
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setNewUnitOpen(v => !v)}
+          className="snap-start shrink-0 rounded-full border border-dashed border-border bg-transparent px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:border-primary/40 hover:text-primary cursor-pointer"
+        >
+          + وحدة
+        </button>
       </div>
+
+      {newUnitOpen && (
+        <div className="flex items-center gap-1.5">
+          <Input
+            value={newUnitText}
+            onChange={e => setNewUnitText(e.target.value)}
+            placeholder="مثال: ربطة، طبق…"
+            className="h-8.5 flex-1 text-xs"
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                const created = addCustomUnit(newUnitText, 1);
+                if (created) {
+                  setUnitDraft(created.label);
+                  setNewUnitText('');
+                  setNewUnitOpen(false);
+                }
+              }
+            }}
+          />
+          <Button
+            type="button"
+            size="sm"
+            className="h-8.5 px-2.5"
+            onClick={() => {
+              const created = addCustomUnit(newUnitText, 1);
+              if (created) {
+                setUnitDraft(created.label);
+                setNewUnitText('');
+                setNewUnitOpen(false);
+              }
+            }}
+          >
+            إضافة
+          </Button>
+        </div>
+      )}
 
       {localError && (
         <p role="alert" className="text-[11px] font-semibold text-destructive">

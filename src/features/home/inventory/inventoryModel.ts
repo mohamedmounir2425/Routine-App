@@ -85,9 +85,9 @@ export function validateInventoryRecord(value: unknown): asserts value is Invent
   if (typeof row.id !== 'string' || !row.id || row.id.length > 512 || !Array.isArray(row.history) || ![row.createdAt, row.updatedAt].every(at => typeof at === 'string' && Number.isFinite(Date.parse(at))) || row.lastCountedAt !== null && (typeof row.lastCountedAt !== 'string' || !Number.isFinite(Date.parse(row.lastCountedAt)))) throw new Error('سجل مخزون غير مكتمل.');
   for (const entry of row.history) if (!entry || typeof entry.id !== 'string' || !entry.id || typeof entry.at !== 'string' || !Number.isFinite(Date.parse(entry.at)) || !['count', 'purchase', 'edit'].includes(entry.kind) || typeof entry.unit !== 'string' || typeof entry.note !== 'string' || [entry.before, entry.after].some(n => n !== null && (typeof n !== 'number' || !Number.isFinite(n) || n < 0)) || entry.delta !== null && (typeof entry.delta !== 'number' || !Number.isFinite(entry.delta))) throw new Error('سجل جرد غير صحيح.');
 }
-export function inventoryFlags(item: InventoryItem, today: string) {
+export function inventoryFlags(item: InventoryItem, today: string, expiringSoonDays = 7) {
   const days = item.expiresOn ? Math.round((Date.parse(item.expiresOn + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86400000) : null;
   const out = item.quantity === 0 || item.state === 'out';
-  return { out, low: !out && (item.state === 'low' || item.quantity !== null && item.lowThreshold !== null && item.quantity <= item.lowThreshold), expired: !out && days !== null && days < 0, expiring: !out && days !== null && days >= 0 && days <= 7, useFirst: !out && item.useFirst, days };
+  return { out, low: !out && (item.state === 'low' || item.quantity !== null && item.lowThreshold !== null && item.quantity <= item.lowThreshold), expired: !out && days !== null && days < 0, expiring: !out && days !== null && days >= 0 && days <= expiringSoonDays, useFirst: !out && item.useFirst, days };
 }
 export const inventoryIdentity = (item: Pick<InventoryDraft, 'name' | 'location' | 'expiresOn'>) => [normalizeFoodText(item.name), normalizeFoodText(item.location), item.expiresOn ?? ''].join('|');

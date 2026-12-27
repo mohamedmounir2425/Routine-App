@@ -38,8 +38,7 @@ DrawerOverlay.displayName = DrawerPrimitive.Overlay.displayName;
 export interface DrawerContentProps
   extends ComponentPropsWithoutRef<typeof DrawerPrimitive.Content> {
   /**
-   * `details`: leaves crisp clickable side margins (`inset-x-3.5`) exposing the backdrop.
-   * `form`: full-width sheet (`inset-x-0`) for comfortable form inputs.
+   * Controls dismissal policy (handled in `ResponsiveOverlay`); all mobile sheets are full-width (`inset-x-0`).
    */
   variant?: 'details' | 'form';
 }
@@ -47,14 +46,13 @@ export interface DrawerContentProps
 const DrawerContent = forwardRef<
   ElementRef<typeof DrawerPrimitive.Content>,
   DrawerContentProps
->(({ className, children, variant = 'details', ...props }, ref) => (
+>(({ className, children, variant: _variant = 'details', ...props }, ref) => (
   <DrawerPortal>
     <DrawerOverlay />
     <DrawerPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed bottom-0 z-[var(--z-modal)] mt-24 flex h-auto max-h-[92dvh] flex-col rounded-t-3xl border-x border-t border-border bg-card text-card-foreground shadow-[var(--shadow-elevated)] pb-[max(1.25rem,env(safe-area-inset-bottom))] outline-none',
-        variant === 'details' ? 'inset-x-3.5' : 'inset-x-0',
+        'fixed inset-x-0 bottom-0 z-[var(--z-modal)] mt-16 flex h-auto max-h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-card text-card-foreground shadow-[var(--shadow-elevated)] pb-[max(1rem,env(safe-area-inset-bottom))] outline-none',
         className
       )}
       {...props}
@@ -71,7 +69,7 @@ DrawerContent.displayName = 'DrawerContent';
 
 const DrawerHeader = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn('grid gap-1.5 px-5 pt-3 pb-2 text-center sm:text-start', className)}
+    className={cn('grid shrink-0 gap-1 px-4 pt-2.5 pb-2 text-center sm:px-5 sm:text-start', className)}
     {...props}
   />
 );
@@ -79,7 +77,7 @@ DrawerHeader.displayName = 'DrawerHeader';
 
 const DrawerFooter = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn('mt-auto flex flex-col gap-2 px-5 pt-3', className)}
+    className={cn('mt-auto flex shrink-0 flex-col gap-2 px-4 pt-3 sm:px-5', className)}
     {...props}
   />
 );
@@ -91,7 +89,7 @@ const DrawerTitle = forwardRef<
 >(({ className, ...props }, ref) => (
   <DrawerPrimitive.Title
     ref={ref}
-    className={cn('text-lg font-bold leading-snug tracking-tight text-foreground', className)}
+    className={cn('text-base font-extrabold leading-snug tracking-tight text-foreground sm:text-lg', className)}
     {...props}
   />
 ));
@@ -103,7 +101,7 @@ const DrawerDescription = forwardRef<
 >(({ className, ...props }, ref) => (
   <DrawerPrimitive.Description
     ref={ref}
-    className={cn('text-sm text-muted-foreground', className)}
+    className={cn('text-xs text-muted-foreground', className)}
     {...props}
   />
 ));

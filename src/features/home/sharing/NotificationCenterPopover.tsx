@@ -577,9 +577,9 @@ export const NotificationCenterPopover: React.FC<NotificationCenterPopoverProps>
           styles={{
             body: { padding: 0, background: 'transparent', overflow: 'hidden' },
             wrapper: {
-              left: 14,
-              right: 14,
-              width: 'auto',
+              left: 0,
+              right: 0,
+              width: '100%',
               boxShadow: '0 -12px 40px rgba(0,0,0,0.28)',
               borderRadius: '24px 24px 0 0',
               overflow: 'hidden',

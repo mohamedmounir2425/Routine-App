@@ -44,6 +44,8 @@ import { HomeRoutinesView } from './routines/HomeRoutinesView';
 import { HomeMaintenanceView } from './maintenance/HomeMaintenanceView';
 import { HomeUIProvider, useHomePalette } from './HomeUIProvider';
 import { HomeCommandPalette } from './HomeCommandPalette';
+import { HomeCustomizeSheet } from './components/HomeCustomizeSheet';
+import { useHomePreferences } from './homePreferences';
 import { SharedContextBar } from './sharing/SharedContextBar';
 import { SharedHomeProvider, useSharedHome, type SharedSectionKey } from './sharing/SharedHomeContext';
 import { NotificationCenterPopover } from './sharing/NotificationCenterPopover';
@@ -197,9 +199,9 @@ function ViewFallback({ label }: { label: string }) {
   );
 }
 
-function computeInventoryAlertCount(inv: InventoryItem[], today: string): number {
+function computeInventoryAlertCount(inv: InventoryItem[], today: string, expiringSoonDays = 7): number {
   return inv.filter(i => {
-    const f = inventoryFlags(i, today);
+    const f = inventoryFlags(i, today, expiringSoonDays);
     return f.expired || f.expiring || f.out;
   }).length;
 }
@@ -268,6 +270,8 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
     return () => window.removeEventListener('home:filter-count', onFilterCount);
   }, [hasFilterSheetRoute, pathname]);
   const { palette, togglePalette } = useHomePalette();
+  const prefs = useHomePreferences();
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
   const {
     activeSharedOwnerId,
@@ -311,14 +315,14 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         db.shoppingItems.toArray(),
       ]);
       return {
-        inventory: computeInventoryAlertCount(inv, today),
+        inventory: computeInventoryAlertCount(inv, today, prefs.smartDefaults.expiringSoonDays),
         shopping: computeOpenShoppingCount(shop),
       };
     }).subscribe({
       next: setLocalBadges,
     });
     return () => sub.unsubscribe();
-  }, []);
+  }, [prefs.smartDefaults.expiringSoonDays]);
 
   // Derive live badges from the ACTIVE home (personal vs shared)
   const badges = useMemo(() => {
@@ -327,7 +331,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
       return {
         inventory:
           sharedData.permissions.kitchen_inventory !== 'none'
-            ? computeInventoryAlertCount(sharedData.inventoryItems, today)
+            ? computeInventoryAlertCount(sharedData.inventoryItems, today, prefs.smartDefaults.expiringSoonDays)
             : 0,
         shopping:
           sharedData.permissions.shopping !== 'none'
@@ -686,9 +690,21 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
             {MANAGEMENT_NAV.map(renderSideLink)}
           </nav>
 
-          {/* Sidebar Footer: Palette toggle */}
+          {/* Sidebar Footer: Customize & Palette toggles */}
           <div className="mt-auto pt-4">
-            <div className="border-t border-home-border pt-3">
+            <div className="flex flex-col gap-1 border-t border-home-border pt-3">
+              <Tooltip title="تخصيص المساحة" placement="left">
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(true)}
+                  className={`flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-xs font-bold text-home-muted transition-colors hover:bg-home-raised hover:text-home-text cursor-pointer ${
+                    collapsed ? 'justify-center px-0' : ''
+                  }`}
+                >
+                  <SlidersHorizontal size={15} className="shrink-0 text-home-accent" />
+                  {!collapsed && <span className="flex-1 truncate text-start">تخصيص المساحة</span>}
+                </button>
+              </Tooltip>
               <Tooltip
                 title={palette === 'fresh' ? 'التبديل للثيم الدافئ' : 'التبديل للثيم العصري'}
                 placement="left"
@@ -1054,9 +1070,9 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         styles={{
           body: { padding: 0, background: 'transparent' },
           wrapper: {
-            left: 14,
-            right: 14,
-            width: 'auto',
+            left: 0,
+            right: 0,
+            width: '100%',
             boxShadow: '0 -14px 40px rgba(0,0,0,0.3)',
             borderRadius: '24px 24px 0 0',
             overflow: 'hidden',
@@ -1186,6 +1202,21 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => {
+                  setHubOpen(false);
+                  setCustomizeOpen(true);
+                }}
+                className="flex h-12 items-center gap-3 px-3.5 text-start text-home-text transition-colors hover:bg-home-raised cursor-pointer"
+              >
+                <span className="text-home-accent">
+                  <SlidersHorizontal size={18} strokeWidth={2.1} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[13px] font-bold">
+                  تخصيص المساحة والقوائم
+                </span>
+              </button>
             </div>
           </div>
 
@@ -1242,6 +1273,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
       </Drawer>
 
       <HomeCommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
+      <HomeCustomizeSheet open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
       <QuickShareModal />
     </div>
   );

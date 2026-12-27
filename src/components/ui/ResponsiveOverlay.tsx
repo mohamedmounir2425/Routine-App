@@ -1,4 +1,6 @@
 import type { KeyboardEventHandler, ReactNode } from 'react';
+import { motion } from 'framer-motion';
+import { AlertCircle, AlertTriangle, Trash2 } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useBackClose } from '../../hooks/useBackClose';
 import { cn } from '../../lib/utils';
@@ -85,7 +87,7 @@ export function ResponsiveOverlay({
           onPointerDownOutside={isForm ? e => e.preventDefault() : undefined}
           onInteractOutside={isForm ? e => e.preventDefault() : undefined}
         >
-          <DrawerHeader className="border-b border-border/70 pb-3 text-start">
+          <DrawerHeader className="shrink-0 border-b border-border/70 pb-3 text-start">
             <div className="flex items-center gap-3">
               {icon}
               <div className="min-w-0 flex-1">
@@ -98,11 +100,17 @@ export function ResponsiveOverlay({
               </div>
             </div>
           </DrawerHeader>
-          <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4', bodyClassName)}>
+          <div
+            data-vaul-no-drag
+            className={cn(
+              'min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 py-4 sm:px-5',
+              bodyClassName
+            )}
+          >
             {children}
           </div>
           {footer && (
-            <DrawerFooter className="border-t border-border/70 bg-muted/20 pt-3">
+            <DrawerFooter className="shrink-0 border-t border-border/70 bg-muted/20 pt-3">
               {footer}
             </DrawerFooter>
           )}
@@ -122,7 +130,7 @@ export function ResponsiveOverlay({
           onInteractOutside={isForm ? e => e.preventDefault() : undefined}
           className={cn('flex w-full flex-col gap-0 p-0 sm:max-w-md', desktopClassName)}
         >
-          <SheetHeader className="border-b border-border px-6 pt-5 pb-4 pe-14">
+          <SheetHeader className="shrink-0 border-b border-border px-6 pt-5 pb-4 pe-14">
             <div className="flex items-center gap-3">
               {icon}
               <div className="min-w-0 flex-1">
@@ -131,11 +139,11 @@ export function ResponsiveOverlay({
               </div>
             </div>
           </SheetHeader>
-          <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-5', bodyClassName)}>
+          <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5', bodyClassName)}>
             {children}
           </div>
           {footer && (
-            <div className="border-t border-border bg-muted/25 px-6 py-4">{footer}</div>
+            <div className="shrink-0 border-t border-border bg-muted/25 px-6 py-4">{footer}</div>
           )}
         </SheetContent>
       </Sheet>
@@ -151,7 +159,7 @@ export function ResponsiveOverlay({
         onInteractOutside={isForm ? e => e.preventDefault() : undefined}
         className={cn('max-w-lg', desktopClassName)}
       >
-        <DialogHeader className="border-b border-border pe-14">
+        <DialogHeader className="shrink-0 border-b border-border pe-14">
           <div className="flex items-center gap-3">
             {icon}
             <div className="min-w-0 flex-1">
@@ -160,10 +168,10 @@ export function ResponsiveOverlay({
             </div>
           </div>
         </DialogHeader>
-        <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-5', bodyClassName)}>
+        <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5', bodyClassName)}>
           {children}
         </div>
-        {footer && <DialogFooter>{footer}</DialogFooter>}
+        {footer && <DialogFooter className="shrink-0">{footer}</DialogFooter>}
       </DialogContent>
     </Dialog>
   );
@@ -176,13 +184,34 @@ export interface ConfirmOverlayProps {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  tone?: 'danger' | 'warning' | 'primary';
+  icon?: ReactNode;
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
+const CONFIRM_TONE_STYLES = {
+  danger: {
+    halo: 'bg-danger-soft text-danger-text border-danger-border ring-danger-soft/55',
+    confirmBtn:
+      'bg-danger-base text-text-on-accent hover:bg-danger-base/90 border border-transparent shadow-sm',
+  },
+  warning: {
+    halo: 'bg-warning-soft text-warning-text border-warning-border ring-warning-soft/55',
+    confirmBtn:
+      'bg-danger-base text-text-on-accent hover:bg-danger-base/90 border border-transparent shadow-sm',
+  },
+  primary: {
+    halo: 'bg-space-soft text-space-text border-space-border ring-space-soft/55',
+    confirmBtn:
+      'bg-space-primary text-space-primary-fg hover:bg-space-primary-hover border border-transparent shadow-sm',
+  },
+} as const;
+
 /**
- * Responsive confirmation dialog (bottom `Drawer` on mobile, compact `Dialog` on desktop).
+ * Sleek responsive confirmation overlay (full-width bottom `Drawer` on mobile,
+ * compact centered `Dialog` on desktop) aligned with the app's design philosophy.
  */
 export function ConfirmOverlay({
   open,
@@ -191,45 +220,127 @@ export function ConfirmOverlay({
   confirmLabel = 'تأكيد',
   cancelLabel = 'إلغاء',
   destructive = true,
+  tone,
+  icon,
   busy = false,
   onConfirm,
   onCancel,
 }: ConfirmOverlayProps) {
+  const isMobile = useIsMobile();
+  const resolvedTone = tone ?? (destructive ? 'danger' : 'primary');
+  const styles = CONFIRM_TONE_STYLES[resolvedTone];
+
+  useBackClose(open, () => {
+    if (!busy) onCancel();
+  });
+
+  const defaultIcon =
+    resolvedTone === 'danger' ? (
+      <Trash2 className="size-6" strokeWidth={2.1} />
+    ) : resolvedTone === 'warning' ? (
+      <AlertTriangle className="size-6" strokeWidth={2.1} />
+    ) : (
+      <AlertCircle className="size-6" strokeWidth={2.1} />
+    );
+
+  const heroContent = (
+    <div className="flex flex-col items-center px-5 pt-6 pb-4 text-center">
+      <motion.div
+        initial={{ scale: 0.85, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+        className={cn(
+          'mb-3.5 grid size-14 shrink-0 place-items-center rounded-2xl border ring-8',
+          styles.halo
+        )}
+      >
+        {icon ?? defaultIcon}
+      </motion.div>
+    </div>
+  );
+
+  const actionsFooter = (
+    <div className="grid w-full grid-cols-2 gap-2.5 px-5 pt-2 pb-5">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy}
+        onClick={onCancel}
+        className="h-11 rounded-xl border-border-default bg-bg-surface text-[13px] font-bold text-text-primary hover:bg-bg-subtle"
+      >
+        {cancelLabel}
+      </Button>
+      <Button
+        type="button"
+        disabled={busy}
+        onClick={onConfirm}
+        className={cn('h-11 rounded-xl text-[13px] font-bold', styles.confirmBtn)}
+      >
+        {confirmLabel}
+      </Button>
+    </div>
+  );
+
+  if (isMobile) {
+    return (
+      <Drawer
+        open={open}
+        onOpenChange={next => {
+          if (!next && !busy) onCancel();
+        }}
+        dismissible={false}
+      >
+        <DrawerContent
+          dir="rtl"
+          variant="form"
+          onPointerDownOutside={e => e.preventDefault()}
+          onInteractOutside={e => e.preventDefault()}
+          className="gap-0 bg-bg-surface-elevated p-0"
+        >
+          {heroContent}
+          <DrawerHeader className="shrink-0 gap-1.5 px-5 pt-0 pb-3 text-center">
+            <DrawerTitle className="text-center text-base font-extrabold leading-snug text-text-primary">
+              {title}
+            </DrawerTitle>
+            {description && (
+              <DrawerDescription className="mx-auto max-w-xs text-center text-xs leading-relaxed text-text-secondary">
+                {description}
+              </DrawerDescription>
+            )}
+          </DrawerHeader>
+          <div className="shrink-0">{actionsFooter}</div>
+        </DrawerContent>
+      </Drawer>
+    );
+  }
+
   return (
-    <ResponsiveOverlay
+    <Dialog
       open={open}
-      kind="form"
       onOpenChange={next => {
         if (!next && !busy) onCancel();
       }}
-      title={title}
-      description={description}
-      desktopClassName="max-w-md"
-      bodyClassName="py-2"
-      footer={
-        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={onCancel}
-            className="h-11 sm:h-10"
-          >
-            {cancelLabel}
-          </Button>
-          <Button
-            type="button"
-            variant={destructive ? 'destructive' : 'default'}
-            disabled={busy}
-            onClick={onConfirm}
-            className="h-11 sm:h-10"
-          >
-            {confirmLabel}
-          </Button>
-        </div>
-      }
     >
-      <div className="sr-only">{description ?? title}</div>
-    </ResponsiveOverlay>
+      <DialogContent
+        dir="rtl"
+        hideCloseButton
+        onPointerDownOutside={e => e.preventDefault()}
+        onInteractOutside={e => e.preventDefault()}
+        className="max-w-sm gap-0 overflow-hidden rounded-3xl border border-border-default bg-bg-surface-elevated p-0 shadow-[var(--shadow-elevated)]"
+      >
+        {heroContent}
+        <DialogHeader className="shrink-0 gap-1.5 px-6 pt-0 pb-3 text-center">
+          <DialogTitle className="text-center text-[17px] font-extrabold leading-snug text-text-primary">
+            {title}
+          </DialogTitle>
+          {description && (
+            <DialogDescription className="mx-auto max-w-xs text-center text-[13px] leading-relaxed text-text-secondary">
+              {description}
+            </DialogDescription>
+          )}
+        </DialogHeader>
+        <div className="shrink-0">{actionsFooter}</div>
+      </DialogContent>
+    </Dialog>
   );
 }

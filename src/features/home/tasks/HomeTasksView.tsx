@@ -414,7 +414,7 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
             placeholder={
               shopping
                 ? 'أضف احتياجًا (مثل: حليب، جبن، منظف)…'
-                : 'أضف مهمة منزلية سريعة واضغط Enter… (/)'
+                : 'أضف مهمة منزلية سريعة…'
             }
             className="min-w-0 flex-1 bg-transparent text-sm font-medium text-home-text outline-none placeholder:text-home-muted"
           />

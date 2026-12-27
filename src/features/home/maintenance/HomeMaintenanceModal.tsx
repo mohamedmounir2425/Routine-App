@@ -1,10 +1,19 @@
 import { HomePanel } from '../components/HomeLayouts';
 import { HomeButton } from '../components/HomeButton';
-import { HomeInput as HomeTextField, HomeTextArea } from '../components/HomeInputs';
+import { Input } from '../../../components/ui/input';
+import { Textarea } from '../../../components/ui/textarea';
 import { HomeWorkflowDialog } from '../HomeWorkflowDialog';
+import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import React, { useState, useEffect } from 'react';
-import { X, Wrench, Calendar, ChevronDown } from 'lucide-react';
+import { X, Wrench, Calendar, Repeat, StickyNote } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { DatePicker } from '../../../components/ui/date-picker';
+import {
+  HomeOptionalSection,
+  HomeSectionLauncher,
+  HomeSegmentedControl,
+  HomeToggleCard,
+} from '../components/HomeFormPrimitives';
 import { LifeTask, TaskPriority } from '../../../types';
 import { saveTask } from '../../../db/taskQueries';
 
@@ -41,10 +50,16 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
   const [dueDate, setDueDate] = useState('');
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceRule, setRecurrenceRule] = useState<'daily' | 'weekdays' | 'weekly'>('weekly');
-  const [showExtra, setShowExtra] = useState(false);
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [showRecurring, setShowRecurring] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
-    setShowExtra(false);
+    setConfirmDiscard(false);
+    setShowSchedule(Boolean(initialTask?.dueDate));
+    setShowRecurring(Boolean(initialTask?.isRecurring));
+    setShowNotes(Boolean(initialTask?.description?.trim()));
     if (initialTask) {
       // Parse category tag from title if present
       let cleanTitle = initialTask.title;
@@ -66,7 +81,7 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
       setCategory(defaultCategory);
       setDescription('');
       setPriority('medium');
-      setDueDate(new Date().toISOString().split('T')[0]);
+      setDueDate('');
       setIsRecurring(false);
       setRecurrenceRule('weekly');
     }
@@ -74,7 +89,20 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
 
   if (!isOpen) return null;
 
-  const optionalFilledCount = [description.trim(), dueDate].filter(Boolean).length;
+  const dirty = initialTask
+    ? (
+        title !== initialTask.title.replace(/^\[[^\]]+\]\s*/, '').trim() ||
+        description !== (initialTask.description || '') ||
+        priority !== initialTask.priority ||
+        dueDate !== (initialTask.dueDate || '') ||
+        isRecurring !== Boolean(initialTask.isRecurring)
+      )
+    : Boolean(title.trim() || description.trim() || dueDate || isRecurring);
+
+  const requestClose = () => {
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,13 +133,14 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
   };
 
   return (
-    <HomeWorkflowDialog open={isOpen} onClose={onClose} title="صيانة المنزل">
-      <HomePanel className="home-form-surface relative max-w-lg p-6 sm:p-7 text-right [.home-modal-content>&]:overflow-y-auto w-full border-0 bg-home-panel font-home text-home-text shadow-none">
+    <>
+    <HomeWorkflowDialog open={isOpen} onClose={requestClose} title="صيانة المنزل">
+      <HomePanel className="home-form-surface relative min-h-0 flex-1 max-w-lg touch-pan-y overflow-y-auto overscroll-contain p-4 sm:p-6 text-right w-full border-0 bg-home-panel font-home text-home-text shadow-none">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-home-border mb-5">
           <HomeButton icon={<X className="w-5 h-5" />}
             aria-label="إغلاق النافذة"
-            onClick={onClose}
+            onClick={requestClose}
             className="p-2 rounded-xl text-home-muted hover:text-home-text hover:bg-home-selection transition-colors cursor-pointer"
           >
 
@@ -125,7 +154,7 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0">
           {/* Title */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-bold text-text-primary mb-1.5">
@@ -133,7 +162,7 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
               <span className="font-bold text-danger-base" aria-hidden="true">*</span>
               <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
-            <HomeTextField
+            <Input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -173,112 +202,101 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
           </div>
 
           {/* Compact Single-Row Segmented Urgency / Priority */}
-          <div>
-            <label className="block text-xs font-bold text-text-primary mb-1.5">
-              درجة العجلة
-            </label>
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-border-default bg-bg-subtle p-1">
-              <button
-                type="button"
-                onClick={() => setPriority('high')}
-                className={cn(
-                  'min-h-[40px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
-                  priority === 'high'
-                    ? 'bg-danger-soft border border-danger-border text-danger-text shadow-2xs'
-                    : 'text-text-muted hover:text-text-primary border border-transparent'
-                )}
-              >
-                🔴 عاجلة
-              </button>
-              <button
-                type="button"
-                onClick={() => setPriority('medium')}
-                className={cn(
-                  'min-h-[40px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
-                  priority === 'medium'
-                    ? 'bg-warning-soft border border-warning-border text-warning-text shadow-2xs'
-                    : 'text-text-muted hover:text-text-primary border border-transparent'
-                )}
-              >
-                🟡 وقائية
-              </button>
-              <button
-                type="button"
-                onClick={() => setPriority('low')}
-                className={cn(
-                  'min-h-[40px] rounded-lg px-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
-                  priority === 'low'
-                    ? 'bg-space-soft border border-space-border text-space-text shadow-2xs'
-                    : 'text-text-muted hover:text-text-primary border border-transparent'
-                )}
-              >
-                🟢 مرنة
-              </button>
-            </div>
-          </div>
+          <HomeSegmentedControl
+            label="درجة العجلة"
+            value={priority}
+            onChange={setPriority}
+            options={[
+              { value: 'high', label: 'عاجلة', tone: 'danger' },
+              { value: 'medium', label: 'وقائية', tone: 'warning' },
+              { value: 'low', label: 'مرنة', tone: 'primary' },
+            ]}
+          />
 
-          {/* Collapsible Optional Details */}
-          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
-            <button
-              type="button"
-              onClick={() => setShowExtra(v => !v)}
-              aria-expanded={showExtra}
-              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+          {/* Modular Optional Sections */}
+          {showSchedule && (
+            <HomeOptionalSection
+              title="موعد الصيانة"
+              icon={<Calendar />}
+              canHide={!dueDate}
+              onHide={() => setShowSchedule(false)}
             >
-              <span className="inline-flex items-center gap-2">
-                <span>تفاصيل إضافية (اختياري)</span>
-                {optionalFilledCount > 0 && (
-                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
-                    {optionalFilledCount}
-                  </span>
-                )}
-              </span>
-              <ChevronDown
-                className={cn(
-                  'size-4 text-text-muted transition-transform duration-200',
-                  showExtra && 'rotate-180'
-                )}
+              <DatePicker
+                ariaLabel="الموعد المحدد للصيانة"
+                presetContext="schedule"
+                value={dueDate || null}
+                onChange={val => setDueDate(val ?? '')}
+                placeholder="اختر موعد الصيانة…"
               />
-            </button>
+            </HomeOptionalSection>
+          )}
 
-            {showExtra && (
-              <div className="space-y-3.5 border-t border-border-default p-4">
-                {/* Due date */}
-                <div>
-                  <label className="flex items-center gap-1 text-xs font-bold text-text-primary mb-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-space-text" />
-                    <span>الموعد المحدد للصيانة</span>
-                  </label>
-                  <HomeTextField
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full"
-                  />
-                </div>
+          {showRecurring && (
+            <HomeOptionalSection
+              title="صيانة دورية متكررة"
+              icon={<Repeat />}
+              canHide={!isRecurring}
+              onHide={() => setShowRecurring(false)}
+            >
+              <HomeToggleCard
+                checked={isRecurring}
+                onChange={setIsRecurring}
+                label="صيانة دورية متكررة؟"
+                description="تُعاد تلقائياً للتذكير الوقائي"
+                icon={<Repeat />}
+              />
+              {isRecurring && (
+                <HomeSegmentedControl
+                  label="معدل التكرار"
+                  value={recurrenceRule}
+                  onChange={setRecurrenceRule}
+                  options={[
+                    { value: 'daily', label: 'يومياً', tone: 'primary' },
+                    { value: 'weekdays', label: 'أيام العمل', tone: 'primary' },
+                    { value: 'weekly', label: 'أسبوعياً', tone: 'primary' },
+                  ]}
+                />
+              )}
+            </HomeOptionalSection>
+          )}
 
-                {/* Description */}
-                <div>
-                  <label className="block text-xs font-bold text-text-primary mb-1.5">
-                    ملاحظات أو مواصفات الفني
-                  </label>
-                  <HomeTextArea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="رقم الفني، قطع الغيار المطلوبة، أو ملاحظات الصيانة السابقة..."
-                    rows={2}
-                    className="w-full"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+          {showNotes && (
+            <HomeOptionalSection
+              title="ملاحظات ومواصفات الفني"
+              icon={<StickyNote />}
+              canHide={!description.trim()}
+              onHide={() => setShowNotes(false)}
+            >
+              <Textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="رقم الفني، قطع الغيار المطلوبة، أو ملاحظات الصيانة السابقة..."
+                rows={2}
+                className="w-full"
+              />
+            </HomeOptionalSection>
+          )}
+
+          <HomeSectionLauncher
+            title="إضافة تفاصيل للصيانة:"
+            items={[
+              ...(!showSchedule
+                ? [{ key: 'schedule', label: 'موعد الصيانة', onOpen: () => setShowSchedule(true) }]
+                : []),
+              ...(!showRecurring
+                ? [{ key: 'recurring', label: 'صيانة دورية متكررة', onOpen: () => setShowRecurring(true) }]
+                : []),
+              ...(!showNotes
+                ? [{ key: 'notes', label: 'ملاحظات ومواصفات الفني', onOpen: () => setShowNotes(true) }]
+                : []),
+            ]}
+          />
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-home-border">
             <HomeButton
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="px-4 py-2 rounded-xl text-xs font-bold text-home-muted hover:text-home-text hover:bg-home-raised transition-colors cursor-pointer"
             >
               إلغاء
@@ -293,5 +311,19 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
         </form>
       </HomePanel>
     </HomeWorkflowDialog>
+    <ConfirmOverlay
+      open={confirmDiscard}
+      title="تغييرات غير محفوظة"
+      description="لديك تعديلات لم تُحفظ بعد. هل تريد تجاهلها وإغلاق النافذة؟"
+      confirmLabel="تجاهل وإغلاق"
+      cancelLabel="متابعة التعديل"
+      tone="warning"
+      onCancel={() => setConfirmDiscard(false)}
+      onConfirm={() => {
+        setConfirmDiscard(false);
+        onClose();
+      }}
+    />
+    </>
   );
 };

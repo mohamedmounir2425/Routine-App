@@ -17,6 +17,7 @@ import {
   Plus,
   Search,
   ShoppingBasket,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   X,
@@ -31,7 +32,6 @@ import { MEAL_TYPES, safeMediaUrl, type Recipe } from './recipes/recipeModel';
 import { toggleRecipeFavorite } from './recipes/recipeRepository';
 import { inventoryFlags, type InventoryItem } from './inventory/inventoryModel';
 import {
-  SHOPPING_STORE_CONTEXTS,
   canReceiveShoppingItem,
   deriveShoppingState,
   emptyShoppingDraft,
@@ -49,9 +49,10 @@ import {
   toggleShoppingItemBought,
 } from './shopping/shoppingRepository';
 import {
-  MEAL_SLOT_META,
   addExtraMealSlot,
-  getCurrentMealSlot,
+  getMealSlotMeta,
+  getSmartCurrentMealSlot,
+  isBuiltInMealSlot,
   loadTodayMealPlan,
   removeExtraMealSlot,
   setMealForSlot,
@@ -59,17 +60,42 @@ import {
   type MealSlotId,
   type TodayMealPlan,
 } from './homeMealPlan';
+import {
+  getAllMealSlots,
+  getEnabledMealSlots,
+  getVisibleStores,
+  useHomePreferences,
+} from './homePreferences';
+import { HomeCustomizeSheet } from './components/HomeCustomizeSheet';
 import { useSharedHome } from './sharing/SharedHomeContext';
 import { emitHomeCollabEvent } from './sharing/homeRealtimeService';
 import { useAuth } from '../../context/AuthContext';
 import { CURRENT_WORKSPACE } from '../../db/workspaceScope';
+import { useBackClose } from '../../hooks/useBackClose';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { MealDuotoneIcon, type MealIconType } from './components/HomeDuotoneIcons';
+import type { HomeOverviewWidgetKey } from './homePreferences';
 
 function toMealIconType(id?: string): MealIconType {
   if (id === 'breakfast' || id === 'lunch' || id === 'dinner' || id === 'snack' || id === 'sandwich') {
     return id;
   }
   return 'lunch';
+}
+
+function renderMealSlotIcon(slotId: string, emoji: string, size = 16) {
+  if (isBuiltInMealSlot(slotId)) {
+    return <MealDuotoneIcon type={slotId} size={size} />;
+  }
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center leading-none"
+      style={{ fontSize: Math.max(12, Math.round(size * 0.9)) }}
+      aria-hidden="true"
+    >
+      {emoji}
+    </span>
+  );
 }
 
 function ProgressRing({ done, total }: { done: number; total: number }) {
@@ -130,12 +156,23 @@ export function HomeOverview() {
   const [localLoading, setLocalLoading] = useState(true);
   const [busy, setBusy] = useState('');
 
-  // Smart Time-Aware Meal Plan State
+  // Smart Time-Aware Meal Plan State (driven by HomePreferences)
+  const prefs = useHomePreferences();
+  const enabledMealSlots = useMemo(() => getEnabledMealSlots(prefs), [prefs]);
+  const allMealSlots = useMemo(() => getAllMealSlots(prefs), [prefs]);
+  const visibleStores = useMemo(() => getVisibleStores(prefs), [prefs]);
   const [mealPlan, setMealPlan] = useState<TodayMealPlan>(() => loadTodayMealPlan(today));
-  const [activeSlot, setActiveSlot] = useState<MealSlotId>(() => getCurrentMealSlot());
+  const [activeSlot, setActiveSlot] = useState<MealSlotId>(() => getSmartCurrentMealSlot(prefs));
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
   const [coverBroken, setCoverBroken] = useState(false);
+
+  useBackClose(pickerOpen, () => {
+    setPickerOpen(false);
+    setPickerQuery('');
+  });
 
   // Quick Shopping & Chores Inline Inputs
   const [shopDraft, setShopDraft] = useState('');
@@ -225,10 +262,10 @@ export function HomeOverview() {
   const urgentInventory = useMemo(
     () =>
       inventory.filter(item => {
-        const f = inventoryFlags(item, today);
+        const f = inventoryFlags(item, today, prefs.smartDefaults.expiringSoonDays);
         return f.expired || f.expiring || f.useFirst;
       }),
-    [inventory, today]
+    [inventory, today, prefs.smartDefaults.expiringSoonDays]
   );
 
   const shortageCount = useMemo(() => {
@@ -281,11 +318,20 @@ export function HomeOverview() {
     [todayChores, today]
   );
 
-  // Visible meal slots (always breakfast, lunch, dinner + any enabled extra slots)
-  const visibleSlots: MealSlotId[] = useMemo(
-    () => ['breakfast', 'lunch', 'dinner', ...mealPlan.extraSlots],
-    [mealPlan.extraSlots]
-  );
+  // Visible meal slots (user's permanent enabled slots in custom order + today's extra one-off slots)
+  const visibleSlots: MealSlotId[] = useMemo(() => {
+    const baseIds = enabledMealSlots.map(s => s.id);
+    const extras = mealPlan.extraSlots.filter(id => !baseIds.includes(id));
+    return [...baseIds, ...extras];
+  }, [enabledMealSlots, mealPlan.extraSlots]);
+
+  useEffect(() => {
+    if (!visibleSlots.includes(activeSlot)) {
+      setActiveSlot(getSmartCurrentMealSlot(prefs));
+    }
+  }, [visibleSlots, activeSlot, prefs]);
+
+  const activeSlotMeta = useMemo(() => getMealSlotMeta(activeSlot, prefs), [activeSlot, prefs]);
 
   const activeRecipe = useMemo(() => {
     const id = mealPlan.slots[activeSlot];
@@ -301,11 +347,11 @@ export function HomeOverview() {
     setMealForSlot(activeSlot, recipe.id, today);
     setPickerOpen(false);
     setPickerQuery('');
-    message.success(`تم اعتماد «${recipe.title}» لوجبة ${MEAL_SLOT_META[activeSlot].label}`);
+    message.success(`تم اعتماد «${recipe.title}» لوجبة ${activeSlotMeta.label}`);
   };
 
   const handleSuggestForSlot = () => {
-    const slotMeta = MEAL_SLOT_META[activeSlot];
+    const slotMeta = getMealSlotMeta(activeSlot, prefs);
     const matching = recipes.filter(r => r.mealTypes.includes(slotMeta.mealType));
     const pool = matching.length ? matching : recipes;
     if (!pool.length) {
@@ -332,17 +378,17 @@ export function HomeOverview() {
 
   const handleClearSlot = () => {
     setMealForSlot(activeSlot, null, today);
-    message.info(`تمت إزالة وجبة ${MEAL_SLOT_META[activeSlot].label}`);
+    message.info(`تمت إزالة وجبة ${activeSlotMeta.label}`);
   };
 
-  const handleAddExtraSlot = (slot: 'snack' | 'sandwich') => {
+  const handleAddExtraSlot = (slot: string) => {
     addExtraMealSlot(slot, today);
     setActiveSlot(slot);
   };
 
-  const handleRemoveExtraSlot = (slot: 'snack' | 'sandwich') => {
+  const handleRemoveExtraSlot = (slot: string) => {
     removeExtraMealSlot(slot, today);
-    if (activeSlot === slot) setActiveSlot(getCurrentMealSlot());
+    if (activeSlot === slot) setActiveSlot(getSmartCurrentMealSlot(prefs));
   };
 
   const handleSendIngredients = async (recipe: Recipe) => {
@@ -612,21 +658,30 @@ export function HomeOverview() {
   };
 
   const extraSlotMenu: MenuProps = {
-    items: (['snack', 'sandwich'] as const).map(slot => {
-      const enabled = mealPlan.extraSlots.includes(slot);
-      return {
-        key: slot,
-        icon: <MealDuotoneIcon type={slot} size={16} />,
-        label: MEAL_SLOT_META[slot].label,
-        disabled: enabled,
-        onClick: () => handleAddExtraSlot(slot),
-      };
-    }),
+    items: [
+      ...allMealSlots
+        .filter(slot => !visibleSlots.includes(slot.id))
+        .map(slot => ({
+          key: slot.id,
+          icon: renderMealSlotIcon(slot.id, slot.emoji, 16),
+          label: `إضافة ${slot.label} لليوم`,
+          onClick: () => handleAddExtraSlot(slot.id),
+        })),
+      ...(allMealSlots.some(slot => !visibleSlots.includes(slot.id))
+        ? [{ type: 'divider' as const }]
+        : []),
+      {
+        key: '__customize_meals__',
+        icon: <SlidersHorizontal size={14} />,
+        label: 'تخصيص الوجبات الدائمة…',
+        onClick: () => setCustomizeOpen(true),
+      },
+    ],
   };
 
   const pickerRecipes = useMemo(() => {
     const q = normalizeShoppingKey(pickerQuery);
-    const slotMeta = MEAL_SLOT_META[activeSlot];
+    const slotMeta = getMealSlotMeta(activeSlot, prefs);
     return [...recipes]
       .filter(r => !q || normalizeShoppingKey(`${r.title} ${r.ingredients.map(i => i.name).join(' ')}`).includes(q))
       .sort((a, b) => {
@@ -634,7 +689,7 @@ export function HomeOverview() {
         const bm = Number(b.mealTypes.includes(slotMeta.mealType));
         return bm - am || Number(b.isFavorite) - Number(a.isFavorite) || a.title.localeCompare(b.title, 'ar');
       });
-  }, [recipes, pickerQuery, activeSlot]);
+  }, [recipes, pickerQuery, activeSlot, prefs]);
 
   const activeReadiness = activeRecipe ? getRecipeReadiness(activeRecipe) : { have: 0, total: 0 };
   const activeReadinessPct = activeReadiness.total
@@ -643,10 +698,8 @@ export function HomeOverview() {
   const activeCover = activeRecipe ? safeMediaUrl(activeRecipe.imageUrl) : '';
   const choresPct = todayChores.length ? Math.round((doneChoresCount / todayChores.length) * 100) : 100;
 
-  return (
-    <div className="flex flex-col gap-5" dir="rtl">
-      {/* ================= 1. EXECUTIVE KPI SUMMARY STRIP ================= */}
-      {(canViewShopping || canViewInventory || canViewTasks) && (
+  const kpisNode =
+    prefs.overviewWidgets.kpis && (canViewShopping || canViewInventory || canViewTasks) ? (
       <section
         className={`grid gap-2 sm:gap-3.5 ${
           Number(canViewShopping) + Number(canViewInventory) + Number(canViewTasks) === 3
@@ -761,12 +814,12 @@ export function HomeOverview() {
         </a>
         )}
       </section>
-      )}
+    ) : null;
 
-      {/* ================= 2. SMART ACTIONABLE NUDGES (SINGLE SLIM HORIZONTAL STRIP) ================= */}
-      {((canViewInventory && canEditShopping && shortageCount > 0) ||
-        (canViewShopping && pendingStockCount > 0) ||
-        (canViewInventory && urgentInventory.length > 0)) && (
+  const nudgesNode =
+    (canViewInventory && canEditShopping && shortageCount > 0) ||
+    (canViewShopping && pendingStockCount > 0) ||
+    (canViewInventory && urgentInventory.length > 0) ? (
         <section
           className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]"
           aria-label="إجراءات سريعة مقترحة"
@@ -802,21 +855,13 @@ export function HomeOverview() {
             </Link>
           )}
         </section>
-      )}
+    ) : null;
 
-      {/* ================= 3. BENTO GRID: SHOPPING & CHORES + SMART TODAY'S MENU ================= */}
-      <div
-        className={`grid grid-cols-1 items-start gap-5 ${
-          canViewRecipes && (canViewShopping || canViewTasks)
-            ? 'lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]'
-            : ''
-        }`}
-      >
-        {/* RIGHT/END COLUMN ON MOBILE FIRST -> SMART TIME-AWARE TODAY'S MENU */}
-        {canViewRecipes && (
+  const menuNode =
+    prefs.overviewWidgets.menu && canViewRecipes ? (
         <section
           aria-label="منيو النهارده"
-          className="home-card-shadow order-1 overflow-hidden rounded-2xl border border-home-border bg-home-panel lg:order-2"
+          className="home-card-shadow overflow-hidden rounded-2xl border border-home-border bg-home-panel"
         >
           {/* Header + Time-Aware Segmented Switcher */}
           <div className="border-b border-home-border px-4.5 pt-4 pb-3.5">
@@ -830,13 +875,25 @@ export function HomeOverview() {
                   <p className="mt-0.5 text-[11px] font-medium text-home-muted">يتكيف تلقائياً حسب وقت اليوم</p>
                 </div>
               </div>
-              <Link
-                to="/home/recipes"
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-home-accent no-underline transition-colors hover:bg-home-selection"
-              >
-                <span>الأكلات ({recipes.length})</span>
-                <ArrowLeft size={13} />
-              </Link>
+              <div className="flex items-center gap-1">
+                <Tooltip title="تخصيص وجبات اليوم">
+                  <button
+                    type="button"
+                    onClick={() => setCustomizeOpen(true)}
+                    aria-label="تخصيص وجبات اليوم"
+                    className="grid size-8 place-items-center rounded-lg text-home-muted transition-colors hover:bg-home-raised hover:text-home-accent cursor-pointer"
+                  >
+                    <SlidersHorizontal size={15} />
+                  </button>
+                </Tooltip>
+                <Link
+                  to="/home/recipes"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-home-accent no-underline transition-colors hover:bg-home-selection"
+                >
+                  <span>الأكلات ({recipes.length})</span>
+                  <ArrowLeft size={13} />
+                </Link>
+              </div>
             </div>
 
             {/* Segmented Pill Switcher + Add Extra Slot (+) */}
@@ -847,10 +904,10 @@ export function HomeOverview() {
                 className="flex flex-1 items-center gap-1 overflow-x-auto rounded-xl bg-home-raised p-1 [scrollbar-width:none]"
               >
                 {visibleSlots.map(slot => {
-                  const meta = MEAL_SLOT_META[slot];
+                  const meta = getMealSlotMeta(slot, prefs);
                   const selected = activeSlot === slot;
                   const hasMeal = Boolean(mealPlan.slots[slot]);
-                  const isExtra = slot === 'snack' || slot === 'sandwich';
+                  const isExtra = !prefs.enabledMealSlotIds.includes(slot);
                   return (
                     <button
                       key={slot}
@@ -858,14 +915,14 @@ export function HomeOverview() {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setActiveSlot(slot)}
-                      className={`relative flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all ${
+                      className={`relative flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                         selected
                           ? 'bg-home-panel text-home-text shadow-xs'
                           : 'text-home-muted hover:text-home-text'
                       }`}
                     >
-                      <MealDuotoneIcon type={slot} size={16} />
-                      <span>{meta.short}</span>
+                      {renderMealSlotIcon(slot, meta.emoji, 16)}
+                      <span className="whitespace-nowrap">{meta.short}</span>
                       {hasMeal && (
                         <span
                           className="size-1.5 rounded-full bg-emerald-500"
@@ -897,19 +954,17 @@ export function HomeOverview() {
                 })}
               </div>
 
-              {mealPlan.extraSlots.length < 2 && (
-                <Dropdown menu={extraSlotMenu} trigger={['click']} placement="bottomLeft">
-                  <Tooltip title="إضافة سناكس أو وجبة إضافية">
-                    <button
-                      type="button"
-                      aria-label="إضافة وجبة إضافية لليوم"
-                      className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-raised text-home-muted transition-colors hover:border-home-accent hover:text-home-accent"
-                    >
-                      <Plus size={16} />
-                    </button>
-                  </Tooltip>
-                </Dropdown>
-              )}
+              <Dropdown menu={extraSlotMenu} trigger={['click']} placement="bottomLeft">
+                <Tooltip title="إضافة وجبة لليوم أو تخصيص القائمة">
+                  <button
+                    type="button"
+                    aria-label="إضافة وجبة إضافية لليوم"
+                    className="grid size-9 shrink-0 place-items-center rounded-xl border border-home-border bg-home-raised text-home-muted transition-colors hover:border-home-accent hover:text-home-accent cursor-pointer"
+                  >
+                    <Plus size={16} />
+                  </button>
+                </Tooltip>
+              </Dropdown>
             </div>
           </div>
 
@@ -945,11 +1000,11 @@ export function HomeOverview() {
                     </>
                   ) : (
                     <div className="grid size-full place-items-center transition-transform duration-300 group-hover:scale-105">
-                      <MealDuotoneIcon type={activeSlot} size={58} />
+                      {renderMealSlotIcon(activeSlot, activeSlotMeta.emoji, 58)}
                     </div>
                   )}
                   <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-border-default bg-bg-surface/90 px-2.5 py-1 text-[11px] font-bold text-text-primary shadow-xs backdrop-blur-md">
-                    <MealDuotoneIcon type={activeSlot} size={14} /> {MEAL_SLOT_META[activeSlot].label}
+                    {renderMealSlotIcon(activeSlot, activeSlotMeta.emoji, 14)} {activeSlotMeta.label}
                   </span>
                   {activeRecipe.durationMinutes && (
                     <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full border border-border-default bg-bg-surface/90 px-2.5 py-1 text-[11px] font-bold tabular-nums text-text-primary shadow-xs backdrop-blur-md">
@@ -1063,11 +1118,11 @@ export function HomeOverview() {
               /* Empty Slot State — Inviting Soft Card */
               <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-home-border-strong bg-home-raised/45 px-5 py-9 text-center">
                 <span className="grid size-14 place-items-center rounded-2xl border border-home-border bg-home-panel shadow-xs">
-                  <MealDuotoneIcon type={activeSlot} size={30} />
+                  {renderMealSlotIcon(activeSlot, activeSlotMeta.emoji, 30)}
                 </span>
                 <div>
                   <div className="text-[15px] font-black text-home-text">
-                    لم تختر {MEAL_SLOT_META[activeSlot].label} اليوم بعد
+                    لم تختر {activeSlotMeta.label} اليوم بعد
                   </div>
                   <p className="mt-1 max-w-xs text-xs leading-relaxed text-home-muted">
                     اختر وجبة من مكتبة البيت أو دعنا نقترح لك الأنسب حسب مكونات الخزين
@@ -1095,13 +1150,10 @@ export function HomeOverview() {
             )}
           </div>
         </section>
-        )}
+    ) : null;
 
-        {/* LEFT/START COLUMN -> QUICK SHOPPING + TODAY'S CHORES */}
-        {(canViewShopping || canViewTasks) && (
-        <div className="order-2 flex flex-col gap-5 lg:order-1">
-          {/* Quick Shopping Card */}
-          {canViewShopping && (
+  const shoppingNode =
+    prefs.overviewWidgets.shopping && canViewShopping ? (
           <section className="home-card-shadow rounded-2xl border border-home-border bg-home-panel p-4.5">
             <div className="mb-3.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -1148,7 +1200,7 @@ export function HomeOverview() {
                   value={shopDraft}
                   onChange={e => setShopDraft(e.target.value)}
                   maxLength={150}
-                  placeholder="أضف صنفًا… مثال: 2 كيلو طماطم واضغط Enter"
+                  placeholder="أضف صنفًا… مثال: 2 كيلو طماطم"
                   className="min-w-0 flex-1 bg-transparent text-sm text-home-text outline-none placeholder:text-home-muted"
                 />
                 {shopDraft.trim() && (
@@ -1177,7 +1229,7 @@ export function HomeOverview() {
                 >
                   الكل
                 </button>
-                {SHOPPING_STORE_CONTEXTS.slice(0, 4).map(st => (
+                {visibleStores.filter(st => st.id !== 'any').slice(0, 6).map(st => (
                   <button
                     key={st.id}
                     type="button"
@@ -1254,10 +1306,10 @@ export function HomeOverview() {
               </div>
             )}
           </section>
-          )}
+    ) : null;
 
-          {/* Today's Chores Card */}
-          {canViewTasks && (
+  const choresNode =
+    prefs.overviewWidgets.chores && canViewTasks ? (
           <section
             id="home-chores-card"
             className="home-card-shadow rounded-2xl border border-home-border bg-home-panel p-4.5"
@@ -1304,7 +1356,7 @@ export function HomeOverview() {
                   value={choreDraft}
                   onChange={e => setChoreDraft(e.target.value)}
                   maxLength={150}
-                  placeholder="أضف مهمة لليوم واضغط Enter…"
+                  placeholder="أضف مهمة لليوم…"
                   className="min-w-0 flex-1 bg-transparent text-sm text-home-text outline-none placeholder:text-home-muted"
                 />
                 {choreDraft.trim() && (
@@ -1380,22 +1432,71 @@ export function HomeOverview() {
               </div>
             )}
           </section>
-          )}
-        </div>
-        )}
+    ) : null;
+
+  const widgetMap: Record<HomeOverviewWidgetKey, React.ReactNode> = {
+    kpis: kpisNode,
+    menu: menuNode,
+    shopping: shoppingNode,
+    chores: choresNode,
+  };
+
+  const orderedVisibleKeys = prefs.overviewWidgetOrder.filter(k => Boolean(widgetMap[k]));
+  const nonKpiVisibleKeys = orderedVisibleKeys.filter(k => k !== 'kpis');
+  const firstIsKpis = orderedVisibleKeys[0] === 'kpis';
+
+  return (
+    <div className="flex flex-col gap-5" dir="rtl">
+      {!firstIsKpis && nudgesNode}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        {orderedVisibleKeys.map(key => {
+          if (key === 'kpis') {
+            return (
+              <div key={key} className="flex flex-col gap-5 lg:col-span-12">
+                {widgetMap[key]}
+                {firstIsKpis && nudgesNode}
+              </div>
+            );
+          }
+          const idx = nonKpiVisibleKeys.indexOf(key);
+          const spanClass =
+            nonKpiVisibleKeys.length === 1 || (nonKpiVisibleKeys.length === 3 && idx === 2)
+              ? 'lg:col-span-12'
+              : 'lg:col-span-6';
+          return (
+            <div key={key} className={spanClass}>
+              {widgetMap[key]}
+            </div>
+          );
+        })}
       </div>
 
-      {/* ================= MEAL PICKER SIDE DRAWER (Ant Design) ================= */}
+      {/* ================= MEAL PICKER DRAWER (Responsive Bottom Sheet on Mobile) ================= */}
       <Drawer
         open={pickerOpen}
         onClose={() => {
           setPickerOpen(false);
           setPickerQuery('');
         }}
-        title={`اختيار وجبة ${MEAL_SLOT_META[activeSlot].label}`}
-        placement="left"
-        width={420}
+        title={`اختيار وجبة ${activeSlotMeta.label}`}
+        placement={isMobile ? 'bottom' : 'left'}
+        width={isMobile ? undefined : 420}
+        height={isMobile ? '85dvh' : undefined}
         destroyOnHidden
+        styles={
+          isMobile
+            ? {
+                wrapper: {
+                  left: 0,
+                  right: 0,
+                  width: '100%',
+                  borderRadius: '24px 24px 0 0',
+                  overflow: 'hidden',
+                  boxShadow: '0 -14px 40px rgba(0,0,0,0.3)',
+                },
+              }
+            : undefined
+        }
       >
         <div dir="rtl" className="flex flex-col gap-3">
           <Input
@@ -1411,7 +1512,7 @@ export function HomeOverview() {
               pickerRecipes.map(recipe => {
                 const readiness = getRecipeReadiness(recipe);
                 const isSelected = mealPlan.slots[activeSlot] === recipe.id;
-                const matchesSlot = recipe.mealTypes.includes(MEAL_SLOT_META[activeSlot].mealType);
+                const matchesSlot = recipe.mealTypes.includes(activeSlotMeta.mealType);
                 return (
                   <button
                     key={recipe.id}
@@ -1469,6 +1570,12 @@ export function HomeOverview() {
           </div>
         </div>
       </Drawer>
+
+      <HomeCustomizeSheet
+        open={customizeOpen}
+        onClose={() => setCustomizeOpen(false)}
+        initialTab="meals"
+      />
     </div>
   );
 }
