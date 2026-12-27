@@ -10,16 +10,16 @@
 
 | # | النمط (Pattern) | المكوّن / الـ Hook المشترك | المنزل (`home`) | العبادات (`worship`) | الصحة (`health`) | العمل (`work`) | الخطط (`plans`) |
 | :-: | :--- | :--- | :-: | :-: | :-: | :-: | :-: |
-| 01 | **استهلاك زر الرجوع للـ Overlays** | [`useBackClose`](../../src/hooks/useBackClose.ts) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً |
-| 02 | **تفريق نوافذ التفاصيل عن النماذج (هوامش + حماية الإدخال)** | `kind="details"` / `kind="form"` في [`ResponsiveOverlay`](../../src/components/ui/ResponsiveOverlay.tsx) و [`HomeModal`](../../src/features/home/components/HomeModal.tsx) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً |
+| 01 | **استهلاك زر الرجوع للـ Overlays** | [`useBackClose`](../../src/hooks/useBackClose.ts) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ✅ مطبّق |
+| 02 | **تفريق نوافذ التفاصيل عن النماذج (هوامش + حماية الإدخال)** | `kind="details"` / `kind="form"` في [`ResponsiveOverlay`](../../src/components/ui/ResponsiveOverlay.tsx) و [`HomeModal`](../../src/features/home/components/HomeModal.tsx) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ✅ مطبّق |
 | 03 | **شريط البحث السريع العائم على الموبايل** | نمط `floating-search-pill` في [`HomeSpace.tsx`](../../src/features/home/HomeSpace.tsx) | ✅ مطبّق | ⏳ حسب الحاجة | ⏳ حسب الحاجة | ⏳ حسب الحاجة | ⏳ حسب الحاجة |
-| 04 | **نموذج الإدخال التدرّجي بالنوافذ الفرعية (ClickUp Sub-Sheets)** | `HomeFocusSection` / `HomeSectionLauncher` / `useFormFocusSection` في [`HomeFormPrimitives.tsx`](../../src/features/home/components/HomeFormPrimitives.tsx) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً |
-| 05 | **المدخلات الذكية الموحّدة والاقتراح السياقي للوحدات** | `HomeSelectPicker` / `QuantityUnitField` / `suggestUnitsForItem` في [`HomeFormPrimitives.tsx`](../../src/features/home/components/HomeFormPrimitives.tsx) و [`homePreferences.ts`](../../src/features/home/homePreferences.ts) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً |
+| 04 | **نموذج الإدخال التدرّجي بالنوافذ الفرعية (ClickUp Sub-Sheets)** | `HomeFocusSection` / [`form-primitives.tsx`](../../src/components/ui/form-primitives.tsx) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ✅ مطبّق |
+| 05 | **المدخلات الذكية الموحّدة والاقتراح السياقي للوحدات** | `HomeSelectPicker` / `FormSelectPicker` / [`form-primitives.tsx`](../../src/components/ui/form-primitives.tsx) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ✅ مطبّق |
 | 06 | **توافق لوحة المفاتيح، منع الاهتزاز، والتركيز الذكي** | [`useVisualViewport.ts`](../../src/hooks/useVisualViewport.ts) + `viewport` في `index.html` و `shells/*.html` | ✅ عام | ✅ عام | ✅ عام | ✅ عام | ✅ عام |
-| 07 | **إصلاح التمرير العمودي داخل نماذج Flexbox** | `[&>*]:shrink-0` و `shrink-0` على الكروت ذات `overflow-hidden` | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً |
-| 08 | **نوافذ التأكيد الموحّدة وحماية التعديلات غير المحفوظة** | [`ConfirmOverlay`](../../src/components/ui/ResponsiveOverlay.tsx) (`tone="danger" \| "warning" \| "primary"`) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً |
+| 07 | **إصلاح التمرير العمودي داخل نماذج Flexbox** | `[&>*]:shrink-0` و `shrink-0` على الكروت ذات `overflow-hidden` | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ✅ مطبّق |
+| 08 | **نوافذ التأكيد الموحّدة وحماية التعديلات غير المحفوظة** | [`ConfirmOverlay`](../../src/components/ui/ResponsiveOverlay.tsx) (`tone="danger" \| "warning" \| "primary"`) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ✅ مطبّق |
 | 09 | **الإشعارات عالية التباين (داكن وفاتح)** | [`sonner.tsx`](../../src/components/ui/sonner.tsx) + `.ant-message` في [`index.css`](../../src/index.css) | ✅ عام | ✅ عام | ✅ عام | ✅ عام | ✅ عام |
-| 10 | **إخفاء تلميحات اختصارات لوحة المفاتيح على الموبايل** | `hidden md:inline` / `hidden md:flex` + placeholders نظيفة | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً |
+| 10 | **إخفاء تلميحات اختصارات لوحة المفاتيح على الموبايل** | `hidden md:inline` / `hidden md:flex` + placeholders نظيفة | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ✅ مطبّق |
 | 11 | **التخصيص المرن والإضافة الفورية بدون تضخم الإعدادات** | `CreatableChipPicker` / `HomeSelectPicker` / [`HomeCustomizeSheet.tsx`](../../src/features/home/components/HomeCustomizeSheet.tsx) | ✅ مطبّق | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً | ⏳ لاحقاً |
 | 12 | **الوسائط السياقية وصياغة الرسائل العربية الواضحة** | القسم العلوي في [`RecipeDialog.tsx`](../../src/features/home/recipes/RecipeDialog.tsx) | ✅ مطبّق | ⏳ حسب الحاجة | ⏳ حسب الحاجة | ⏳ حسب الحاجة | ⏳ حسب الحاجة |
 

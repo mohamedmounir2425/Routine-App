@@ -1,38 +1,33 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { AnimatePresence, motion } from 'framer-motion';
-import { toast } from 'sonner';
+import NumberFlow from '@number-flow/react';
+import { CheckCircle, Clock, Target } from '@phosphor-icons/react';
 import {
-  Check,
+  ArrowLeft,
   ChevronDown,
-  Clock,
   Edit3,
-  GraduationCap,
+  MoreHorizontal,
   PauseCircle,
   PlayCircle,
   Plus,
-  Sparkles,
-  Target,
   Trash2,
-  Wallet,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { db } from '../../../db/database';
 import { SpaceShell } from '../../../components/layout/SpaceShell';
-import type { GoalPlan, LearningItem, LifeTask, PlanCategory, PlanMilestone } from '../../../types';
+import type { GoalPlan, PlanCategory } from '../../../types';
 import {
   calculatePlanProgress,
-  deleteMilestone,
   deletePlan,
-  saveMilestone,
-  toggleMilestoneCompletion,
+  getPlanNextStep,
   updatePlan,
+  type PlanNextStep,
 } from '../../../db/goalPlanQueries';
-import { toggleTaskCompletion } from '../../../db/taskQueries';
 import {
   PLAN_META_CHANGED_EVENT,
   getPlanFinancialMeta,
-  incrementPlanFinancialAmount,
   isWipBannerSnoozed,
   snoozeWipBanner,
 } from '../../../db/planMetaStore';
@@ -40,85 +35,97 @@ import { getUnitLabelAr } from '../../../db/learningPacingStore';
 import { celebrateCalmly } from '../../../utils/celebrate';
 import { cn } from '../../../lib/utils';
 import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu';
+import { CATEGORY_LABELS_AR } from '../planCockpitEngine';
+import { PLAN_CATEGORY_THEME } from '../planCategoryTheme';
+import { PlanCategoryIcon } from '../components/PlanCategoryIcon';
 import { PlanModal } from './PlanModal';
 
-const CATEGORY_OPTIONS: Array<{ key: 'all' | PlanCategory; label: string; icon: string }> = [
-  { key: 'all', label: 'الكل', icon: '✨' },
-  { key: 'faith', label: 'إيماني', icon: '🕌' },
-  { key: 'career', label: 'مهني', icon: '💼' },
-  { key: 'finance', label: 'مالي', icon: '💰' },
-  { key: 'health', label: 'صحي', icon: '🏋️' },
-  { key: 'personal', label: 'شخصي', icon: '🌱' },
+const FILTER_OPTIONS: Array<{ key: 'all' | PlanCategory; label: string }> = [
+  { key: 'all', label: 'الكل' },
+  { key: 'faith', label: 'إيماني' },
+  { key: 'career', label: 'مهني' },
+  { key: 'finance', label: 'مالي' },
+  { key: 'health', label: 'صحي' },
+  { key: 'personal', label: 'شخصي' },
 ];
 
-const CATEGORY_MAP: Record<PlanCategory, { label: string; icon: string }> = {
-  faith: { label: 'إيماني', icon: '🕌' },
-  career: { label: 'مهني', icon: '💼' },
-  finance: { label: 'مالي', icon: '💰' },
-  health: { label: 'صحي', icon: '🏋️' },
-  personal: { label: 'شخصي', icon: '🌱' },
-};
+function getNextStepPreview(nextStep: PlanNextStep): string {
+  if (!nextStep) return 'لا توجد خطوات متبقية';
+  if (nextStep.kind === 'milestone') return nextStep.milestone.title;
+  if (nextStep.kind === 'task') return nextStep.task.title;
+  if (nextStep.kind === 'learning') {
+    return `${nextStep.item.title} (${getUnitLabelAr(nextStep.item.unitLabel)} #${nextStep.item.completedUnits + 1})`;
+  }
+  return `${nextStep.meta.currentAmount.toLocaleString('en-US')} / ${nextStep.meta.targetAmount.toLocaleString('en-US')} ${nextStep.meta.currency}`;
+}
 
 export const PlansListView: React.FC = () => {
-  const [searchParams] = useSearchParams();
-  const initialPlanParam = searchParams.get('plan');
+  const navigate = useNavigate();
 
   const [plans, setPlans] = useState<GoalPlan[]>([]);
-  const [milestonesMap, setMilestonesMap] = useState<Record<string, PlanMilestone[]>>({});
-  const [tasksMap, setTasksMap] = useState<Record<string, LifeTask[]>>({});
-  const [coursesMap, setCoursesMap] = useState<Record<string, LearningItem[]>>({});
   const [progressMap, setProgressMap] = useState<Record<string, number>>({});
+  const [nextStepMap, setNextStepMap] = useState<Record<string, PlanNextStep>>({});
+  const [partnerInitialsMap, setPartnerInitialsMap] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<'all' | PlanCategory>('all');
-  const [expandedPlans, setExpandedPlans] = useState<Record<string, boolean>>(() =>
-    initialPlanParam ? { [initialPlanParam]: true } : {}
-  );
   const [showCompleted, setShowCompleted] = useState(false);
   const [wipSnoozed, setWipSnoozed] = useState<boolean>(() => isWipBannerSnoozed('plans'));
-
-  // Inline quick milestone add inputs keyed by planId
-  const [quickMsText, setQuickMsText] = useState<Record<string, string>>({});
-  // Meta revision ticker to re-read workspaceStorage financial meta
   const [metaVersion, setMetaVersion] = useState(0);
 
-  // Modals
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<GoalPlan | null>(null);
   const [deletePlanTarget, setDeletePlanTarget] = useState<GoalPlan | null>(null);
 
   const loadAll = useCallback(async () => {
-    const [allPlans, allMs, allTasks, allCourses] = await Promise.all([
+    const [allPlans, allGrants] = await Promise.all([
       db.plans.toArray(),
-      db.planMilestones.toArray(),
-      db.tasks.toArray(),
-      db.learningItems.toArray(),
+      db.shareGrants.toArray(),
     ]);
-
     allPlans.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-    const msMap: Record<string, PlanMilestone[]> = {};
-    const tMap: Record<string, LifeTask[]> = {};
-    const cMap: Record<string, LearningItem[]> = {};
     const pMap: Record<string, number> = {};
+    const nMap: Record<string, PlanNextStep> = {};
+    const sMap: Record<string, string[]> = {};
 
-    for (const p of allPlans) {
-      msMap[p.id] = allMs.filter((m) => m.planId === p.id).sort((a, b) => a.order - b.order);
-      tMap[p.id] = allTasks.filter((t) => t.planId === p.id);
-      cMap[p.id] = allCourses.filter((c) => c.goalPlanId === p.id && c.status !== 'archived');
-      pMap[p.id] = await calculatePlanProgress(p.id);
+    for (const grant of allGrants) {
+      if (
+        grant.goalPlanId &&
+        (grant.status === 'accepted' || grant.status === 'pending')
+      ) {
+        const label = (grant.partnerDisplayName || grant.invitedEmail || '').trim();
+        const initial = label ? label[0].toUpperCase() : 'ش';
+        if (!sMap[grant.goalPlanId]) sMap[grant.goalPlanId] = [];
+        sMap[grant.goalPlanId].push(initial);
+      }
     }
 
-    return { allPlans, msMap, tMap, cMap, pMap };
+    await Promise.all(
+      allPlans.map(async (p) => {
+        const [prog, next] = await Promise.all([
+          calculatePlanProgress(p.id),
+          getPlanNextStep(p.id),
+        ]);
+        pMap[p.id] = prog;
+        nMap[p.id] = next;
+      })
+    );
+
+    return { allPlans, pMap, nMap, sMap };
   }, []);
 
   useEffect(() => {
     const sub = liveQuery(() => loadAll()).subscribe({
-      next: ({ allPlans, msMap, tMap, cMap, pMap }) => {
+      next: ({ allPlans, pMap, nMap, sMap }) => {
         setPlans(allPlans);
-        setMilestonesMap(msMap);
-        setTasksMap(tMap);
-        setCoursesMap(cMap);
         setProgressMap(pMap);
+        setNextStepMap(nMap);
+        setPartnerInitialsMap(sMap);
         setLoading(false);
       },
       error: (err) => {
@@ -143,10 +150,22 @@ export const PlansListView: React.FC = () => {
     [plans, categoryFilter]
   );
 
-  const activePlans = useMemo(() => filteredPlans.filter((p) => p.status === 'active'), [filteredPlans]);
-  const queuedPlans = useMemo(() => filteredPlans.filter((p) => p.status === 'paused'), [filteredPlans]);
-  const completedPlans = useMemo(() => filteredPlans.filter((p) => p.status === 'completed'), [filteredPlans]);
-  const totalActiveCount = useMemo(() => plans.filter((p) => p.status === 'active').length, [plans]);
+  const activePlans = useMemo(
+    () => filteredPlans.filter((p) => p.status === 'active'),
+    [filteredPlans]
+  );
+  const queuedPlans = useMemo(
+    () => filteredPlans.filter((p) => p.status === 'paused'),
+    [filteredPlans]
+  );
+  const completedPlans = useMemo(
+    () => filteredPlans.filter((p) => p.status === 'completed'),
+    [filteredPlans]
+  );
+  const totalActiveCount = useMemo(
+    () => plans.filter((p) => p.status === 'active').length,
+    [plans]
+  );
 
   const handleMoveStatus = async (plan: GoalPlan, nextStatus: 'active' | 'paused' | 'completed') => {
     const prevStatus = plan.status;
@@ -161,67 +180,17 @@ export const PlansListView: React.FC = () => {
         },
       });
     } else if (nextStatus === 'active') {
-      if (totalActiveCount >= 3) {
-        toast('تم التفعيل — عندك أكتر من ٣ خطط نشطة الآن، تقدر تركن واحدة للانتظار في أي وقت', {
-          action: {
-            label: 'تراجع',
-            onClick: () => {
-              void updatePlan(plan.id, { status: prevStatus });
-            },
-          },
-        });
-      } else {
-        toast.success(`تم تفعيل «${plan.title}» في لوحة التركيز`);
-      }
-    } else {
-      celebrateCalmly('goal');
-      toast.success(`مبارك الإنجاز! أتممت خطة «${plan.title}»`);
-    }
-  };
-
-  const handleQuickAddMilestone = async (planId: string) => {
-    const title = (quickMsText[planId] || '').trim();
-    if (!title) return;
-    const existing = milestonesMap[planId] || [];
-    const maxOrder = existing.reduce((max, m) => Math.max(max, m.order), 0);
-    await saveMilestone({
-      planId,
-      title,
-      order: maxOrder + 1,
-      isCompleted: false,
-    });
-    setQuickMsText((prev) => ({ ...prev, [planId]: '' }));
-    toast.success('تمت إضافة المرحلة');
-  };
-
-  const handleToggleMilestone = async (plan: GoalPlan, ms: PlanMilestone) => {
-    await toggleMilestoneCompletion(ms.id);
-    const nextProgress = await calculatePlanProgress(plan.id);
-    if (!ms.isCompleted) {
-      if (nextProgress >= 100) {
-        celebrateCalmly('goal');
-        toast.success(`مبارك! أنهيت كل مراحل «${plan.title}» 🎉`);
-      } else {
-        celebrateCalmly('milestone');
-      }
-    }
-  };
-
-  const handleFinancialAdd = (plan: GoalPlan, delta: number) => {
-    const updated = incrementPlanFinancialAmount(plan.id, delta);
-    if (!updated) return;
-    if (updated.currentAmount >= updated.targetAmount) {
-      celebrateCalmly('goal');
-      toast.success(`مبارك! حققت هدف «${plan.title}» بالكامل`);
-    } else {
-      toast.success(`عاش! رصيد «${plan.title}» وصل لـ ${updated.currentAmount.toLocaleString('ar-EG')} ${updated.currency}`, {
+      toast.success(`تم تفعيل «${plan.title}» في لوحة التركيز`, {
         action: {
           label: 'تراجع',
           onClick: () => {
-            incrementPlanFinancialAmount(plan.id, -delta);
+            void updatePlan(plan.id, { status: prevStatus });
           },
         },
       });
+    } else {
+      celebrateCalmly('goal');
+      toast.success(`مبارك الإنجاز! أتممت خطة «${plan.title}»`);
     }
   };
 
@@ -232,30 +201,180 @@ export const PlansListView: React.FC = () => {
     toast.success('تم حذف الخطة');
   };
 
+  const renderPlanCard = (plan: GoalPlan) => {
+    const catTheme = PLAN_CATEGORY_THEME[plan.category];
+    const progress = progressMap[plan.id] ?? 0;
+    const nextStep = nextStepMap[plan.id] ?? null;
+    const partnerInitials = partnerInitialsMap[plan.id] ?? [];
+    const finMeta = getPlanFinancialMeta(plan.id);
+    const isActive = plan.status === 'active';
+    const isCompleted = plan.status === 'completed';
+
+    return (
+      <motion.article
+        key={plan.id}
+        layout="position"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.98 }}
+        onClick={() => navigate(`/plans/roadmap/${plan.id}`)}
+        className={cn(
+          'rounded-2xl border border-border-default bg-bg-surface overflow-hidden hover:border-space-border transition-colors cursor-pointer flex flex-col justify-between shadow-[var(--shadow-card)] min-w-0',
+          plan.status === 'paused' && 'opacity-90 hover:opacity-100'
+        )}
+      >
+        {/* Top thin category stripe */}
+        <div className={cn('h-1 w-full', catTheme.topBar)} />
+
+        <div className="p-4 sm:p-5 flex flex-col justify-between gap-4 flex-1">
+          {/* Header: Icon + Title + ⋯ Menu */}
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={cn(
+                  'size-9 rounded-xl flex items-center justify-center shrink-0',
+                  catTheme.iconBg
+                )}
+              >
+                <PlanCategoryIcon category={plan.category} className="size-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-[15px] font-bold text-text-primary truncate">
+                  {plan.title}
+                </h3>
+                <span className={cn('text-[11px] font-semibold', catTheme.pillText)}>
+                  {CATEGORY_LABELS_AR[plan.category]}
+                </span>
+              </div>
+            </div>
+
+            <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1.5 shrink-0">
+              {partnerInitials.length > 0 && (
+                <div className="flex -space-x-1.5 space-x-reverse">
+                  {partnerInitials.slice(0, 2).map((initial, idx) => (
+                    <span
+                      key={`${plan.id}-p-${idx}`}
+                      className="size-6 rounded-full ring-2 ring-bg-surface bg-bg-subtle text-text-secondary text-[10px] font-bold flex items-center justify-center"
+                    >
+                      {initial}
+                    </span>
+                  ))}
+                  {partnerInitials.length > 2 && (
+                    <span className="size-6 rounded-full ring-2 ring-bg-surface bg-bg-subtle text-text-muted text-[10px] font-mono tabular-nums font-bold flex items-center justify-center">
+                      +{partnerInitials.length - 2}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <DropdownMenu dir="rtl">
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={`خيارات خطة ${plan.title}`}
+                    className="size-9 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <MoreHorizontal className="size-4" strokeWidth={1.75} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setEditingPlan(plan);
+                      setPlanModalOpen(true);
+                    }}
+                  >
+                    <Edit3 strokeWidth={1.75} />
+                    <span>تعديل</span>
+                  </DropdownMenuItem>
+                  {isActive ? (
+                    <DropdownMenuItem onSelect={() => void handleMoveStatus(plan, 'paused')}>
+                      <PauseCircle strokeWidth={1.75} />
+                      <span>نقل للانتظار</span>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem onSelect={() => void handleMoveStatus(plan, 'active')}>
+                      <PlayCircle strokeWidth={1.75} />
+                      <span>تفعيل الآن</span>
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    destructive
+                    onSelect={() => setDeletePlanTarget(plan)}
+                  >
+                    <Trash2 strokeWidth={1.75} />
+                    <span>حذف</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+
+          {/* Slim Progress Bar */}
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex-1 h-1.5 rounded-full bg-bg-subtle overflow-hidden">
+                <motion.div
+                  className={cn(
+                    'h-full rounded-full',
+                    isCompleted ? 'bg-success-base' : catTheme.progressFill
+                  )}
+                  initial={false}
+                  animate={{ width: `${progress}%` }}
+                  transition={{ type: 'spring', stiffness: 180, damping: 24 }}
+                />
+              </div>
+              <NumberFlow
+                value={progress}
+                suffix="%"
+                locales="en-US"
+                className="font-mono tabular-nums text-xs font-bold text-text-primary shrink-0"
+              />
+            </div>
+          </div>
+
+          {/* Footer: Next Step + Open Roadmap */}
+          <div className="border-t border-border-subtle pt-3 flex items-center justify-between gap-2">
+            <span className="text-xs text-text-muted truncate flex-1">
+              {finMeta ? getNextStepPreview({ kind: 'financial', meta: finMeta }) : getNextStepPreview(nextStep)}
+            </span>
+            <span className="text-xs font-bold text-space-text inline-flex items-center gap-1 shrink-0">
+              <span>فتح الخريطة</span>
+              <ArrowLeft className="size-3.5" strokeWidth={1.75} />
+            </span>
+          </div>
+        </div>
+      </motion.article>
+    );
+  };
+
   return (
     <SpaceShell
-      icon="🎯"
+      icon={
+        <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center">
+          <Target className="size-5" weight="duotone" />
+        </div>
+      }
       title="الخطط والأهداف"
-      subtitle="ركّز على ٣ خطط كحد أقصى، واركن أي فكرة تانية في قائمة الانتظار بأمان"
+      subtitle="ركّز على 3 خطط كحد أقصى — افتح أي خطة لعرض خريطتها ومراحلها"
       actions={
-        <motion.button
+        <button
           type="button"
-          whileTap={{ scale: 0.97 }}
           onClick={() => {
             setEditingPlan(null);
             setPlanModalOpen(true);
           }}
-          className="min-h-11 px-4 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+          className="min-h-11 px-4 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
         >
-          <Plus className="size-4" />
+          <Plus className="size-4" strokeWidth={1.75} />
           <span>خطة جديدة</span>
-        </motion.button>
+        </button>
       }
     >
       <div className="space-y-6 pb-20 text-right font-['Tajawal']">
-        {/* Horizontal Snap Category Filter */}
+        {/* Clean Category Filter Strip (No emojis) */}
         <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
-          {CATEGORY_OPTIONS.map((opt) => {
+          {FILTER_OPTIONS.map((opt) => {
             const active = categoryFilter === opt.key;
             return (
               <button
@@ -269,29 +388,31 @@ export const PlansListView: React.FC = () => {
                     : 'bg-bg-surface border-border-default text-text-muted hover:text-text-primary'
                 )}
               >
-                <span>{opt.icon}</span>
+                {opt.key !== 'all' && (
+                  <PlanCategoryIcon category={opt.key} className="size-3.5 shrink-0" />
+                )}
                 <span>{opt.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Soft WIP Limit Banner */}
+        {/* Quiet WIP Banner */}
         <AnimatePresence>
           {totalActiveCount > 3 && !wipSnoozed && (
             <motion.div
-              initial={{ opacity: 0, y: -8 }}
+              initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              className="rounded-2xl border border-warning-border bg-warning-soft/75 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              exit={{ opacity: 0, y: -6 }}
+              className="rounded-2xl border border-border-default bg-bg-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
             >
-              <div className="flex items-start gap-2 text-xs text-text-secondary">
-                <Sparkles className="size-4 text-warning-text shrink-0 mt-0.5" />
-                <span>
-                  عندك <strong className="font-mono text-warning-text">{totalActiveCount}</strong> خطط نشطة معاً.
-                  جرّب تنقل الزيادة لقائمة الانتظار بالأسفل عشان تنجز بهدوء بدون احتراق.
-                </span>
-              </div>
+              <span className="text-xs text-text-secondary">
+                لديك{' '}
+                <span className="font-mono tabular-nums font-bold text-text-primary">
+                  {totalActiveCount}
+                </span>{' '}
+                خطط نشطة. يفضّل نقل الزيادة لقائمة الانتظار للتركيز الهادئ.
+              </span>
               <button
                 type="button"
                 onClick={() => {
@@ -307,380 +428,73 @@ export const PlansListView: React.FC = () => {
         </AnimatePresence>
 
         {loading ? (
-          <div className="space-y-3">
-            <div className="h-32 rounded-3xl bg-bg-subtle animate-pulse" />
-            <div className="h-24 rounded-3xl bg-bg-subtle animate-pulse" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="h-36 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
+            <div className="h-36 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
           </div>
         ) : (
           <>
-            {/* 1. ACTIVE FOCUS GROUP */}
+            {/* 1. ACTIVE FOCUS GROUP (2-column grid) */}
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Target className="size-4 text-space-text" />
-                  <h2 className="text-sm sm:text-base font-black text-text-primary">نشط الآن (التركيز)</h2>
-                  <span
-                    className={cn(
-                      'px-2 py-0.5 rounded-full text-[11px] font-black font-mono border',
-                      activePlans.length > 3
-                        ? 'bg-warning-soft border-warning-border text-warning-text'
-                        : 'bg-space-soft border-space-border text-space-text'
-                    )}
-                  >
-                    {activePlans.length} / 3
-                  </span>
-                </div>
+              <div className="flex items-center gap-2">
+                <Target className="size-4.5 text-space-text" weight="duotone" />
+                <h2 className="text-sm sm:text-base font-black text-text-primary">نشط الآن</h2>
+                <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
+                  ({activePlans.length}/3)
+                </span>
               </div>
 
               {activePlans.length === 0 ? (
-                <div className="rounded-3xl border border-dashed border-border-strong bg-bg-subtle/40 p-6 text-center text-xs text-text-muted">
-                  مافيش خطط نشطة حالياً — اختر خطة أو اثنتين من قائمة الانتظار بالأسفل لتبدأ بهدوء.
+                <div className="rounded-2xl border border-dashed border-border-strong bg-bg-surface p-6 text-center text-xs text-text-muted">
+                  لا توجد خطط نشطة حالياً — فعّل خطة من قائمة الانتظار أو أضف خطة جديدة.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <AnimatePresence initial={false}>
-                    {activePlans.map((plan) => {
-                      const cat = CATEGORY_MAP[plan.category] ?? { label: plan.category, icon: '🎯' };
-                      const milestones = milestonesMap[plan.id] || [];
-                      const tasks = tasksMap[plan.id] || [];
-                      const courses = coursesMap[plan.id] || [];
-                      const progress = progressMap[plan.id] || 0;
-                      const isExpanded = Boolean(expandedPlans[plan.id]);
-                      const finMeta = getPlanFinancialMeta(plan.id);
-
-                      return (
-                        <motion.div
-                          key={plan.id}
-                          layout="position"
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, scale: 0.98 }}
-                          className="rounded-3xl border border-space-border/60 bg-bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3.5"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2.5">
-                            <div className="space-y-1 min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="px-2 py-0.5 rounded-lg bg-bg-subtle border border-border-subtle text-[10px] font-bold text-text-secondary inline-flex items-center gap-1">
-                                  <span>{finMeta ? '💰' : cat.icon}</span>
-                                  <span>{cat.label}</span>
-                                </span>
-                                {courses.length > 0 && (
-                                  <span className="px-2 py-0.5 rounded-lg bg-info-soft border border-info-border text-[10px] font-bold text-info-text inline-flex items-center gap-1">
-                                    <GraduationCap className="size-3" />
-                                    <span>{courses.length} دورات مرتبطة</span>
-                                  </span>
-                                )}
-                              </div>
-                              <h3 className="text-base font-black text-text-primary break-words">{plan.title}</h3>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className={cn('text-sm font-black font-mono me-1', finMeta ? 'text-success-text' : 'text-space-text')}>
-                                {progress}%
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => void handleMoveStatus(plan, 'paused')}
-                                className="min-h-9 px-2.5 rounded-xl bg-bg-subtle hover:bg-warning-soft border border-border-default hover:border-warning-border text-[11px] font-bold text-text-secondary hover:text-warning-text inline-flex items-center gap-1 cursor-pointer transition-colors"
-                              >
-                                <PauseCircle className="size-3.5" />
-                                <span className="hidden sm:inline">نقل للانتظار</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingPlan(plan);
-                                  setPlanModalOpen(true);
-                                }}
-                                aria-label="تعديل الخطة"
-                                className="size-9 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center cursor-pointer"
-                              >
-                                <Edit3 className="size-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeletePlanTarget(plan)}
-                                aria-label="حذف الخطة"
-                                className="size-9 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center cursor-pointer"
-                              >
-                                <Trash2 className="size-4" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Financial Controls OR Progress Bar */}
-                          {finMeta ? (
-                            <div className="space-y-2.5">
-                              <div className="flex items-center justify-between text-xs font-bold">
-                                <span className="text-text-secondary inline-flex items-center gap-1">
-                                  <Wallet className="size-3.5 text-success-text" />
-                                  الرصيد الحالي
-                                </span>
-                                <span className="font-mono font-black text-success-text">
-                                  {finMeta.currentAmount.toLocaleString('ar-EG')} / {finMeta.targetAmount.toLocaleString('ar-EG')} {finMeta.currency}
-                                </span>
-                              </div>
-                              <div className="h-2 rounded-full bg-bg-subtle overflow-hidden">
-                                <motion.div
-                                  className="h-full rounded-full bg-success-base"
-                                  initial={false}
-                                  animate={{ width: `${progress}%` }}
-                                  transition={{ type: 'spring', stiffness: 180, damping: 24 }}
-                                />
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.96 }}
-                                  onClick={() => handleFinancialAdd(plan, 100)}
-                                  className="min-h-10 px-4 rounded-xl bg-success-soft border border-success-border text-success-text text-xs font-black font-mono cursor-pointer"
-                                >
-                                  +100
-                                </motion.button>
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.96 }}
-                                  onClick={() => handleFinancialAdd(plan, 500)}
-                                  className="min-h-10 px-4 rounded-xl bg-success-base text-on-accent text-xs font-black font-mono cursor-pointer"
-                                >
-                                  +500
-                                </motion.button>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="space-y-1.5">
-                              <div className="h-1.5 rounded-full bg-bg-subtle overflow-hidden">
-                                <motion.div
-                                  className="h-full rounded-full bg-space-primary"
-                                  initial={false}
-                                  animate={{ width: `${progress}%` }}
-                                  transition={{ type: 'spring', stiffness: 180, damping: 24 }}
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpandedPlans((prev) => ({ ...prev, [plan.id]: !prev[plan.id] }))
-                                }
-                                className="min-h-9 inline-flex items-center gap-1.5 text-[11px] font-bold text-text-muted hover:text-text-primary cursor-pointer"
-                              >
-                                <span>
-                                  المراحل والمرتبطات ({milestones.length} مراحل · {courses.length} دورات · {tasks.length} مهام)
-                                </span>
-                                <ChevronDown className={cn('size-3.5 transition-transform', isExpanded && 'rotate-180')} />
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Expandable Milestones + Inline Quick-Add */}
-                          <AnimatePresence initial={false}>
-                            {isExpanded && !finMeta && (
-                              <motion.div
-                                initial={{ opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: 'auto' }}
-                                exit={{ opacity: 0, height: 0 }}
-                                className="overflow-hidden"
-                              >
-                                <div className="pt-3 border-t border-border-subtle space-y-2.5">
-                                  {milestones.map((ms) => (
-                                    <div
-                                      key={ms.id}
-                                      className={cn(
-                                        'rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs',
-                                        ms.isCompleted
-                                          ? 'bg-success-soft/40 border-success-border/60 text-text-muted'
-                                          : 'bg-bg-subtle/70 border-border-subtle text-text-primary'
-                                      )}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleToggleMilestone(plan, ms)}
-                                        className="flex items-center gap-2.5 min-w-0 flex-1 text-right cursor-pointer min-h-9"
-                                      >
-                                        <span
-                                          className={cn(
-                                            'size-5 rounded-md border flex items-center justify-center shrink-0 transition-colors',
-                                            ms.isCompleted
-                                              ? 'bg-success-base border-success-base text-on-accent'
-                                              : 'border-border-strong'
-                                          )}
-                                        >
-                                          {ms.isCompleted && <Check className="size-3.5 stroke-[3]" />}
-                                        </span>
-                                        <span className={cn('font-bold truncate', ms.isCompleted && 'line-through')}>
-                                          {ms.title}
-                                        </span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => void deleteMilestone(ms.id)}
-                                        aria-label="حذف المرحلة"
-                                        className="size-8 rounded-lg text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center cursor-pointer"
-                                      >
-                                        <Trash2 className="size-3.5" />
-                                      </button>
-                                    </div>
-                                  ))}
-
-                                  {/* Inline Quick-Add Milestone */}
-                                  <div className="flex items-center gap-2 pt-1">
-                                    <input
-                                      type="text"
-                                      value={quickMsText[plan.id] || ''}
-                                      onChange={(e) =>
-                                        setQuickMsText((prev) => ({ ...prev, [plan.id]: e.target.value }))
-                                      }
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                          e.preventDefault();
-                                          void handleQuickAddMilestone(plan.id);
-                                        }
-                                      }}
-                                      placeholder="أضف مرحلة جديدة واضغط Enter..."
-                                      className="flex-1 min-h-10 px-3 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleQuickAddMilestone(plan.id)}
-                                      className="min-h-10 px-3.5 rounded-xl bg-space-soft border border-space-border text-space-text text-xs font-black inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Plus className="size-3.5" />
-                                      <span>إضافة</span>
-                                    </button>
-                                  </div>
-
-                                  {/* Linked Courses Preview */}
-                                  {courses.length > 0 && (
-                                    <div className="pt-2 space-y-1.5">
-                                      <span className="text-[10px] font-bold text-text-muted block">الدورات المرتبطة:</span>
-                                      {courses.map((c) => (
-                                        <div
-                                          key={c.id}
-                                          className="rounded-xl bg-info-soft/50 border border-info-border/60 px-3 py-2 flex items-center justify-between text-xs"
-                                        >
-                                          <span className="font-bold text-text-primary truncate">{c.title}</span>
-                                          <span className="font-mono text-[11px] text-info-text font-bold shrink-0">
-                                            {c.completedUnits}/{c.totalUnits} {getUnitLabelAr(c.unitLabel)}
-                                          </span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-
-                                  {/* Linked Tasks Quick Check */}
-                                  {tasks.length > 0 && (
-                                    <div className="pt-2 space-y-1.5">
-                                      <span className="text-[10px] font-bold text-text-muted block">المهام المرتبطة:</span>
-                                      {tasks.map((t) => (
-                                        <button
-                                          key={t.id}
-                                          type="button"
-                                          onClick={() => void toggleTaskCompletion(t.id)}
-                                          className="w-full rounded-xl bg-bg-subtle border border-border-subtle px-3 py-2 flex items-center gap-2 text-xs text-right cursor-pointer"
-                                        >
-                                          <span
-                                            className={cn(
-                                              'size-4 rounded border flex items-center justify-center shrink-0',
-                                              t.isCompleted ? 'bg-success-base border-success-base text-on-accent' : 'border-border-strong'
-                                            )}
-                                          >
-                                            {t.isCompleted && <Check className="size-3" />}
-                                          </span>
-                                          <span className={cn('truncate font-semibold', t.isCompleted && 'line-through text-text-muted')}>
-                                            {t.title}
-                                          </span>
-                                        </button>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
-                        </motion.div>
-                      );
-                    })}
+                    {activePlans.map(renderPlanCard)}
                   </AnimatePresence>
                 </div>
               )}
             </section>
 
-            {/* 2. QUEUE GROUP ("في الانتظار") */}
+            {/* 2. QUEUE GROUP (2-column grid) */}
             <section className="space-y-3">
               <div className="flex items-center gap-2">
-                <Clock className="size-4 text-text-muted" />
+                <Clock className="size-4.5 text-text-muted" weight="duotone" />
                 <h2 className="text-sm sm:text-base font-black text-text-secondary">
-                  في الانتظار (Queue)
+                  في الانتظار
                 </h2>
-                <span className="text-[11px] font-mono font-bold text-text-muted">({queuedPlans.length})</span>
+                <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
+                  ({queuedPlans.length})
+                </span>
               </div>
 
               {queuedPlans.length === 0 ? (
-                <div className="rounded-2xl border border-border-default bg-bg-subtle/40 p-5 text-center text-xs text-text-muted">
-                  قائمة الانتظار فاضية — أي فكرة أو هدف مؤجل حطه هنا عشان ما يشغلش بالك دلوقتي.
+                <div className="rounded-2xl border border-border-default bg-bg-surface p-5 text-center text-xs text-text-muted">
+                  قائمة الانتظار فارغة.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <AnimatePresence initial={false}>
-                    {queuedPlans.map((plan) => {
-                      const cat = CATEGORY_MAP[plan.category] ?? { label: plan.category, icon: '🎯' };
-                      const progress = progressMap[plan.id] || 0;
-                      return (
-                        <motion.div
-                          key={plan.id}
-                          layout="position"
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, scale: 0.98 }}
-                          className="rounded-2xl border border-border-default bg-bg-subtle/60 p-3.5 flex items-center justify-between gap-3 opacity-90 hover:opacity-100 transition-opacity"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="text-lg shrink-0">{cat.icon}</span>
-                            <div className="min-w-0">
-                              <h3 className="text-sm font-bold text-text-primary truncate">{plan.title}</h3>
-                              <span className="text-[11px] text-text-muted font-mono">
-                                {cat.label} · {progress}% مكتمل
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <motion.button
-                              type="button"
-                              whileTap={{ scale: 0.96 }}
-                              onClick={() => void handleMoveStatus(plan, 'active')}
-                              className="min-h-10 px-3 rounded-xl bg-space-soft hover:opacity-90 border border-space-border text-space-text text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <PlayCircle className="size-3.5" />
-                              <span>تفعيل الآن</span>
-                            </motion.button>
-                            <button
-                              type="button"
-                              onClick={() => setDeletePlanTarget(plan)}
-                              aria-label="حذف الخطة"
-                              className="size-9 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center cursor-pointer"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          </div>
-                        </motion.div>
-                      );
-                    })}
+                    {queuedPlans.map(renderPlanCard)}
                   </AnimatePresence>
                 </div>
               )}
             </section>
 
-            {/* 3. COMPLETED GROUP (Collapsed by default) */}
+            {/* 3. COMPLETED GROUP */}
             {completedPlans.length > 0 && (
-              <section className="space-y-2.5">
+              <section className="space-y-3">
                 <button
                   type="button"
                   onClick={() => setShowCompleted((v) => !v)}
                   className="min-h-10 inline-flex items-center gap-2 text-xs font-bold text-text-muted hover:text-text-primary cursor-pointer"
                 >
-                  <span>المكتملة 🎉 ({completedPlans.length})</span>
-                  <ChevronDown className={cn('size-3.5 transition-transform', showCompleted && 'rotate-180')} />
+                  <CheckCircle className="size-4 text-success-text" weight="duotone" />
+                  <span>المكتملة ({completedPlans.length})</span>
+                  <ChevronDown
+                    className={cn('size-3.5 transition-transform', showCompleted && 'rotate-180')}
+                  />
                 </button>
                 <AnimatePresence initial={false}>
                   {showCompleted && (
@@ -688,17 +502,11 @@ export const PlansListView: React.FC = () => {
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
-                      className="overflow-hidden space-y-2"
+                      className="overflow-hidden"
                     >
-                      {completedPlans.map((plan) => (
-                        <div
-                          key={plan.id}
-                          className="rounded-2xl border border-success-border/60 bg-success-soft/35 p-3.5 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <span className="font-bold text-text-primary truncate">{plan.title}</span>
-                          <span className="text-success-text font-black shrink-0">مكتملة ✓</span>
-                        </div>
-                      ))}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                        {completedPlans.map(renderPlanCard)}
+                      </div>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -716,6 +524,7 @@ export const PlansListView: React.FC = () => {
 
         <ConfirmOverlay
           open={Boolean(deletePlanTarget)}
+          tone="danger"
           title={`حذف خطة «${deletePlanTarget?.title ?? ''}»؟`}
           description="سيتم حذف الخطة ومراحلها (لن تُحذف الدورات المرتبطة بها)."
           confirmLabel="حذف"

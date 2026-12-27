@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Calendar, Target, Wallet } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calendar, StickyNote, Target, Wallet } from 'lucide-react';
 import { GoalPlan, PlanCategory } from '../../../types';
 import { createPlan, updatePlan } from '../../../db/goalPlanQueries';
 import {
@@ -8,8 +8,18 @@ import {
   savePlanFinancialMeta,
 } from '../../../db/planMetaStore';
 import { PLAN_STARTER_TEMPLATES, type PlanStarterTemplate } from '../planTemplates';
-import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { DatePicker } from '../../../components/ui/date-picker';
+import {
+  FormFocusSection,
+  FormSectionLauncher,
+  FormSegmentedControl,
+  FormSummaryPill,
+  useFormFocusSection,
+} from '../../../components/ui/form-primitives';
+import { blurActiveElement } from '../../../hooks/useVisualViewport';
 import { cn } from '../../../lib/utils';
+import { PlanCategoryIcon } from '../components/PlanCategoryIcon';
 
 interface PlanModalProps {
   isOpen: boolean;
@@ -18,13 +28,25 @@ interface PlanModalProps {
   initialPlan?: GoalPlan | null;
 }
 
-const CATEGORY_OPTIONS: Array<{ key: PlanCategory; label: string; icon: string }> = [
-  { key: 'faith', label: 'إيماني', icon: '🕌' },
-  { key: 'career', label: 'مهني', icon: '💼' },
-  { key: 'finance', label: 'مالي', icon: '💰' },
-  { key: 'health', label: 'صحي', icon: '🏋️' },
-  { key: 'personal', label: 'شخصي', icon: '🌱' },
+const CATEGORY_OPTIONS: Array<{ key: PlanCategory; label: string }> = [
+  { key: 'faith', label: 'إيماني' },
+  { key: 'career', label: 'مهني' },
+  { key: 'finance', label: 'مالي' },
+  { key: 'health', label: 'صحي' },
+  { key: 'personal', label: 'شخصي' },
 ];
+
+type PlanSnapshot = {
+  planMode: 'roadmap' | 'financial';
+  title: string;
+  category: PlanCategory;
+  description: string;
+  targetDate: string;
+  status: 'active' | 'paused' | 'completed';
+  targetAmount: string;
+  currentAmount: string;
+  currency: string;
+};
 
 export const PlanModal: React.FC<PlanModalProps> = ({
   isOpen,
@@ -32,6 +54,9 @@ export const PlanModal: React.FC<PlanModalProps> = ({
   onPlanSaved,
   initialPlan,
 }) => {
+  const focus = useFormFocusSection<'schedule' | 'notes'>(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
+
   const [planMode, setPlanMode] = useState<'roadmap' | 'financial'>('roadmap');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<PlanCategory>('career');
@@ -41,39 +66,92 @@ export const PlanModal: React.FC<PlanModalProps> = ({
   const [targetAmount, setTargetAmount] = useState<string>('5000');
   const [currentAmount, setCurrentAmount] = useState<string>('0');
   const [currency, setCurrency] = useState<string>('ج.م');
+  const [initialSnapshot, setInitialSnapshot] = useState<PlanSnapshot | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    focus.closeSection();
+    setDiscardOpen(false);
+
     if (initialPlan) {
-      setTitle(initialPlan.title);
-      setCategory(initialPlan.category);
-      setDescription(initialPlan.description || '');
-      setTargetDate(initialPlan.targetDate || '');
-      setStatus(initialPlan.status);
       const finMeta = getPlanFinancialMeta(initialPlan.id);
-      if (finMeta) {
-        setPlanMode('financial');
-        setTargetAmount(String(finMeta.targetAmount));
-        setCurrentAmount(String(finMeta.currentAmount));
-        setCurrency(finMeta.currency || 'ج.م');
-      } else {
-        setPlanMode('roadmap');
-        setTargetAmount('5000');
-        setCurrentAmount('0');
-        setCurrency('ج.م');
-      }
+      const snap: PlanSnapshot = {
+        planMode: finMeta ? 'financial' : 'roadmap',
+        title: initialPlan.title,
+        category: initialPlan.category,
+        description: initialPlan.description || '',
+        targetDate: initialPlan.targetDate || '',
+        status: initialPlan.status,
+        targetAmount: finMeta ? String(finMeta.targetAmount) : '5000',
+        currentAmount: finMeta ? String(finMeta.currentAmount) : '0',
+        currency: finMeta?.currency || 'ج.م',
+      };
+      setPlanMode(snap.planMode);
+      setTitle(snap.title);
+      setCategory(snap.category);
+      setDescription(snap.description);
+      setTargetDate(snap.targetDate);
+      setStatus(snap.status);
+      setTargetAmount(snap.targetAmount);
+      setCurrentAmount(snap.currentAmount);
+      setCurrency(snap.currency);
+      setInitialSnapshot(snap);
     } else {
-      setPlanMode('roadmap');
-      setTitle('');
-      setCategory('career');
-      setDescription('');
-      setTargetDate('');
-      setStatus('active');
-      setTargetAmount('5000');
-      setCurrentAmount('0');
-      setCurrency('ج.م');
+      const snap: PlanSnapshot = {
+        planMode: 'roadmap',
+        title: '',
+        category: 'career',
+        description: '',
+        targetDate: '',
+        status: 'active',
+        targetAmount: '5000',
+        currentAmount: '0',
+        currency: 'ج.م',
+      };
+      setPlanMode(snap.planMode);
+      setTitle(snap.title);
+      setCategory(snap.category);
+      setDescription(snap.description);
+      setTargetDate(snap.targetDate);
+      setStatus(snap.status);
+      setTargetAmount(snap.targetAmount);
+      setCurrentAmount(snap.currentAmount);
+      setCurrency(snap.currency);
+      setInitialSnapshot(snap);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPlan, isOpen]);
+
+  const isDirty = useMemo(() => {
+    if (!initialSnapshot) return false;
+    return (
+      initialSnapshot.planMode !== planMode ||
+      initialSnapshot.title !== title ||
+      initialSnapshot.category !== category ||
+      initialSnapshot.description !== description ||
+      initialSnapshot.targetDate !== targetDate ||
+      initialSnapshot.status !== status ||
+      initialSnapshot.targetAmount !== targetAmount ||
+      initialSnapshot.currentAmount !== currentAmount ||
+      initialSnapshot.currency !== currency
+    );
+  }, [initialSnapshot, planMode, title, category, description, targetDate, status, targetAmount, currentAmount, currency]);
+
+  const forceClose = () => {
+    blurActiveElement();
+    setDiscardOpen(false);
+    focus.closeSection();
+    onClose();
+  };
+
+  const requestClose = () => {
+    if (isDirty) {
+      blurActiveElement();
+      setDiscardOpen(true);
+      return;
+    }
+    forceClose();
+  };
 
   const handleApplyTemplate = async (tpl: PlanStarterTemplate) => {
     const target = new Date();
@@ -90,7 +168,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
       tpl.milestones
     );
     onPlanSaved();
-    onClose();
+    forceClose();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -132,215 +210,257 @@ export const PlanModal: React.FC<PlanModalProps> = ({
     }
 
     onPlanSaved();
-    onClose();
+    forceClose();
   };
 
+  const hasSchedule = Boolean(targetDate);
+  const showSchedule = hasSchedule || focus.activeSection === 'schedule';
+  const hasNotes = Boolean(description.trim());
+  const showNotes = hasNotes || focus.activeSection === 'notes';
+
+  const launcherItems = [
+    ...(!showSchedule
+      ? [{ key: 'schedule', label: 'موعد مستهدف', icon: <Calendar />, onClick: () => focus.openSection('schedule') }]
+      : []),
+    ...(!showNotes
+      ? [{ key: 'notes', label: 'ملاحظة أو دافع', icon: <StickyNote />, onClick: () => focus.openSection('notes') }]
+      : []),
+  ];
+
   return (
-    <ResponsiveOverlay
-      open={isOpen}
-      onOpenChange={(open) => !open && onClose()}
-      kind="form"
-      title={initialPlan ? 'تعديل الخطة' : 'خطة أو هدف جديد'}
-      description="اختار نوع الهدف: خطة بمراحل أو هدف مالي للادخار"
-      icon={
-        <div className="size-10 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
-          {planMode === 'financial' ? <Wallet className="size-5" /> : <Target className="size-5" />}
-        </div>
-      }
-      footer={
-        <div className="flex items-center justify-end gap-2 w-full">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary hover:bg-bg-subtle cursor-pointer"
-          >
-            إلغاء
-          </button>
-          <button
-            type="submit"
-            form="plan-form"
-            className="min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black cursor-pointer"
-          >
-            {initialPlan ? 'حفظ التعديلات' : 'إنشاء الخطة'}
-          </button>
-        </div>
-      }
-    >
-      <form id="plan-form" onSubmit={handleSubmit} className="space-y-4 font-['Tajawal']">
-        {/* Plan Mode Switch */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setPlanMode('roadmap')}
-            className={cn(
-              'min-h-11 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer',
-              planMode === 'roadmap'
-                ? 'bg-space-soft border-space-border text-space-text'
-                : 'bg-bg-subtle border-border-default text-text-muted'
-            )}
-          >
-            <Target className="size-4" />
-            <span>خطة بمراحل</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPlanMode('financial');
-              setCategory('finance');
-            }}
-            className={cn(
-              'min-h-11 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer',
-              planMode === 'financial'
-                ? 'bg-success-soft border-success-border text-success-text'
-                : 'bg-bg-subtle border-border-default text-text-muted'
-            )}
-          >
-            <Wallet className="size-4" />
-            <span>هدف مالي للادخار</span>
-          </button>
-        </div>
-
-        {/* Title */}
-        <div>
-          <label className="block text-xs font-bold text-text-secondary mb-1.5">
-            عنوان الهدف <span className="text-danger-text">*</span>
-          </label>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={
-              planMode === 'financial'
-                ? 'مثال: شراء عجلة، صندوق الطوارئ...'
-                : 'مثال: حفظ سورة البقرة، تعلم ASP.NET Core...'
-            }
-            required
-            className="w-full min-h-11 px-4 rounded-xl bg-bg-subtle border border-border-default text-text-primary placeholder:text-text-muted text-sm focus:outline-none focus:border-space-primary"
-          />
-        </div>
-
-        {/* Financial Amount Inputs */}
-        {planMode === 'financial' && (
-          <div className="grid grid-cols-3 gap-2.5 rounded-2xl bg-success-soft/45 border border-success-border/70 p-3">
-            <div>
-              <label className="block text-[11px] font-bold text-text-secondary mb-1">المستهدف</label>
-              <input
-                type="number"
-                min={1}
-                required
-                value={targetAmount}
-                onChange={(e) => setTargetAmount(e.target.value)}
-                className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-success-base"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-text-secondary mb-1">الرصيد الحالي</label>
-              <input
-                type="number"
-                min={0}
-                value={currentAmount}
-                onChange={(e) => setCurrentAmount(e.target.value)}
-                className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-success-base"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-text-secondary mb-1">العملة</label>
-              <input
-                type="text"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-                className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-success-base"
-              />
-            </div>
+    <>
+      <ResponsiveOverlay
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) requestClose();
+        }}
+        kind="form"
+        title={initialPlan ? 'تعديل الخطة' : 'خطة أو هدف جديد'}
+        description="اختار نوع الهدف: خطة بمراحل أو هدف مالي للادخار"
+        icon={
+          <div className="size-10 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
+            {planMode === 'financial' ? <Wallet className="size-5" /> : <Target className="size-5" />}
           </div>
-        )}
-
-        {/* Category */}
-        <div>
-          <label className="block text-xs font-bold text-text-secondary mb-1.5">المجال</label>
-          <div className="flex flex-wrap gap-1.5">
-            {CATEGORY_OPTIONS.map((cat) => (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => setCategory(cat.key)}
-                className={cn(
-                  'min-h-10 px-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-all cursor-pointer',
-                  category === cat.key
-                    ? 'bg-space-soft border-space-border text-space-text'
-                    : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
-                )}
-              >
-                <span>{cat.icon}</span>
-                <span>{cat.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Status & Target Date */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1.5">الحالة</label>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as 'active' | 'paused' | 'completed')}
-              className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary cursor-pointer"
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2 w-full">
+            <button
+              type="button"
+              onClick={requestClose}
+              className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary hover:bg-bg-subtle cursor-pointer"
             >
-              <option value="active">نشطة الآن (التركيز)</option>
-              <option value="paused">في الانتظار (Queue)</option>
-              <option value="completed">مكتملة</option>
-            </select>
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              form="plan-form"
+              className="min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black cursor-pointer"
+            >
+              {initialPlan ? 'حفظ التعديلات' : 'إنشاء الخطة'}
+            </button>
           </div>
+        }
+      >
+        <form id="plan-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
+          {/* Plan Mode Switch */}
+          <FormSegmentedControl
+            columns={2}
+            value={planMode}
+            onChange={(mode) => {
+              setPlanMode(mode);
+              if (mode === 'financial') setCategory('finance');
+            }}
+            options={[
+              { value: 'roadmap', label: 'خطة بمراحل', icon: <Target /> },
+              {
+                value: 'financial',
+                label: 'هدف مالي للادخار',
+                icon: <Wallet />,
+                activeClass: 'border-success-border bg-success-soft text-success-text',
+              },
+            ]}
+          />
 
+          {/* Title */}
           <div>
-            <label className="text-xs font-bold text-text-secondary mb-1.5 flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-space-text" />
-              <span>موعد مستهدف (اختياري)</span>
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5">
+              <span>عنوان الهدف</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
             <input
-              type="date"
-              value={targetDate}
-              onChange={(e) => setTargetDate(e.target.value)}
-              className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-text-primary text-xs focus:outline-none focus:border-space-primary"
+              type="text"
+              autoFocus={!initialPlan}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={
+                planMode === 'financial'
+                  ? 'مثال: شراء عجلة، صندوق الطوارئ…'
+                  : 'مثال: حفظ سورة البقرة، تعلم ASP.NET Core…'
+              }
+              required
+              className="w-full min-h-11 px-4 rounded-xl bg-bg-subtle border border-border-default text-text-primary placeholder:text-text-muted text-sm focus:outline-none focus:border-space-primary"
             />
           </div>
-        </div>
 
-        {/* Description */}
-        <div>
-          <label className="block text-xs font-bold text-text-secondary mb-1.5">
-            ملاحظة أو دافع (اختياري)
-          </label>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="ليه الهدف ده مهم ليك دلوقتي؟"
-            rows={2}
-            className="w-full px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-text-primary placeholder:text-text-muted text-xs focus:outline-none focus:border-space-primary resize-none"
-          />
-        </div>
+          {/* Financial Amount Inputs */}
+          {planMode === 'financial' && (
+            <div className="grid grid-cols-3 gap-2.5 rounded-2xl bg-bg-subtle border border-border-default p-3 shrink-0">
+              <div>
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">المستهدف</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={targetAmount}
+                  onChange={(e) => setTargetAmount(e.target.value)}
+                  className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-success-base"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">الرصيد الحالي</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={currentAmount}
+                  onChange={(e) => setCurrentAmount(e.target.value)}
+                  className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-success-base"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-text-secondary mb-1">العملة</label>
+                <input
+                  type="text"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  className="w-full min-h-10 px-2.5 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-success-base"
+                />
+              </div>
+            </div>
+          )}
 
-        {/* Optional Templates when creating a new roadmap plan */}
-        {!initialPlan && planMode === 'roadmap' && (
-          <div className="pt-2 border-t border-border-subtle space-y-2">
-            <span className="text-[11px] font-bold text-text-muted block">أو ابدأ من قالب جاهز بضغطة:</span>
-            <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-1">
-              {PLAN_STARTER_TEMPLATES.map((tpl) => (
+          {/* Category Chips */}
+          <div>
+            <label className="block text-xs font-bold text-text-secondary mb-1.5">المجال</label>
+            <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5 sm:flex-wrap sm:overflow-visible">
+              {CATEGORY_OPTIONS.map((cat) => (
                 <button
-                  key={tpl.id}
+                  key={cat.key}
                   type="button"
-                  onClick={() => void handleApplyTemplate(tpl)}
-                  className="snap-start shrink-0 min-h-9 px-3 rounded-xl bg-bg-subtle hover:bg-space-soft border border-border-default hover:border-space-border text-[11px] font-bold text-text-secondary cursor-pointer inline-flex items-center gap-1"
+                  onClick={() => setCategory(cat.key)}
+                  className={cn(
+                    'snap-start shrink-0 min-h-10 px-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-all cursor-pointer',
+                    category === cat.key
+                      ? 'bg-space-soft border-space-border text-space-text'
+                      : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
+                  )}
                 >
-                  <span>{tpl.icon}</span>
-                  <span>{tpl.title}</span>
+                  <PlanCategoryIcon category={cat.key} className="size-3.5 shrink-0" />
+                  <span>{cat.label}</span>
                 </button>
               ))}
             </div>
           </div>
-        )}
-      </form>
-    </ResponsiveOverlay>
+
+          {/* Status Segmented Control (Replaces raw <select>) */}
+          <div>
+            <label className="block text-xs font-bold text-text-secondary mb-1.5">الحالة</label>
+            <FormSegmentedControl
+              columns={3}
+              value={status}
+              onChange={setStatus}
+              options={[
+                { value: 'active', label: 'نشطة الآن' },
+                {
+                  value: 'paused',
+                  label: 'في الانتظار',
+                  activeClass: 'border-warning-border bg-warning-soft text-warning-text',
+                },
+                {
+                  value: 'completed',
+                  label: 'مكتملة',
+                  activeClass: 'border-success-border bg-success-soft text-success-text',
+                },
+              ]}
+            />
+          </div>
+
+          {/* ClickUp-Style Focused Sub-Sheets for Optional Details */}
+          {showSchedule && (
+            <FormFocusSection
+              title="الموعد المستهدف"
+              icon={<Calendar />}
+              open={focus.isOpen('schedule')}
+              onOpen={() => focus.openSection('schedule')}
+              onDone={focus.closeSection}
+              onClear={() => setTargetDate('')}
+              isEmptyOptional={!hasSchedule}
+              summary={targetDate ? <FormSummaryPill tone="primary">{targetDate}</FormSummaryPill> : undefined}
+            >
+              <DatePicker
+                value={targetDate || null}
+                onChange={(iso) => setTargetDate(iso || '')}
+                presetContext="schedule"
+                placeholder="اختر تاريخاً مستهدفاً…"
+              />
+            </FormFocusSection>
+          )}
+
+          {showNotes && (
+            <FormFocusSection
+              title="ملاحظة أو دافع"
+              icon={<StickyNote />}
+              open={focus.isOpen('notes')}
+              onOpen={() => focus.openSection('notes')}
+              onDone={focus.closeSection}
+              onClear={() => setDescription('')}
+              isEmptyOptional={!hasNotes}
+              summary={description.trim() ? <FormSummaryPill>{description.trim()}</FormSummaryPill> : undefined}
+            >
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="ليه الهدف ده مهم ليك دلوقتي؟"
+                rows={4}
+                className="w-full p-3.5 rounded-xl bg-bg-subtle border border-border-default text-text-primary placeholder:text-text-muted text-sm focus:outline-none focus:border-space-primary resize-none"
+              />
+            </FormFocusSection>
+          )}
+
+          <FormSectionLauncher items={launcherItems} />
+
+          {/* Optional Templates when creating a new roadmap plan */}
+          {!initialPlan && planMode === 'roadmap' && (
+            <div className="pt-2 border-t border-border-subtle space-y-2 shrink-0">
+              <span className="text-[11px] font-bold text-text-muted block">أو ابدأ من قالب جاهز بضغطة:</span>
+              <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-1">
+                {PLAN_STARTER_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => void handleApplyTemplate(tpl)}
+                    className="snap-start shrink-0 min-h-9 px-3 rounded-xl bg-bg-subtle hover:bg-space-soft border border-border-default hover:border-space-border text-[11px] font-bold text-text-secondary cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <PlanCategoryIcon category={tpl.category} className="size-3.5 shrink-0" />
+                    <span>{tpl.title}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </form>
+      </ResponsiveOverlay>
+
+      <ConfirmOverlay
+        open={discardOpen}
+        tone="warning"
+        title="تجاهل التعديلات غير المحفوظة؟"
+        description="لديك تغييرات لم تُحفظ بعد في هذه الخطة."
+        confirmLabel="تجاهل"
+        cancelLabel="متابعة التعديل"
+        onConfirm={forceClose}
+        onCancel={() => setDiscardOpen(false)}
+      />
+    </>
   );
 };

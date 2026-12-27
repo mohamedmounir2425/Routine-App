@@ -62,6 +62,15 @@ import { getLocalDateString } from '../../utils/dateUtils';
 import { celebrateCalmly } from '../../utils/celebrate';
 import { cn } from '../../lib/utils';
 import { ConfirmOverlay, ResponsiveOverlay } from '../ui/ResponsiveOverlay';
+import {
+  FormFocusSection,
+  FormSectionLauncher,
+  FormSegmentedControl,
+  FormSelectPicker,
+  FormSummaryPill,
+  useFormFocusSection,
+} from '../ui/form-primitives';
+import { blurActiveElement } from '../../hooks/useVisualViewport';
 
 export interface UnifiedLearningHubProps {
   /** When set (e.g. 'worship'), locks view to that space and hides the space filter bar. */
@@ -194,6 +203,8 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
   const [jumpValue, setJumpValue] = useState<string>('');
 
   // Add/Edit ResponsiveOverlay
+  const focus = useFormFocusSection<'pacing' | 'linking' | 'author'>(null);
+  const [discardFormOpen, setDiscardFormOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<LearningItem | null>(null);
   const [formType, setFormType] = useState<LearningItemType>('course');
@@ -205,6 +216,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
   const [formUnitLabel, setFormUnitLabel] = useState<LearningUnitLabel>('lesson');
   const [formStatus, setFormStatus] = useState<'active' | 'later'>('active');
   const [formPreset, setFormPreset] = useState<LearningDurationPreset>('1m');
+  const [formInitialSnapshot, setFormInitialSnapshot] = useState<string>('');
 
   // Takeaway Overlay
   const [noteItem, setNoteItem] = useState<LearningItem | null>(null);
@@ -290,21 +302,39 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
   );
 
   const openCreateForm = (defaults?: Partial<typeof STARTER_SUGGESTIONS[number]>) => {
+    focus.closeSection();
+    setDiscardFormOpen(false);
+    const nextType = defaults?.itemType ?? 'course';
+    const nextTitle = defaults?.title ?? '';
+    const nextAuthor = defaults?.authorOrTeacher ?? '';
+    const nextSpace = lockedSpaceId ?? defaults?.spaceId ?? (spaceFilter === 'all' ? 'worship' : spaceFilter);
+    const nextTotal = defaults?.totalUnits ?? (nextType === 'book' ? 200 : 20);
+    const nextUnit = defaults?.unitLabel ?? (nextType === 'book' ? 'page' : 'lesson');
+    const nextPreset = defaults?.preset ?? '1m';
+
     setEditingItem(null);
-    setFormType(defaults?.itemType ?? 'course');
-    setFormTitle(defaults?.title ?? '');
-    setFormAuthor(defaults?.authorOrTeacher ?? '');
-    setFormSpaceId(lockedSpaceId ?? defaults?.spaceId ?? (spaceFilter === 'all' ? 'worship' : spaceFilter));
+    setFormType(nextType);
+    setFormTitle(nextTitle);
+    setFormAuthor(nextAuthor);
+    setFormSpaceId(nextSpace);
     setFormPlanId('');
-    setFormTotalUnits(defaults?.totalUnits ?? (defaults?.itemType === 'book' ? 200 : 20));
-    setFormUnitLabel(defaults?.unitLabel ?? (defaults?.itemType === 'book' ? 'page' : 'lesson'));
+    setFormTotalUnits(nextTotal);
+    setFormUnitLabel(nextUnit);
     setFormStatus('active');
-    setFormPreset(defaults?.preset ?? '1m');
+    setFormPreset(nextPreset);
+    setFormInitialSnapshot(
+      JSON.stringify({ nextType, nextTitle, nextAuthor, nextSpace, planId: '', nextTotal, nextUnit, status: 'active', nextPreset })
+    );
     setFormOpen(true);
   };
 
   const openEditForm = (item: LearningItem) => {
+    focus.closeSection();
+    setDiscardFormOpen(false);
     const existingPlan = pacingPlans[item.id];
+    const nextStatus = item.status === 'later' ? 'later' : 'active';
+    const nextPreset = existingPlan?.preset ?? '1m';
+
     setEditingItem(item);
     setFormType(item.itemType);
     setFormTitle(item.title);
@@ -313,9 +343,55 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
     setFormPlanId(item.goalPlanId ?? '');
     setFormTotalUnits(item.totalUnits);
     setFormUnitLabel(item.unitLabel);
-    setFormStatus(item.status === 'later' ? 'later' : 'active');
-    setFormPreset(existingPlan?.preset ?? '1m');
+    setFormStatus(nextStatus);
+    setFormPreset(nextPreset);
+    setFormInitialSnapshot(
+      JSON.stringify({
+        nextType: item.itemType,
+        nextTitle: item.title,
+        nextAuthor: item.authorOrTeacher ?? '',
+        nextSpace: item.spaceId,
+        planId: item.goalPlanId ?? '',
+        nextTotal: item.totalUnits,
+        nextUnit: item.unitLabel,
+        status: nextStatus,
+        nextPreset,
+      })
+    );
     setFormOpen(true);
+  };
+
+  const isFormDirty = useMemo(() => {
+    if (!formOpen || !formInitialSnapshot) return false;
+    return (
+      JSON.stringify({
+        nextType: formType,
+        nextTitle: formTitle,
+        nextAuthor: formAuthor,
+        nextSpace: formSpaceId,
+        planId: formPlanId,
+        nextTotal: formTotalUnits,
+        nextUnit: formUnitLabel,
+        status: formStatus,
+        nextPreset: formPreset,
+      }) !== formInitialSnapshot
+    );
+  }, [formOpen, formInitialSnapshot, formType, formTitle, formAuthor, formSpaceId, formPlanId, formTotalUnits, formUnitLabel, formStatus, formPreset]);
+
+  const forceCloseForm = () => {
+    blurActiveElement();
+    focus.closeSection();
+    setDiscardFormOpen(false);
+    setFormOpen(false);
+  };
+
+  const requestCloseForm = () => {
+    if (isFormDirty) {
+      blurActiveElement();
+      setDiscardFormOpen(true);
+      return;
+    }
+    forceCloseForm();
   };
 
   const handleSaveForm = async (e: React.FormEvent) => {
@@ -380,7 +456,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
 
     setPacingPlans(loadAllLearningPacingPlans());
     setShownInToday(getCoursesShownInToday());
-    setFormOpen(false);
+    forceCloseForm();
     onChanged?.();
   };
 
@@ -1072,10 +1148,12 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
         </div>
       )}
 
-      {/* Add / Edit ResponsiveOverlay */}
+      {/* Add / Edit ResponsiveOverlay (Playbook Patterns 04, 05, 06, 07, 08) */}
       <ResponsiveOverlay
         open={formOpen}
-        onOpenChange={setFormOpen}
+        onOpenChange={(open) => {
+          if (!open) requestCloseForm();
+        }}
         kind="form"
         title={editingItem ? 'تعديل الدورة أو الكتاب' : 'إضافة دورة أو كتاب جديد'}
         icon={
@@ -1087,7 +1165,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
           <div className="flex items-center justify-end gap-2 w-full">
             <button
               type="button"
-              onClick={() => setFormOpen(false)}
+              onClick={requestCloseForm}
               className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary hover:bg-bg-subtle cursor-pointer"
             >
               إلغاء
@@ -1102,110 +1180,43 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
           </div>
         }
       >
-        <form id="unified-learning-form" onSubmit={handleSaveForm} className="space-y-4 font-['Tajawal']">
+        <form id="unified-learning-form" onSubmit={handleSaveForm} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
           {/* Type */}
-          <div className="grid grid-cols-2 gap-2">
-            {(['course', 'book'] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => {
-                  setFormType(t);
-                  setFormUnitLabel(t === 'book' ? 'page' : 'lesson');
-                  if (!editingItem) setFormTotalUnits(t === 'book' ? 200 : 20);
-                }}
-                className={cn(
-                  'min-h-11 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer',
-                  formType === t
-                    ? 'bg-space-soft border-space-border text-space-text'
-                    : 'bg-bg-subtle border-border-default text-text-muted'
-                )}
-              >
-                {t === 'course' ? <GraduationCap className="size-4" /> : <BookOpen className="size-4" />}
-                <span>{t === 'course' ? 'دورة تعليمية' : 'كتاب'}</span>
-              </button>
-            ))}
-          </div>
+          <FormSegmentedControl
+            columns={2}
+            value={formType}
+            onChange={(t) => {
+              setFormType(t);
+              setFormUnitLabel(t === 'book' ? 'page' : 'lesson');
+              if (!editingItem) setFormTotalUnits(t === 'book' ? 200 : 20);
+            }}
+            options={[
+              { value: 'course', label: 'دورة تعليمية', icon: <GraduationCap /> },
+              { value: 'book', label: 'كتاب', icon: <BookOpen /> },
+            ]}
+          />
 
           <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1">العنوان *</label>
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5">
+              <span>العنوان</span>
+              <span className="font-bold text-danger-base" aria-hidden="true">*</span>
+              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
+            </label>
             <input
               type="text"
+              autoFocus={!editingItem}
               required
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
-              placeholder={formType === 'book' ? 'مثال: الداء والدواء...' : 'مثال: تدبر سورة البقرة / ASP.NET Core...'}
+              placeholder={formType === 'book' ? 'مثال: الداء والدواء…' : 'مثال: تدبر سورة البقرة / ASP.NET Core…'}
               className="w-full min-h-11 px-3.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary focus:outline-none focus:border-space-primary"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Total units + Unit label (Radix FormSelectPicker) */}
+          <div className="grid grid-cols-2 gap-3 shrink-0">
             <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1">الشيخ / المدرب / المؤلف</label>
-              <input
-                type="text"
-                value={formAuthor}
-                onChange={(e) => setFormAuthor(e.target.value)}
-                placeholder="اختياري"
-                className="w-full min-h-11 px-3.5 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
-              />
-            </div>
-
-            {!lockedSpaceId && (
-              <div>
-                <label className="block text-xs font-bold text-text-secondary mb-1">المساحة</label>
-                <select
-                  value={formSpaceId}
-                  onChange={(e) => setFormSpaceId(e.target.value)}
-                  className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
-                >
-                  {CREATE_SPACE_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          {/* Link to GoalPlan + Initial Status */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1">ربط بخطة (اختياري)</label>
-              <select
-                value={formPlanId}
-                onChange={(e) => setFormPlanId(e.target.value)}
-                className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
-              >
-                <option value="">بدون ربط بخطة</option>
-                {plans
-                  .filter((p) => p.status !== 'completed')
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title}
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1">الحالة</label>
-              <select
-                value={formStatus}
-                onChange={(e) => setFormStatus(e.target.value as 'active' | 'later')}
-                className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
-              >
-                <option value="active">نشط الآن (التركيز)</option>
-                <option value="later">في الانتظار (Queue)</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Total units + Unit label */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1">الإجمالي</label>
+              <label className="block text-xs font-bold text-text-secondary mb-1.5">الإجمالي</label>
               <input
                 type="number"
                 min={1}
@@ -1215,26 +1226,52 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1">الوحدة</label>
-              <select
+              <label className="block text-xs font-bold text-text-secondary mb-1.5">الوحدة</label>
+              <FormSelectPicker
+                title="نوع الوحدة"
                 value={formUnitLabel}
-                onChange={(e) => setFormUnitLabel(e.target.value as LearningUnitLabel)}
-                className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
-              >
-                <option value="lesson">درس</option>
-                <option value="lecture">محاضرة</option>
-                <option value="page">صفحة</option>
-                <option value="chapter">فصل</option>
-              </select>
+                onChange={(val) => setFormUnitLabel(val as LearningUnitLabel)}
+                options={[
+                  { value: 'lesson', label: 'درس' },
+                  { value: 'lecture', label: 'محاضرة' },
+                  { value: 'page', label: 'صفحة' },
+                  { value: 'chapter', label: 'فصل' },
+                ]}
+              />
             </div>
           </div>
 
-          {/* Duration Preset */}
-          <div className="space-y-2">
-            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary">
-              <Calendar className="size-3.5 text-space-text" />
-              <span>المدة المستهدفة</span>
-            </label>
+          {/* Status */}
+          <div>
+            <label className="block text-xs font-bold text-text-secondary mb-1.5">الحالة</label>
+            <FormSegmentedControl
+              columns={2}
+              value={formStatus}
+              onChange={setFormStatus}
+              options={[
+                { value: 'active', label: 'نشط الآن (التركيز)' },
+                {
+                  value: 'later',
+                  label: 'في الانتظار (Queue)',
+                  activeClass: 'border-warning-border bg-warning-soft text-warning-text',
+                },
+              ]}
+            />
+          </div>
+
+          {/* Sub-Sheet: Pacing & Duration */}
+          <FormFocusSection
+            title="المدة والإيقاع الأسبوعي"
+            icon={<Calendar />}
+            open={focus.isOpen('pacing')}
+            onOpen={() => focus.openSection('pacing')}
+            onDone={focus.closeSection}
+            summary={
+              <FormSummaryPill tone="primary">
+                {DURATION_PRESET_OPTIONS.find((o) => o.value === formPreset)?.label ?? 'شهر'}
+              </FormSummaryPill>
+            }
+          >
             <div className="flex flex-wrap gap-1.5">
               {DURATION_PRESET_OPTIONS.map((opt) => (
                 <button
@@ -1242,7 +1279,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
                   type="button"
                   onClick={() => setFormPreset(opt.value)}
                   className={cn(
-                    'min-h-9 px-3 rounded-xl border text-xs font-bold cursor-pointer',
+                    'min-h-10 px-3 rounded-xl border text-xs font-bold cursor-pointer',
                     formPreset === opt.value
                       ? 'bg-space-soft border-space-border text-space-text'
                       : 'bg-bg-subtle border-border-default text-text-muted'
@@ -1252,12 +1289,106 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
                 </button>
               ))}
             </div>
-            <p className="text-[11px] font-semibold text-space-text bg-space-soft/60 border border-space-border/60 rounded-xl px-3 py-2">
+            <p className="text-xs font-semibold text-space-text bg-space-soft/60 border border-space-border/60 rounded-xl px-3 py-2.5">
               {livePacePreview.summaryText}
             </p>
-          </div>
+          </FormFocusSection>
+
+          {/* Sub-Sheet: Linking & Space */}
+          {(Boolean(formPlanId) || !lockedSpaceId || focus.activeSection === 'linking') && (
+            <FormFocusSection
+              title="المساحة وربط الخطة"
+              icon={<Target />}
+              open={focus.isOpen('linking')}
+              onOpen={() => focus.openSection('linking')}
+              onDone={focus.closeSection}
+              onClear={() => setFormPlanId('')}
+              isEmptyOptional={!formPlanId && Boolean(lockedSpaceId)}
+              summary={
+                <>
+                  {!lockedSpaceId && (
+                    <FormSummaryPill>{SPACE_META[formSpaceId]?.label ?? formSpaceId}</FormSummaryPill>
+                  )}
+                  {formPlanId && (
+                    <FormSummaryPill tone="primary">
+                      {planMap.get(formPlanId)?.title ?? 'خطة مرتبطة'}
+                    </FormSummaryPill>
+                  )}
+                </>
+              }
+            >
+              {!lockedSpaceId && (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-text-secondary">المساحة</label>
+                  <FormSelectPicker
+                    title="اختر المساحة"
+                    value={formSpaceId}
+                    onChange={setFormSpaceId}
+                    options={CREATE_SPACE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
+                  />
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-text-secondary">ربط بخطة (اختياري)</label>
+                <FormSelectPicker
+                  title="ربط بخطة"
+                  value={formPlanId}
+                  onChange={setFormPlanId}
+                  emptyLabel="بدون ربط بخطة"
+                  options={plans
+                    .filter((p) => p.status !== 'completed')
+                    .map((p) => ({ value: p.id, label: p.title }))}
+                />
+              </div>
+            </FormFocusSection>
+          )}
+
+          {/* Sub-Sheet: Author / Teacher */}
+          {(Boolean(formAuthor.trim()) || focus.activeSection === 'author') && (
+            <FormFocusSection
+              title="الشيخ / المدرب / المؤلف"
+              icon={<GraduationCap />}
+              open={focus.isOpen('author')}
+              onOpen={() => focus.openSection('author')}
+              onDone={focus.closeSection}
+              onClear={() => setFormAuthor('')}
+              isEmptyOptional={!formAuthor.trim()}
+              summary={formAuthor.trim() ? <FormSummaryPill>{formAuthor.trim()}</FormSummaryPill> : undefined}
+            >
+              <input
+                type="text"
+                value={formAuthor}
+                onChange={(e) => setFormAuthor(e.target.value)}
+                placeholder="مثال: علاء حامد، فاضل سليمان، ابن القيم…"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary focus:outline-none focus:border-space-primary"
+              />
+            </FormFocusSection>
+          )}
+
+          <FormSectionLauncher
+            items={[
+              ...(Boolean(formPlanId) || !lockedSpaceId || focus.activeSection === 'linking'
+                ? []
+                : [{ key: 'linking', label: 'ربط بخطة', icon: <Target />, onClick: () => focus.openSection('linking') }]),
+              ...(Boolean(formAuthor.trim()) || focus.activeSection === 'author'
+                ? []
+                : [{ key: 'author', label: 'المؤلف / المدرب', icon: <GraduationCap />, onClick: () => focus.openSection('author') }]),
+            ]}
+          />
         </form>
       </ResponsiveOverlay>
+
+      {/* Discard Unsaved Changes ConfirmOverlay */}
+      <ConfirmOverlay
+        open={discardFormOpen}
+        tone="warning"
+        title="تجاهل التعديلات غير المحفوظة؟"
+        description="لديك بيانات لم تُحفظ بعد في هذه الدورة أو الكتاب."
+        confirmLabel="تجاهل"
+        cancelLabel="متابعة التعديل"
+        onConfirm={forceCloseForm}
+        onCancel={() => setDiscardFormOpen(false)}
+      />
 
       {/* Takeaway Overlay */}
       <ResponsiveOverlay

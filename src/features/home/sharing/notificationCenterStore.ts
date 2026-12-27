@@ -1,11 +1,15 @@
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
+import {
+  classifyCollabEventTier,
+  type CollabNotificationTier,
+} from '../../../db/sharing/collabNotificationService';
 import type {
   CloudCollabNotificationRow,
   HomeCollabEvent,
   HomeCollabEventKind,
 } from './homeRealtimeService';
 
-export type NotificationTier = 'urgent' | 'milestone' | 'ambient';
+export type NotificationTier = CollabNotificationTier;
 
 export interface StoredNotification {
   id: string;
@@ -79,27 +83,7 @@ export function setNotificationQuietMode(muted: boolean): void {
 export function classifyNotificationTier(
   event: Pick<HomeCollabEvent, 'kind' | 'detail' | 'priority' | 'isOutOfStock'>
 ): NotificationTier {
-  switch (event.kind) {
-    case 'share_invited':
-    case 'share_revoked':
-    case 'share_permission_changed':
-    case 'task_assigned':
-      return 'urgent';
-    case 'inventory_updated':
-      return event.isOutOfStock === true || event.detail.includes('نفاد') ? 'urgent' : 'ambient';
-    case 'shopping_added':
-      return event.priority === 'urgent' ? 'urgent' : 'ambient';
-    case 'share_responded':
-    case 'task_toggled':
-    case 'shopping_bought':
-    case 'shopping_stocked':
-      return 'milestone';
-    case 'inventory_added':
-    case 'shopping_deleted':
-    case 'recipe_saved':
-    default:
-      return 'ambient';
-  }
+  return classifyCollabEventTier(event);
 }
 
 function normalizeLegacyTier(tier: string | undefined): NotificationTier {

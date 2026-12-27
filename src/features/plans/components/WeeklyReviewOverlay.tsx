@@ -1,33 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { AnimatePresence, motion } from 'framer-motion';
+import NumberFlow from '@number-flow/react';
+import { Sparkle } from '@phosphor-icons/react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  CalendarCheck2,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  GraduationCap,
-  PauseCircle,
-  PlayCircle,
-  Sparkles,
-  Target,
-} from 'lucide-react';
 import { db } from '../../../db/database';
 import { updatePlan } from '../../../db/goalPlanQueries';
 import { setLearningItemStatus } from '../../../db/learningQueries';
 import { markWeeklyReviewCompleted } from '../../../db/planMetaStore';
-import {
-  addItemToDayPlan,
-  buildTaskRefKey,
-  getDayPlan,
-  isItemSelectedForDay,
-} from '../../../db/dayPlanQueries';
-import type { DayPlan, GoalPlan, LearningItem, LifeTask, PlanMilestone } from '../../../types';
-import { getLocalDateString } from '../../../utils/dateUtils';
+import { addItemToDayPlan, buildTaskRefKey } from '../../../db/dayPlanQueries';
+import { saveTask } from '../../../db/taskQueries';
+import type { GoalPlan, LearningItem, LifeTask, PlanMilestone } from '../../../types';
+import { addDaysToLocalDate, getLocalDateString } from '../../../utils/dateUtils';
 import { celebrateCalmly } from '../../../utils/celebrate';
+import { blurActiveElement } from '../../../hooks/useVisualViewport';
 import { cn } from '../../../lib/utils';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { planCategoryToSpaceId } from '../planCategoryTheme';
 
 interface WeeklyReviewOverlayProps {
   open: boolean;
@@ -41,36 +31,37 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [courses, setCourses] = useState<LearningItem[]>([]);
   const [learningUnits7d, setLearningUnits7d] = useState(0);
-  const [dayPlan, setDayPlan] = useState<DayPlan | undefined>(undefined);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
   const todayStr = useMemo(() => getLocalDateString(), []);
+  const tomorrowStr = useMemo(() => addDaysToLocalDate(todayStr, 1), [todayStr]);
 
   useEffect(() => {
     if (!open) return;
     setStep(1);
-    const sevenDaysAgoMs = Date.now() - 7 * 86_400_000;
-    const sevenDaysAgoDate = getLocalDateString(new Date(sevenDaysAgoMs));
+    setSubmitting(false);
+    const sevenDaysAgoDate = addDaysToLocalDate(todayStr, -6);
 
     const sub = liveQuery(async () => {
-      const [allPlans, allMs, allTasks, allCourses, allLogs, dp] = await Promise.all([
+      const [allPlans, allMs, allTasks, allCourses, allLogs] = await Promise.all([
         db.plans.toArray(),
         db.planMilestones.toArray(),
         db.tasks.toArray(),
         db.learningItems.toArray(),
         db.learningLogs.toArray(),
-        getDayPlan(todayStr),
       ]);
       const units = allLogs
         .filter((l) => l.logDate >= sevenDaysAgoDate)
         .reduce((sum, l) => sum + (l.unitsCompleted || 0), 0);
-      return { allPlans, allMs, allTasks, allCourses, units, dp };
+      return { allPlans, allMs, allTasks, allCourses, units };
     }).subscribe({
-      next: ({ allPlans, allMs, allTasks, allCourses, units, dp }) => {
+      next: ({ allPlans, allMs, allTasks, allCourses, units }) => {
         setPlans(allPlans);
         setMilestones(allMs);
         setTasks(allTasks);
         setCourses(allCourses.filter((c) => c.status !== 'archived' && c.status !== 'completed'));
         setLearningUnits7d(units);
-        setDayPlan(dp);
       },
     });
     return () => sub.unsubscribe();
@@ -82,18 +73,30 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
   );
 
   const completedMs7d = useMemo(
-    () => milestones.filter((m) => m.isCompleted && m.completedAt && m.completedAt >= sevenDaysAgoIso).length,
+    () =>
+      milestones.filter(
+        (m) => m.isCompleted && m.completedAt && m.completedAt >= sevenDaysAgoIso
+      ).length,
     [milestones, sevenDaysAgoIso]
   );
 
   const completedTasks7d = useMemo(
-    () => tasks.filter((t) => t.isCompleted && t.completedAt && t.completedAt >= sevenDaysAgoIso).length,
+    () =>
+      tasks.filter(
+        (t) => t.isCompleted && t.completedAt && t.completedAt >= sevenDaysAgoIso
+      ).length,
     [tasks, sevenDaysAgoIso]
   );
 
   const activePlans = useMemo(() => plans.filter((p) => p.status === 'active'), [plans]);
   const openPlans = useMemo(() => plans.filter((p) => p.status !== 'completed'), [plans]);
   const activeCourses = useMemo(() => courses.filter((c) => c.status === 'active'), [courses]);
+
+  useEffect(() => {
+    if (open && !selectedPlanId && activePlans.length > 0) {
+      setSelectedPlanId(activePlans[0].id);
+    }
+  }, [open, selectedPlanId, activePlans]);
 
   const handleTogglePlan = async (plan: GoalPlan) => {
     const next = plan.status === 'active' ? 'paused' : 'active';
@@ -105,34 +108,88 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
     await setLearningItemStatus(course.id, next);
   };
 
-  const handleSendTaskToToday = async (task: LifeTask) => {
-    await addItemToDayPlan(todayStr, {
-      refKey: buildTaskRefKey(task.id),
-      sourceType: 'task',
-      taskId: task.id,
-    });
-    toast.success(`أُضيفت «${task.title}» إلى صفحة اليوم`);
+  const closeOverlay = () => {
+    blurActiveElement();
+    onOpenChange(false);
   };
 
-  const handleFinishReview = () => {
-    markWeeklyReviewCompleted(todayStr);
-    celebrateCalmly('milestone');
-    toast.success('أتممت المراجعة الأسبوعية! أسبوع مبارك وهادئ بإذن الله');
-    onOpenChange(false);
+  const handleFinishReview = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const selectedPlan = activePlans.find((p) => p.id === selectedPlanId);
+      if (selectedPlan) {
+        const nextMs = milestones
+          .filter((m) => m.planId === selectedPlan.id && !m.isCompleted)
+          .sort((a, b) => a.order - b.order)[0];
+        const nextTask = tasks.find(
+          (t) => t.planId === selectedPlan.id && !t.isCompleted && !t.isRecurring
+        );
+
+        const targetTitle = nextMs?.title ?? nextTask?.title;
+        if (targetTitle) {
+          const nowIso = new Date().toISOString();
+          let taskToPin: LifeTask;
+          const matchingTask = nextTask ?? tasks.find((t) => t.planId === selectedPlan.id && !t.isCompleted && t.milestoneId === nextMs?.id);
+          if (matchingTask) {
+            taskToPin = {
+              ...matchingTask,
+              dueDate: tomorrowStr,
+              scheduledTime: '06:20',
+              isSomeday: false,
+              updatedAt: nowIso,
+            };
+            await saveTask(taskToPin);
+          } else {
+            taskToPin = {
+              id: `task_review_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              spaceId: planCategoryToSpaceId(selectedPlan.category),
+              title: targetTitle,
+              dueDate: tomorrowStr,
+              scheduledTime: '06:20',
+              priority: 'high',
+              status: 'TODO',
+              isCompleted: false,
+              sourceType: 'plan',
+              sourceId: selectedPlan.id,
+              planId: selectedPlan.id,
+              milestoneId: nextMs?.id,
+              focusSessions: [],
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            };
+            await saveTask(taskToPin);
+          }
+          await addItemToDayPlan(tomorrowStr, {
+            refKey: buildTaskRefKey(taskToPin.id),
+            sourceType: 'task',
+            taskId: taskToPin.id,
+            isEssential: true,
+          });
+        }
+      }
+
+      markWeeklyReviewCompleted(todayStr);
+      celebrateCalmly('milestone');
+      toast.success('أتممت المراجعة الأسبوعية — أسبوع مبارك بإذن الله');
+      closeOverlay();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const footer = (
     <div className="flex items-center justify-between gap-2 w-full">
       <button
         type="button"
-        onClick={() => (step === 1 ? onOpenChange(false) : setStep((s) => (s - 1) as 1 | 2 | 3))}
-        className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary hover:bg-bg-subtle inline-flex items-center gap-1 cursor-pointer"
+        onClick={() => (step === 1 ? closeOverlay() : setStep((s) => (s - 1) as 1 | 2 | 3))}
+        className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary inline-flex items-center gap-1 cursor-pointer"
       >
-        {step > 1 && <ChevronRight className="size-4" />}
+        {step > 1 && <ChevronRight className="size-4" strokeWidth={1.75} />}
         <span>{step === 1 ? 'إغلاق' : 'السابق'}</span>
       </button>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5" aria-hidden="true">
         {[1, 2, 3].map((n) => (
           <span
             key={n}
@@ -151,15 +208,16 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
           className="min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black inline-flex items-center gap-1 cursor-pointer"
         >
           <span>التالي</span>
-          <ChevronLeft className="size-4" />
+          <ChevronLeft className="size-4" strokeWidth={1.75} />
         </button>
       ) : (
         <button
           type="button"
-          onClick={handleFinishReview}
-          className="min-h-11 px-5 rounded-xl bg-success-base hover:opacity-95 text-on-accent text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+          disabled={submitting}
+          onClick={() => void handleFinishReview()}
+          className="min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
         >
-          <Check className="size-4" />
+          <Check className="size-4" strokeWidth={2} />
           <span>أتممت المراجعة</span>
         </button>
       )}
@@ -169,13 +227,15 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
   return (
     <ResponsiveOverlay
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        if (!next) closeOverlay();
+      }}
       kind="form"
-      title={`المراجعة الأسبوعية (${step} / 3)`}
-      description="١٠ دقايق هادئة تضبط فيها بوصلتك للأسبوع الجديد"
+      title={`المراجعة الأسبوعية (${step}/3)`}
+      description="وقفة هادئة تضبط فيها بوصلتك للأسبوع الجديد"
       icon={
         <div className="size-10 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
-          <Sparkles className="size-5" />
+          <Sparkle className="size-5" weight="duotone" />
         </div>
       }
       footer={footer}
@@ -184,30 +244,41 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
         {step === 1 && (
           <motion.div
             key="review-step-1"
-            initial={{ opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 12 }}
-            className="space-y-4 font-['Tajawal']"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
+            className="space-y-4 font-['Tajawal'] text-right"
           >
-            <div className="rounded-2xl bg-space-soft/70 border border-space-border p-4 space-y-1">
-              <h3 className="text-sm font-black text-text-primary">إنجازك في آخر ٧ أيام</h3>
-              <p className="text-xs text-text-secondary leading-relaxed">
-                كل خطوة صغيرة بتفرق — تقبّل الله وبارك في وقتك ومجهودك.
-              </p>
-            </div>
+            <p className="text-sm text-text-secondary leading-relaxed">
+              ملخص إنجازك في آخر 7 أيام — كل خطوة صغيرة تصنع فرقاً حقيقياً.
+            </p>
 
-            <div className="grid grid-cols-3 gap-2.5 text-center">
-              <div className="rounded-2xl bg-bg-subtle border border-border-default p-3.5 space-y-1">
-                <div className="text-2xl font-black font-mono text-space-text">{completedMs7d}</div>
-                <div className="text-[11px] font-bold text-text-muted">مراحل منجزة</div>
+            {/* 3 flat numbers in a single hairline row (Zero nested boxes) */}
+            <div className="grid grid-cols-3 divide-x divide-x-reverse divide-border-subtle py-5 border-y border-border-subtle text-center">
+              <div className="space-y-1 px-2">
+                <NumberFlow
+                  value={completedMs7d}
+                  locales="en-US"
+                  className="font-mono tabular-nums text-3xl font-black text-text-primary block"
+                />
+                <span className="text-[11px] font-medium text-text-muted block">مراحل منجزة</span>
               </div>
-              <div className="rounded-2xl bg-bg-subtle border border-border-default p-3.5 space-y-1">
-                <div className="text-2xl font-black font-mono text-success-text">{learningUnits7d}</div>
-                <div className="text-[11px] font-bold text-text-muted">حلقات / صفحات</div>
+              <div className="space-y-1 px-2">
+                <NumberFlow
+                  value={learningUnits7d}
+                  locales="en-US"
+                  className="font-mono tabular-nums text-3xl font-black text-text-primary block"
+                />
+                <span className="text-[11px] font-medium text-text-muted block">وحدات تعلم</span>
               </div>
-              <div className="rounded-2xl bg-bg-subtle border border-border-default p-3.5 space-y-1">
-                <div className="text-2xl font-black font-mono text-info-text">{completedTasks7d}</div>
-                <div className="text-[11px] font-bold text-text-muted">مهام مكتملة</div>
+              <div className="space-y-1 px-2">
+                <NumberFlow
+                  value={completedTasks7d}
+                  locales="en-US"
+                  className="font-mono tabular-nums text-3xl font-black text-text-primary block"
+                />
+                <span className="text-[11px] font-medium text-text-muted block">مهام مكتملة</span>
               </div>
             </div>
           </motion.div>
@@ -216,88 +287,110 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
         {step === 2 && (
           <motion.div
             key="review-step-2"
-            initial={{ opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 12 }}
-            className="space-y-4 font-['Tajawal']"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
+            className="space-y-3 font-['Tajawal'] text-right"
           >
-            <div className="rounded-2xl bg-warning-soft/65 border border-warning-border p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-warning-text">فحص التوازن وسقف التركيز</span>
-              <span className="font-mono font-black text-text-primary">
-                خطط: {activePlans.length}/3 · دورات: {activeCourses.length}/2
+            <div className="flex items-center justify-between text-xs pb-2 border-b border-border-subtle">
+              <span className="font-bold text-text-secondary">توازن التركيز</span>
+              <span className="font-mono tabular-nums font-bold text-text-muted">
+                خطط نشطة: {activePlans.length}/3 · دورات: {activeCourses.length}/2
               </span>
             </div>
 
-            {openPlans.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-black text-text-secondary">
-                  <Target className="size-3.5 text-space-text" />
-                  <span>الخطط</span>
-                </div>
+            {openPlans.length === 0 && courses.length === 0 ? (
+              <p className="text-xs text-text-muted text-center py-6">
+                لا توجد خطط أو دورات مفتوحة حالياً.
+              </p>
+            ) : (
+              <div className="divide-y divide-border-subtle">
                 {openPlans.map((plan) => {
                   const isActive = plan.status === 'active';
                   return (
                     <div
                       key={plan.id}
-                      className="rounded-xl border border-border-default bg-bg-subtle/70 p-2.5 flex items-center justify-between gap-2"
+                      className="flex items-center justify-between gap-3 py-2.5"
                     >
-                      <span className="text-xs font-bold text-text-primary truncate">{plan.title}</span>
+                      <span className="text-xs sm:text-sm font-bold text-text-primary truncate">
+                        {plan.title}
+                      </span>
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={isActive}
+                        aria-label={`تبديل حالة ${plan.title}`}
                         onClick={() => void handleTogglePlan(plan)}
-                        className={cn(
-                          'min-h-9 px-3 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors',
-                          isActive
-                            ? 'bg-space-soft border-space-border text-space-text'
-                            : 'bg-bg-surface border-border-default text-text-muted'
-                        )}
+                        className="inline-flex items-center gap-2 shrink-0 cursor-pointer min-h-9"
                       >
-                        {isActive ? <PauseCircle className="size-3.5" /> : <PlayCircle className="size-3.5" />}
-                        <span>{isActive ? 'نشط' : 'في الانتظار'}</span>
+                        <span className="text-[11px] font-medium text-text-muted">
+                          {isActive ? 'نشط' : 'انتظار'}
+                        </span>
+                        <span
+                          className={cn(
+                            'relative inline-flex h-5 w-9 shrink-0 rounded-full border transition-colors',
+                            isActive
+                              ? 'bg-space-primary border-space-primary'
+                              : 'bg-bg-subtle border-border-default'
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'pointer-events-none inline-block size-3.5 rounded-full bg-bg-surface shadow-xs transition-transform my-auto',
+                              isActive ? '-translate-x-4' : '-translate-x-0.5'
+                            )}
+                          />
+                        </span>
                       </button>
                     </div>
                   );
                 })}
-              </div>
-            )}
 
-            {courses.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-black text-text-secondary">
-                  <GraduationCap className="size-3.5 text-space-text" />
-                  <span>الدورات والكتب</span>
-                </div>
                 {courses.map((course) => {
                   const isActive = course.status === 'active';
                   return (
                     <div
                       key={course.id}
-                      className="rounded-xl border border-border-default bg-bg-subtle/70 p-2.5 flex items-center justify-between gap-2"
+                      className="flex items-center justify-between gap-3 py-2.5"
                     >
-                      <span className="text-xs font-bold text-text-primary truncate">{course.title}</span>
+                      <div className="min-w-0">
+                        <span className="text-xs sm:text-sm font-bold text-text-primary truncate block">
+                          {course.title}
+                        </span>
+                        <span className="text-[10px] text-text-muted">دورة</span>
+                      </div>
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={isActive}
+                        aria-label={`تبديل حالة ${course.title}`}
                         onClick={() => void handleToggleCourse(course)}
-                        className={cn(
-                          'min-h-9 px-3 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors',
-                          isActive
-                            ? 'bg-space-soft border-space-border text-space-text'
-                            : 'bg-bg-surface border-border-default text-text-muted'
-                        )}
+                        className="inline-flex items-center gap-2 shrink-0 cursor-pointer min-h-9"
                       >
-                        {isActive ? <PauseCircle className="size-3.5" /> : <PlayCircle className="size-3.5" />}
-                        <span>{isActive ? 'نشط' : 'في الانتظار'}</span>
+                        <span className="text-[11px] font-medium text-text-muted">
+                          {isActive ? 'نشط' : 'انتظار'}
+                        </span>
+                        <span
+                          className={cn(
+                            'relative inline-flex h-5 w-9 shrink-0 rounded-full border transition-colors',
+                            isActive
+                              ? 'bg-space-primary border-space-primary'
+                              : 'bg-bg-subtle border-border-default'
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'pointer-events-none inline-block size-3.5 rounded-full bg-bg-surface shadow-xs transition-transform my-auto',
+                              isActive ? '-translate-x-4' : '-translate-x-0.5'
+                            )}
+                          />
+                        </span>
                       </button>
                     </div>
                   );
                 })}
               </div>
-            )}
-
-            {openPlans.length === 0 && courses.length === 0 && (
-              <p className="text-xs text-text-muted text-center py-6">
-                مافيش خطط أو دورات مفتوحة حالياً — تقدر تبدأ بخطة واحدة من اللوحة.
-              </p>
             )}
           </motion.div>
         )}
@@ -305,61 +398,58 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
         {step === 3 && (
           <motion.div
             key="review-step-3"
-            initial={{ opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 12 }}
-            className="space-y-3.5 font-['Tajawal']"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
+            className="space-y-3 font-['Tajawal'] text-right"
           >
-            <p className="text-xs text-text-secondary leading-relaxed">
-              اختار خطوة واحدة بس من خططك النشطة تحب تبدأ بيها بكرة أو اليوم:
+            <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
+              اختر خطوة واحدة لتثبيتها لبكرة الصبح (06:20):
             </p>
 
             {activePlans.length === 0 ? (
-              <div className="rounded-2xl bg-bg-subtle border border-border-default p-6 text-center text-xs text-text-muted">
-                ممتاز — لما تفعّل خطة نشطة هتظهر خطوتها الجاية هنا مباشرة.
-              </div>
+              <p className="text-xs text-text-muted text-center py-6">
+                فعّل خطة نشطة لتختار خطوتك القادمة منها.
+              </p>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-border-subtle border-y border-border-subtle">
                 {activePlans.map((plan) => {
-                  const nextTask = tasks.find((t) => t.planId === plan.id && !t.isCompleted);
                   const nextMs = milestones
                     .filter((m) => m.planId === plan.id && !m.isCompleted)
                     .sort((a, b) => a.order - b.order)[0];
-                  const inToday = nextTask
-                    ? isItemSelectedForDay(dayPlan, buildTaskRefKey(nextTask.id))
-                    : false;
+                  const nextTask = tasks.find(
+                    (t) => t.planId === plan.id && !t.isCompleted && !t.isRecurring
+                  );
+                  const stepLabel = nextMs?.title ?? nextTask?.title ?? 'لا توجد خطوة متبقية';
+                  const selected = selectedPlanId === plan.id;
 
                   return (
-                    <div
+                    <button
                       key={plan.id}
-                      className="rounded-2xl border border-border-default bg-bg-subtle/70 p-3.5 flex items-center justify-between gap-2.5"
+                      type="button"
+                      onClick={() => setSelectedPlanId(selected ? null : plan.id)}
+                      className="w-full py-3 flex items-center justify-between gap-3 text-right cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <span className="text-[10px] font-bold text-space-text block truncate">
+                        <span className="text-[11px] font-medium text-text-muted block truncate">
                           {plan.title}
                         </span>
-                        <span className="text-xs font-black text-text-primary block truncate">
-                          {nextMs?.title ?? nextTask?.title ?? 'كل الخطوات الحالية مكتملة'}
+                        <span className="text-xs sm:text-sm font-bold text-text-primary block truncate">
+                          {stepLabel}
                         </span>
                       </div>
-
-                      {nextTask && (
-                        <button
-                          type="button"
-                          disabled={inToday}
-                          onClick={() => void handleSendTaskToToday(nextTask)}
-                          className={cn(
-                            'min-h-9 px-3 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer',
-                            inToday
-                              ? 'bg-success-soft border-success-border text-success-text'
-                              : 'bg-bg-surface border-border-default text-text-primary hover:border-space-border'
-                          )}
-                        >
-                          <CalendarCheck2 className="size-3.5" />
-                          <span>{inToday ? 'في يومي' : 'أضف ليومي'}</span>
-                        </button>
-                      )}
-                    </div>
+                      <span
+                        className={cn(
+                          'size-6 rounded-full border flex items-center justify-center shrink-0 transition-colors',
+                          selected
+                            ? 'bg-space-primary border-space-primary text-space-primary-fg'
+                            : 'border-border-strong bg-bg-surface'
+                        )}
+                      >
+                        {selected && <Check className="size-3.5" strokeWidth={2.5} />}
+                      </span>
+                    </button>
                   );
                 })}
               </div>

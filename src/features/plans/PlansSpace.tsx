@@ -4,6 +4,7 @@ import { PlansOverview } from './PlansOverview';
 import { PlansListView } from './list/PlansListView';
 import { PlansLearningView } from './learning/PlansLearningView';
 import { PlansMasterTasksView } from './tasks/PlansMasterTasksView';
+import { PlanRoadmapView } from './roadmap/PlanRoadmapView';
 
 export const PlansSpace: React.FC = () => {
   return (
@@ -11,6 +12,7 @@ export const PlansSpace: React.FC = () => {
       <Routes>
         <Route index element={<PlansOverview />} />
         <Route path="list" element={<PlansListView />} />
+        <Route path="roadmap/:planId" element={<PlanRoadmapView />} />
         <Route path="learning" element={<PlansLearningView />} />
         <Route path="tasks" element={<PlansMasterTasksView />} />
         <Route path="goals" element={<Navigate to="/plans/list" replace />} />

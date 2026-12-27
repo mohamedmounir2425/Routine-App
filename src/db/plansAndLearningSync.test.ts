@@ -13,6 +13,12 @@ import {
   incrementPlanFinancialAmount,
   savePlanFinancialMeta,
 } from './planMetaStore';
+import {
+  DEMO_ID_PREFIX,
+  clearPlansDemoData,
+  hasPlansDemoData,
+  seedPlansDemoData,
+} from './plansDemoData';
 
 interface TestResult {
   name: string;
@@ -130,6 +136,46 @@ export async function runPlansAndLearningSyncTests(): Promise<TestResult[]> {
       await deleteLearningItem(worshipCourse.id);
       await deleteLearningItem(workCourse.id);
       await deletePlan(plan.id);
+    }
+  });
+
+  await check('Demo data seeder is idempotent and clearing preserves real user records', async () => {
+    const realPlan = await createPlan({
+      title: 'خطة حقيقية (لا تُمسح)',
+      category: 'personal',
+      status: 'active',
+    });
+    try {
+      await seedPlansDemoData('2026-12-27');
+      await seedPlansDemoData('2026-12-27');
+
+      const hasDemo = await hasPlansDemoData();
+      if (!hasDemo) throw new Error('Expected hasPlansDemoData() to be true after seeding');
+
+      const demoPlans = (await db.plans.toArray()).filter((p) => p.id.startsWith(DEMO_ID_PREFIX));
+      const demoCourses = (await db.learningItems.toArray()).filter((c) => c.id.startsWith(DEMO_ID_PREFIX));
+      const demoTasks = (await db.tasks.toArray()).filter((t) => t.id.startsWith(DEMO_ID_PREFIX));
+
+      if (demoPlans.length !== 6) throw new Error(`Expected 6 demo plans, got ${demoPlans.length}`);
+      if (demoCourses.length !== 6) throw new Error(`Expected 6 demo courses, got ${demoCourses.length}`);
+      if (demoTasks.length !== 7) throw new Error(`Expected 7 demo tasks, got ${demoTasks.length}`);
+
+      const bikeMeta = getPlanFinancialMeta(`${DEMO_ID_PREFIX}plan_bike`);
+      if (!bikeMeta || bikeMeta.targetAmount !== 5000 || bikeMeta.currentAmount !== 1500) {
+        throw new Error(`Expected bike financial meta 1500/5000, got ${JSON.stringify(bikeMeta)}`);
+      }
+
+      await clearPlansDemoData();
+      if (await hasPlansDemoData()) throw new Error('Expected hasPlansDemoData() to be false after clearing');
+
+      const realStillExists = await db.plans.get(realPlan.id);
+      if (!realStillExists) throw new Error('Clearing demo data must preserve real user plans');
+      if (getPlanFinancialMeta(`${DEMO_ID_PREFIX}plan_bike`) !== null) {
+        throw new Error('Expected demo financial meta to be removed');
+      }
+    } finally {
+      await clearPlansDemoData();
+      await deletePlan(realPlan.id);
     }
   });
 

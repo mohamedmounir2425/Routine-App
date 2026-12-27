@@ -471,7 +471,7 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
       ? 'بند صيانة للبيت (مثال: فحص التكييف)…'
       : quickType === 'routine'
         ? 'روتين يومي للبيت (مثال: تهوية الغرف)…'
-        : 'أضف مهمة للبيت واضغط Enter…';
+        : 'أضف مهمة للبيت…';
 
   const clearCompletedShopping = async () => {
     const completedTasks = scoped.filter(task => isHomeTaskDone(task, today));

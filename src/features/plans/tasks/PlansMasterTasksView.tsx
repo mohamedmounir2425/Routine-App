@@ -29,6 +29,9 @@ import {
 import { getLocalDateString } from '../../../utils/dateUtils';
 import { cn } from '../../../lib/utils';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { DatePicker } from '../../../components/ui/date-picker';
+import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import { blurActiveElement } from '../../../hooks/useVisualViewport';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,6 +74,8 @@ export const PlansMasterTasksView: React.FC = () => {
 
   // Edit / Delete Overlays
   const [editingTask, setEditingTask] = useState<LifeTask | null>(null);
+  const [editInitialSnap, setEditInitialSnap] = useState('');
+  const [discardEditOpen, setDiscardEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editSpace, setEditSpace] = useState<LifeSpaceId>('plans');
   const [editPlanId, setEditPlanId] = useState('');
@@ -195,12 +200,47 @@ export const PlansMasterTasksView: React.FC = () => {
   };
 
   const openEdit = (task: LifeTask) => {
+    const tTitle = task.title;
+    const tSpace = task.spaceId;
+    const tPlan = task.planId || '';
+    const tDue = task.dueDate || '';
+    const tMaint = task.taskCategory === 'maintenance';
     setEditingTask(task);
-    setEditTitle(task.title);
-    setEditSpace(task.spaceId);
-    setEditPlanId(task.planId || '');
-    setEditDueDate(task.dueDate || '');
-    setEditMaint(task.taskCategory === 'maintenance');
+    setEditTitle(tTitle);
+    setEditSpace(tSpace);
+    setEditPlanId(tPlan);
+    setEditDueDate(tDue);
+    setEditMaint(tMaint);
+    setEditInitialSnap(JSON.stringify({ tTitle, tSpace, tPlan, tDue, tMaint }));
+    setDiscardEditOpen(false);
+  };
+
+  const isEditDirty = useMemo(() => {
+    if (!editingTask || !editInitialSnap) return false;
+    return (
+      JSON.stringify({
+        tTitle: editTitle,
+        tSpace: editSpace,
+        tPlan: editPlanId,
+        tDue: editDueDate,
+        tMaint: editMaint,
+      }) !== editInitialSnap
+    );
+  }, [editingTask, editInitialSnap, editTitle, editSpace, editPlanId, editDueDate, editMaint]);
+
+  const forceCloseEdit = () => {
+    blurActiveElement();
+    setDiscardEditOpen(false);
+    setEditingTask(null);
+  };
+
+  const requestCloseEdit = () => {
+    if (isEditDirty) {
+      blurActiveElement();
+      setDiscardEditOpen(true);
+      return;
+    }
+    forceCloseEdit();
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -215,7 +255,7 @@ export const PlansMasterTasksView: React.FC = () => {
       taskCategory: editSpace === 'home' ? (editMaint ? 'maintenance' : 'general') : editingTask.taskCategory,
       updatedAt: new Date().toISOString(),
     });
-    setEditingTask(null);
+    forceCloseEdit();
     toast.success('تم تحديث المهمة ومزامنتها مع مساحتها');
   };
 
@@ -345,7 +385,7 @@ export const PlansMasterTasksView: React.FC = () => {
                 type="text"
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder="أضف مهمة سريعة لأي مساحة واضغط Enter..."
+                placeholder="أضف مهمة سريعة لأي مساحة…"
                 className="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
               />
             </div>
@@ -554,17 +594,19 @@ export const PlansMasterTasksView: React.FC = () => {
           </div>
         )}
 
-        {/* Edit Task ResponsiveOverlay */}
+        {/* Edit Task ResponsiveOverlay (Playbook Patterns 05, 06, 07, 08) */}
         <ResponsiveOverlay
           open={Boolean(editingTask)}
-          onOpenChange={(open) => !open && setEditingTask(null)}
+          onOpenChange={(open) => {
+            if (!open) requestCloseEdit();
+          }}
           kind="form"
           title="تعديل المهمة"
           footer={
             <div className="flex items-center justify-end gap-2 w-full">
               <button
                 type="button"
-                onClick={() => setEditingTask(null)}
+                onClick={requestCloseEdit}
                 className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:bg-bg-subtle cursor-pointer"
               >
                 إلغاء
@@ -579,9 +621,9 @@ export const PlansMasterTasksView: React.FC = () => {
             </div>
           }
         >
-          <form id="master-task-edit-form" onSubmit={handleSaveEdit} className="space-y-4 font-['Tajawal']">
+          <form id="master-task-edit-form" onSubmit={handleSaveEdit} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
             <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1">العنوان</label>
+              <label className="block text-xs font-bold text-text-secondary mb-1.5">العنوان</label>
               <input
                 type="text"
                 required
@@ -591,50 +633,40 @@ export const PlansMasterTasksView: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-text-secondary mb-1">المساحة</label>
-                <select
+                <label className="block text-xs font-bold text-text-secondary mb-1.5">المساحة</label>
+                <FormSelectPicker
+                  title="اختر المساحة"
                   value={editSpace}
-                  onChange={(e) => setEditSpace(e.target.value as LifeSpaceId)}
-                  className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
-                >
-                  {SPACE_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setEditSpace(val as LifeSpaceId)}
+                  options={SPACE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
+                />
               </div>
               <div>
-                <label className="block text-xs font-bold text-text-secondary mb-1">التاريخ</label>
-                <input
-                  type="date"
-                  value={editDueDate}
-                  onChange={(e) => setEditDueDate(e.target.value)}
-                  className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
+                <label className="block text-xs font-bold text-text-secondary mb-1.5">التاريخ</label>
+                <DatePicker
+                  value={editDueDate || null}
+                  onChange={(iso) => setEditDueDate(iso || '')}
+                  presetContext="schedule"
+                  placeholder="اختر تاريخاً…"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1">ربط بخطة (اختياري)</label>
-              <select
+              <label className="block text-xs font-bold text-text-secondary mb-1.5">ربط بخطة (اختياري)</label>
+              <FormSelectPicker
+                title="ربط بخطة"
                 value={editPlanId}
-                onChange={(e) => setEditPlanId(e.target.value)}
-                className="w-full min-h-11 px-3 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
-              >
-                <option value="">بدون ربط</option>
-                {plans.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
+                onChange={setEditPlanId}
+                emptyLabel="بدون ربط"
+                options={plans.map((p) => ({ value: p.id, label: p.title }))}
+              />
             </div>
 
             {editSpace === 'home' && (
-              <label className="flex items-center gap-2 text-xs font-bold text-text-secondary cursor-pointer">
+              <label className="flex items-center gap-2 text-xs font-bold text-text-secondary cursor-pointer min-h-10">
                 <input
                   type="checkbox"
                   checked={editMaint}
@@ -646,6 +678,17 @@ export const PlansMasterTasksView: React.FC = () => {
             )}
           </form>
         </ResponsiveOverlay>
+
+        <ConfirmOverlay
+          open={discardEditOpen}
+          tone="warning"
+          title="تجاهل التعديلات غير المحفوظة؟"
+          description="لديك تغييرات لم تُحفظ بعد في هذه المهمة."
+          confirmLabel="تجاهل"
+          cancelLabel="متابعة التعديل"
+          onConfirm={forceCloseEdit}
+          onCancel={() => setDiscardEditOpen(false)}
+        />
 
         <ConfirmOverlay
           open={Boolean(deleteTarget)}
