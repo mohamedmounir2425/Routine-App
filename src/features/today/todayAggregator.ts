@@ -867,8 +867,65 @@ export async function aggregateTodayFeed(
         }
       }
     }
-  }
 
+    // C. Non-worship pinned Courses / Books (e.g. .NET, personal learning)
+    const pinnedIds = getCoursesShownInToday();
+    if (pinnedIds.length > 0) {
+      const pinnedSet = new Set(pinnedIds);
+      const [allLearning, todayLearningLogs] = await Promise.all([
+        db.learningItems.toArray(),
+        db.learningLogs.where('logDate').equals(targetDateStr).toArray(),
+      ]);
+      const loggedTodayIds = new Set(todayLearningLogs.map((l) => l.learningItemId));
+
+      for (const course of allLearning) {
+        if (course.spaceId === 'worship') continue; // Already surfaced inside Worship section
+        if (!pinnedSet.has(course.id) || course.status === 'archived' || course.status === 'later') continue;
+        if (course.completedUnits >= course.totalUnits && !loggedTodayIds.has(course.id)) continue;
+
+        const isDoneToday = loggedTodayIds.has(course.id) || course.completedUnits >= course.totalUnits;
+        const nextUnit = Math.min(course.totalUnits, course.completedUnits + 1);
+        const unitLabelAr =
+          course.unitLabel === 'page'
+            ? 'صفحة'
+            : course.unitLabel === 'lecture'
+              ? 'محاضرة'
+              : course.unitLabel === 'chapter'
+                ? 'فصل'
+                : 'درس';
+        const courseTag: TodayItemTimeTag = isDoneToday ? 'completed' : 'flexible';
+        const courseStatus = deriveItemStatus(isDoneToday, courseTag);
+        const courseSortKey = computeTodaySortKey(courseTag, isDoneToday, 'medium', 'plan_action');
+        const targetSpace: LifeSpaceId =
+          course.spaceId === 'work' || course.spaceId === 'health' || course.spaceId === 'home'
+            ? course.spaceId
+            : 'plans';
+
+        rawItems.push({
+          id: `learning_course_${course.id}_${targetDateStr}`,
+          sourceId: course.id,
+          type: 'plan_action',
+          space: targetSpace,
+          title: `${course.title} (${unitLabelAr} ${nextUnit})`,
+          subtitle: isDoneToday
+            ? `أنجزت ورد اليوم (${course.completedUnits}/${course.totalUnits} ${unitLabelAr}) ✓`
+            : `التقدم: ${course.completedUnits}/${course.totalUnits} ${unitLabelAr} — اضغط لتسجيل الإنجاز`,
+          categoryLabel: course.itemType === 'course' ? 'دورة تعليمية' : 'كتاب',
+          estimatedMinutes: 25,
+          priority: 'medium',
+          timeTag: courseTag,
+          status: courseStatus,
+          isCompleted: isDoneToday,
+          actionType: 'log_learning',
+          actionPayload: {
+            learningItemId: course.id,
+            unitsCompleted: course.unitLabel === 'page' ? Math.max(1, course.targetDailyUnits || 10) : 1,
+          },
+          sortKey: courseSortKey,
+        });
+      }
+    }
+  }
   // ==========================================
   // 6. DETERMINISTIC SORTING & SECTIONING
   // ==========================================

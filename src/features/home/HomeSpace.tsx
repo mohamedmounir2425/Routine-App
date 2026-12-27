@@ -22,14 +22,12 @@ import {
   PanelRightOpen,
   Plus,
   RefreshCw,
-  Repeat,
   Search,
   Share2,
   ShoppingBasket,
   SlidersHorizontal,
   Sun,
   Users,
-  Wrench,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -40,8 +38,6 @@ import { deriveShoppingState, type ShoppingItem } from './shopping/shoppingModel
 import { HomeOverview } from './HomeOverview';
 import { HomeTasksView } from './tasks/HomeTasksView';
 import { HomeProjectsView } from './projects/HomeProjectsView';
-import { HomeRoutinesView } from './routines/HomeRoutinesView';
-import { HomeMaintenanceView } from './maintenance/HomeMaintenanceView';
 import { HomeUIProvider, useHomePalette } from './HomeUIProvider';
 import { HomeCommandPalette } from './HomeCommandPalette';
 import { HomeCustomizeSheet } from './components/HomeCustomizeSheet';
@@ -122,23 +118,9 @@ const PRIMARY_NAV: NavEntry[] = [
 const MANAGEMENT_NAV: NavEntry[] = [
   {
     to: '/home/tasks',
-    label: 'المهام المنزلية',
+    label: 'مهام البيت',
     icon: <ListChecks size={17} strokeWidth={2.1} />,
-    match: p => p.startsWith('/home/tasks'),
-    shareKey: 'home_tasks',
-  },
-  {
-    to: '/home/routines',
-    label: 'الروتين المنزلي',
-    icon: <Repeat size={17} strokeWidth={2.1} />,
-    match: p => p.startsWith('/home/routines'),
-    shareKey: 'home_tasks',
-  },
-  {
-    to: '/home/maintenance',
-    label: 'الصيانة',
-    icon: <Wrench size={17} strokeWidth={2.1} />,
-    match: p => p.startsWith('/home/maintenance'),
+    match: p => p.startsWith('/home/tasks') || p.startsWith('/home/routines') || p.startsWith('/home/maintenance'),
     shareKey: 'home_tasks',
   },
   {
@@ -174,12 +156,8 @@ function getPageMeta(pathname: string): { title: string; subtitle: string; icon:
     return { title: 'خزين البيت', subtitle: 'إدارة المخزون والصلاحيات وحد الكفاية', icon: <Archive size={18} /> };
   if (pathname.startsWith('/home/shopping'))
     return { title: 'المشتريات', subtitle: 'قائمة النواقص والاستلام المباشر للخزين', icon: <ShoppingBasket size={18} /> };
-  if (pathname.startsWith('/home/tasks'))
-    return { title: 'المهام المنزلية', subtitle: 'الأعمال اليومية والطلبات الجاهزة والمؤجلة', icon: <ListChecks size={18} /> };
-  if (pathname.startsWith('/home/routines'))
-    return { title: 'الروتين المنزلي', subtitle: 'العادات اليومية والأعمال الدورية للبيت', icon: <Repeat size={18} /> };
-  if (pathname.startsWith('/home/maintenance'))
-    return { title: 'الصيانة الوقائية', subtitle: 'متابعة صيانة الأجهزة ومرافق المنزل', icon: <Wrench size={18} /> };
+  if (pathname.startsWith('/home/tasks') || pathname.startsWith('/home/routines') || pathname.startsWith('/home/maintenance'))
+    return { title: 'مهام البيت', subtitle: 'المهام اليومية، الصيانة الوقائية، والروتين المنزلي في مكان واحد', icon: <ListChecks size={18} /> };
   if (pathname.startsWith('/home/projects'))
     return { title: 'مشاريع المنزل', subtitle: 'التنظيم والتجديد بخطوات عملية واضحة', icon: <FolderKanban size={18} /> };
   if (pathname.startsWith('/home/sharing'))
@@ -501,7 +479,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
       {
         key: 'task',
         icon: <ListChecks size={16} className="text-sky-500" />,
-        label: 'مهمة منزلية',
+        label: 'مهمة للبيت',
         onClick: () => navigate('/home/tasks'),
       },
     ],
@@ -852,8 +830,8 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
                 }
               />
               <Route path="projects" element={<HomeProjectsView />} />
-              <Route path="routines" element={<HomeRoutinesView />} />
-              <Route path="maintenance" element={<HomeMaintenanceView />} />
+              <Route path="routines" element={<Navigate to="/home/tasks?type=routine" replace />} />
+              <Route path="maintenance" element={<Navigate to="/home/tasks?type=maintenance" replace />} />
               <Route
                 path="recipes"
                 element={

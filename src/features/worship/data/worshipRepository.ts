@@ -28,7 +28,17 @@ import { SUNNAH_12_SLOTS, computeSpacedRepetitionNext } from './worshipCalc';
 import { WORSHIP_SETTINGS_ID, createDefaultWorshipSettings } from './worshipDefaults';
 import { ensureWorshipV2Ready } from './worshipMigration';
 import { getSurahByNumber, getSurahForPage } from './surahMeta';
-import { deleteLearningPacingPlan } from './worshipCompanionStore';
+import {
+  createLearningItem as sharedCreateLearningItem,
+  updateLearningItemDailyPace as sharedUpdateLearningItemDailyPace,
+  logLearningProgress as sharedLogLearningProgress,
+  setLearningCompletedUnits as sharedSetLearningCompletedUnits,
+  deleteLearningItem as sharedDeleteLearningItem,
+  getCoursesShownInToday,
+  enableCourseInToday,
+  toggleCourseShownInToday,
+} from '../../../db/learningQueries';
+export { getCoursesShownInToday, enableCourseInToday, toggleCourseShownInToday };
 
 function getCurrentUserId(): string | null {
   if (CURRENT_WORKSPACE.startsWith('user:')) {
@@ -709,7 +719,7 @@ export async function addBulkMemorizedSurahs(
 }
 
 // ==========================================
-// LEARNING ITEMS (COURSES & BOOKS) & REFLECTIONS
+// LEARNING ITEMS (COURSES & BOOKS) — Delegated to shared src/db/learningQueries.ts
 // ==========================================
 export async function createLearningItem(input: {
   itemType: LearningItemType;
@@ -720,37 +730,10 @@ export async function createLearningItem(input: {
   unitLabel: LearningUnitLabel;
   targetDailyUnits?: number;
   spaceId?: string;
+  goalPlanId?: string | null;
 }): Promise<LearningItem> {
   await ensureWorshipV2Ready();
-  const nowIso = new Date().toISOString();
-  const totalUnits = Math.max(1, input.totalUnits);
-  const completedUnits = Math.min(totalUnits, Math.max(0, input.completedUnits ?? 0));
-
-  const item: LearningItem = {
-    id: `learn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    spaceId: input.spaceId ?? 'worship',
-    goalPlanId: null,
-    itemType: input.itemType,
-    title: input.title.trim(),
-    authorOrTeacher: input.authorOrTeacher?.trim() || null,
-    totalUnits,
-    completedUnits,
-    unitLabel: input.unitLabel,
-    status: completedUnits >= totalUnits ? 'completed' : 'active',
-    targetDailyUnits: Math.max(1, input.targetDailyUnits ?? (input.unitLabel === 'page' ? 10 : 1)),
-    lastStudiedAt: completedUnits > 0 ? nowIso : null,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-
-  await db.learningItems.put(item);
-  await enqueueCloudSync('learning_items', item, 'upsert');
-
-  if ((input.spaceId ?? 'worship') === 'worship' && item.status === 'active') {
-    enableCourseInToday(item.id);
-  }
-
-  return item;
+  return sharedCreateLearningItem(input);
 }
 
 export async function updateLearningItemDailyPace(
@@ -758,16 +741,7 @@ export async function updateLearningItemDailyPace(
   targetDailyUnits: number
 ): Promise<LearningItem | null> {
   await ensureWorshipV2Ready();
-  const existing = await db.learningItems.get(learningItemId);
-  if (!existing) return null;
-  const updated: LearningItem = {
-    ...existing,
-    targetDailyUnits: Math.max(1, Math.round(targetDailyUnits)),
-    updatedAt: new Date().toISOString(),
-  };
-  await db.learningItems.put(updated);
-  await enqueueCloudSync('learning_items', updated, 'upsert');
-  return updated;
+  return sharedUpdateLearningItemDailyPace(learningItemId, targetDailyUnits);
 }
 
 export async function logLearningProgress(input: {
@@ -777,146 +751,18 @@ export async function logLearningProgress(input: {
   logDate?: string;
 }): Promise<{ item: LearningItem; log: LearningLog } | null> {
   await ensureWorshipV2Ready();
-  const existing = await db.learningItems.get(input.learningItemId);
-  if (!existing) return null;
-
-  const nowIso = new Date().toISOString();
-  const todayStr = input.logDate ?? getLocalDateString();
-  const units = Math.max(1, input.unitsCompleted);
-  const nextCompleted = Math.min(existing.totalUnits, existing.completedUnits + units);
-
-  const updatedItem: LearningItem = {
-    ...existing,
-    completedUnits: nextCompleted,
-    status: nextCompleted >= existing.totalUnits ? 'completed' : existing.status,
-    lastStudiedAt: nowIso,
-    updatedAt: nowIso,
-  };
-
-  const log: LearningLog = {
-    id: `llog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    learningItemId: existing.id,
-    logDate: todayStr,
-    unitsCompleted: units,
-    reflectionNote: input.reflectionNote?.trim() || null,
-    loggedAt: nowIso,
-  };
-
-  await db.transaction('rw', [db.learningItems, db.learningLogs], async () => {
-    await db.learningItems.put(updatedItem);
-    await db.learningLogs.put(log);
-  });
-
-  await enqueueCloudSync('learning_items', updatedItem, 'upsert');
-  await enqueueCloudSync('learning_logs', log, 'upsert');
-
-  return { item: updatedItem, log };
+  return sharedLogLearningProgress(input);
 }
 
-/**
- * Sets exact completed units for an episode/unit grid click (supports both advancing and unmarking).
- */
 export async function setLearningCompletedUnits(input: {
   learningItemId: string;
   completedUnits: number;
   logDate?: string;
 }): Promise<LearningItem | null> {
   await ensureWorshipV2Ready();
-  const existing = await db.learningItems.get(input.learningItemId);
-  if (!existing) return null;
-
-  const nowIso = new Date().toISOString();
-  const todayStr = input.logDate ?? getLocalDateString();
-  const clamped = Math.min(existing.totalUnits, Math.max(0, input.completedUnits));
-  const delta = clamped - existing.completedUnits;
-
-  const updatedItem: LearningItem = {
-    ...existing,
-    completedUnits: clamped,
-    status: clamped >= existing.totalUnits ? 'completed' : 'active',
-    lastStudiedAt: delta > 0 ? nowIso : existing.lastStudiedAt,
-    updatedAt: nowIso,
-  };
-
-  if (delta > 0) {
-    const log: LearningLog = {
-      id: `llog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      learningItemId: existing.id,
-      logDate: todayStr,
-      unitsCompleted: delta,
-      reflectionNote: null,
-      loggedAt: nowIso,
-    };
-    await db.transaction('rw', [db.learningItems, db.learningLogs], async () => {
-      await db.learningItems.put(updatedItem);
-      await db.learningLogs.put(log);
-    });
-    await enqueueCloudSync('learning_items', updatedItem, 'upsert');
-    await enqueueCloudSync('learning_logs', log, 'upsert');
-  } else {
-    await db.learningItems.put(updatedItem);
-    await enqueueCloudSync('learning_items', updatedItem, 'upsert');
-  }
-
-  return updatedItem;
-}
-
-const COURSES_IN_TODAY_KEY = 'worship_courses_in_today_v1';
-
-export function getCoursesShownInToday(): string[] {
-  try {
-    const raw = localStorage.getItem(COURSES_IN_TODAY_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-export function enableCourseInToday(courseId: string): string[] {
-  const current = new Set(getCoursesShownInToday());
-  current.add(courseId);
-  const next = Array.from(current);
-  try {
-    localStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
-  } catch {
-    // ignore
-  }
-  return next;
-}
-
-export function toggleCourseShownInToday(courseId: string): string[] {
-  const current = new Set(getCoursesShownInToday());
-  if (current.has(courseId)) {
-    current.delete(courseId);
-  } else {
-    current.add(courseId);
-  }
-  const next = Array.from(current);
-  try {
-    localStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
-  } catch {
-    // ignore
-  }
-  return next;
+  return sharedSetLearningCompletedUnits(input);
 }
 
 export async function deleteLearningItem(id: string): Promise<void> {
-  const existing = await db.learningItems.get(id);
-  if (!existing) return;
-  const logs = await db.learningLogs.where('learningItemId').equals(id).toArray();
-
-  await db.transaction('rw', [db.learningItems, db.learningLogs], async () => {
-    await db.learningItems.delete(id);
-    if (logs.length > 0) {
-      await db.learningLogs.bulkDelete(logs.map((l) => l.id));
-    }
-  });
-
-  await enqueueCloudSync('learning_items', existing, 'delete');
-  for (const log of logs) {
-    await enqueueCloudSync('learning_logs', log, 'delete');
-  }
-  deleteLearningPacingPlan(id);
+  await sharedDeleteLearningItem(id);
 }

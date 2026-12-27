@@ -1,7 +1,6 @@
 import type {
   AzkarCategoryKey,
   AzkarLog,
-  LearningItem,
   LearningLog,
   PrayerCode,
   PrayerDailyLog,
@@ -14,7 +13,9 @@ import type {
   WorshipSeason,
   WorshipSettings,
 } from '../types';
-import type { PrayerTimesResult } from '../prayers/prayerTimesEngine';
+import { getUnitLabelAr, computeLearningForecast, type LearningForecast } from '../../../db/learningPacingStore';
+export { getUnitLabelAr, computeLearningForecast };
+export type { LearningForecast };
 
 export interface WorshipThreeRingsResult {
   wirdAndPrayerPct: number; // 0..100
@@ -234,74 +235,7 @@ export function computeSpacedRepetitionNext(
   return { strengthLevel, intervalDays, nextReviewDate };
 }
 
-export interface LearningForecast {
-  percent: number;
-  remainingUnits: number;
-  estimatedDays: number;
-  daysSinceLastStudy: number | null;
-  needsGentleNudge: boolean;
-  forecastLabel: string;
-}
-
-export function computeLearningForecast(
-  item: LearningItem,
-  todayStr: string
-): LearningForecast {
-  const total = Math.max(1, item.totalUnits);
-  const completed = Math.min(total, Math.max(0, item.completedUnits));
-  const remainingUnits = Math.max(0, total - completed);
-  const percent = Math.round((completed / total) * 100);
-  const dailyPace = Math.max(0.25, item.targetDailyUnits || 1);
-  const estimatedDays = remainingUnits === 0 ? 0 : Math.ceil(remainingUnits / dailyPace);
-
-  let daysSinceLastStudy: number | null = null;
-  if (item.lastStudiedAt) {
-    const lastDate = new Date(item.lastStudiedAt);
-    const todayDate = new Date(`${todayStr}T23:59:59`);
-    if (Number.isFinite(lastDate.getTime())) {
-      daysSinceLastStudy = Math.max(
-        0,
-        Math.floor((todayDate.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24))
-      );
-    }
-  }
-
-  const needsGentleNudge =
-    item.status === 'active' && remainingUnits > 0 && daysSinceLastStudy !== null && daysSinceLastStudy >= 4;
-
-  let forecastLabel: string;
-  if (remainingUnits === 0) {
-    forecastLabel = '🎉 أتممته بحمد الله!';
-  } else if (needsGentleNudge) {
-    forecastLabel = `آخر إنجاز منذ ${daysSinceLastStudy} أيام — لا تنقطع، سجل خطوة صغيرة اليوم!`;
-  } else if (estimatedDays <= 1) {
-    forecastLabel = 'أوشكت على الختم — يوم واحد متبقٍ بمعدلك الحالي!';
-  } else {
-    forecastLabel = `تختمه خلال ${estimatedDays} يوماً بمعدل ${item.targetDailyUnits} ${getUnitLabelAr(item.unitLabel)} يومياً`;
-  }
-
-  return {
-    percent,
-    remainingUnits,
-    estimatedDays,
-    daysSinceLastStudy,
-    needsGentleNudge,
-    forecastLabel,
-  };
-}
-
-export function getUnitLabelAr(unit: LearningItem['unitLabel']): string {
-  switch (unit) {
-    case 'lesson':
-      return 'درس';
-    case 'lecture':
-      return 'محاضرة';
-    case 'page':
-      return 'صفحة';
-    case 'chapter':
-      return 'فصل';
-  }
-}
+import type { PrayerTimesResult } from '../prayers/prayerTimesEngine';
 
 export interface SeasonalKhatmaPace {
   seasonName: string;

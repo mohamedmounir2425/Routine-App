@@ -1,540 +1,537 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Plus, 
-  Milestone as MilestoneIcon, 
-  Check, 
-  Trash2, 
-  Edit3, 
-  Calendar, 
-  ChevronDown, 
-  ChevronUp, 
-  FolderKanban,
-  Sparkles,
-  Link as LinkIcon
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { liveQuery } from 'dexie';
+import { AnimatePresence, motion } from 'framer-motion';
+import NumberFlow from '@number-flow/react';
+import { CheckCircle, Clock, Target } from '@phosphor-icons/react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  Edit3,
+  MoreHorizontal,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  Trash2,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { db } from '../../../db/database';
 import { SpaceShell } from '../../../components/layout/SpaceShell';
-import { GoalPlan, PlanMilestone, LifeTask, PlanCategory, LifeSpaceId } from '../../../types';
-import { 
-  getPlans, 
-  getPlanMilestones, 
-  calculatePlanProgress, 
+import type { GoalPlan, PlanCategory } from '../../../types';
+import {
+  calculatePlanProgress,
   deletePlan,
-  toggleMilestoneCompletion,
-  deleteMilestone
+  getPlanNextStep,
+  updatePlan,
+  type PlanNextStep,
 } from '../../../db/goalPlanQueries';
-import { getAllTasks, toggleTaskCompletion, deleteTask } from '../../../db/taskQueries';
+import {
+  PLAN_META_CHANGED_EVENT,
+  getPlanFinancialMeta,
+  isWipBannerSnoozed,
+  snoozeWipBanner,
+} from '../../../db/planMetaStore';
+import { getUnitLabelAr } from '../../../db/learningPacingStore';
+import { celebrateCalmly } from '../../../utils/celebrate';
+import { cn } from '../../../lib/utils';
+import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu';
+import { CATEGORY_LABELS_AR } from '../planCockpitEngine';
+import { PLAN_CATEGORY_THEME } from '../planCategoryTheme';
+import { PlanCategoryIcon } from '../components/PlanCategoryIcon';
 import { PlanModal } from './PlanModal';
-import { MilestoneModal } from '../goals/MilestoneModal';
-import { PlanTaskModal } from './PlanTaskModal';
 
-const CATEGORY_MAP: Record<PlanCategory, { label: string; icon: string }> = {
-  career: { label: 'المهني', icon: '💼' },
-  faith: { label: 'الإيماني', icon: '🕌' },
-  health: { label: 'الصحي', icon: '🏋️' },
-  finance: { label: 'المالي', icon: '💰' },
-  personal: { label: 'الشخصي', icon: '🌱' },
-};
+const FILTER_OPTIONS: Array<{ key: 'all' | PlanCategory; label: string }> = [
+  { key: 'all', label: 'الكل' },
+  { key: 'faith', label: 'إيماني' },
+  { key: 'career', label: 'مهني' },
+  { key: 'finance', label: 'مالي' },
+  { key: 'health', label: 'صحي' },
+  { key: 'personal', label: 'شخصي' },
+];
 
-const SPACE_BADGES: Record<LifeSpaceId, { label: string; color: string }> = {
-  work: { label: 'العمل', color: 'bg-info-soft text-info-text border-info-border' },
-  health: { label: 'الصحة', color: 'bg-success-soft text-success-text border-success-border' },
-  worship: { label: 'العبادات', color: 'bg-success-soft text-success-text border-success-border' },
-  home: { label: 'المنزل', color: 'bg-warning-soft text-warning-text border-warning-border' },
-  plans: { label: 'الخطط', color: 'bg-space-soft text-space-text border-space-border' },
-};
+function getNextStepPreview(nextStep: PlanNextStep): string {
+  if (!nextStep) return 'لا توجد خطوات متبقية';
+  if (nextStep.kind === 'milestone') return nextStep.milestone.title;
+  if (nextStep.kind === 'task') return nextStep.task.title;
+  if (nextStep.kind === 'learning') {
+    return `${nextStep.item.title} (${getUnitLabelAr(nextStep.item.unitLabel)} #${nextStep.item.completedUnits + 1})`;
+  }
+  return `${nextStep.meta.currentAmount.toLocaleString('en-US')} / ${nextStep.meta.targetAmount.toLocaleString('en-US')} ${nextStep.meta.currency}`;
+}
 
 export const PlansListView: React.FC = () => {
+  const navigate = useNavigate();
+
   const [plans, setPlans] = useState<GoalPlan[]>([]);
-  const [milestonesMap, setMilestonesMap] = useState<Record<string, PlanMilestone[]>>({});
-  const [tasksMap, setTasksMap] = useState<Record<string, LifeTask[]>>({});
   const [progressMap, setProgressMap] = useState<Record<string, number>>({});
-  const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'all' | 'active' | 'paused' | 'completed'>('all');
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [expandedPlans, setExpandedPlans] = useState<Record<string, boolean>>({});
+  const [nextStepMap, setNextStepMap] = useState<Record<string, PlanNextStep>>({});
+  const [partnerInitialsMap, setPartnerInitialsMap] = useState<Record<string, string[]>>({});
+  const [loading, setLoading] = useState(true);
+  const [categoryFilter, setCategoryFilter] = useState<'all' | PlanCategory>('all');
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [wipSnoozed, setWipSnoozed] = useState<boolean>(() => isWipBannerSnoozed('plans'));
+  const [metaVersion, setMetaVersion] = useState(0);
 
-  // Modals
-  const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
+  const [planModalOpen, setPlanModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<GoalPlan | null>(null);
+  const [deletePlanTarget, setDeletePlanTarget] = useState<GoalPlan | null>(null);
 
-  const [isMilestoneModalOpen, setIsMilestoneModalOpen] = useState(false);
-  const [targetPlanForMilestone, setTargetPlanForMilestone] = useState<string | undefined>(undefined);
+  const loadAll = useCallback(async () => {
+    const [allPlans, allGrants] = await Promise.all([
+      db.plans.toArray(),
+      db.shareGrants.toArray(),
+    ]);
+    allPlans.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-  const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
-  const [targetPlanForTask, setTargetPlanForTask] = useState<GoalPlan | null>(null);
+    const pMap: Record<string, number> = {};
+    const nMap: Record<string, PlanNextStep> = {};
+    const sMap: Record<string, string[]> = {};
 
-  const loadData = async () => {
-    setIsLoading(true);
-    try {
-      const [fetchedPlans, allTasks] = await Promise.all([
-        getPlans(),
-        getAllTasks(),
-      ]);
-      setPlans(fetchedPlans);
-
-      const msMap: Record<string, PlanMilestone[]> = {};
-      const tMap: Record<string, LifeTask[]> = {};
-      const pMap: Record<string, number> = {};
-
-      for (const p of fetchedPlans) {
-        const [ms, prog] = await Promise.all([
-          getPlanMilestones(p.id),
-          calculatePlanProgress(p.id),
-        ]);
-        msMap[p.id] = ms;
-        pMap[p.id] = prog;
-        tMap[p.id] = allTasks.filter((t) => t.planId === p.id);
+    for (const grant of allGrants) {
+      if (
+        grant.goalPlanId &&
+        (grant.status === 'accepted' || grant.status === 'pending')
+      ) {
+        const label = (grant.partnerDisplayName || grant.invitedEmail || '').trim();
+        const initial = label ? label[0].toUpperCase() : 'ش';
+        if (!sMap[grant.goalPlanId]) sMap[grant.goalPlanId] = [];
+        sMap[grant.goalPlanId].push(initial);
       }
-
-      setMilestonesMap(msMap);
-      setProgressMap(pMap);
-      setTasksMap(tMap);
-    } catch (err) {
-      console.error('Failed to load plans list:', err);
-    } finally {
-      setIsLoading(false);
     }
-  };
 
-  useEffect(() => {
-    loadData();
+    await Promise.all(
+      allPlans.map(async (p) => {
+        const [prog, next] = await Promise.all([
+          calculatePlanProgress(p.id),
+          getPlanNextStep(p.id),
+        ]);
+        pMap[p.id] = prog;
+        nMap[p.id] = next;
+      })
+    );
+
+    return { allPlans, pMap, nMap, sMap };
   }, []);
 
-  const toggleExpand = (planId: string) => {
-    setExpandedPlans((prev) => ({ ...prev, [planId]: !prev[planId] }));
-  };
-
-  const filteredPlans = useMemo(() => {
-    return plans.filter((p) => {
-      if (activeTab !== 'all' && p.status !== activeTab) return false;
-      if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
-      return true;
+  useEffect(() => {
+    const sub = liveQuery(() => loadAll()).subscribe({
+      next: ({ allPlans, pMap, nMap, sMap }) => {
+        setPlans(allPlans);
+        setProgressMap(pMap);
+        setNextStepMap(nMap);
+        setPartnerInitialsMap(sMap);
+        setLoading(false);
+      },
+      error: (err) => {
+        console.error('Failed to load plans list:', err);
+        setLoading(false);
+      },
     });
-  }, [plans, activeTab, selectedCategory]);
+    return () => sub.unsubscribe();
+  }, [loadAll, metaVersion]);
 
-  const handleToggleMilestone = async (milestoneId: string) => {
-    await toggleMilestoneCompletion(milestoneId);
-    await loadData();
-  };
+  useEffect(() => {
+    const onMeta = () => {
+      setWipSnoozed(isWipBannerSnoozed('plans'));
+      setMetaVersion((v) => v + 1);
+    };
+    window.addEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+    return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+  }, []);
 
-  const handleDeleteMilestone = async (milestoneId: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذه المرحلة؟')) {
-      await deleteMilestone(milestoneId);
-      await loadData();
+  const filteredPlans = useMemo(
+    () => plans.filter((p) => categoryFilter === 'all' || p.category === categoryFilter),
+    [plans, categoryFilter]
+  );
+
+  const activePlans = useMemo(
+    () => filteredPlans.filter((p) => p.status === 'active'),
+    [filteredPlans]
+  );
+  const queuedPlans = useMemo(
+    () => filteredPlans.filter((p) => p.status === 'paused'),
+    [filteredPlans]
+  );
+  const completedPlans = useMemo(
+    () => filteredPlans.filter((p) => p.status === 'completed'),
+    [filteredPlans]
+  );
+  const totalActiveCount = useMemo(
+    () => plans.filter((p) => p.status === 'active').length,
+    [plans]
+  );
+
+  const handleMoveStatus = async (plan: GoalPlan, nextStatus: 'active' | 'paused' | 'completed') => {
+    const prevStatus = plan.status;
+    await updatePlan(plan.id, { status: nextStatus });
+    if (nextStatus === 'paused') {
+      toast(`تم نقل «${plan.title}» لقائمة الانتظار لحماية تركيزك`, {
+        action: {
+          label: 'تراجع',
+          onClick: () => {
+            void updatePlan(plan.id, { status: prevStatus });
+          },
+        },
+      });
+    } else if (nextStatus === 'active') {
+      toast.success(`تم تفعيل «${plan.title}» في لوحة التركيز`, {
+        action: {
+          label: 'تراجع',
+          onClick: () => {
+            void updatePlan(plan.id, { status: prevStatus });
+          },
+        },
+      });
+    } else {
+      celebrateCalmly('goal');
+      toast.success(`مبارك الإنجاز! أتممت خطة «${plan.title}»`);
     }
   };
 
-  const handleToggleTask = async (taskId: string) => {
-    await toggleTaskCompletion(taskId);
-    await loadData();
+  const handleDeleteConfirmed = async () => {
+    if (!deletePlanTarget) return;
+    await deletePlan(deletePlanTarget.id);
+    setDeletePlanTarget(null);
+    toast.success('تم حذف الخطة');
   };
 
-  const handleDeleteTask = async (taskId: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذه المهمة؟')) {
-      await deleteTask(taskId);
-      await loadData();
-    }
-  };
+  const renderPlanCard = (plan: GoalPlan) => {
+    const catTheme = PLAN_CATEGORY_THEME[plan.category];
+    const progress = progressMap[plan.id] ?? 0;
+    const nextStep = nextStepMap[plan.id] ?? null;
+    const partnerInitials = partnerInitialsMap[plan.id] ?? [];
+    const finMeta = getPlanFinancialMeta(plan.id);
+    const isActive = plan.status === 'active';
+    const isCompleted = plan.status === 'completed';
 
-  const handleDeletePlan = async (planId: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذه الخطة وجميع مراحلها؟')) {
-      await deletePlan(planId);
-      await loadData();
-    }
+    return (
+      <motion.article
+        key={plan.id}
+        layout="position"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.98 }}
+        onClick={() => navigate(`/plans/roadmap/${plan.id}`)}
+        className={cn(
+          'rounded-2xl border border-border-default bg-bg-surface overflow-hidden hover:border-space-border transition-colors cursor-pointer flex flex-col justify-between shadow-[var(--shadow-card)] min-w-0',
+          plan.status === 'paused' && 'opacity-90 hover:opacity-100'
+        )}
+      >
+        {/* Top thin category stripe */}
+        <div className={cn('h-1 w-full', catTheme.topBar)} />
+
+        <div className="p-4 sm:p-5 flex flex-col justify-between gap-4 flex-1">
+          {/* Header: Icon + Title + ⋯ Menu */}
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={cn(
+                  'size-9 rounded-xl flex items-center justify-center shrink-0',
+                  catTheme.iconBg
+                )}
+              >
+                <PlanCategoryIcon category={plan.category} className="size-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-[15px] font-bold text-text-primary truncate">
+                  {plan.title}
+                </h3>
+                <span className={cn('text-[11px] font-semibold', catTheme.pillText)}>
+                  {CATEGORY_LABELS_AR[plan.category]}
+                </span>
+              </div>
+            </div>
+
+            <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1.5 shrink-0">
+              {partnerInitials.length > 0 && (
+                <div className="flex -space-x-1.5 space-x-reverse">
+                  {partnerInitials.slice(0, 2).map((initial, idx) => (
+                    <span
+                      key={`${plan.id}-p-${idx}`}
+                      className="size-6 rounded-full ring-2 ring-bg-surface bg-bg-subtle text-text-secondary text-[10px] font-bold flex items-center justify-center"
+                    >
+                      {initial}
+                    </span>
+                  ))}
+                  {partnerInitials.length > 2 && (
+                    <span className="size-6 rounded-full ring-2 ring-bg-surface bg-bg-subtle text-text-muted text-[10px] font-mono tabular-nums font-bold flex items-center justify-center">
+                      +{partnerInitials.length - 2}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <DropdownMenu dir="rtl">
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={`خيارات خطة ${plan.title}`}
+                    className="size-9 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <MoreHorizontal className="size-4" strokeWidth={1.75} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setEditingPlan(plan);
+                      setPlanModalOpen(true);
+                    }}
+                  >
+                    <Edit3 strokeWidth={1.75} />
+                    <span>تعديل</span>
+                  </DropdownMenuItem>
+                  {isActive ? (
+                    <DropdownMenuItem onSelect={() => void handleMoveStatus(plan, 'paused')}>
+                      <PauseCircle strokeWidth={1.75} />
+                      <span>نقل للانتظار</span>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem onSelect={() => void handleMoveStatus(plan, 'active')}>
+                      <PlayCircle strokeWidth={1.75} />
+                      <span>تفعيل الآن</span>
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    destructive
+                    onSelect={() => setDeletePlanTarget(plan)}
+                  >
+                    <Trash2 strokeWidth={1.75} />
+                    <span>حذف</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+
+          {/* Slim Progress Bar */}
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex-1 h-1.5 rounded-full bg-bg-subtle overflow-hidden">
+                <motion.div
+                  className={cn(
+                    'h-full rounded-full',
+                    isCompleted ? 'bg-success-base' : catTheme.progressFill
+                  )}
+                  initial={false}
+                  animate={{ width: `${progress}%` }}
+                  transition={{ type: 'spring', stiffness: 180, damping: 24 }}
+                />
+              </div>
+              <NumberFlow
+                value={progress}
+                suffix="%"
+                locales="en-US"
+                className="font-mono tabular-nums text-xs font-bold text-text-primary shrink-0"
+              />
+            </div>
+          </div>
+
+          {/* Footer: Next Step + Open Roadmap */}
+          <div className="border-t border-border-subtle pt-3 flex items-center justify-between gap-2">
+            <span className="text-xs text-text-muted truncate flex-1">
+              {finMeta ? getNextStepPreview({ kind: 'financial', meta: finMeta }) : getNextStepPreview(nextStep)}
+            </span>
+            <span className="text-xs font-bold text-space-text inline-flex items-center gap-1 shrink-0">
+              <span>فتح الخريطة</span>
+              <ArrowLeft className="size-3.5" strokeWidth={1.75} />
+            </span>
+          </div>
+        </div>
+      </motion.article>
+    );
   };
 
   return (
     <SpaceShell
-      icon="🎯"
-      title="خططي الاستراتيجية"
-      subtitle="إدارة الخطط، تفصيل المراحل والمستهدفات، وربط المهام التنفيذية عبر كافة مجالات الحياة"
-      badge={
-        <div className="px-3.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4 shrink-0" />
-          <span>{plans.length} خطط مسجلة</span>
+      icon={
+        <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center">
+          <Target className="size-5" weight="duotone" />
         </div>
+      }
+      title="الخطط والأهداف"
+      subtitle="ركّز على 3 خطط كحد أقصى — افتح أي خطة لعرض خريطتها ومراحلها"
+      actions={
+        <button
+          type="button"
+          onClick={() => {
+            setEditingPlan(null);
+            setPlanModalOpen(true);
+          }}
+          className="min-h-11 px-4 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <Plus className="size-4" strokeWidth={1.75} />
+          <span>خطة جديدة</span>
+        </button>
       }
     >
       <div className="space-y-6 pb-20 text-right font-['Tajawal']">
-        {/* Controls Header: Status Tabs + Category Filter + New Plan Button */}
-        <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-4">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            {/* Status Filter Tabs */}
-            <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 no-scrollbar text-xs">
+        {/* Clean Category Filter Strip (No emojis) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
+          {FILTER_OPTIONS.map((opt) => {
+            const active = categoryFilter === opt.key;
+            return (
               <button
-                onClick={() => setActiveTab('all')}
-                className={`min-h-11 px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
-                  activeTab === 'all'
-                    ? 'bg-space-soft text-space-text border-space-border'
-                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
-                }`}
+                key={opt.key}
+                type="button"
+                onClick={() => setCategoryFilter(opt.key)}
+                className={cn(
+                  'snap-start shrink-0 min-h-10 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
+                  active
+                    ? 'bg-space-soft border-space-border text-space-text'
+                    : 'bg-bg-surface border-border-default text-text-muted hover:text-text-primary'
+                )}
               >
-                الكل ({plans.length})
+                {opt.key !== 'all' && (
+                  <PlanCategoryIcon category={opt.key} className="size-3.5 shrink-0" />
+                )}
+                <span>{opt.label}</span>
               </button>
-              <button
-                onClick={() => setActiveTab('active')}
-                className={`min-h-11 px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
-                  activeTab === 'active'
-                    ? 'bg-space-soft text-space-text border-space-border'
-                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
-                }`}
-              >
-                النشطة ({plans.filter((p) => p.status === 'active').length})
-              </button>
-              <button
-                onClick={() => setActiveTab('paused')}
-                className={`min-h-11 px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
-                  activeTab === 'paused'
-                    ? 'bg-space-soft text-space-text border-space-border'
-                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
-                }`}
-              >
-                المعلقة ({plans.filter((p) => p.status === 'paused').length})
-              </button>
-              <button
-                onClick={() => setActiveTab('completed')}
-                className={`min-h-11 px-3.5 py-2 rounded-xl font-bold transition-all cursor-pointer shrink-0 border ${
-                  activeTab === 'completed'
-                    ? 'bg-space-soft text-space-text border-space-border'
-                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
-                }`}
-              >
-                المكتملة ({plans.filter((p) => p.status === 'completed').length})
-              </button>
-            </div>
-
-            {/* New Plan Button */}
-            <button
-              onClick={() => {
-                setEditingPlan(null);
-                setIsPlanModalOpen(true);
-              }}
-              className="min-h-11 px-5 py-2.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-all cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              <span>خطة جديدة</span>
-            </button>
-          </div>
-
-          {/* Category Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1 no-scrollbar text-xs border-t border-border-subtle pt-3">
-            <span className="text-[11px] text-text-muted font-bold shrink-0">المجال:</span>
-            <button
-              onClick={() => setSelectedCategory('all')}
-              className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 border ${
-                selectedCategory === 'all'
-                  ? 'bg-space-soft text-space-text border-space-border'
-                  : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
-              }`}
-            >
-              جميع المجالات
-            </button>
-            {Object.entries(CATEGORY_MAP).map(([key, cat]) => (
-              <button
-                key={key}
-                onClick={() => setSelectedCategory(key)}
-                className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1 border ${
-                  selectedCategory === key
-                    ? 'bg-space-soft text-space-text border-space-border'
-                    : 'bg-bg-subtle text-text-muted hover:text-text-primary border-transparent'
-                }`}
-              >
-                <span>{cat.icon}</span>
-                <span>{cat.label}</span>
-              </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
 
-        {/* Plans List */}
-        {isLoading ? (
-          <div className="text-center py-12 text-text-muted text-xs">
-            جاري تحميل الخطط الاستراتيجية...
-          </div>
-        ) : filteredPlans.length === 0 ? (
-          <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-10 border border-border-default text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-space-soft border border-space-border flex items-center justify-center mx-auto text-xl text-space-text">
-              <FolderKanban className="w-6 h-6" />
-            </div>
-            <h3 className="text-sm font-bold text-text-primary">لا توجد خطط تطابق هذا الفلتر</h3>
-            <p className="text-xs text-text-muted max-w-sm mx-auto">
-              أنشئ خطة جديدة لتحديد أهدافك الكبرى وتقسيمها لمراحل تسلسلية
-            </p>
+        {/* Quiet WIP Banner */}
+        <AnimatePresence>
+          {totalActiveCount > 3 && !wipSnoozed && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className="rounded-2xl border border-border-default bg-bg-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+            >
+              <span className="text-xs text-text-secondary">
+                لديك{' '}
+                <span className="font-mono tabular-nums font-bold text-text-primary">
+                  {totalActiveCount}
+                </span>{' '}
+                خطط نشطة. يفضّل نقل الزيادة لقائمة الانتظار للتركيز الهادئ.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  snoozeWipBanner('plans', 48);
+                  setWipSnoozed(true);
+                }}
+                className="min-h-9 px-3 rounded-xl text-[11px] font-bold text-text-muted hover:text-text-primary shrink-0 cursor-pointer"
+              >
+                تجاهل مؤقتاً
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="h-36 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
+            <div className="h-36 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
           </div>
         ) : (
-          <div className="space-y-4">
-            {filteredPlans.map((plan) => {
-              const milestones = milestonesMap[plan.id] || [];
-              const tasks = tasksMap[plan.id] || [];
-              const progress = progressMap[plan.id] || 0;
-              const isExpanded = !!expandedPlans[plan.id];
-              const cat = CATEGORY_MAP[plan.category] || { label: plan.category, icon: '🎯' };
+          <>
+            {/* 1. ACTIVE FOCUS GROUP (2-column grid) */}
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Target className="size-4.5 text-space-text" weight="duotone" />
+                <h2 className="text-sm sm:text-base font-black text-text-primary">نشط الآن</h2>
+                <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
+                  ({activePlans.length}/3)
+                </span>
+              </div>
 
-              return (
-                <div
-                  key={plan.id}
-                  className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-4 hover:border-space-border transition-all min-w-0"
-                >
-                  {/* Top Header */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-md bg-bg-subtle text-text-secondary text-[10px] font-bold flex items-center gap-1 border border-border-subtle">
-                          <span>{cat.icon}</span>
-                          <span>{cat.label}</span>
-                        </span>
-                        <h3 className="text-base font-black text-text-primary break-words">{plan.title}</h3>
-                        {plan.status !== 'active' && (
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                              plan.status === 'paused'
-                                ? 'bg-warning-soft text-warning-text border-warning-border'
-                                : 'bg-success-soft text-success-text border-success-border'
-                            }`}
-                          >
-                            {plan.status === 'paused' ? 'معلقة' : 'مكتملة'}
-                          </span>
-                        )}
-                      </div>
-                      {plan.description && (
-                        <p className="text-xs text-text-muted max-w-2xl break-words">{plan.description}</p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-center">
-                      {plan.targetDate && (
-                        <span className="text-[10px] text-text-muted bg-bg-subtle px-2.5 py-1.5 rounded-xl flex items-center gap-1 border border-border-subtle font-mono">
-                          <Calendar className="w-3 h-3 text-space-text shrink-0" />
-                          <span>{plan.targetDate}</span>
-                        </span>
-                      )}
-                      <button
-                        onClick={() => {
-                          setEditingPlan(plan);
-                          setIsPlanModalOpen(true);
-                        }}
-                        className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer"
-                        title="تعديل الخطة"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDeletePlan(plan.id)}
-                        className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer"
-                        title="حذف الخطة"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Progress Bar & Quick Toggle */}
-                  <div className="space-y-1.5 pt-1 border-t border-border-subtle">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
-                      <button
-                        onClick={() => toggleExpand(plan.id)}
-                        className="min-h-11 flex items-center gap-1.5 text-text-secondary hover:text-space-text font-bold transition-colors cursor-pointer"
-                      >
-                        <span>
-                          تفاصيل الخطة ({milestones.length} مراحل · {tasks.length} مهام)
-                        </span>
-                        {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      </button>
-                      <span className="font-bold text-space-text">{progress}% مكتمل (ديناميكي)</span>
-                    </div>
-
-                    <div className="w-full h-2 rounded-full bg-bg-subtle overflow-hidden">
-                      <div
-                        className="h-full bg-space-primary transition-all duration-500"
-                        style={{ width: `${progress}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Expandable Section: Milestones & Linked Tasks */}
-                  {isExpanded && (
-                    <div className="pt-3 space-y-5 border-t border-border-subtle">
-                      {/* Milestones Subsection */}
-                      <div className="space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-text-secondary flex items-center gap-1.5">
-                            <MilestoneIcon className="w-4 h-4 text-space-text shrink-0" />
-                            <span>المراحل الاستراتيجية (Milestones)</span>
-                          </span>
-                          <button
-                            onClick={() => {
-                              setTargetPlanForMilestone(plan.id);
-                              setIsMilestoneModalOpen(true);
-                            }}
-                            className="min-h-11 px-3 py-1.5 rounded-xl bg-space-soft hover:opacity-90 text-space-text border border-space-border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>إضافة مرحلة</span>
-                          </button>
-                        </div>
-
-                        {milestones.length === 0 ? (
-                          <div className="p-3 rounded-xl bg-bg-subtle border border-border-subtle text-center text-xs text-text-muted">
-                            لا توجد مراحل مسجلة لهذه الخطة بعد. أضف المرحلة الأولى!
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            {milestones.map((ms) => (
-                              <div
-                                key={ms.id}
-                                className={`p-3 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs transition-all ${
-                                  ms.isCompleted
-                                    ? 'bg-success-soft/40 border-success-border text-text-muted'
-                                    : 'bg-bg-subtle border-border-subtle text-text-primary'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                  <button
-                                    onClick={() => handleToggleMilestone(ms.id)}
-                                    className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
-                                      ms.isCompleted
-                                        ? 'bg-success-base border-success-base text-on-accent'
-                                        : 'border-border-strong hover:border-space-primary'
-                                    }`}
-                                  >
-                                    {ms.isCompleted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                                  </button>
-                                  <span className="w-5 h-5 rounded bg-bg-surface border border-border-subtle text-text-secondary text-[10px] font-bold font-mono flex items-center justify-center shrink-0">
-                                    {ms.order}
-                                  </span>
-                                  <span className={`font-bold truncate ${ms.isCompleted ? 'line-through opacity-75' : ''}`}>
-                                    {ms.title}
-                                  </span>
-                                </div>
-
-                                <div className="flex items-center gap-2 shrink-0">
-                                  {ms.targetDate && (
-                                    <span className="text-[10px] text-text-muted font-mono">
-                                      {ms.targetDate}
-                                    </span>
-                                  )}
-                                  <button
-                                    onClick={() => handleDeleteMilestone(ms.id)}
-                                    className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer"
-                                    title="حذف المرحلة"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Linked Tasks Subsection */}
-                      <div className="space-y-2.5 pt-2 border-t border-border-subtle">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-text-secondary flex items-center gap-1.5">
-                            <LinkIcon className="w-4 h-4 text-info-text shrink-0" />
-                            <span>المهام التنفيذية المرتبطة (Tasks Linked to Plan)</span>
-                          </span>
-                          <button
-                            onClick={() => {
-                              setTargetPlanForTask(plan);
-                              setIsTaskModalOpen(true);
-                            }}
-                            className="min-h-11 px-3 py-1.5 rounded-xl bg-info-soft hover:opacity-90 text-info-text border border-info-border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>ربط مهمة تنفيذية</span>
-                          </button>
-                        </div>
-
-                        {tasks.length === 0 ? (
-                          <div className="p-3 rounded-xl bg-bg-subtle border border-border-subtle text-center text-xs text-text-muted">
-                            لا توجد مهام تنفيذية مرتبطة. اربط مهمة من مساحة العمل أو الصحة لتظهر في Today!
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            {tasks.map((task) => {
-                              const spaceBadge = SPACE_BADGES[task.spaceId] || { label: task.spaceId, color: 'bg-bg-subtle text-text-secondary border-border-default' };
-
-                              return (
-                                <div
-                                  key={task.id}
-                                  className={`p-3 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs transition-all ${
-                                    task.isCompleted
-                                      ? 'bg-bg-canvas border-border-subtle text-text-muted opacity-75'
-                                      : 'bg-bg-subtle border-border-subtle text-text-primary'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0 flex-1 flex-wrap sm:flex-nowrap">
-                                    <button
-                                      onClick={() => handleToggleTask(task.id)}
-                                      className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
-                                        task.isCompleted
-                                          ? 'bg-success-base border-success-base text-on-accent'
-                                          : 'border-border-strong hover:border-space-primary'
-                                      }`}
-                                    >
-                                      {task.isCompleted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                                    </button>
-                                    <span className={`font-bold truncate ${task.isCompleted ? 'line-through opacity-75' : ''}`}>
-                                      {task.title}
-                                    </span>
-                                    <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border shrink-0 ${spaceBadge.color}`}>
-                                      {spaceBadge.label}
-                                    </span>
-                                  </div>
-
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    {task.dueDate && (
-                                      <span className="text-[10px] text-text-muted font-mono">
-                                        {task.dueDate}
-                                      </span>
-                                    )}
-                                    <button
-                                      onClick={() => handleDeleteTask(task.id)}
-                                      className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-danger-text hover:bg-danger-soft flex items-center justify-center transition-colors cursor-pointer"
-                                      title="حذف المهمة"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
+              {activePlans.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-border-strong bg-bg-surface p-6 text-center text-xs text-text-muted">
+                  لا توجد خطط نشطة حالياً — فعّل خطة من قائمة الانتظار أو أضف خطة جديدة.
                 </div>
-              );
-            })}
-          </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <AnimatePresence initial={false}>
+                    {activePlans.map(renderPlanCard)}
+                  </AnimatePresence>
+                </div>
+              )}
+            </section>
+
+            {/* 2. QUEUE GROUP (2-column grid) */}
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Clock className="size-4.5 text-text-muted" weight="duotone" />
+                <h2 className="text-sm sm:text-base font-black text-text-secondary">
+                  في الانتظار
+                </h2>
+                <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
+                  ({queuedPlans.length})
+                </span>
+              </div>
+
+              {queuedPlans.length === 0 ? (
+                <div className="rounded-2xl border border-border-default bg-bg-surface p-5 text-center text-xs text-text-muted">
+                  قائمة الانتظار فارغة.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <AnimatePresence initial={false}>
+                    {queuedPlans.map(renderPlanCard)}
+                  </AnimatePresence>
+                </div>
+              )}
+            </section>
+
+            {/* 3. COMPLETED GROUP */}
+            {completedPlans.length > 0 && (
+              <section className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setShowCompleted((v) => !v)}
+                  className="min-h-10 inline-flex items-center gap-2 text-xs font-bold text-text-muted hover:text-text-primary cursor-pointer"
+                >
+                  <CheckCircle className="size-4 text-success-text" weight="duotone" />
+                  <span>المكتملة ({completedPlans.length})</span>
+                  <ChevronDown
+                    className={cn('size-3.5 transition-transform', showCompleted && 'rotate-180')}
+                  />
+                </button>
+                <AnimatePresence initial={false}>
+                  {showCompleted && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                        {completedPlans.map(renderPlanCard)}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </section>
+            )}
+          </>
         )}
 
-        {/* Modals */}
         <PlanModal
-          isOpen={isPlanModalOpen}
-          onClose={() => setIsPlanModalOpen(false)}
-          onPlanSaved={loadData}
+          isOpen={planModalOpen}
+          onClose={() => setPlanModalOpen(false)}
+          onPlanSaved={() => setMetaVersion((v) => v + 1)}
           initialPlan={editingPlan}
         />
 
-        <MilestoneModal
-          isOpen={isMilestoneModalOpen}
-          onClose={() => setIsMilestoneModalOpen(false)}
-          onMilestoneSaved={loadData}
-          plans={plans}
-          defaultPlanId={targetPlanForMilestone}
+        <ConfirmOverlay
+          open={Boolean(deletePlanTarget)}
+          tone="danger"
+          title={`حذف خطة «${deletePlanTarget?.title ?? ''}»؟`}
+          description="سيتم حذف الخطة ومراحلها (لن تُحذف الدورات المرتبطة بها)."
+          confirmLabel="حذف"
+          cancelLabel="تراجع"
+          onConfirm={() => void handleDeleteConfirmed()}
+          onCancel={() => setDeletePlanTarget(null)}
         />
-
-        {targetPlanForTask && (
-          <PlanTaskModal
-            isOpen={isTaskModalOpen}
-            onClose={() => setIsTaskModalOpen(false)}
-            onTaskSaved={loadData}
-            plan={targetPlanForTask}
-          />
-        )}
       </div>
     </SpaceShell>
   );

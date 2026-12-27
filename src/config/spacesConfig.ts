@@ -74,11 +74,10 @@ export const LIFE_SPACES_CONFIG: LifeSpaceConfig[] = [
     route: '/plans',
     defaultEnabled: true,
     navigation: [
-      { id: 'plans-overview', path: '/plans', labelKey: 'spaceNavOverview', iconName: 'Compass' },
-      { id: 'plans-tasks', path: '/plans/tasks', labelKey: 'spaceNavTasks', iconName: 'CheckSquare' },
-      { id: 'plans-list', path: '/plans/list', labelKey: 'spaceNavPlansList', iconName: 'FolderKanban' },
-      { id: 'plans-goals', path: '/plans/goals', labelKey: 'spaceNavGoals', iconName: 'Milestone' },
-      { id: 'plans-progress', path: '/plans/progress', labelKey: 'spaceNavProgress', iconName: 'BarChart2' },
+      { id: 'plans-overview', path: '/plans', labelKey: 'spaceNavFocusBoard', iconName: 'Compass' },
+      { id: 'plans-list', path: '/plans/list', labelKey: 'spaceNavPlansList', iconName: 'Target' },
+      { id: 'plans-learning', path: '/plans/learning', labelKey: 'spaceNavLearning', iconName: 'GraduationCap' },
+      { id: 'plans-tasks', path: '/plans/tasks', labelKey: 'spaceNavAllTasks', iconName: 'CheckSquare' },
     ],
   },
 ];

@@ -25,26 +25,28 @@ import { WorshipProgress } from './progress/WorshipProgress';
 import { TodayWirdTimelineTab } from './components/TodayWirdTimelineTab';
 import { ZenTasbeehTab } from './components/ZenTasbeehTab';
 import { QuranHifzTab } from './components/QuranHifzTab';
-import { LearningCoursesTab } from './components/LearningCoursesTab';
+import { UnifiedLearningHub } from '../../components/learning/UnifiedLearningHub';
+import { WorshipSmartNudgeBanner } from './components/WorshipSmartNudgeBanner';
+import {
+  computeWorshipSmartNudges,
+  loadAllLearningPacingPlans,
+  loadHalaqahPlan,
+} from './data/worshipCompanionStore';
 import { PrayerTimesDrawer } from './components/PrayerTimesDrawer';
 import {
   addBulkMemorizedSurahs,
   addQuranHifzSegment,
   batchRateQuranReview,
-  createLearningItem,
   createWirdTarget,
-  deleteLearningItem,
   deleteWirdTarget,
   jumpQuranBookmarkToPage,
   logLearningProgress,
   logWirdCompletion,
   rateQuranHifzReview,
   recordQuranTilawah,
-  setLearningCompletedUnits,
   toggleAllSunnah12,
   togglePrayerLog,
   toggleSimpleWirdToday,
-  updateLearningItemDailyPace,
   updateWirdTarget,
   updateWorshipSettings,
 } from './data/worshipRepository';
@@ -368,36 +370,50 @@ function WorshipLearningRoute({
   onExitDemoPreview: () => void;
 }) {
   const { snapshot, refresh } = useWorshipData();
+
+  const learningNudges = useMemo(() => {
+    if (!snapshot) return [];
+    return computeWorshipSmartNudges({
+      todayStr: snapshot.todayStr,
+      settings: snapshot.settings,
+      halaqahPlan: loadHalaqahPlan(),
+      hifzTrackers: [],
+      quranLogs: [],
+      learningItems: snapshot.learningItems,
+      pacingPlans: loadAllLearningPacingPlans(),
+      demoPreview,
+    }).filter((n) => n.category === 'learning');
+  }, [snapshot, demoPreview]);
+
   if (!snapshot) return null;
 
   return (
-    <LearningCoursesTab
+    <UnifiedLearningHub
+      lockedSpaceId="worship"
       todayStr={snapshot.todayStr}
-      settings={snapshot.settings}
-      learningItems={snapshot.learningItems}
-      demoPreview={demoPreview}
-      onExitDemoPreview={onExitDemoPreview}
-      onCreateItem={async (input) => {
-        const created = await createLearningItem({ ...input, spaceId: 'worship' });
-        await refresh();
-        return created;
-      }}
-      onLogProgress={async (input) => {
-        await logLearningProgress({ ...input, logDate: snapshot.todayStr });
-        await refresh();
-      }}
-      onSetCompletedUnits={async (learningItemId, completedUnits) => {
-        await setLearningCompletedUnits({ learningItemId, completedUnits, logDate: snapshot.todayStr });
-        await refresh();
-      }}
-      onUpdateDailyPace={async (learningItemId, targetDailyUnits) => {
-        await updateLearningItemDailyPace(learningItemId, targetDailyUnits);
-        await refresh();
-      }}
-      onDeleteItem={async (id) => {
-        await deleteLearningItem(id);
-        await refresh();
-      }}
+      onChanged={() => void refresh()}
+      headerSlot={
+        <WorshipSmartNudgeBanner
+          nudges={learningNudges}
+          isDemoMode={demoPreview}
+          onExitDemoMode={onExitDemoPreview}
+          onExecuteNudge={(nudge) => {
+            const target = nudge.learningItemId
+              ? snapshot.learningItems.find((i) => i.id === nudge.learningItemId)
+              : snapshot.learningItems[0];
+            if (!target) return;
+            const step =
+              target.itemType === 'book' || target.unitLabel === 'page'
+                ? Math.max(5, Math.min(10, target.targetDailyUnits || 10))
+                : 1;
+            void logLearningProgress({
+              learningItemId: target.id,
+              unitsCompleted: step,
+              logDate: snapshot.todayStr,
+            }).then(() => refresh());
+          }}
+        />
+      }
     />
   );
 }

@@ -1,5 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
+import { emitCloudCollabNotification } from '../../../db/sharing/collabNotificationService';
 import type { ShareGrant, SharePermission, ShareSectionScope, ShareStatus } from './shareModel';
 
 export interface ParticipantProfile {
@@ -77,27 +78,6 @@ export interface CloudCollabNotificationRow {
 // Active subscribed channels multiplexed over Supabase's single WebSocket
 const activeChannels = new Map<string, RealtimeChannel>();
 
-function resolveEventTierForCloud(event: Pick<HomeCollabEvent, 'kind' | 'detail' | 'priority' | 'isOutOfStock'>): 'urgent' | 'milestone' | 'ambient' {
-  switch (event.kind) {
-    case 'share_invited':
-    case 'share_revoked':
-    case 'share_permission_changed':
-    case 'task_assigned':
-      return 'urgent';
-    case 'inventory_updated':
-      return event.isOutOfStock || event.detail.includes('نفاد') ? 'urgent' : 'ambient';
-    case 'shopping_added':
-      return event.priority === 'urgent' ? 'urgent' : 'ambient';
-    case 'share_responded':
-    case 'task_toggled':
-    case 'shopping_bought':
-    case 'shopping_stocked':
-      return 'milestone';
-    default:
-      return 'ambient';
-  }
-}
-
 function buildGroupKey(event: HomeCollabEvent, roomOwnerId: string): string | null {
   if (event.kind === 'shopping_bought') return `${roomOwnerId}:${event.actorUserId}:shopping_bought`;
   if (event.kind === 'shopping_added' && event.priority !== 'urgent') {
@@ -143,32 +123,29 @@ export function emitHomeCollabEvent(
 
   // 2) Best-effort offline persistence in Supabase (silently skipped if offline or migration absent)
   if (resolvedRoomOwnerId) {
-    const tier = resolveEventTierForCloud(payload);
     const groupKey = buildGroupKey(payload, resolvedRoomOwnerId);
-    void Promise.resolve(
-      supabase.rpc('emit_collab_notification', {
-        p_room_owner_id: resolvedRoomOwnerId,
-        p_event_kind: payload.kind,
-        p_tier: tier,
-        p_title: payload.title,
-        p_detail: payload.detail,
-        p_entity_type: payload.entityType ?? null,
-        p_entity_id: payload.entityId ?? null,
-        p_group_key: groupKey,
-        p_payload: {
-          actorName: payload.actorName,
-          roomOwnerName: payload.roomOwnerName ?? null,
-          targetRoute: payload.targetRoute ?? null,
-          priority: payload.priority ?? null,
-          isOutOfStock: Boolean(payload.isOutOfStock),
-          itemName: payload.itemName ?? null,
-          locationName: payload.locationName ?? null,
-          grantId: payload.grantId ?? null,
-        },
-      })
-    ).catch(() => {
-      /* graceful fallback when offline or migration not yet deployed */
-    });
+    emitCloudCollabNotification(
+      {
+        actorUserId: payload.actorUserId,
+        actorName: payload.actorName,
+        roomOwnerId: resolvedRoomOwnerId,
+        roomOwnerName: payload.roomOwnerName,
+        kind: payload.kind,
+        title: payload.title,
+        detail: payload.detail,
+        entityType: payload.entityType,
+        entityId: payload.entityId,
+        targetRoute: payload.targetRoute,
+        priority: payload.priority,
+        isOutOfStock: payload.isOutOfStock,
+        itemName: payload.itemName,
+        locationName: payload.locationName,
+        grantId: payload.grantId,
+        goalPlanId: null,
+      },
+      resolvedRoomOwnerId,
+      groupKey
+    );
   }
 }
 
