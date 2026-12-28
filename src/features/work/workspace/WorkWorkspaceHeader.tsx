@@ -218,15 +218,18 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
           <button
             type="button"
-            disabled
-            title="قريباً في المرحلة 3"
-            className="h-10 sm:h-full px-2.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--cu-text-muted)] opacity-55 cursor-not-allowed whitespace-nowrap shrink-0"
+            onClick={() => onChangeViewMode('calendar')}
+            className={`relative h-10 sm:h-full px-2.5 flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              viewMode === 'calendar'
+                ? 'text-[var(--cu-accent)]'
+                : 'text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+            }`}
           >
             <Calendar className="w-3.5 h-3.5" />
             <span>كالندر</span>
-            <span className="hidden sm:inline px-1 py-0.2 rounded text-[9px] bg-[var(--cu-bg-surface-hover)] border border-[var(--cu-border)]">
-              قريباً
-            </span>
+            {viewMode === 'calendar' && (
+              <span className="absolute bottom-0 inset-x-1 h-[2px] rounded-t bg-[var(--cu-accent)]" />
+            )}
           </button>
 
           <button
@@ -256,7 +259,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Compact ClickUp Toolbar (Search, Group By, Priority Filter, Live Focus Pill) */}
+      {/* Row 2: Compact ClickUp Toolbar (Hidden in Calendar mode since ClickUpCalendar ships its own toolbar) */}
+      {viewMode !== 'calendar' && (
       <div className="min-h-[38px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--cu-bg-app)]/60">
         <div className="flex flex-wrap items-center gap-2">
           {/* Search */}
@@ -371,6 +375,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         )}
       </div>
+      )}
     </header>
   );
 };

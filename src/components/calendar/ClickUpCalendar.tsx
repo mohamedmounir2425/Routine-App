@@ -1,0 +1,979 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import * as Dialog from '@radix-ui/react-dialog';
+import { Flag, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { deleteTask, saveTask } from '../../db/taskQueries';
+import {
+  getCalendarViewConfig,
+  saveCalendarViewConfig,
+} from '../../db/calendarConfigQueries';
+import {
+  areCalendarConfigsEqual,
+  buildAllDayDatePatch,
+  buildTimedSlotPatch,
+  createDefaultCalendarViewConfig,
+  diffDaysStr,
+  getRangeDates,
+  getTaskDateRange,
+  isTaskAllDay,
+  navigateAnchorDate,
+  shiftTaskByDays,
+  toLocalDateStr,
+} from '../../shared/calendar/calendarMath';
+import type {
+  CalendarFilterState,
+  CalendarSavedFilter,
+  CalendarViewConfig,
+  CalendarViewMode,
+} from '../../shared/calendar/calendarTypes';
+import type { LifeProject } from '../../types/lifeOs';
+import type { LifeSpaceId } from '../../types/spaces';
+import type {
+  CalendarItemType,
+  LifeTask,
+  TaskPriority,
+  TaskStatus,
+} from '../../types/tasks';
+import {
+  CAL_PRIORITY_LIST,
+  CAL_STATUS_LIST,
+  SPACE_META,
+  SPACE_ORDER,
+  applyCalendarFilters,
+  createCalendarTask,
+  duplicateCalendarTask,
+  extractAllTags,
+  formatPeriodTitle,
+  getTaskAccentColor,
+  loadCalendarData,
+  normalizeCalStatus,
+  type CreateCalendarTaskInput,
+} from './calendarAdapter';
+import { CalendarToolbar } from './CalendarToolbar';
+import { CalendarMonthGrid } from './CalendarMonthGrid';
+import { CalendarTimeGrid } from './CalendarTimeGrid';
+import { CalendarBacklogSidebar } from './CalendarBacklogSidebar';
+import {
+  CalendarQuickCreatePopover,
+  type QuickCreateAnchor,
+} from './CalendarQuickCreatePopover';
+import {
+  CalendarTaskContextMenu,
+  type ContextMenuState,
+} from './CalendarTaskContextMenu';
+import { CalendarFullCreateModal } from './CalendarFullCreateModal';
+import { CalendarCustomizeDrawer } from './CalendarCustomizeDrawer';
+
+export interface ClickUpCalendarProps {
+  mode: 'space' | 'global';
+  spaceId?: LifeSpaceId;
+  projectId?: string;
+  workstreamId?: string;
+  refreshKey?: number;
+  onOpenTask?: (task: LifeTask) => void;
+  onTasksChanged?: () => void;
+  className?: string;
+}
+
+interface QuickEditDialogProps {
+  task: LifeTask | null;
+  mode: 'space' | 'global';
+  onClose: () => void;
+  onSave: (taskId: string, patch: Partial<LifeTask>) => void;
+  onDelete: (task: LifeTask) => void;
+}
+
+const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
+  task,
+  mode,
+  onClose,
+  onSave,
+  onDelete,
+}) => {
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [status, setStatus] = useState<TaskStatus>('TODO');
+  const [priority, setPriority] = useState<TaskPriority>('medium');
+  const [spaceId, setSpaceId] = useState<LifeSpaceId>('work');
+  const [startDate, setStartDate] = useState('');
+  const [dueDate, setDueDate] = useState('');
+
+  useEffect(() => {
+    if (!task) return;
+    setTitle(task.title);
+    setDescription(task.description ?? '');
+    setStatus(normalizeCalStatus(task));
+    setPriority(task.priority);
+    setSpaceId(task.spaceId);
+    const range = getTaskDateRange(task);
+    setStartDate(range?.startDate ?? '');
+    setDueDate(range?.endDate ?? '');
+  }, [task]);
+
+  if (!task) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    const patch: Partial<LifeTask> = {
+      title: trimmed,
+      description: description.trim() || undefined,
+      status,
+      isCompleted: status === 'DONE',
+      completedAt: status === 'DONE' ? task.completedAt || new Date().toISOString() : undefined,
+      priority,
+      spaceId,
+    };
+    const originalRange = getTaskDateRange(task);
+    if (startDate || dueDate) {
+      const s = startDate || dueDate;
+      const d = dueDate && dueDate >= s ? dueDate : s;
+      const datesChanged =
+        !originalRange || originalRange.startDate !== s || originalRange.endDate !== d;
+      if (datesChanged) {
+        patch.startDate = s;
+        patch.dueDate = d;
+        // Clear stale timed timestamps if the user edited dates on a timed item
+        if (!isTaskAllDay(task)) {
+          patch.isAllDay = true;
+          patch.startAt = undefined;
+          patch.endAt = undefined;
+          patch.scheduledTime = undefined;
+        }
+      }
+    }
+    onSave(task.id, patch);
+    onClose();
+  };
+
+  return (
+    <Dialog.Root open={Boolean(task)} onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-[2px]" />
+        <Dialog.Content
+          dir="rtl"
+          className="fixed left-1/2 top-1/2 z-[205] w-[min(480px,calc(100vw-24px))] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal'] focus:outline-none"
+        >
+          <form onSubmit={handleSubmit}>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cu-border)]">
+              <Dialog.Title className="text-sm font-extrabold">تفاصيل المهمة</Dialog.Title>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="إغلاق"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-sm font-bold text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+              />
+
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={3}
+                placeholder="الوصف والملاحظات..."
+                className="w-full p-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)] resize-none"
+              />
+
+              {mode === 'global' && (
+                <div className="flex flex-wrap gap-1.5">
+                  {SPACE_ORDER.map((spId) => {
+                    const meta = SPACE_META[spId];
+                    const active = spaceId === spId;
+                    return (
+                      <button
+                        key={spId}
+                        type="button"
+                        onClick={() => setSpaceId(spId)}
+                        className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                          active ? '' : 'border-[var(--cu-border)] text-[var(--cu-text-secondary)]'
+                        }`}
+                        style={
+                          active
+                            ? { backgroundColor: meta.softBg, borderColor: meta.color }
+                            : undefined
+                        }
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: meta.color }} />
+                        {meta.labelAr}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as TaskStatus)}
+                  className="h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-bold text-[var(--cu-text-primary)]"
+                >
+                  {CAL_STATUS_LIST.map((st) => (
+                    <option key={st.key} value={st.key}>
+                      {st.labelAr}
+                    </option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-3 gap-1 h-8 p-0.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)]">
+                  {CAL_PRIORITY_LIST.map((pr) => (
+                    <button
+                      key={pr.key}
+                      type="button"
+                      onClick={() => setPriority(pr.key)}
+                      className={`rounded-md flex items-center justify-center cursor-pointer ${
+                        priority === pr.key ? '' : 'opacity-45'
+                      }`}
+                      style={priority === pr.key ? { backgroundColor: pr.softBg } : undefined}
+                      title={pr.labelAr}
+                    >
+                      <Flag className="w-3.5 h-3.5" style={{ color: pr.color }} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold text-[var(--cu-text-muted)]">تاريخ البداية</span>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold text-[var(--cu-text-muted)]">تاريخ النهاية</span>
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="w-full h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-[var(--cu-border)] bg-[var(--cu-bg-surface)] rounded-b-2xl">
+              <button
+                type="button"
+                onClick={() => {
+                  onDelete(task);
+                  onClose();
+                }}
+                className="h-8 px-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-500 text-xs font-bold flex items-center gap-1 cursor-pointer hover:bg-rose-500/20"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                حذف
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-8 px-3 rounded-lg border border-[var(--cu-border)] text-xs font-bold text-[var(--cu-text-secondary)] cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="h-8 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold cursor-pointer"
+                >
+                  حفظ التغييرات
+                </button>
+              </div>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+};
+
+export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
+  mode,
+  spaceId,
+  projectId,
+  workstreamId,
+  refreshKey,
+  onOpenTask,
+  onTasksChanged,
+  className = '',
+}) => {
+  const scopeKey = useMemo(() => {
+    if (mode === 'global') return 'global';
+    if (projectId) return `${spaceId ?? 'work'}:proj:${projectId}`;
+    if (workstreamId) return `${spaceId ?? 'work'}:ws:${workstreamId}`;
+    return spaceId ?? 'work';
+  }, [mode, spaceId, projectId, workstreamId]);
+
+  const defaultSpaceId: LifeSpaceId = spaceId ?? 'work';
+  const todayStr = useMemo(() => toLocalDateStr(new Date()), []);
+  const [anchorDateStr, setAnchorDateStr] = useState(todayStr);
+
+  const [tasks, setTasks] = useState<LifeTask[]>([]);
+  const [projects, setProjects] = useState<LifeProject[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [savedConfig, setSavedConfig] = useState<CalendarViewConfig>(() =>
+    createDefaultCalendarViewConfig(scopeKey, mode)
+  );
+  const [draftConfig, setDraftConfig] = useState<CalendarViewConfig>(() =>
+    createDefaultCalendarViewConfig(scopeKey, mode)
+  );
+
+  const [backlogOpen, setBacklogOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [fullCreateState, setFullCreateState] = useState<{
+    open: boolean;
+    itemType: CalendarItemType;
+  }>({ open: false, itemType: 'task' });
+
+  // Single Shared Quick Create Popover & Single Shared Context Menu
+  const [quickCreateAnchor, setQuickCreateAnchor] = useState<QuickCreateAnchor | null>(null);
+  const [contextMenuState, setContextMenuState] = useState<ContextMenuState | null>(null);
+
+  // Fallback internal task edit dialog when onOpenTask prop is omitted
+  const [editingTask, setEditingTask] = useState<LifeTask | null>(null);
+
+  // Active dragged task for DragOverlay
+  const [activeDragTask, setActiveDragTask] = useState<LifeTask | null>(null);
+  const preResizeSnapshotRef = useRef<Map<string, LifeTask>>(new Map());
+  const lastRefreshKeyRef = useRef<number | undefined>(refreshKey);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 5 },
+    })
+  );
+
+  // Load config & data
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([
+      getCalendarViewConfig(scopeKey, mode),
+      loadCalendarData({ mode, spaceId }),
+    ])
+      .then(([cfg, data]) => {
+        if (!active) return;
+        setSavedConfig(cfg);
+        setDraftConfig(cfg);
+        setTasks(data.tasks);
+        setProjects(data.projects);
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.error('Failed to initialize calendar:', err);
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [scopeKey, mode, spaceId]);
+
+  // Silent task/project reload when parent signals external mutations via refreshKey
+  useEffect(() => {
+    if (refreshKey === undefined || refreshKey === lastRefreshKeyRef.current) {
+      return;
+    }
+    lastRefreshKeyRef.current = refreshKey;
+    let active = true;
+    loadCalendarData({ mode, spaceId })
+      .then((data) => {
+        if (!active) return;
+        setTasks(data.tasks);
+        setProjects(data.projects);
+      })
+      .catch((err) => {
+        console.error('Failed to refresh calendar tasks:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshKey, mode, spaceId]);
+
+  const isDirty = useMemo(
+    () => !areCalendarConfigsEqual(savedConfig, draftConfig),
+    [savedConfig, draftConfig]
+  );
+
+  // Debounced autosave (600ms) when draftConfig.autosave === true
+  useEffect(() => {
+    if (!draftConfig.autosave || !isDirty) return;
+    const timer = setTimeout(() => {
+      void saveCalendarViewConfig(draftConfig)
+        .then((persisted) => {
+          setSavedConfig(persisted);
+        })
+        .catch(() => {
+          toast.error('تعذر حفظ إعدادات عرض التقويم');
+        });
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [draftConfig, isDirty]);
+
+  const updateDraftConfig = useCallback((patch: Partial<CalendarViewConfig>) => {
+    setDraftConfig((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleSaveView = useCallback(() => {
+    void saveCalendarViewConfig(draftConfig)
+      .then((persisted) => {
+        setSavedConfig(persisted);
+        setDraftConfig(persisted);
+        toast.success('تم حفظ إعدادات العرض');
+      })
+      .catch(() => {
+        toast.error('تعذر حفظ العرض');
+      });
+  }, [draftConfig]);
+
+  const handleDiscardView = useCallback(() => {
+    setDraftConfig(savedConfig);
+  }, [savedConfig]);
+
+  const handleResetDefaults = useCallback(() => {
+    const defaults = createDefaultCalendarViewConfig(scopeKey, mode);
+    setDraftConfig(defaults);
+    void saveCalendarViewConfig(defaults)
+      .then((persisted) => {
+        setSavedConfig(persisted);
+        toast.success('تمت إعادة ضبط التقويم للإعدادات الافتراضية');
+      })
+      .catch(() => toast.error('تعذر إعادة الضبط'));
+  }, [scopeKey, mode]);
+
+  const projectMap = useMemo(
+    () => new Map(projects.map((p) => [p.id, p])),
+    [projects]
+  );
+
+  const filteredTasks = useMemo(
+    () =>
+      applyCalendarFilters(tasks, draftConfig.filters, draftConfig.showClosed, {
+        projectId,
+        workstreamId,
+        projectMap,
+      }),
+    [tasks, draftConfig.filters, draftConfig.showClosed, projectId, workstreamId, projectMap]
+  );
+
+  const availableTags = useMemo(() => extractAllTags(tasks), [tasks]);
+
+  const assigneeCounts = useMemo(() => {
+    let me = 0;
+    let unassigned = 0;
+    for (const t of tasks) {
+      if (t.isArchived) continue;
+      if (t.assignedUserId || t.visibility !== 'household') me += 1;
+      if (!t.assignedUserId) unassigned += 1;
+    }
+    return { all: tasks.filter((t) => !t.isArchived).length, me, unassigned };
+  }, [tasks]);
+
+  const unscheduledCount = useMemo(
+    () =>
+      tasks.filter(
+        (t) =>
+          !t.isArchived &&
+          normalizeCalStatus(t) !== 'DONE' &&
+          !getTaskDateRange(t)
+      ).length,
+    [tasks]
+  );
+
+  const rangeDates = useMemo(() => {
+    if (draftConfig.viewMode === 'month') return [];
+    return getRangeDates(
+      anchorDateStr,
+      draftConfig.viewMode,
+      draftConfig.weekStartsOn,
+      draftConfig.showWeekends,
+      draftConfig.weekendDays
+    );
+  }, [
+    anchorDateStr,
+    draftConfig.viewMode,
+    draftConfig.weekStartsOn,
+    draftConfig.showWeekends,
+    draftConfig.weekendDays,
+  ]);
+
+  const periodTitle = useMemo(
+    () => formatPeriodTitle(anchorDateStr, draftConfig.viewMode, rangeDates),
+    [anchorDateStr, draftConfig.viewMode, rangeDates]
+  );
+
+  // Optimistic Task Mutations (0ms UI + rollback on Dexie failure)
+  const handlePatchTask = useCallback(
+    (taskId: string, patch: Partial<LifeTask>) => {
+      let prevTask: LifeTask | undefined;
+      let nextTask: LifeTask | undefined;
+
+      setTasks((prev) =>
+        prev.map((t) => {
+          if (t.id !== taskId) return t;
+          prevTask = t;
+          nextTask = { ...t, ...patch, updatedAt: new Date().toISOString() };
+          return nextTask;
+        })
+      );
+
+      if (!nextTask) return;
+      void saveTask(nextTask)
+        .then(() => {
+          onTasksChanged?.();
+        })
+        .catch(() => {
+          if (prevTask) {
+            setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask! : t)));
+          }
+          toast.error('تعذر حفظ التغيير في قاعدة البيانات');
+        });
+    },
+    [onTasksChanged]
+  );
+
+  const handleCreateTask = useCallback(
+    (input: CreateCalendarTaskInput) => {
+      const created = createCalendarTask(input);
+      setTasks((prev) => [...prev, created]);
+      void saveTask(created)
+        .then(() => {
+          onTasksChanged?.();
+          toast.success('تمت الإضافة إلى التقويم');
+        })
+        .catch(() => {
+          setTasks((prev) => prev.filter((t) => t.id !== created.id));
+          toast.error('تعذر إنشاء المهمة');
+        });
+    },
+    [onTasksChanged]
+  );
+
+  const handleDuplicateTask = useCallback(
+    (source: LifeTask) => {
+      const copy = duplicateCalendarTask(source);
+      setTasks((prev) => [...prev, copy]);
+      void saveTask(copy)
+        .then(() => {
+          onTasksChanged?.();
+          toast.success('تم تكرار المهمة');
+        })
+        .catch(() => {
+          setTasks((prev) => prev.filter((t) => t.id !== copy.id));
+          toast.error('تعذر تكرار المهمة');
+        });
+    },
+    [onTasksChanged]
+  );
+
+  const handleDeleteTask = useCallback(
+    (target: LifeTask) => {
+      setTasks((prev) => prev.filter((t) => t.id !== target.id));
+      void deleteTask(target.id)
+        .then(() => {
+          onTasksChanged?.();
+          toast.success('تم حذف المهمة');
+        })
+        .catch(() => {
+          setTasks((prev) => [...prev, target]);
+          toast.error('تعذر حذف المهمة');
+        });
+    },
+    [onTasksChanged]
+  );
+
+  const handleMoveToBacklog = useCallback(
+    (target: LifeTask) => {
+      handlePatchTask(target.id, {
+        startDate: undefined,
+        dueDate: undefined,
+        startAt: undefined,
+        endAt: undefined,
+        scheduledTime: undefined,
+        isAllDay: true,
+      });
+      toast.success('تم نقل المهمة إلى قائمة الانتظار');
+    },
+    [handlePatchTask]
+  );
+
+  // Resize handler supporting live 0ms preview and commit on pointer-up
+  const handleResizeTaskEnd = useCallback(
+    (taskId: string, patch: Partial<LifeTask>, commit: boolean) => {
+      if (!commit) {
+        setTasks((prev) =>
+          prev.map((t) => {
+            if (t.id !== taskId) return t;
+            if (!preResizeSnapshotRef.current.has(taskId)) {
+              preResizeSnapshotRef.current.set(taskId, t);
+            }
+            return { ...t, ...patch };
+          })
+        );
+        return;
+      }
+
+      let prevTask = preResizeSnapshotRef.current.get(taskId);
+      preResizeSnapshotRef.current.delete(taskId);
+
+      let updatedTask: LifeTask | undefined;
+      setTasks((prev) =>
+        prev.map((t) => {
+          if (t.id !== taskId) return t;
+          if (!prevTask) prevTask = t;
+          updatedTask = { ...t, ...patch, updatedAt: new Date().toISOString() };
+          return updatedTask;
+        })
+      );
+
+      if (!updatedTask) return;
+      void saveTask(updatedTask)
+        .then(() => onTasksChanged?.())
+        .catch(() => {
+          if (prevTask) {
+            setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask! : t)));
+          }
+          toast.error('تعذر حفظ المدة الجديدة');
+        });
+    },
+    [onTasksChanged]
+  );
+
+  const handleOpenTaskInternal = useCallback(
+    (task: LifeTask) => {
+      if (onOpenTask) onOpenTask(task);
+      else setEditingTask(task);
+    },
+    [onOpenTask]
+  );
+
+  const handleContextMenuInternal = useCallback((task: LifeTask, x: number, y: number) => {
+    setContextMenuState({ task, x, y });
+  }, []);
+
+  const handleQuickCreateAtDay = useCallback((dateStr: string, x: number, y: number) => {
+    setQuickCreateAnchor({
+      x,
+      y,
+      startDate: dateStr,
+      dueDate: dateStr,
+      isAllDay: true,
+      itemType: 'task',
+    });
+  }, []);
+
+  const handleSlotRangeSelect = useCallback(
+    (params: {
+      dateStr: string;
+      startMinutes: number;
+      endMinutes: number;
+      x: number;
+      y: number;
+    }) => {
+      setQuickCreateAnchor({
+        x: params.x,
+        y: params.y,
+        startDate: params.dateStr,
+        dueDate: params.dateStr,
+        isAllDay: false,
+        startMinutes: params.startMinutes,
+        endMinutes: params.endMinutes,
+        itemType: 'task',
+      });
+    },
+    []
+  );
+
+  // Filter helpers
+  const handleChangeFilters = useCallback(
+    (next: CalendarFilterState) => updateDraftConfig({ filters: next }),
+    [updateDraftConfig]
+  );
+
+  const handleSaveFilter = useCallback(
+    (name: string) => {
+      const nextFilter: CalendarSavedFilter = {
+        id: `cf_${Date.now()}`,
+        name,
+        filters: { ...draftConfig.filters },
+      };
+      updateDraftConfig({ savedFilters: [...draftConfig.savedFilters, nextFilter] });
+      toast.success(`تم حفظ الفلتر "${name}"`);
+    },
+    [draftConfig.filters, draftConfig.savedFilters, updateDraftConfig]
+  );
+
+  const handleDeleteSavedFilter = useCallback(
+    (id: string) => {
+      updateDraftConfig({
+        savedFilters: draftConfig.savedFilters.filter((sf) => sf.id !== id),
+      });
+    },
+    [draftConfig.savedFilters, updateDraftConfig]
+  );
+
+  const handleApplySavedFilter = useCallback(
+    (sf: CalendarSavedFilter) => {
+      updateDraftConfig({ filters: { ...sf.filters } });
+    },
+    [updateDraftConfig]
+  );
+
+  const handleResetFilters = useCallback(() => {
+    updateDraftConfig({
+      filters: {
+        spaces: [],
+        statuses: [],
+        priorities: [],
+        itemTypes: [],
+        tags: [],
+        assigneeMode: 'all',
+        showArchived: false,
+        searchQuery: '',
+      },
+    });
+  }, [updateDraftConfig]);
+
+  // Unified Drag & Drop
+  const handleDragStart = (event: DragStartEvent) => {
+    setQuickCreateAnchor(null);
+    setContextMenuState(null);
+    const task = event.active.data.current?.task as LifeTask | undefined;
+    if (task) setActiveDragTask(task);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveDragTask(null);
+    const { active, over } = event;
+    if (!over) return;
+
+    const activeId = String(active.id);
+    const overId = String(over.id);
+
+    const taskId = activeId.startsWith('backlog:')
+      ? activeId.slice('backlog:'.length)
+      : activeId.startsWith('task:')
+      ? activeId.slice('task:'.length)
+      : null;
+
+    if (!taskId) return;
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+
+    const isFromBacklog = activeId.startsWith('backlog:');
+
+    if (overId.startsWith('day:')) {
+      const targetDateStr = overId.slice('day:'.length);
+      if (isFromBacklog || !getTaskDateRange(task)) {
+        handlePatchTask(task.id, buildAllDayDatePatch(targetDateStr, targetDateStr));
+        return;
+      }
+      const range = getTaskDateRange(task)!;
+      const delta = diffDaysStr(range.startDate, targetDateStr);
+      if (delta === 0) return;
+      handlePatchTask(task.id, shiftTaskByDays(task, delta));
+      return;
+    }
+
+    if (overId.startsWith('slot:')) {
+      const parts = overId.split(':');
+      const targetDateStr = parts[1];
+      const hour = Number(parts[2] ?? 9);
+      const startMinutes = Math.max(0, Math.min(23 * 60, hour * 60));
+
+      let durationMinutes = 60;
+      if (!isTaskAllDay(task) && task.startAt && task.endAt) {
+        const ms = new Date(task.endAt).getTime() - new Date(task.startAt).getTime();
+        if (Number.isFinite(ms) && ms > 0) {
+          durationMinutes = Math.max(15, Math.min(720, Math.round(ms / 60_000)));
+        }
+      } else if (task.estimatedMinutes && task.estimatedMinutes > 0) {
+        durationMinutes = Math.max(15, Math.min(720, task.estimatedMinutes));
+      }
+
+      const endMinutes = Math.min(1440, startMinutes + durationMinutes);
+      handlePatchTask(task.id, buildTimedSlotPatch(targetDateStr, startMinutes, endMinutes));
+    }
+  };
+
+  return (
+    <DndContext
+      sensors={sensors}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+    >
+      <div
+        dir="rtl"
+        className={`flex flex-col w-full h-[calc(100vh-124px)] min-h-[560px] rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-primary)] overflow-hidden shadow-sm font-['Tajawal'] ${className}`}
+      >
+        <CalendarToolbar
+          mode={mode}
+          periodTitle={periodTitle}
+          config={draftConfig}
+          isDirty={isDirty}
+          unscheduledCount={unscheduledCount}
+          backlogOpen={backlogOpen}
+          availableTags={availableTags}
+          assigneeCounts={assigneeCounts}
+          onNavigate={(dir) =>
+            setAnchorDateStr((prev) => navigateAnchorDate(prev, draftConfig.viewMode, dir))
+          }
+          onGoToday={() => setAnchorDateStr(todayStr)}
+          onChangeViewMode={(vm: CalendarViewMode) =>
+            updateDraftConfig({ viewMode: vm })
+          }
+          onSaveView={handleSaveView}
+          onDiscardView={handleDiscardView}
+          onChangeFilters={handleChangeFilters}
+          onSaveFilter={handleSaveFilter}
+          onDeleteSavedFilter={handleDeleteSavedFilter}
+          onApplySavedFilter={handleApplySavedFilter}
+          onResetFilters={handleResetFilters}
+          onToggleClosed={() =>
+            updateDraftConfig({ showClosed: !draftConfig.showClosed })
+          }
+          onOpenCustomize={() => setCustomizeOpen(true)}
+          onOpenFullCreate={(itemType = 'task') =>
+            setFullCreateState({ open: true, itemType })
+          }
+          onToggleBacklog={() => setBacklogOpen((v) => !v)}
+        />
+
+        <div className="flex-1 flex min-h-0 overflow-hidden relative">
+          {loading ? (
+            <div className="flex-1 flex items-center justify-center text-xs font-bold text-[var(--cu-text-muted)]">
+              جارٍ تحميل التقويم...
+            </div>
+          ) : draftConfig.viewMode === 'month' ? (
+            <CalendarMonthGrid
+              anchorDateStr={anchorDateStr}
+              todayStr={todayStr}
+              tasks={filteredTasks}
+              config={draftConfig}
+              mode={mode}
+              onQuickCreateAt={handleQuickCreateAtDay}
+              onOpenTask={handleOpenTaskInternal}
+              onTaskContextMenu={handleContextMenuInternal}
+              onResizeTaskEnd={handleResizeTaskEnd}
+            />
+          ) : (
+            <CalendarTimeGrid
+              anchorDateStr={anchorDateStr}
+              todayStr={todayStr}
+              tasks={filteredTasks}
+              config={draftConfig}
+              mode={mode}
+              viewMode={draftConfig.viewMode}
+              onOpenTask={handleOpenTaskInternal}
+              onTaskContextMenu={handleContextMenuInternal}
+              onSlotRangeSelect={handleSlotRangeSelect}
+              onResizeTaskEnd={handleResizeTaskEnd}
+            />
+          )}
+
+          <CalendarBacklogSidebar
+            open={backlogOpen}
+            onClose={() => setBacklogOpen(false)}
+            tasks={tasks}
+            mode={mode}
+            todayStr={todayStr}
+            onOpenTask={handleOpenTaskInternal}
+            onTaskContextMenu={handleContextMenuInternal}
+          />
+        </div>
+      </div>
+
+      {/* Drag Preview Overlay */}
+      <DragOverlay dropAnimation={null}>
+        {activeDragTask && (
+          <div
+            dir="rtl"
+            style={{
+              borderInlineStartColor: getTaskAccentColor(activeDragTask, draftConfig.colorBy),
+            }}
+            className="px-2.5 py-1.5 rounded-lg border border-[var(--cu-border-strong)] border-s-[3px] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-xl text-xs font-bold max-w-[220px] truncate opacity-95 font-['Tajawal']"
+          >
+            {activeDragTask.title}
+          </div>
+        )}
+      </DragOverlay>
+
+      {/* SINGLE SHARED Quick Create Popover */}
+      <CalendarQuickCreatePopover
+        anchor={quickCreateAnchor}
+        mode={mode}
+        defaultSpaceId={defaultSpaceId}
+        defaultProjectId={projectId}
+        defaultWorkstreamId={workstreamId}
+        onClose={() => setQuickCreateAnchor(null)}
+        onCreate={handleCreateTask}
+      />
+
+      {/* SINGLE SHARED Right-Click Context Menu */}
+      <CalendarTaskContextMenu
+        state={contextMenuState}
+        onClose={() => setContextMenuState(null)}
+        onOpenTask={handleOpenTaskInternal}
+        onPatchTask={handlePatchTask}
+        onDuplicate={handleDuplicateTask}
+        onMoveToBacklog={handleMoveToBacklog}
+        onDelete={handleDeleteTask}
+      />
+
+      {/* Full Create Modal */}
+      <CalendarFullCreateModal
+        open={fullCreateState.open}
+        initialItemType={fullCreateState.itemType}
+        initialDate={anchorDateStr}
+        mode={mode}
+        defaultSpaceId={defaultSpaceId}
+        defaultProjectId={projectId}
+        defaultWorkstreamId={workstreamId}
+        projects={projects}
+        onClose={() => setFullCreateState((prev) => ({ ...prev, open: false }))}
+        onCreate={handleCreateTask}
+      />
+
+      {/* Customize Drawer */}
+      <CalendarCustomizeDrawer
+        open={customizeOpen}
+        onOpenChange={setCustomizeOpen}
+        config={draftConfig}
+        onUpdateConfig={updateDraftConfig}
+        onResetDefaults={handleResetDefaults}
+      />
+
+      {/* Built-in Edit Dialog (when used in Global mode without external drawer) */}
+      {!onOpenTask && (
+        <BuiltinTaskEditDialog
+          task={editingTask}
+          mode={mode}
+          onClose={() => setEditingTask(null)}
+          onSave={handlePatchTask}
+          onDelete={handleDeleteTask}
+        />
+      )}
+    </DndContext>
+  );
+};

@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Archive,
   BarChart3,
+  CalendarDays,
   CheckSquare,
   Compass,
   Home,
@@ -129,6 +130,13 @@ export const MobileDock: React.FC = () => {
       subtitle: ar ? 'راجع نواقص البيت' : 'Review needed items',
       icon: ShoppingBasket,
       badgeClass: 'bg-warning-soft text-warning-text',
+    },
+    {
+      to: '/calendar',
+      title: ar ? 'التقويم الشامل' : 'Calendar',
+      subtitle: ar ? 'كل مهامك في مكان واحد' : 'All tasks in one calendar',
+      icon: CalendarDays,
+      badgeClass: 'bg-space-soft text-space-text',
     },
     {
       to: '/plans',

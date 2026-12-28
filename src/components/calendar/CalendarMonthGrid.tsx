@@ -1,0 +1,625 @@
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDraggable, useDroppable } from '@dnd-kit/core';
+import * as Popover from '@radix-ui/react-popover';
+import { CheckSquare, Flag, Plus } from 'lucide-react';
+import {
+  buildWeekSpanLanes,
+  getMonthGridWeeks,
+  getTaskDateRange,
+  resizeAllDayTaskEnd,
+} from '../../shared/calendar/calendarMath';
+import type {
+  CalendarDayCell,
+  CalendarGridWeek,
+  CalendarSpanSegment,
+  CalendarViewConfig,
+} from '../../shared/calendar/calendarTypes';
+import type { LifeTask } from '../../types/tasks';
+import {
+  AR_MONTHS,
+  AR_WEEKDAYS_SHORT,
+  CAL_PRIORITY_MAP,
+  SPACE_META,
+  getSubtaskProgress,
+  getTaskAccentColor,
+  getTaskDurationLabel,
+  getTaskSoftTint,
+  normalizeCalStatus,
+} from './calendarAdapter';
+
+interface MonthDayCellProps {
+  day: CalendarDayCell;
+  onQuickCreateAt: (dateStr: string, x: number, y: number) => void;
+}
+
+const MonthDayCell = memo<MonthDayCellProps>(({ day, onQuickCreateAt }) => {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `day:${day.dateStr}`,
+    data: { kind: 'day', dateStr: day.dateStr },
+  });
+
+  const isFirstOfMonth = day.dayOfMonth === 1;
+  const monthIdx = Number(day.dateStr.split('-')[1] || 1) - 1;
+
+  const weekendStyle: React.CSSProperties | undefined = day.isWeekend
+    ? {
+        backgroundColor: 'var(--cu-cal-weekend-bg)',
+        backgroundImage:
+          'repeating-linear-gradient(-45deg, transparent, transparent 5px, var(--cu-cal-weekend-stripe) 5px, var(--cu-cal-weekend-stripe) 10px)',
+      }
+    : undefined;
+
+  return (
+    <div
+      ref={setNodeRef}
+      data-cal-date={day.dateStr}
+      style={weekendStyle}
+      onDoubleClick={(e) => {
+        onQuickCreateAt(day.dateStr, e.clientX, e.clientY);
+      }}
+      className={`group/cell relative min-w-0 border-e border-[var(--cu-border)] last:border-e-0 p-1.5 flex flex-col transition-colors ${
+        !day.isCurrentMonth ? 'opacity-55' : ''
+      } ${isOver ? '!bg-[var(--cu-accent-soft)] ring-1 ring-inset ring-[var(--cu-accent)]' : ''}`}
+    >
+      <div className="flex items-center justify-between gap-1 h-6 shrink-0">
+        <div className="flex items-center gap-1 min-w-0">
+          {day.isToday ? (
+            <span
+              className="w-6 h-6 rounded-full text-white text-[11px] font-extrabold flex items-center justify-center shadow-sm shrink-0"
+              style={{ backgroundColor: 'var(--cu-cal-today-red)' }}
+            >
+              {day.dayOfMonth}
+            </span>
+          ) : isFirstOfMonth ? (
+            <span
+              className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold text-[var(--cu-accent)] truncate"
+              style={{ backgroundColor: 'var(--cu-cal-first-day-bg)' }}
+            >
+              1 {AR_MONTHS[monthIdx]}
+            </span>
+          ) : (
+            <span
+              className={`px-1 text-[11px] font-bold tabular-nums ${
+                day.isCurrentMonth
+                  ? 'text-[var(--cu-text-primary)]'
+                  : 'text-[var(--cu-text-muted)]'
+              }`}
+            >
+              {day.dayOfMonth}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            onQuickCreateAt(day.dateStr, rect.left, rect.bottom + 4);
+          }}
+          title="إضافة مهمة في هذا اليوم"
+          className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-white hover:bg-[var(--cu-accent)] opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition-all cursor-pointer shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+});
+MonthDayCell.displayName = 'MonthDayCell';
+
+interface SpanBarProps {
+  segment: CalendarSpanSegment;
+  config: CalendarViewConfig;
+  mode: 'space' | 'global';
+  isResizing: boolean;
+  onOpenTask: (task: LifeTask) => void;
+  onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
+  onStartResize: (task: LifeTask) => void;
+}
+
+const MonthSpanBar = memo<SpanBarProps>(
+  ({
+    segment,
+    config,
+    mode,
+    isResizing,
+    onOpenTask,
+    onTaskContextMenu,
+    onStartResize,
+  }) => {
+    const { task, startCol, spanCols, continuesBefore, continuesAfter, isPast } = segment;
+    const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+      id: `task:${task.id}`,
+      data: { kind: 'task', task },
+      disabled: isResizing,
+    });
+
+    const accent = getTaskAccentColor(task, config.colorBy);
+    const softBg = getTaskSoftTint(accent, isPast ? 0.08 : 0.14);
+    const isDone = normalizeCalStatus(task) === 'DONE';
+    const spaceMeta = SPACE_META[task.spaceId];
+    const priorityMeta = CAL_PRIORITY_MAP[task.priority];
+    const durationLabel = config.visibleFields.timeEstimate
+      ? getTaskDurationLabel(task)
+      : null;
+    const showSpaceBadge = mode === 'global' || config.visibleFields.spaceBadge;
+    const subtaskProg =
+      (config.visibleFields.subtasks || config.showSubtasks) ? getSubtaskProgress(task) : null;
+    const tags = config.visibleFields.tags ? (task.tags ?? []).slice(0, 2) : [];
+
+    const hasMeta =
+      showSpaceBadge ||
+      config.visibleFields.priority ||
+      Boolean(durationLabel) ||
+      Boolean(subtaskProg) ||
+      tags.length > 0;
+
+    return (
+      <div
+        ref={setNodeRef}
+        {...listeners}
+        {...attributes}
+        style={{
+          gridColumn: `${startCol + 1} / span ${spanCols}`,
+          backgroundColor: softBg,
+          borderInlineStartColor: continuesBefore ? 'transparent' : accent,
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenTask(task);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onTaskContextMenu(task, e.clientX, e.clientY);
+        }}
+        className={`group/bar relative pointer-events-auto min-w-0 px-2 py-1 border border-[var(--cu-border)] border-s-[3px] text-[11px] cursor-pointer select-none transition-shadow hover:shadow-md hover:z-10 ${
+          continuesBefore ? 'rounded-s-none border-s-0' : 'rounded-s-md'
+        } ${continuesAfter ? 'rounded-e-none' : 'rounded-e-md'} ${
+          isPast ? 'opacity-60' : ''
+        } ${isDragging ? 'opacity-30' : ''}`}
+      >
+        <div
+          className={`flex ${
+            config.stackFields ? 'flex-col items-start gap-0.5' : 'items-center justify-between gap-1.5'
+          } min-w-0`}
+        >
+          {/* Title */}
+          <div className="flex items-center gap-1 min-w-0 flex-1">
+            {showSpaceBadge && spaceMeta && (
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: spaceMeta.color }}
+                title={spaceMeta.labelAr}
+              />
+            )}
+            <span
+              className={`font-bold text-[var(--cu-text-primary)] leading-tight line-clamp-2 break-words text-start ${
+                isDone ? 'line-through opacity-75' : ''
+              }`}
+            >
+              {task.title}
+            </span>
+          </div>
+
+          {/* Optional Meta Badges */}
+          {hasMeta && (
+            <div className="flex items-center flex-wrap gap-1 shrink-0 max-w-full">
+              {showSpaceBadge && mode === 'global' && spaceMeta && config.stackFields && (
+                <span
+                  className="px-1 rounded text-[9px] font-bold"
+                  style={{ backgroundColor: spaceMeta.softBg, color: spaceMeta.color }}
+                >
+                  {spaceMeta.labelAr}
+                </span>
+              )}
+              {config.visibleFields.priority && (
+                <Flag
+                  className="w-2.5 h-2.5 shrink-0"
+                  style={{ color: priorityMeta.color }}
+                />
+              )}
+              {durationLabel && (
+                <span className="text-[9px] font-mono text-[var(--cu-text-secondary)]">
+                  {durationLabel}
+                </span>
+              )}
+              {subtaskProg && (
+                <span className="inline-flex items-center gap-0.5 text-[9px] font-mono text-[var(--cu-text-secondary)]">
+                  <CheckSquare className="w-2.5 h-2.5" />
+                  {subtaskProg.done}/{subtaskProg.total}
+                </span>
+              )}
+              {tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="px-1 rounded bg-[var(--cu-bg-surface)]/80 text-[9px] text-[var(--cu-text-secondary)] border border-[var(--cu-border)] truncate max-w-[68px]"
+                >
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* End-edge Resize Handle */}
+        {!continuesAfter && (
+          <div
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onStartResize(task);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            title="اسحب لتعديل تاريخ الانتهاء"
+            className="absolute inset-y-0 end-0 w-2 cursor-ew-resize opacity-0 group-hover/bar:opacity-100 hover:bg-[var(--cu-accent)]/40 rounded-e transition-opacity touch-none"
+          />
+        )}
+      </div>
+    );
+  }
+);
+MonthSpanBar.displayName = 'MonthSpanBar';
+
+interface OverflowDayButtonProps {
+  dateStr: string;
+  count: number;
+  dayTasks: LifeTask[];
+  colorBy: CalendarViewConfig['colorBy'];
+  onOpenTask: (task: LifeTask) => void;
+  onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
+}
+
+const OverflowDayButton = memo<OverflowDayButtonProps>(
+  ({ dateStr, count, dayTasks, colorBy, onOpenTask, onTaskContextMenu }) => {
+    const [open, setOpen] = useState(false);
+
+    return (
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            onClick={(e) => e.stopPropagation()}
+            className="pointer-events-auto w-full h-5 px-1.5 rounded text-[10px] font-bold text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] text-start cursor-pointer transition-colors"
+          >
+            +{count} أكثر
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            dir="rtl"
+            align="start"
+            sideOffset={4}
+            collisionPadding={12}
+            className="z-[185] w-64 max-h-72 overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2 font-['Tajawal']"
+          >
+            <div className="text-[11px] font-extrabold text-[var(--cu-text-secondary)] pb-1.5 mb-1.5 border-b border-[var(--cu-border)]">
+              مهام {dateStr} ({dayTasks.length})
+            </div>
+            <div className="space-y-1">
+              {dayTasks.map((t) => {
+                const color = getTaskAccentColor(t, colorBy);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      onOpenTask(t);
+                      setOpen(false);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      onTaskContextMenu(t, e.clientX, e.clientY);
+                    }}
+                    className="w-full px-2 py-1.5 rounded-lg border border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center gap-2 text-start cursor-pointer"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: color }}
+                    />
+                    <span className="text-[11px] font-bold line-clamp-2 flex-1">
+                      {t.title}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    );
+  }
+);
+OverflowDayButton.displayName = 'OverflowDayButton';
+
+interface MonthWeekRowProps {
+  week: CalendarGridWeek;
+  tasks: LifeTask[];
+  config: CalendarViewConfig;
+  mode: 'space' | 'global';
+  todayStr: string;
+  resizingTaskId: string | null;
+  onQuickCreateAt: (dateStr: string, x: number, y: number) => void;
+  onOpenTask: (task: LifeTask) => void;
+  onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
+  onStartResize: (task: LifeTask) => void;
+}
+
+const MonthWeekRow = memo<MonthWeekRowProps>(
+  ({
+    week,
+    tasks,
+    config,
+    mode,
+    todayStr,
+    resizingTaskId,
+    onQuickCreateAt,
+    onOpenTask,
+    onTaskContextMenu,
+    onStartResize,
+  }) => {
+    const dayDateList = useMemo(() => week.days.map((d) => d.dateStr), [week.days]);
+    const segments = useMemo(
+      () => buildWeekSpanLanes(dayDateList, tasks, todayStr),
+      [dayDateList, tasks, todayStr]
+    );
+
+    const maxVisibleLanes = config.monthRowHeight === 'compact' ? 3 : Infinity;
+    const laneCount = useMemo(
+      () => segments.reduce((m, s) => Math.max(m, s.lane + 1), 0),
+      [segments]
+    );
+
+    const laneRows = useMemo(() => {
+      const cap = Math.min(laneCount, maxVisibleLanes);
+      const rows: CalendarSpanSegment[][] = Array.from({ length: cap }, () => []);
+      for (const seg of segments) {
+        if (seg.lane < cap) rows[seg.lane].push(seg);
+      }
+      return rows;
+    }, [segments, laneCount, maxVisibleLanes]);
+
+    // Calculate overflow counts per day column when compact
+    const overflowByCol = useMemo(() => {
+      if (config.monthRowHeight !== 'compact') return null;
+      const counts = dayDateList.map(() => 0);
+      for (const seg of segments) {
+        if (seg.lane >= maxVisibleLanes) {
+          for (let c = seg.startCol; c < seg.startCol + seg.spanCols; c += 1) {
+            counts[c] = (counts[c] ?? 0) + 1;
+          }
+        }
+      }
+      return counts.some((c) => c > 0) ? counts : null;
+    }, [config.monthRowHeight, dayDateList, segments, maxVisibleLanes]);
+
+    const getDayTasks = useCallback(
+      (dateStr: string) =>
+        tasks.filter((t) => {
+          const r = getTaskDateRange(t);
+          return r && r.startDate <= dateStr && r.endDate >= dateStr;
+        }),
+      [tasks]
+    );
+
+    const colCount = week.days.length;
+    const gridTemplateCols = `repeat(${colCount}, minmax(0, 1fr))`;
+
+    return (
+      <div
+        className={`relative flex border-b border-[var(--cu-border)] last:border-b-0 ${
+          config.monthRowHeight === 'compact' ? 'min-h-[118px]' : 'min-h-[112px] flex-1'
+        }`}
+      >
+        {config.showWeekNumbers && (
+          <div className="w-8 shrink-0 border-e border-[var(--cu-border)] bg-[var(--cu-bg-column)]/60 flex items-start justify-center pt-2 text-[10px] font-mono font-bold text-[var(--cu-text-muted)]">
+            {week.isoWeekNumber}
+          </div>
+        )}
+
+        <div className="relative flex-1 min-w-0">
+          {/* Background Droppable Day Cells */}
+          <div
+            className="absolute inset-0 grid"
+            style={{ gridTemplateColumns: gridTemplateCols }}
+          >
+            {week.days.map((day) => (
+              <MonthDayCell
+                key={day.dateStr}
+                day={day}
+                onQuickCreateAt={onQuickCreateAt}
+              />
+            ))}
+          </div>
+
+          {/* Foreground Spanning Task Lanes */}
+          <div className="relative pointer-events-none pt-8 pb-1.5 space-y-1">
+            {laneRows.map((rowSegments, laneIdx) => (
+              <div
+                key={laneIdx}
+                className="grid gap-x-1 px-0.5 items-stretch"
+                style={{ gridTemplateColumns: gridTemplateCols }}
+              >
+                {rowSegments.map((seg) => (
+                  <MonthSpanBar
+                    key={`${seg.task.id}-${seg.startDate}`}
+                    segment={seg}
+                    config={config}
+                    mode={mode}
+                    isResizing={resizingTaskId === seg.task.id}
+                    onOpenTask={onOpenTask}
+                    onTaskContextMenu={onTaskContextMenu}
+                    onStartResize={onStartResize}
+                  />
+                ))}
+              </div>
+            ))}
+
+            {/* Overflow "+N أكثر" row for compact mode */}
+            {overflowByCol && (
+              <div
+                className="grid gap-x-1 px-1"
+                style={{ gridTemplateColumns: gridTemplateCols }}
+              >
+                {week.days.map((day, colIdx) =>
+                  overflowByCol[colIdx] > 0 ? (
+                    <OverflowDayButton
+                      key={day.dateStr}
+                      dateStr={day.dateStr}
+                      count={overflowByCol[colIdx]}
+                      dayTasks={getDayTasks(day.dateStr)}
+                      colorBy={config.colorBy}
+                      onOpenTask={onOpenTask}
+                      onTaskContextMenu={onTaskContextMenu}
+                    />
+                  ) : (
+                    <div key={day.dateStr} />
+                  )
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+);
+MonthWeekRow.displayName = 'MonthWeekRow';
+
+interface CalendarMonthGridProps {
+  anchorDateStr: string;
+  todayStr: string;
+  tasks: LifeTask[];
+  config: CalendarViewConfig;
+  mode: 'space' | 'global';
+  onQuickCreateAt: (dateStr: string, x: number, y: number) => void;
+  onOpenTask: (task: LifeTask) => void;
+  onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
+  onResizeTaskEnd: (taskId: string, patch: Partial<LifeTask>, commit: boolean) => void;
+}
+
+export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
+  anchorDateStr,
+  todayStr,
+  tasks,
+  config,
+  mode,
+  onQuickCreateAt,
+  onOpenTask,
+  onTaskContextMenu,
+  onResizeTaskEnd,
+}) => {
+  const weeks = useMemo(
+    () =>
+      getMonthGridWeeks(
+        anchorDateStr,
+        config.weekStartsOn,
+        config.showWeekends,
+        config.weekendDays,
+        todayStr
+      ),
+    [anchorDateStr, config.weekStartsOn, config.showWeekends, config.weekendDays, todayStr]
+  );
+
+  const headerDays = weeks[0]?.days ?? [];
+  const resizeRef = useRef<{ task: LifeTask; lastDate: string | null; didMove: boolean } | null>(null);
+  const [resizingTaskId, setResizingTaskId] = useState<string | null>(null);
+
+  const handleStartResize = useCallback((task: LifeTask) => {
+    const range = getTaskDateRange(task);
+    resizeRef.current = { task, lastDate: range?.endDate ?? null, didMove: false };
+    setResizingTaskId(task.id);
+  }, []);
+
+  useEffect(() => {
+    if (!resizingTaskId) return;
+
+    const findDateAtPoint = (x: number, y: number): string | null => {
+      const els = document.elementsFromPoint(x, y);
+      for (const el of els) {
+        const attr = (el as HTMLElement).getAttribute?.('data-cal-date');
+        if (attr) return attr;
+      }
+      return null;
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const ctx = resizeRef.current;
+      if (!ctx) return;
+      const dateStr = findDateAtPoint(e.clientX, e.clientY);
+      if (dateStr && dateStr !== ctx.lastDate) {
+        ctx.lastDate = dateStr;
+        ctx.didMove = true;
+        const patch = resizeAllDayTaskEnd(ctx.task, dateStr);
+        onResizeTaskEnd(ctx.task.id, patch, false);
+      }
+    };
+
+    const onUp = () => {
+      const ctx = resizeRef.current;
+      if (ctx && ctx.lastDate && ctx.didMove) {
+        const patch = resizeAllDayTaskEnd(ctx.task, ctx.lastDate);
+        onResizeTaskEnd(ctx.task.id, patch, true);
+      }
+      resizeRef.current = null;
+      setResizingTaskId(null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [resizingTaskId, onResizeTaskEnd]);
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 overflow-auto bg-[var(--cu-bg-surface)]">
+      {/* Weekday Header */}
+      <div className="sticky top-0 z-20 flex bg-[var(--cu-bg-column)] border-b border-[var(--cu-border)] shrink-0">
+        {config.showWeekNumbers && (
+          <div className="w-8 shrink-0 border-e border-[var(--cu-border)] flex items-center justify-center text-[10px] font-bold text-[var(--cu-text-muted)]">
+            أسبوع
+          </div>
+        )}
+        <div
+          className="flex-1 grid"
+          style={{ gridTemplateColumns: `repeat(${headerDays.length || 7}, minmax(0, 1fr))` }}
+        >
+          {headerDays.map((day) => (
+            <div
+              key={day.dateStr}
+              className={`h-8 px-2 border-e border-[var(--cu-border)] last:border-e-0 flex items-center justify-center text-[11px] font-extrabold ${
+                day.isWeekend
+                  ? 'text-[var(--cu-text-muted)]'
+                  : 'text-[var(--cu-text-secondary)]'
+              }`}
+            >
+              {AR_WEEKDAYS_SHORT[day.dayOfWeek]}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Weeks */}
+      <div className="flex-1 flex flex-col min-w-[640px]">
+        {weeks.map((week) => (
+          <MonthWeekRow
+            key={week.weekKey}
+            week={week}
+            tasks={tasks}
+            config={config}
+            mode={mode}
+            todayStr={todayStr}
+            resizingTaskId={resizingTaskId}
+            onQuickCreateAt={onQuickCreateAt}
+            onOpenTask={onOpenTask}
+            onTaskContextMenu={onTaskContextMenu}
+            onStartResize={handleStartResize}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};

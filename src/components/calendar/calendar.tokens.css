@@ -1,0 +1,30 @@
+/* Shared ClickUp Calendar Design Tokens — CSS custom properties ONLY.
+   Imported globally in src/index.css right after clickup.tokens.css. */
+
+:root,
+html.light {
+  --cu-cal-weekend-stripe: rgba(15, 23, 42, 0.045);
+  --cu-cal-weekend-bg: rgba(15, 23, 42, 0.02);
+  --cu-cal-today-red: #e53935;
+  --cu-cal-first-day-bg: rgba(123, 104, 238, 0.14);
+  --cu-cal-now-line: #ef4444;
+  --cu-cal-grid-line: rgba(15, 23, 42, 0.1);
+  --cu-cal-grid-line-half: rgba(15, 23, 42, 0.055);
+  --cu-cal-slot-selection-bg: rgba(123, 104, 238, 0.18);
+  --cu-cal-slot-selection-border: rgba(123, 104, 238, 0.65);
+  --cu-cal-hour-height: 52px;
+}
+
+html.dark,
+.dark {
+  --cu-cal-weekend-stripe: rgba(255, 255, 255, 0.032);
+  --cu-cal-weekend-bg: rgba(255, 255, 255, 0.014);
+  --cu-cal-today-red: #ef4444;
+  --cu-cal-first-day-bg: rgba(123, 104, 238, 0.24);
+  --cu-cal-now-line: #f87171;
+  --cu-cal-grid-line: rgba(255, 255, 255, 0.08);
+  --cu-cal-grid-line-half: rgba(255, 255, 255, 0.04);
+  --cu-cal-slot-selection-bg: rgba(123, 104, 238, 0.25);
+  --cu-cal-slot-selection-border: rgba(139, 122, 242, 0.8);
+  --cu-cal-hour-height: 52px;
+}

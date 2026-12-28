@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { db } from './database';
 import { DEFAULT_USER_SETTINGS } from './seedData';
 import type { DayPlan, HomeProject, LifeTask, Routine, Workstream } from '../types';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
+import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
 import { pullUserDataFromCloud, pushLocalDataToCloud, syncSingleTask, syncSingleProject, syncSingleDayPlan, syncSingleSettings } from './syncEngine';
 
 function canonical(value: unknown): string {
@@ -119,8 +120,82 @@ export async function runCloudMapperTests() {
     subtasks: [{ id: 'st_1', title: 'Write unit tests', isCompleted: false, order: 1 }],
   };
   const v3TaskRow = taskToCloud('account-a', v3Task);
-  check('Task v3 round trip preserves IN_REVIEW, workstreamId, startDate, boardOrder, and subtasks', v3TaskRow.client_data_version === 3 && canonical(taskFromCloud(v3TaskRow)) === canonical({ ...v3Task, actualMinutes: 6 }));
+  check('Task v3 round trip preserves IN_REVIEW, workstreamId, startDate, boardOrder, and subtasks', v3TaskRow.client_data_version >= 3 && canonical(taskFromCloud(v3TaskRow)) === canonical({ ...v3Task, actualMinutes: 6 }));
   const v2Row = taskFromCloud({ ...v3TaskRow, client_data_version: 2, workstream_id: null, start_date: null, board_order: null, subtasks: [] }, v3Task);
   check('Version 2 cloud rows preserve local Work OS v3 fields until client_data_version 3 is written', v2Row.workstreamId === ws.id && v2Row.startDate === '2026-11-01' && v2Row.boardOrder === 2000 && v2Row.subtasks?.length === 1);
+
+  // Shared Calendar v4 round-trip and v3 legacy preservation tests
+  const v4Task: LifeTask = {
+    ...v3Task,
+    isAllDay: false,
+    startAt: '2026-12-28T09:00:00.000Z',
+    endAt: '2026-12-28T10:30:00.000Z',
+    calendarItemType: 'focus_time',
+    tags: ['deep-work', 'sprint'],
+    isFavorite: true,
+    isArchived: false,
+  };
+  const v4TaskRow = taskToCloud('account-a', v4Task);
+  check(
+    'Task v4 round trip preserves calendar fields (isAllDay, startAt, endAt, itemType, tags, isFavorite)',
+    v4TaskRow.client_data_version === 4 &&
+      canonical(taskFromCloud(v4TaskRow)) === canonical({ ...v4Task, isArchived: undefined, actualMinutes: 6 })
+  );
+  const v4Cleared = taskToCloud('account-a', {
+    ...v4Task,
+    isAllDay: undefined,
+    startAt: undefined,
+    endAt: undefined,
+    calendarItemType: undefined,
+    tags: [],
+    isFavorite: undefined,
+    isArchived: undefined,
+  });
+  const v4ClearedLocal = taskFromCloud(v4Cleared, v4Task);
+  check(
+    'Task v4 explicit nulls and empty tags clear removed calendar fields on another device',
+    v4Cleared.is_all_day === null &&
+      v4Cleared.start_at === null &&
+      v4ClearedLocal.isAllDay === undefined &&
+      v4ClearedLocal.startAt === undefined &&
+      v4ClearedLocal.endAt === undefined &&
+      v4ClearedLocal.calendarItemType === undefined &&
+      v4ClearedLocal.tags === undefined &&
+      v4ClearedLocal.isFavorite === undefined &&
+      v4ClearedLocal.isArchived === undefined
+  );
+  const v3LegacyRow = taskFromCloud(
+    {
+      ...v4TaskRow,
+      client_data_version: 3,
+      is_all_day: null,
+      start_at: null,
+      end_at: null,
+      calendar_item_type: null,
+      tags: [],
+      is_favorite: false,
+      is_archived: false,
+    },
+    v4Task
+  );
+  check(
+    'Version 3 cloud rows preserve local Calendar v4 fields until client_data_version 4 is written',
+    v3LegacyRow.isAllDay === false &&
+      v3LegacyRow.startAt === v4Task.startAt &&
+      v3LegacyRow.endAt === v4Task.endAt &&
+      v3LegacyRow.calendarItemType === 'focus_time' &&
+      v3LegacyRow.tags?.length === 2 &&
+      v3LegacyRow.isFavorite === true
+  );
+  const calCfg = {
+    ...createDefaultCalendarViewConfig('work', 'space'),
+    viewMode: 'week' as const,
+    showWeekNumbers: true,
+    updatedAt: stamp,
+  };
+  check(
+    'CalendarViewConfig round trips cleanly through cloud mappers',
+    canonical(calendarViewConfigFromCloud(calendarViewConfigToCloud('account-a', calCfg))) === canonical(calCfg)
+  );
   return results;
 }

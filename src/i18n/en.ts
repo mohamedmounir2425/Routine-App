@@ -13,6 +13,7 @@ export const en: TranslationDictionary = {
   navStats: 'Progress',
   navSettings: 'Settings',
   navWorship: 'Worship',
+  navCalendar: 'Calendar',
 
   // Spaces
   spaceWorshipTitle: 'Worship & Spirituality',

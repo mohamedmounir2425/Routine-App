@@ -31,6 +31,7 @@ import { WorkHierarchySidebar } from './WorkHierarchySidebar';
 import { WorkWorkspaceHeader } from './WorkWorkspaceHeader';
 import { WorkListView } from './WorkListView';
 import { WorkKanbanView } from './WorkKanbanView';
+import { ClickUpCalendar } from '../../../components/calendar/ClickUpCalendar';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { WaitingContextPopover } from './WaitingContextPopover';
 import { WorkstreamModal } from './WorkstreamModal';
@@ -67,7 +68,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     if (initialViewMode) return initialViewMode;
     try {
       const saved = localStorage.getItem(VIEW_MODE_KEY);
-      if (saved === 'board' || saved === 'list') return saved;
+      if (saved === 'board' || saved === 'list' || saved === 'calendar') return saved;
     } catch {
       // ignore
     }
@@ -94,6 +95,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [waitingPromptTaskId, setWaitingPromptTaskId] = useState<string | null>(null);
   const [newTaskModalOpen, setNewTaskModalOpen] = useState(false);
+  const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
+
+  const bumpCalendarRefresh = useCallback(() => {
+    setCalendarRefreshKey((k) => k + 1);
+  }, []);
 
   const [workstreamModalOpen, setWorkstreamModalOpen] = useState(false);
   const [editingWorkstream, setEditingWorkstream] = useState<Workstream | null>(null);
@@ -228,6 +234,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       }
       sounds.playGoChime();
       await loadData();
+      bumpCalendarRefresh();
       return;
     }
 
@@ -238,6 +245,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     };
     setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
     await saveTask(updated);
+    bumpCalendarRefresh();
 
     if (promptWaiting) {
       setWaitingPromptTaskId(taskId);
@@ -355,6 +363,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
     setTasks((prev) => [...prev, newTask]);
     await saveTask(newTask);
+    bumpCalendarRefresh();
     if (status === 'WAITING') {
       setWaitingPromptTaskId(newTask.id);
     }
@@ -363,6 +372,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   const handleDeleteTask = async (taskId: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== taskId));
     await deleteTask(taskId);
+    bumpCalendarRefresh();
     if (selectedTaskId === taskId) setSelectedTaskId(null);
   };
 
@@ -379,6 +389,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     await setTaskWaitingState(taskId, context);
     setWaitingPromptTaskId(null);
     await loadData();
+    bumpCalendarRefresh();
   };
 
   // Subtask handlers
@@ -388,6 +399,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     const updated = addSubtask(task, title);
     setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
     await saveTask(updated);
+    bumpCalendarRefresh();
   };
 
   const handleToggleSubtask = async (taskId: string, subtaskId: string) => {
@@ -396,6 +408,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     const updated = toggleSubtask(task, subtaskId);
     setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
     await saveTask(updated);
+    bumpCalendarRefresh();
   };
 
   const handleDeleteSubtask = async (taskId: string, subtaskId: string) => {
@@ -404,6 +417,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     const updated = deleteSubtask(task, subtaskId);
     setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
     await saveTask(updated);
+    bumpCalendarRefresh();
   };
 
   // Workstream handlers
@@ -531,6 +545,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
             onToggleSubtask={handleToggleSubtask}
             onDeleteSubtask={handleDeleteSubtask}
           />
+        ) : viewMode === 'calendar' ? (
+          <div className="flex-1 min-h-0 p-2 overflow-hidden flex">
+            <ClickUpCalendar
+              mode="space"
+              spaceId="work"
+              projectId={scope.type === 'project' ? scope.projectId : undefined}
+              workstreamId={scope.type === 'workstream' ? scope.workstreamId : undefined}
+              refreshKey={calendarRefreshKey}
+              onOpenTask={(task) => setSelectedTaskId(task.id)}
+              onTasksChanged={loadData}
+              className="h-full min-h-0 flex-1"
+            />
+          </div>
         ) : (
           <WorkKanbanView
             groups={boardGroups}
@@ -592,7 +619,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           setEditingProject(null);
           setDefaultProjectWorkstreamId(undefined);
         }}
-        onProjectSaved={loadData}
+        onProjectSaved={() => {
+          void loadData();
+          bumpCalendarRefresh();
+        }}
         initialProject={editingProject}
         workstreams={workstreams}
         defaultWorkstreamId={defaultProjectWorkstreamId}
@@ -602,7 +632,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       <WorkTaskModal
         isOpen={newTaskModalOpen}
         onClose={() => setNewTaskModalOpen(false)}
-        onTaskSaved={loadData}
+        onTaskSaved={() => {
+          void loadData();
+          bumpCalendarRefresh();
+        }}
         workProjects={projects}
       />
     </div>

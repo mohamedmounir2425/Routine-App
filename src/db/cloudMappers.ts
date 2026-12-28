@@ -1,4 +1,6 @@
 import type { DayPlan, LifeTask, HomeProject, Workstream, Routine, UserSettings } from '../types';
+import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
+import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 
 /** Explicit nulls clear removed values; omitted JSON keys would leave old cloud values. */
 export function taskToCloud(userId: string, task: LifeTask) {
@@ -26,7 +28,14 @@ export function taskToCloud(userId: string, task: LifeTask) {
     start_date: task.startDate ?? null,
     board_order: typeof task.boardOrder === 'number' ? task.boardOrder : null,
     subtasks: task.subtasks ?? [],
-    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 3,
+    is_all_day: task.isAllDay ?? null,
+    start_at: task.startAt ?? null,
+    end_at: task.endAt ?? null,
+    calendar_item_type: task.calendarItemType ?? null,
+    tags: task.tags ?? [],
+    is_favorite: task.isFavorite ?? false,
+    is_archived: task.isArchived ?? false,
+    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 4,
   };
 }
 
@@ -84,12 +93,65 @@ export function taskFromCloud(row: CloudTask, local?: LifeTask): LifeTask {
   if (version < 3) {
     return v2;
   }
-  return {
+  const v3: LifeTask = {
     ...v2,
     workstreamId: row.workstream_id ?? undefined,
     startDate: row.start_date ?? undefined,
     boardOrder: typeof row.board_order === 'number' ? row.board_order : undefined,
     subtasks: Array.isArray(row.subtasks) && row.subtasks.length > 0 ? row.subtasks : undefined,
+  };
+  if (version < 4) {
+    return v3;
+  }
+  return {
+    ...v3,
+    isAllDay: typeof row.is_all_day === 'boolean' ? row.is_all_day : undefined,
+    startAt: row.start_at ?? undefined,
+    endAt: row.end_at ?? undefined,
+    calendarItemType: row.calendar_item_type ?? undefined,
+    tags: Array.isArray(row.tags) && row.tags.length > 0 ? row.tags : undefined,
+    isFavorite: row.is_favorite ? true : undefined,
+    isArchived: row.is_archived ? true : undefined,
+  };
+}
+
+export function calendarViewConfigToCloud(userId: string, config: CalendarViewConfig) {
+  const { id, scopeKey, updatedAt, ...rest } = config;
+  return {
+    id,
+    user_id: userId,
+    scope_key: scopeKey,
+    config: rest,
+    updated_at: updatedAt,
+  };
+}
+
+export type CloudCalendarViewConfig = {
+  id: string;
+  user_id?: string;
+  scope_key: string;
+  config?: Partial<CalendarViewConfig> | null;
+  updated_at: string;
+};
+
+export function calendarViewConfigFromCloud(row: CloudCalendarViewConfig): CalendarViewConfig {
+  const mode = row.scope_key === 'global' ? 'global' : 'space';
+  const defaults = createDefaultCalendarViewConfig(row.scope_key, mode);
+  const raw = row.config ?? {};
+  return {
+    ...defaults,
+    ...raw,
+    visibleFields: {
+      ...defaults.visibleFields,
+      ...(raw.visibleFields ?? {}),
+    },
+    filters: {
+      ...defaults.filters,
+      ...(raw.filters ?? {}),
+    },
+    id: row.id,
+    scopeKey: row.scope_key,
+    updatedAt: row.updated_at,
   };
 }
 

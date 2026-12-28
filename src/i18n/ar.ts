@@ -13,6 +13,7 @@ export const ar: TranslationDictionary = {
   navStats: 'الإحصائيات',
   navSettings: 'الإعدادات',
   navWorship: 'العبادات',
+  navCalendar: 'التقويم',
 
   // Spaces
   spaceWorshipTitle: 'العبادات والروحانيات',

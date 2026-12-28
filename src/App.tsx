@@ -27,6 +27,7 @@ const PlansSpace = lazy(() => import('./features/plans').then(module => ({ defau
 const GlobalProgressSpace = lazy(() => import('./features/progress').then(module => ({ default: module.GlobalProgressSpace })));
 const TodayPage = lazy(() => import('./features/today').then(module => ({ default: module.TodayPage })));
 const SettingsView = lazy(() => import('./features/settings').then(module => ({ default: module.SettingsView })));
+const GlobalCalendarPage = lazy(() => import('./components/calendar/GlobalCalendarPage').then(module => ({ default: module.GlobalCalendarPage })));
 
 export function App() {
   const app = useAppController();
@@ -72,8 +73,10 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const location = useLocation();
   const isHomeSpace = location.pathname.startsWith('/home');
   const isWorkClickUp =
+    location.pathname.startsWith('/calendar') ||
     location.pathname.startsWith('/work/tasks') ||
-    location.pathname.startsWith('/work/board');
+    location.pathname.startsWith('/work/board') ||
+    location.pathname.startsWith('/work/calendar');
   const routeSpace: CanonicalSpaceId | undefined = normalizeSpaceId(location.pathname.split('/')[1]);
   const { settings, isTvMode, setIsTvMode, theme, handleToggleTheme, handleSetTheme,
     handleInstallPwa, handleInstallSpacePwa, deferredPrompt, promptSpaceId, activePwaSpace,
@@ -211,6 +214,9 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
           {/* 📊 Global Progress */}
           <Route path="/progress/*" element={<GlobalProgressSpace />} />
+
+          {/* 📅 Global ClickUp Calendar */}
+          <Route path="/calendar" element={<GlobalCalendarPage />} />
 
           {/* Legacy Redirects */}
           <Route path="/exercises" element={<Navigate to="/health/exercises" replace />} />

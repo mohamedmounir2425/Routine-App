@@ -4,6 +4,8 @@ export type TaskPriority = 'high' | 'medium' | 'low';
 
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'WAITING' | 'IN_REVIEW' | 'DONE';
 
+export type CalendarItemType = 'task' | 'event' | 'focus_time' | 'ooo' | 'time_off';
+
 export interface TaskSubtask {
   id: string;
   title: string;
@@ -96,6 +98,15 @@ export interface LifeTask {
   startDate?: string; // YYYY-MM-DD
   boardOrder?: number;
   subtasks?: TaskSubtask[];
+
+  // Shared ClickUp-quality Calendar attributes (v4)
+  isAllDay?: boolean;
+  startAt?: string; // UTC ISO timestamp for timed tasks/events
+  endAt?: string; // UTC ISO timestamp for timed tasks/events
+  calendarItemType?: CalendarItemType;
+  tags?: string[];
+  isFavorite?: boolean;
+  isArchived?: boolean;
 }
 
 export type DayPlanSourceType = 'task' | 'project_step' | 'routine_occurrence';

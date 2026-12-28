@@ -23,6 +23,7 @@ export const BACKUP_TABLES = {
   wirdLogs: 'wirdLogs', quranHifzTracker: 'quranHifzTracker',
   quranLogs: 'quranLogs', learningItems: 'learningItems',
   learningLogs: 'learningLogs', workstreams: 'workstreams',
+  calendarViewConfigs: 'calendarViewConfigs',
 } as const;
 
 export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme))$/.test(key);
@@ -94,6 +95,7 @@ function validateRecord(key: string, record: unknown): asserts record is Record<
     if (record.subtasks !== undefined && !Array.isArray(record.subtasks)) throw new Error('Invalid task subtasks');
   }
   if (key === 'workstreams') requireString('name');
+  if (key === 'calendarViewConfigs') requireString('scopeKey');
   if (key === 'projects' || key === 'plans' || key === 'planMilestones') requireString('title');
   if (key === 'projects') {
     if (!Array.isArray(record.steps)) throw new Error('Invalid project steps');

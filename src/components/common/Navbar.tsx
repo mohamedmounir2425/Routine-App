@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Popover } from 'antd';
-import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, RefreshCw, Download } from 'lucide-react';
+import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, RefreshCw, Download, CalendarDays } from 'lucide-react';
 import { getPwaSpaceFromPathname, getSpaceLogoUrl, type PwaSpaceId } from '../../config/pwaSpaces';
 import { useTranslation } from '../../i18n';
 import { useAuth } from '../../context/AuthContext';
@@ -23,6 +23,7 @@ interface NavbarProps {
 const TABS = [
   { path: '/today', id: 'today', labelKey: 'navToday' as const, icon: Home },
   { path: '/spaces', id: 'spaces', labelKey: 'navSpaces' as const, icon: LayoutGrid },
+  { path: '/calendar', id: 'calendar', labelKey: 'navCalendar' as const, icon: CalendarDays },
   { path: '/progress', id: 'progress', labelKey: 'navProgress' as const, icon: BarChart3 },
   { path: '/settings', id: 'settings', labelKey: 'navSettings' as const, icon: Settings },
 ];
@@ -65,6 +66,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     ) {
       return '/spaces';
     }
+    if (currentPath.startsWith('/calendar')) return '/calendar';
     if (currentPath.startsWith('/stats') || currentPath.startsWith('/progress')) return '/progress';
     if (currentPath.startsWith('/settings')) return '/settings';
     return '/today';
@@ -165,8 +167,23 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          {/* Quick Actions (Install Space, Language, Theme, Cloud Sync) */}
+          {/* Quick Actions (Install Space, Calendar on mobile, Language, Theme, Cloud Sync) */}
           <div className="home-global-actions flex items-center gap-2">
+            {/* Mobile-only Global Calendar shortcut */}
+            <button
+              type="button"
+              onClick={() => navigate('/calendar')}
+              aria-label={t('navCalendar')}
+              title={t('navCalendar')}
+              className={`md:hidden min-w-10 min-h-10 p-2 rounded-xl border flex items-center justify-center transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-space-primary/40 cursor-pointer ${
+                activeTabPath === '/calendar'
+                  ? 'border-space-primary bg-space-soft text-space-text'
+                  : 'border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <CalendarDays className="w-4 h-4" />
+            </button>
+
             {/* Compact per-space PWA install action */}
             {onInstallSpacePwa && currentSpace && activePwaSpace !== currentSpace && (
               <button

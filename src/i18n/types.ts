@@ -14,6 +14,7 @@ export interface TranslationDictionary {
   navStats: string;
   navSettings: string;
   navWorship: string;
+  navCalendar: string;
 
   // Spaces Translation Keys
   spaceWorshipTitle: string;

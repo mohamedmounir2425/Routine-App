@@ -37,6 +37,7 @@ import {
   LearningLog,
 } from '../features/worship/public';
 import { DayPlan } from '../types/tasks';
+import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import { 
   INITIAL_EXERCISES, 
   INITIAL_ROUTINES, 
@@ -74,7 +75,8 @@ export interface PendingSyncItem {
     | 'quran_logs'
     | 'learning_items'
     | 'learning_logs'
-    | 'workstreams';
+    | 'workstreams'
+    | 'calendar_view_configs';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
@@ -144,6 +146,7 @@ export class RoutineDatabase extends Dexie {
   learningItems!: Table<LearningItem, string>;
   learningLogs!: Table<LearningLog, string>;
   workstreams!: Table<Workstream, string>;
+  calendarViewConfigs!: Table<CalendarViewConfig, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -311,6 +314,10 @@ export class RoutineDatabase extends Dexie {
       workstreams: 'id, engagementType, sortOrder, isArchived, updatedAt',
       tasks: 'id, spaceId, isCompleted, status, dueDate, priority, sourceType, projectId, planId, workstreamId',
       projects: 'id, status, workstreamId, createdAt',
+    });
+    this.version(16).stores({
+      calendarViewConfigs: 'id, scopeKey, updatedAt',
+      tasks: 'id, spaceId, isCompleted, status, startDate, dueDate, priority, sourceType, projectId, planId, workstreamId',
     });
   }
 }

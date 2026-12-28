@@ -13,7 +13,7 @@ export type WorkScope =
   | { type: 'workstream'; workstreamId: string }
   | { type: 'project'; projectId: string };
 
-export type WorkViewMode = 'list' | 'board';
+export type WorkViewMode = 'list' | 'board' | 'calendar';
 
 export type WorkListGroupBy = 'status' | 'priority' | 'workstream' | 'project';
 export type WorkBoardGroupBy = 'status' | 'priority' | 'workstream';

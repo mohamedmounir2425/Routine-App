@@ -1,7 +1,8 @@
 import type { LifeTask, HomeProject, Workstream, Routine, DayPlan, UserSettings } from '../types';
+import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import { validateHealthRecord } from './healthValidation';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask, type CloudCalendarViewConfig } from './cloudMappers';
 
 export type SyncRow = Record<string, unknown>;
 export interface SyncEntity {
@@ -217,6 +218,11 @@ export const SYNC_ENTITIES: SyncEntity[] = [
     cloud: 'workstreams', local: 'workstreams', optional: true, localKey: value => String(value.id),
     toCloud: (uid, value) => workstreamToCloud(uid, value as unknown as Workstream),
     fromCloud: row => object(workstreamFromCloud(row as unknown as ReturnType<typeof workstreamToCloud>)),
+  },
+  {
+    cloud: 'calendar_view_configs', local: 'calendarViewConfigs', optional: true, localKey: value => String(value.id),
+    toCloud: (uid, value) => calendarViewConfigToCloud(uid, value as unknown as CalendarViewConfig),
+    fromCloud: row => object(calendarViewConfigFromCloud(row as unknown as CloudCalendarViewConfig)),
   },
   simple('plans', 'plans', 'title:title category:category description:description targetDate:target_date status:status color:color icon:icon createdAt:created_at updatedAt:updated_at'),
   simple('plan_milestones', 'planMilestones', 'planId:plan_id title:title order:order isCompleted:is_completed targetDate:target_date completedAt:completed_at'),
