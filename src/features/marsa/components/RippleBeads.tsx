@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { triggerHaptic } from '../../../utils/haptics';
+import { playMarsaCue } from '../marsaAudio';
 import { MARSA_DHIKR_OPTIONS, advanceRippleBead } from '../marsaModel';
 
 const CYCLE_SIZE = 33;
@@ -16,7 +17,11 @@ interface RippleWave {
  * Clear at first glance: short instruction + calm dhikr selector +
  * faint low-stress counter (count / 33) + expanding water-light ripples.
  */
-export function RippleBeads() {
+export interface RippleBeadsProps {
+  soundEnabled?: boolean;
+}
+
+export function RippleBeads({ soundEnabled = false }: RippleBeadsProps) {
   const [dhikr, setDhikr] = useState<(typeof MARSA_DHIKR_OPTIONS)[number]>(
     MARSA_DHIKR_OPTIONS[0]
   );
@@ -52,13 +57,14 @@ export function RippleBeads() {
     setCount(step.count);
     setJustCompleted(step.completedCycle);
     spawnRipple();
+    playMarsaCue('beadTap', soundEnabled);
 
     if (step.completedCycle) {
       triggerHaptic([18, 80, 26]);
     } else {
       triggerHaptic(10);
     }
-  }, [count, spawnRipple]);
+  }, [count, spawnRipple, soundEnabled]);
 
   const handleReset = useCallback(() => {
     setCount(0);

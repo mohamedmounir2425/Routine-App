@@ -3,6 +3,8 @@ import { exportCompleteBackup, importCompleteBackup } from '../../db/backup';
 import {
   MARSA_SPIRITUAL_PROMPTS,
   advanceRippleBead,
+  buildProofMirrorData,
+  buildStartCapsuleData,
   computeHorizonState,
   createEmptyMarsaPreferences,
   filterVaultItems,
@@ -12,6 +14,7 @@ import {
   pickAdventureHopeSuggestion,
   pickDuelWinner,
   pickNextSpiritualPrompt,
+  pickRandomGoodDayLetter,
   pickSmallestOpenTaskForReturn,
   validateMarsaGoodDayLetterRecord,
   validateMarsaPreferencesRecord,
@@ -19,6 +22,7 @@ import {
   validateMarsaVaultItemRecord,
   type MarsaVaultItem,
 } from './marsaModel';
+import { playMarsaCue, registerMarsaSoundHandler, type MarsaSoundCue } from './marsaAudio';
 import {
   clearAllMarsaData,
   seedMarsaDemoData,
@@ -26,8 +30,11 @@ import {
 import {
   completeRestSession,
   createRestSession,
+  deleteGoodDayLetter,
   extendRestSession,
+  openGoodDayLetter,
   promoteInboxItemToReady,
+  resealGoodDayLetter,
   returnVaultItemToReady,
   stampVaultItemCompleted,
   updateVaultItemStamp,
@@ -340,7 +347,135 @@ export async function runMarsaTests(): Promise<TestResult[]> {
     JSON.stringify({ promoted: promoted?.status, extended: extended?.durationMinutes, stamped: stamped?.memoryStamp, restamped: restamped?.memoryStamp, returned: returned?.status })
   );
 
-  // 10. Backup round-trip preserves Marsa tables
+  // 10. Batch 3: Proof Mirror privacy-first aggregation & empty resilience
+  const proofEmpty = buildProofMirrorData({
+    plans: [],
+    milestones: [],
+    tasks: [],
+    financeProfile: null,
+    financeCommitments: [],
+    financeWishlist: [],
+    prayerDailyLogs: [],
+    azkarLogs: [],
+    wirdLogs: [],
+    quranLogs: [],
+  });
+  const proofFilled = buildProofMirrorData({
+    plans: [{ id: 'p1', title: 'خطة مكتملة', status: 'completed', updatedAt: '2026-12-20T00:00:00.000Z' }],
+    milestones: [{ id: 'm1', planId: 'p1', title: 'مرحلة مهمة', isCompleted: true, completedAt: '2026-12-21T00:00:00.000Z' }],
+    tasks: [{ id: 't1', title: 'خطوة صغيرة', isCompleted: true, completedAt: '2026-12-22T00:00:00.000Z' }],
+    financeProfile: { currency: 'ج.م', hideBalances: true },
+    financeCommitments: [{ id: 'c1', title: 'كهرباء', paidCycles: ['2026-11', '2026-12'] }],
+    financeWishlist: [{ id: 'w1', title: 'سماعة', estimatedPrice: 1600, status: 'skipped' }],
+    prayerDailyLogs: [
+      { logDate: '2026-12-20', status: 'on_time' },
+      { logDate: '2026-12-21', status: 'missed' },
+    ],
+    azkarLogs: [{ date: '2026-12-22', isFullyCompleted: true }],
+    wirdLogs: [{ logDate: '2026-12-22', charityAmount: 50 }],
+    quranLogs: [{ logDate: '2026-12-23' }],
+  });
+  const proofRevealed = buildProofMirrorData(
+    {
+      plans: [],
+      milestones: [],
+      tasks: [],
+      financeProfile: { currency: 'ج.م', hideBalances: true },
+      financeCommitments: [],
+      financeWishlist: [{ id: 'w1', title: 'سماعة', estimatedPrice: 1600, status: 'skipped' }],
+      prayerDailyLogs: [],
+      azkarLogs: [],
+      wirdLogs: [],
+      quranLogs: [],
+    },
+    { revealAmounts: true }
+  );
+  check(
+    'Proof Mirror hides Finance amounts by default, excludes missed prayers, and handles empty data',
+    !proofEmpty.hasAnyProof &&
+      proofFilled.hasAnyProof &&
+      proofFilled.plans.totalCompletedCount === 3 &&
+      proofFilled.plans.recentWins[0]?.id === 'task:t1' &&
+      proofFilled.finance.paidCyclesTotal === 2 &&
+      proofFilled.finance.skippedWishlistCount === 1 &&
+      proofFilled.finance.skippedSavedAmount === null &&
+      proofRevealed.finance.skippedSavedAmount === 1600 &&
+      proofFilled.worship.steadyDaysCount === 3 &&
+      proofFilled.worship.charityMomentsCount === 1,
+    JSON.stringify({ proofEmpty: proofEmpty.hasAnyProof, filled: proofFilled, revealed: proofRevealed.finance })
+  );
+
+  // 11. Batch 3: Good-Day Letters random picker & Wax-Seal open/reseal/delete lifecycle
+  const pickedRand = pickRandomGoodDayLetter(
+    [createdLetter, { ...createdLetter, id: 'l_other', isSealed: false }],
+    { preferSealed: true, seed: 5 }
+  );
+  const openedLetter = await openGoodDayLetter(createdLetter.id);
+  const resealedLetter = await resealGoodDayLetter(createdLetter.id);
+  const tempLetter = await upsertGoodDayLetter({
+    title: 'مؤقت',
+    body: 'جواب للحذف',
+    writtenDate: '2026-12-28',
+    isSealed: true,
+  });
+  await deleteGoodDayLetter(tempLetter.id);
+  check(
+    'Good-Day Letters picker prefers sealed, and open/reseal/delete persist in Dexie',
+    pickedRand?.id === createdLetter.id &&
+      openedLetter?.isSealed === false &&
+      Boolean(openedLetter.openedAt) &&
+      resealedLetter?.isSealed === true &&
+      !(await db.marsaGoodDayLetters.get(tempLetter.id)),
+    JSON.stringify({ picked: pickedRand?.id, opened: openedLetter?.isSealed, resealed: resealedLetter?.isSealed })
+  );
+
+  // 12. Batch 3: Start Capsule assembly (custom why vs plan fallback + featured letter + adventure ticket)
+  const capsulePlanFallback = buildStartCapsuleData({
+    whyIStarted: null,
+    activePlans: [{ id: 'pl1', title: 'هدف هادي', description: 'عشان أعيش بتوازن', status: 'active' }],
+    letters: [createdLetter],
+    vaultItems: [{ ...sampleItems[2], status: 'ready' }],
+    seed: 1,
+  });
+  const capsuleCustom = buildStartCapsuleData({
+    whyIStarted: 'سببي الشخصي',
+    activePlans: [{ id: 'pl1', title: 'هدف', status: 'active' }],
+    letters: [createdLetter],
+    vaultItems: [],
+    seed: 1,
+  });
+  check(
+    'Start Capsule resolves custom why or active plan fallback, featured letter, and hope ticket',
+    capsulePlanFallback.whySource === 'plan' &&
+      capsulePlanFallback.whyLine === 'عشان أعيش بتوازن' &&
+      capsulePlanFallback.featuredLetter?.id === createdLetter.id &&
+      capsulePlanFallback.suggestedTicket?.id === sampleItems[2].id &&
+      capsuleCustom.whySource === 'marsa' &&
+      capsuleCustom.whyLine === 'سببي الشخصي' &&
+      capsuleCustom.suggestedTicket === null,
+    JSON.stringify({ capsulePlanFallback, capsuleCustom })
+  );
+
+  // 13. Batch 3: Web Audio cue safety when muted / no AudioContext + handler dispatch
+  const capturedCues: MarsaSoundCue[] = [];
+  const mutedResult = playMarsaCue('envelopeOpen', false);
+  const noCtxResult = playMarsaCue('beadTap', true);
+  registerMarsaSoundHandler((cue) => capturedCues.push(cue));
+  const enabledResult = playMarsaCue('beadTap', true);
+  const mutedWithHandler = playMarsaCue('restEnd', false);
+  registerMarsaSoundHandler(null);
+  check(
+    'marsaAudio stays silent when muted, survives missing AudioContext, and dispatches cues when enabled',
+    mutedResult === false &&
+      noCtxResult === false &&
+      enabledResult === true &&
+      mutedWithHandler === false &&
+      capturedCues.length === 1 &&
+      capturedCues[0] === 'beadTap',
+    JSON.stringify({ mutedResult, noCtxResult, enabledResult, mutedWithHandler, capturedCues })
+  );
+
+  // 14. Backup round-trip preserves Marsa tables
   const exported = await exportCompleteBackup();
   await clearAllMarsaData();
   const afterClearVault = await db.marsaVaultItems.count();

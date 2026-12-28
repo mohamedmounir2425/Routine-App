@@ -85,6 +85,36 @@ export async function upsertGoodDayLetter(
   return letter;
 }
 
+export async function openGoodDayLetter(id: string): Promise<MarsaGoodDayLetter | null> {
+  const existing = await db.marsaGoodDayLetters.get(id);
+  if (!existing) return null;
+  const nowIso = new Date().toISOString();
+  const updated: MarsaGoodDayLetter = {
+    ...existing,
+    isSealed: false,
+    openedAt: existing.openedAt ?? nowIso,
+    updatedAt: nowIso,
+  };
+  await db.marsaGoodDayLetters.put(updated);
+  return updated;
+}
+
+export async function resealGoodDayLetter(id: string): Promise<MarsaGoodDayLetter | null> {
+  const existing = await db.marsaGoodDayLetters.get(id);
+  if (!existing) return null;
+  const updated: MarsaGoodDayLetter = {
+    ...existing,
+    isSealed: true,
+    updatedAt: new Date().toISOString(),
+  };
+  await db.marsaGoodDayLetters.put(updated);
+  return updated;
+}
+
+export async function deleteGoodDayLetter(id: string): Promise<void> {
+  await db.marsaGoodDayLetters.delete(id);
+}
+
 export interface CreateRestSessionOptions {
   note?: string | null;
   vaultItemId?: string | null;

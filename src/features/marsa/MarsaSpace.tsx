@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Clock,
   Compass,
+  Feather,
   Film,
   Moon,
   MoreHorizontal,
@@ -27,9 +28,10 @@ import type { GoalPlan, LifeTask } from '../../types';
 import { getLocalDateString } from '../../utils/dateUtils';
 import {
   MARSA_DOORS,
+  buildProofMirrorData,
+  buildStartCapsuleData,
   createEmptyMarsaPreferences,
   getMarsaAtmosphereMood,
-  pickAdventureHopeSuggestion,
   pickSmallestOpenTaskForReturn,
   type MarsaDoorConfig,
   type MarsaGoodDayLetter,
@@ -38,6 +40,14 @@ import {
   type MarsaPreferences,
   type MarsaRestSession,
   type MarsaVaultItem,
+  type ProofAzkarLogRow,
+  type ProofCommitmentRow,
+  type ProofFinanceProfileRow,
+  type ProofMilestoneRow,
+  type ProofPrayerLogRow,
+  type ProofQuranLogRow,
+  type ProofWirdLogRow,
+  type ProofWishlistRow,
 } from './marsaModel';
 import {
   clearAllMarsaData,
@@ -49,17 +59,20 @@ import {
   createRestSession,
   deferRemainingTodayTasksToTomorrow,
   extendRestSession,
+  openGoodDayLetter,
+  resealGoodDayLetter,
   stampVaultItemCompleted,
   updateMarsaPreferences,
 } from './marsaRepository';
 import { MarsaAtmosphere } from './components/MarsaAtmosphere';
 import { TranquilityCard } from './components/TranquilityCard';
 import { OneSecPauseOverlay } from './components/OneSecPauseOverlay';
-import { MarsaPoeticText } from './components/MarsaPoeticText';
 import { VaultView } from './components/VaultView';
-import { CinemaTicketCard } from './components/CinemaTicketCard';
 import { RestLicenseOverlay } from './components/RestLicenseOverlay';
 import { ReturnBridgeOverlay } from './components/ReturnBridgeOverlay';
+import { ProofMirrorView } from './components/ProofMirrorView';
+import { StartCapsuleView } from './components/StartCapsuleView';
+import { GoodDayLettersView } from './components/GoodDayLettersView';
 
 export interface MarsaSpaceProps {
   theme?: 'dark' | 'light';
@@ -86,6 +99,28 @@ function DoorIcon({ iconKey }: { iconKey: MarsaDoorConfig['iconKey'] }) {
   }
 }
 
+interface CrossSpaceProofRows {
+  milestones: ProofMilestoneRow[];
+  financeProfile: ProofFinanceProfileRow | null;
+  financeCommitments: ProofCommitmentRow[];
+  financeWishlist: ProofWishlistRow[];
+  prayerDailyLogs: ProofPrayerLogRow[];
+  azkarLogs: ProofAzkarLogRow[];
+  wirdLogs: ProofWirdLogRow[];
+  quranLogs: ProofQuranLogRow[];
+}
+
+const EMPTY_PROOF_ROWS: CrossSpaceProofRows = {
+  milestones: [],
+  financeProfile: null,
+  financeCommitments: [],
+  financeWishlist: [],
+  prayerDailyLogs: [],
+  azkarLogs: [],
+  wirdLogs: [],
+  quranLogs: [],
+};
+
 export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
   const navigate = useNavigate();
   const todayStr = useMemo(() => getLocalDateString(), []);
@@ -99,11 +134,15 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
   const [restSessions, setRestSessions] = useState<MarsaRestSession[]>([]);
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [plans, setPlans] = useState<GoalPlan[]>([]);
+  const [proofRows, setProofRows] = useState<CrossSpaceProofRows>(EMPTY_PROOF_ROWS);
 
   const [activeDoor, setActiveDoor] = useState<MarsaMood | null>(null);
+  const [lettersViewOpen, setLettersViewOpen] = useState(false);
+  const [revealFinanceAmounts, setRevealFinanceAmounts] = useState(false);
   const [openDuelOnVault, setOpenDuelOnVault] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [capsuleSeed] = useState(() => Date.now());
 
   // Batch 2 Overlays: Rest License & Return Bridge
   const [restOpen, setRestOpen] = useState(false);
@@ -124,23 +163,56 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
 
   useEffect(() => {
     const sub = liveQuery(async () => {
-      const [p, v, l, r, t, pl] = await Promise.all([
+      const [
+        p,
+        v,
+        l,
+        r,
+        t,
+        pl,
+        ms,
+        fp,
+        fc,
+        fw,
+        pd,
+        az,
+        wl,
+        ql,
+      ] = await Promise.all([
         db.marsaPreferences.get('default'),
         db.marsaVaultItems.toArray(),
         db.marsaGoodDayLetters.toArray(),
         db.marsaRestSessions.toArray(),
         db.tasks.toArray(),
         db.plans.toArray(),
+        db.planMilestones.toArray(),
+        db.financeProfile.get('default'),
+        db.financeCommitments.toArray(),
+        db.financeWishlist.toArray(),
+        db.prayerDailyLogs.toArray(),
+        db.azkarLogs.toArray(),
+        db.wirdLogs.toArray(),
+        db.quranLogs.toArray(),
       ]);
-      return { p, v, l, r, t, pl };
+      return { p, v, l, r, t, pl, ms, fp, fc, fw, pd, az, wl, ql };
     }).subscribe({
-      next: ({ p, v, l, r, t, pl }) => {
+      next: ({ p, v, l, r, t, pl, ms, fp, fc, fw, pd, az, wl, ql }) => {
         if (p) setPrefs(p);
         setVaultItems(v);
         setLetters(l);
         setRestSessions(r);
         setTasks(t);
         setPlans(pl);
+        setProofRows({
+          milestones: ms,
+          financeProfile: fp ?? null,
+          financeCommitments: fc,
+          financeWishlist: fw,
+          prayerDailyLogs: pd,
+          azkarLogs: az,
+          wirdLogs: wl,
+          quranLogs: ql,
+        });
       },
       error: (err) => console.error('Marsa liveQuery error:', err),
     });
@@ -169,10 +241,39 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
     () => vaultItems.filter((i) => i.status === 'ready').length,
     [vaultItems]
   );
-  const adventureSuggestion = useMemo(
-    () => pickAdventureHopeSuggestion(vaultItems),
-    [vaultItems]
+
+  const proofSnapshot = useMemo(
+    () =>
+      buildProofMirrorData(
+        {
+          plans,
+          milestones: proofRows.milestones,
+          tasks,
+          financeProfile: proofRows.financeProfile,
+          financeCommitments: proofRows.financeCommitments,
+          financeWishlist: proofRows.financeWishlist,
+          prayerDailyLogs: proofRows.prayerDailyLogs,
+          azkarLogs: proofRows.azkarLogs,
+          wirdLogs: proofRows.wirdLogs,
+          quranLogs: proofRows.quranLogs,
+        },
+        { revealAmounts: revealFinanceAmounts }
+      ),
+    [plans, tasks, proofRows, revealFinanceAmounts]
   );
+
+  const startCapsule = useMemo(
+    () =>
+      buildStartCapsuleData({
+        whyIStarted: prefs.whyIStarted,
+        activePlans: plans,
+        letters,
+        vaultItems,
+        seed: capsuleSeed,
+      }),
+    [prefs.whyIStarted, plans, letters, vaultItems, capsuleSeed]
+  );
+
   const suggestedReturnTask = useMemo(
     () => pickSmallestOpenTaskForReturn(tasks, todayStr),
     [tasks, todayStr]
@@ -185,18 +286,20 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
   const isDimmed = restOpen || returnOpen;
 
   const handleSelectDoor = (mood: MarsaMood) => {
+    setLettersViewOpen(false);
     setActiveDoor(mood);
     void updateMarsaPreferences({ lastDoor: mood });
+  };
+
+  const handleGoHome = () => {
+    setLettersViewOpen(false);
+    setActiveDoor(null);
   };
 
   const handleToggleSound = async () => {
     const next = !prefs.soundEnabled;
     await updateMarsaPreferences({ soundEnabled: next });
-    toast(
-      next
-        ? 'تم تجهيز الصوت الهادئ (تشتغل طبقة Web Audio في الدفعة ٣)'
-        : 'تم كتم الصوت'
-    );
+    toast(next ? 'الصوت الهادئ شغّال' : 'تم كتم الصوت');
   };
 
   const handleResetDemo = async () => {
@@ -320,7 +423,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
 
             <button
               type="button"
-              onClick={() => setActiveDoor(null)}
+              onClick={handleGoHome}
               className="min-h-11 inline-flex items-center gap-2 rounded-full px-3.5 py-2 cursor-pointer transition-colors"
               style={{
                 backgroundColor: 'var(--marsa-surface)',
@@ -355,20 +458,16 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
               <span>هسرح في الريلز</span>
             </button>
 
-            {/* Ambient Sound Toggle (OFF by default — ready for Batch 3 Web Audio) */}
+            {/* Ambient Web Audio Toggle (OFF by default) */}
             <button
               type="button"
               onClick={() => void handleToggleSound()}
               aria-pressed={prefs.soundEnabled}
               aria-label={
-                prefs.soundEnabled
-                  ? 'كتم الصوت الهادئ'
-                  : 'تجهيز الصوت الهادئ (مُعطّل افتراضياً)'
+                prefs.soundEnabled ? 'كتم الصوت الهادئ' : 'تشغيل الصوت الهادئ'
               }
               title={
-                prefs.soundEnabled
-                  ? 'الصوت مهيّأ (يتفعل في الدفعة ٣)'
-                  : 'كتم الصوت الهادئ'
+                prefs.soundEnabled ? 'كتم الصوت الهادئ' : 'تشغيل الصوت الهادئ'
               }
               className="min-w-11 min-h-11 rounded-full flex items-center justify-center cursor-pointer transition-colors"
               style={{
@@ -514,6 +613,13 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
             >
               لحظة هدوء…
             </div>
+          ) : lettersViewOpen ? (
+            <GoodDayLettersView
+              letters={letters}
+              todayStr={todayStr}
+              soundEnabled={prefs.soundEnabled}
+              onBack={() => setLettersViewOpen(false)}
+            />
           ) : activeDoor === null ? (
             /* Entry Portal — 4 Warm Clear Doors */
             <div className="space-y-8 sm:space-y-9">
@@ -539,9 +645,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                       ? `${readyVaultCount} جاهز`
                       : door.id === 'lost_spark'
                         ? `${sealedLettersCount} جواب`
-                        : door.id === 'heavy_pressure'
-                          ? 'جاهز'
-                          : 'قريباً';
+                        : 'جاهز';
 
                   return (
                     <button
@@ -609,7 +713,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                 })}
               </div>
 
-              {/* Quiet direct shortcuts for Rest License & Return Bridge */}
+              {/* Quiet direct shortcuts for Rest License, Return Bridge & Good-Day Letters */}
               <div className="flex items-center justify-center gap-2.5 flex-wrap pt-1">
                 <button
                   type="button"
@@ -623,6 +727,19 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                 >
                   <Clock className="w-3.5 h-3.5" />
                   <span>رخصة راحة حرة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLettersViewOpen(true)}
+                  className="min-h-11 inline-flex items-center gap-1.5 rounded-full px-4 text-xs font-medium cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: 'var(--marsa-surface)',
+                    border: '1px solid var(--marsa-border-strong)',
+                    color: 'var(--marsa-ink-secondary)',
+                  }}
+                >
+                  <Feather className="w-3.5 h-3.5" />
+                  <span>جوابات الأيام الحلوة</span>
                 </button>
                 <button
                   type="button"
@@ -655,7 +772,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => setActiveDoor(null)}
+                  onClick={handleGoHome}
                   className="min-h-11 inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium cursor-pointer transition-colors"
                   style={{
                     backgroundColor: 'var(--marsa-surface)',
@@ -676,128 +793,42 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
               </div>
 
               {/* Door 1: Heavy Pressure -> Tranquility Card + Ripple Beads */}
-              {activeDoor === 'heavy_pressure' && <TranquilityCard />}
-
-              {/* Door 2: Comparison / Guilt -> Proof Mirror Placeholder (Batch 3) */}
-              {activeDoor === 'comparison_guilt' && (
-                <section
-                  className="rounded-[28px] p-7 sm:p-10 text-center space-y-4"
-                  style={{
-                    background:
-                      'linear-gradient(155deg, var(--marsa-door-comparison) 0%, var(--marsa-surface) 70%)',
-                    border: '1px solid var(--marsa-border-strong)',
-                    backdropFilter: 'blur(14px)',
-                  }}
-                >
-                  <div
-                    className="mx-auto w-14 h-14 rounded-2xl flex items-center justify-center"
-                    style={{
-                      backgroundColor: 'var(--marsa-surface-soft)',
-                      border: '1px solid var(--marsa-border)',
-                      color: 'var(--marsa-mood-accent, var(--marsa-accent))',
-                    }}
-                  >
-                    <Compass className="w-6 h-6" strokeWidth={1.6} />
-                  </div>
-
-                  <h2 className="text-xl sm:text-2xl font-bold" style={{ color: 'var(--marsa-ink)' }}>
-                    مرآة الإثبات
-                  </h2>
-                  <p
-                    className="text-sm max-w-md mx-auto leading-relaxed"
-                    style={{ color: 'var(--marsa-ink-secondary)' }}
-                  >
-                    بتهدّي صوت المقارنة وبتجمع لك أدلة حقيقية من خطواتك السابقة من غير أرقام تضايقك.
-                  </p>
-
-                  <span
-                    className="inline-flex items-center rounded-full px-3.5 py-1.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: 'var(--marsa-surface-soft)',
-                      border: '1px solid var(--marsa-border)',
-                      color: 'var(--marsa-ink-muted)',
-                    }}
-                  >
-                    تتفعل بالكامل في الدفعة ٣
-                  </span>
-                </section>
+              {activeDoor === 'heavy_pressure' && (
+                <TranquilityCard soundEnabled={prefs.soundEnabled} />
               )}
 
-              {/* Door 3: Lost Spark -> Start Capsule Preview + 1 Ready Adventure/Hope Ticket */}
+              {/* Door 2: Comparison / Guilt -> Proof Mirror (Batch 3) */}
+              {activeDoor === 'comparison_guilt' && (
+                <ProofMirrorView
+                  snapshot={proofSnapshot}
+                  sealedLettersCount={sealedLettersCount}
+                  revealAmounts={revealFinanceAmounts}
+                  onToggleRevealAmounts={() => setRevealFinanceAmounts((prev) => !prev)}
+                  onOpenLetters={() => setLettersViewOpen(true)}
+                />
+              )}
+
+              {/* Door 3: Lost Spark -> Start Capsule (Batch 3) */}
               {activeDoor === 'lost_spark' && (
-                <div className="space-y-5">
-                  <section
-                    className="rounded-[28px] p-7 sm:p-9 text-center space-y-5"
-                    style={{
-                      background:
-                        'linear-gradient(155deg, var(--marsa-door-spark) 0%, var(--marsa-surface) 70%)',
-                      border: '1px solid var(--marsa-border-strong)',
-                      backdropFilter: 'blur(14px)',
-                    }}
-                  >
-                    <div
-                      className="mx-auto w-14 h-14 rounded-2xl flex items-center justify-center"
-                      style={{
-                        backgroundColor: 'var(--marsa-surface-soft)',
-                        border: '1px solid var(--marsa-border)',
-                        color: 'var(--marsa-mood-accent, var(--marsa-accent))',
-                      }}
-                    >
-                      <Sunrise className="w-6 h-6" strokeWidth={1.6} />
-                    </div>
-
-                    <h2 className="text-xl sm:text-2xl font-bold" style={{ color: 'var(--marsa-ink)' }}>
-                      كبسولة البداية
-                    </h2>
-
-                    {prefs.whyIStarted && (
-                      <div
-                        className="max-w-lg mx-auto rounded-2xl px-5 py-4"
-                        style={{
-                          backgroundColor: 'var(--marsa-surface-soft)',
-                          border: '1px solid var(--marsa-border)',
-                        }}
-                      >
-                        <span className="block text-[11px] mb-1.5" style={{ color: 'var(--marsa-ink-muted)' }}>
-                          ليه بدأت؟
-                        </span>
-                        <MarsaPoeticText className="text-lg sm:text-xl">
-                          <span style={{ color: 'var(--marsa-ink)' }}>
-                            {prefs.whyIStarted}
-                          </span>
-                        </MarsaPoeticText>
-                      </div>
-                    )}
-
-                    <p
-                      className="text-sm max-w-md mx-auto leading-relaxed"
-                      style={{ color: 'var(--marsa-ink-secondary)' }}
-                    >
-                      عندك{' '}
-                      <span className="font-semibold tabular-nums">
-                        {sealedLettersCount}
-                      </span>{' '}
-                      {sealedLettersCount === 1
-                        ? 'جواب مختوم من يوم حلو'
-                        : 'جوابات مختومة من أيام حلوة'}{' '}
-                      (بتتفتح بالكامل في الدفعة ٣).
-                    </p>
-                  </section>
-
-                  {/* Live Adventure & Hope ticket suggestion */}
-                  {adventureSuggestion && (
-                    <div className="space-y-2.5">
-                      <p className="text-xs font-medium px-1" style={{ color: 'var(--marsa-ink-muted)' }}>
-                        ترشيح دافي يرجّعلك نفس المغامرة:
-                      </p>
-                      <CinemaTicketCard
-                        item={adventureSuggestion}
-                        soundEnabled={prefs.soundEnabled}
-                        onStartRest={handleOpenTicketRest}
-                      />
-                    </div>
-                  )}
-                </div>
+                <StartCapsuleView
+                  data={startCapsule}
+                  rawWhyIStarted={prefs.whyIStarted ?? ''}
+                  soundEnabled={prefs.soundEnabled}
+                  onSaveWhyIStarted={async (text) => {
+                    await updateMarsaPreferences({ whyIStarted: text || null });
+                    toast('اتحفظ السطر بهدوء');
+                  }}
+                  onOpenLetter={async (id) => {
+                    await openGoodDayLetter(id);
+                  }}
+                  onResealLetter={async (id) => {
+                    await resealGoodDayLetter(id);
+                    toast('اتختم تاني بهدوء');
+                  }}
+                  onOpenAllLetters={() => setLettersViewOpen(true)}
+                  onStartTicketRest={handleOpenTicketRest}
+                  onOpenVault={() => handleSelectDoor('just_unplug')}
+                />
               )}
 
               {/* Door 4: Just Unplug -> Full Vault View (Batch 2) */}

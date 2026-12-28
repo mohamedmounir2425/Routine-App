@@ -1851,16 +1851,68 @@ html.light [data-sonner-toast] {
   animation: marsa-spotlight-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes marsa-wax-seal-break {
+  0% {
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  45% {
+    transform: translate(-50%, -50%) scale(1.14) rotate(-8deg);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -36%) scale(0.72) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes marsa-envelope-flap-open {
+  0% {
+    transform: rotateX(0deg);
+  }
+  100% {
+    transform: rotateX(165deg);
+    opacity: 0.45;
+  }
+}
+
+@keyframes marsa-letter-paper-rise {
+  0% {
+    transform: translate3d(0, 18px, 0) scale(0.98);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.marsa-wax-seal-breaking {
+  animation: marsa-wax-seal-break 0.48s cubic-bezier(0.32, 0.72, 0.25, 1) forwards;
+}
+
+.marsa-envelope-flap-opening {
+  transform-origin: top center;
+  animation: marsa-envelope-flap-open 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.marsa-letter-paper-rising {
+  animation: marsa-letter-paper-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .marsa-halo-breathe,
   .marsa-halo-breathe-slow,
   .marsa-one-sec-orb,
-  .marsa-spotlight-in {
+  .marsa-spotlight-in,
+  .marsa-letter-paper-rising {
     animation: none !important;
     transform: none !important;
   }
   .marsa-ripple-ring,
-  .marsa-ticket-stub-tearing {
+  .marsa-ticket-stub-tearing,
+  .marsa-wax-seal-breaking,
+  .marsa-envelope-flap-opening {
     animation: none !important;
     opacity: 0 !important;
   }

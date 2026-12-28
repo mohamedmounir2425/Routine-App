@@ -33,6 +33,13 @@ html.light {
   --marsa-stamp-ink: #6e4f3a;
   --marsa-spotlight: rgba(232, 182, 104, 0.24);
   --marsa-ticket-surface: #fffbf3;
+
+  /* Batch 3 wax seal & envelope paper tokens */
+  --marsa-wax-seal: #b9752a;
+  --marsa-wax-seal-highlight: #e3a85c;
+  --marsa-envelope-bg: #f3eadb;
+  --marsa-envelope-flap: #e9dcc6;
+  --marsa-letter-paper: #fffdf8;
 }
 
 html.dark,
@@ -65,6 +72,13 @@ html.dark,
   --marsa-stamp-ink: #e0bf8e;
   --marsa-spotlight: rgba(236, 186, 108, 0.2);
   --marsa-ticket-surface: rgba(30, 36, 52, 0.88);
+
+  /* Batch 3 wax seal & envelope paper tokens */
+  --marsa-wax-seal: #c48335;
+  --marsa-wax-seal-highlight: #ecc07a;
+  --marsa-envelope-bg: rgba(34, 38, 52, 0.92);
+  --marsa-envelope-flap: rgba(46, 50, 68, 0.96);
+  --marsa-letter-paper: rgba(28, 33, 46, 0.96);
 }
 
 /* Mood: heavy_pressure — Calm maritime blue + warm lantern */

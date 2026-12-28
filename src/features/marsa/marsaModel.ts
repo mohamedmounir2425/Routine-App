@@ -553,6 +553,318 @@ export function pickSmallestOpenTaskForReturn(
 }
 
 // ============================================================
+// Batch 3 Pure Helpers (Proof Mirror, Good-Day Letters, Start Capsule)
+// Structural row interfaces avoid importing peer spaces (boundary-safe).
+// ============================================================
+
+export interface ProofPlanRow {
+  id: string;
+  title: string;
+  description?: string;
+  status: string;
+  updatedAt?: string;
+  createdAt?: string;
+}
+
+export interface ProofMilestoneRow {
+  id: string;
+  planId: string;
+  title: string;
+  isCompleted: boolean;
+  completedAt?: string;
+}
+
+export interface ProofTaskRow {
+  id: string;
+  title: string;
+  isCompleted: boolean;
+  status?: string;
+  completedAt?: string;
+  updatedAt?: string;
+  dueDate?: string;
+}
+
+export interface ProofFinanceProfileRow {
+  currency?: string;
+  hideBalances?: boolean;
+}
+
+export interface ProofCommitmentRow {
+  id: string;
+  title: string;
+  paidCycles: readonly string[];
+}
+
+export interface ProofWishlistRow {
+  id: string;
+  title: string;
+  estimatedPrice: number;
+  status: string;
+}
+
+export interface ProofPrayerLogRow {
+  logDate: string;
+  status: string;
+}
+
+export interface ProofAzkarLogRow {
+  date: string;
+  isFullyCompleted: boolean;
+}
+
+export interface ProofWirdLogRow {
+  logDate: string;
+  charityAmount?: number | null;
+}
+
+export interface ProofQuranLogRow {
+  logDate: string;
+}
+
+export interface ProofMirrorInput {
+  plans: readonly ProofPlanRow[];
+  milestones: readonly ProofMilestoneRow[];
+  tasks: readonly ProofTaskRow[];
+  financeProfile?: ProofFinanceProfileRow | null;
+  financeCommitments: readonly ProofCommitmentRow[];
+  financeWishlist: readonly ProofWishlistRow[];
+  prayerDailyLogs: readonly ProofPrayerLogRow[];
+  azkarLogs: readonly ProofAzkarLogRow[];
+  wirdLogs: readonly ProofWirdLogRow[];
+  quranLogs: readonly ProofQuranLogRow[];
+}
+
+export interface ProofWinItem {
+  id: string;
+  kind: 'plan' | 'milestone' | 'task';
+  title: string;
+  dateLabel?: string;
+  sortKey: string;
+}
+
+export interface ProofMirrorSnapshot {
+  plans: {
+    hasData: boolean;
+    recentWins: ProofWinItem[];
+    totalCompletedCount: number;
+  };
+  finance: {
+    hasData: boolean;
+    paidCommitmentsCount: number;
+    paidCyclesTotal: number;
+    paidTitles: string[];
+    skippedWishlistCount: number;
+    skippedTitles: string[];
+    /** Null unless caller explicitly passes revealAmounts: true */
+    skippedSavedAmount: number | null;
+    currency: string;
+    hideBalancesByProfile: boolean;
+  };
+  worship: {
+    hasData: boolean;
+    steadyDaysCount: number;
+    charityMomentsCount: number;
+    azkarSessionsCount: number;
+    quranSessionsCount: number;
+  };
+  hasAnyProof: boolean;
+}
+
+export function buildProofMirrorData(
+  input: ProofMirrorInput,
+  options: { revealAmounts?: boolean } = {}
+): ProofMirrorSnapshot {
+  const revealAmounts = options.revealAmounts === true;
+
+  // 1) Plans & Tasks — completed wins only (newest first, up to 5)
+  const allWins: ProofWinItem[] = [];
+  for (const plan of input.plans) {
+    if (plan.status !== 'completed' || !plan.title?.trim()) continue;
+    const raw = plan.updatedAt || plan.createdAt || '';
+    allWins.push({
+      id: `plan:${plan.id}`,
+      kind: 'plan',
+      title: plan.title.trim(),
+      dateLabel: raw ? raw.slice(0, 10) : undefined,
+      sortKey: raw || '0000-00-00',
+    });
+  }
+  for (const ms of input.milestones) {
+    if (!ms.isCompleted || !ms.title?.trim()) continue;
+    const raw = ms.completedAt || '';
+    allWins.push({
+      id: `ms:${ms.id}`,
+      kind: 'milestone',
+      title: ms.title.trim(),
+      dateLabel: raw ? raw.slice(0, 10) : undefined,
+      sortKey: raw || '0000-00-00',
+    });
+  }
+  for (const task of input.tasks) {
+    const done = task.isCompleted || task.status === 'DONE';
+    if (!done || !task.title?.trim()) continue;
+    const raw = task.completedAt || task.updatedAt || task.dueDate || '';
+    allWins.push({
+      id: `task:${task.id}`,
+      kind: 'task',
+      title: task.title.trim(),
+      dateLabel: raw ? raw.slice(0, 10) : undefined,
+      sortKey: raw || '0000-00-00',
+    });
+  }
+  allWins.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+
+  // 2) Finance — paid commitments & skipped wishlist items (amounts hidden by default!)
+  const paidCommitments = input.financeCommitments.filter(
+    (c) => Array.isArray(c.paidCycles) && c.paidCycles.length > 0
+  );
+  const paidCyclesTotal = paidCommitments.reduce(
+    (sum, c) => sum + c.paidCycles.length,
+    0
+  );
+  const paidTitles = paidCommitments.slice(0, 3).map((c) => c.title.trim()).filter(Boolean);
+
+  const skippedItems = input.financeWishlist.filter((w) => w.status === 'skipped');
+  const skippedTitles = skippedItems.slice(0, 3).map((w) => w.title.trim()).filter(Boolean);
+  const rawSkippedSum = skippedItems.reduce(
+    (sum, w) => sum + (Number.isFinite(w.estimatedPrice) ? Math.max(0, w.estimatedPrice) : 0),
+    0
+  );
+  const financeHasData = paidCommitments.length > 0 || skippedItems.length > 0;
+
+  // 3) Worship — calm steady days & charity moments (zero missed counts, zero amounts)
+  const steadyDays = new Set<string>();
+  for (const p of input.prayerDailyLogs) {
+    if (p.status !== 'missed' && p.logDate) steadyDays.add(p.logDate);
+  }
+  let azkarSessionsCount = 0;
+  for (const a of input.azkarLogs) {
+    if (a.isFullyCompleted && a.date) {
+      steadyDays.add(a.date);
+      azkarSessionsCount++;
+    }
+  }
+  let charityMomentsCount = 0;
+  for (const w of input.wirdLogs) {
+    if (w.logDate) steadyDays.add(w.logDate);
+    if (typeof w.charityAmount === 'number' && w.charityAmount > 0) {
+      charityMomentsCount++;
+    }
+  }
+  const quranSessionsCount = input.quranLogs.length;
+  for (const q of input.quranLogs) {
+    if (q.logDate) steadyDays.add(q.logDate);
+  }
+
+  const worshipHasData =
+    steadyDays.size > 0 ||
+    charityMomentsCount > 0 ||
+    azkarSessionsCount > 0 ||
+    quranSessionsCount > 0;
+
+  return {
+    plans: {
+      hasData: allWins.length > 0,
+      recentWins: allWins.slice(0, 5),
+      totalCompletedCount: allWins.length,
+    },
+    finance: {
+      hasData: financeHasData,
+      paidCommitmentsCount: paidCommitments.length,
+      paidCyclesTotal,
+      paidTitles,
+      skippedWishlistCount: skippedItems.length,
+      skippedTitles,
+      skippedSavedAmount: revealAmounts ? Math.round(rawSkippedSum) : null,
+      currency: input.financeProfile?.currency?.trim() || 'ج.م',
+      hideBalancesByProfile: Boolean(input.financeProfile?.hideBalances),
+    },
+    worship: {
+      hasData: worshipHasData,
+      steadyDaysCount: steadyDays.size,
+      charityMomentsCount,
+      azkarSessionsCount,
+      quranSessionsCount,
+    },
+    hasAnyProof: allWins.length > 0 || financeHasData || worshipHasData,
+  };
+}
+
+export function pickRandomGoodDayLetter(
+  letters: readonly MarsaGoodDayLetter[],
+  options: {
+    preferSealed?: boolean;
+    excludeId?: string | null;
+    seed?: number;
+  } = {}
+): MarsaGoodDayLetter | null {
+  if (letters.length === 0) return null;
+  const preferSealed = options.preferSealed !== false;
+  const sealed = letters.filter((l) => l.isSealed);
+  let pool = preferSealed && sealed.length > 0 ? sealed : [...letters];
+
+  if (options.excludeId && pool.length > 1) {
+    const filtered = pool.filter((l) => l.id !== options.excludeId);
+    if (filtered.length > 0) pool = filtered;
+  }
+
+  const seed = options.seed ?? Date.now();
+  const idx = Math.abs(Math.floor(seed)) % pool.length;
+  return pool[idx] ?? null;
+}
+
+export interface StartCapsuleData {
+  whyLine: string;
+  whySource: 'marsa' | 'plan' | 'fallback';
+  featuredLetter: MarsaGoodDayLetter | null;
+  sealedLettersCount: number;
+  totalLettersCount: number;
+  suggestedTicket: MarsaVaultItem | null;
+}
+
+export function buildStartCapsuleData(input: {
+  whyIStarted?: string | null;
+  activePlans: readonly ProofPlanRow[];
+  letters: readonly MarsaGoodDayLetter[];
+  vaultItems: readonly MarsaVaultItem[];
+  seed?: number;
+}): StartCapsuleData {
+  const customWhy = input.whyIStarted?.trim();
+  const firstActivePlan = input.activePlans.find((p) => p.status === 'active');
+  const planWhy =
+    firstActivePlan?.description?.trim() || firstActivePlan?.title?.trim() || '';
+
+  let whyLine: string;
+  let whySource: StartCapsuleData['whySource'];
+  if (customWhy) {
+    whyLine = customWhy;
+    whySource = 'marsa';
+  } else if (planWhy) {
+    whyLine = planWhy;
+    whySource = 'plan';
+  } else {
+    whyLine = 'علشان أبني حياة هادية ومتوازنة أعيشها بحضور، مش بس أجري فيها.';
+    whySource = 'fallback';
+  }
+
+  const sealedLettersCount = input.letters.filter((l) => l.isSealed).length;
+  const featuredLetter = pickRandomGoodDayLetter(input.letters, {
+    preferSealed: true,
+    seed: input.seed ?? 0,
+  });
+  const suggestedTicket = pickAdventureHopeSuggestion(input.vaultItems);
+
+  return {
+    whyLine,
+    whySource,
+    featuredLetter,
+    sealedLettersCount,
+    totalLettersCount: input.letters.length,
+    suggestedTicket,
+  };
+}
+
+// ============================================================
 // Record Validators (used by Dexie backup/restore)
 // ============================================================
 

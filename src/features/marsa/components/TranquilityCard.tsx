@@ -18,7 +18,11 @@ const KIND_LABEL: Record<MarsaSpiritualPrompt['kind'], string> = {
  * كارت السكينة:
  * Short authentic Ayah/Dua/meaning in warm literary serif + gentle Ripple Beads.
  */
-export function TranquilityCard() {
+export interface TranquilityCardProps {
+  soundEnabled?: boolean;
+}
+
+export function TranquilityCard({ soundEnabled = false }: TranquilityCardProps) {
   const [prompt, setPrompt] = useState<MarsaSpiritualPrompt>(
     () => MARSA_SPIRITUAL_PROMPTS[0]
   );
@@ -110,7 +114,7 @@ export function TranquilityCard() {
       />
 
       {/* Ripple Beads */}
-      <RippleBeads />
+      <RippleBeads soundEnabled={soundEnabled} />
     </section>
   );
 }
