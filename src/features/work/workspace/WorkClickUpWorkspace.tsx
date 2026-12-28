@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import type {
   LifeProject,
   LifeTask,
@@ -10,10 +11,18 @@ import type {
   WorkstreamEngagementType,
 } from '../../../types';
 import { deleteTask, getTasksBySpace, saveTask } from '../../../db/taskQueries';
-import { getWorkProjects } from '../../../db/projectQueries';
 import {
+  archiveProject,
+  deleteProject,
+  duplicateProject,
+  getWorkProjects,
+  updateProject,
+} from '../../../db/projectQueries';
+import {
+  archiveWorkstream,
   createWorkstream,
   deleteWorkstream,
+  duplicateWorkstream,
   getWorkstreams,
   saveWorkstream,
 } from '../../../db/workstreamQueries';
@@ -27,13 +36,14 @@ import {
   type ActiveFocusState,
 } from '../focus/focusEngine';
 import { sounds } from '../../../utils/audio';
+import { WorkOverview } from '../WorkOverview';
 import { ProjectHubModal } from '../projects/ProjectHubModal';
 import { WorkProjectModal } from '../projects/WorkProjectModal';
 import { WorkTaskModal } from '../tasks/WorkTaskModal';
 import { WorkHierarchySidebar } from './WorkHierarchySidebar';
 import { WorkWorkspaceHeader } from './WorkWorkspaceHeader';
 import { WorkListView } from './WorkListView';
-import { WorkKanbanView } from './WorkKanbanView';
+import { WorkKanbanView, type BoardQuickAddPayload } from './WorkKanbanView';
 import { ClickUpCalendar } from '../../../components/calendar/ClickUpCalendar';
 import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
 import { ExecutionQueuePanel } from '../../../components/tasks/ExecutionQueuePanel';
@@ -42,7 +52,9 @@ import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { WaitingContextPopover } from './WaitingContextPopover';
 import { WorkstreamModal } from './WorkstreamModal';
 import {
+  DEFAULT_BOARD_CARD_FIELDS,
   addSubtask,
+  buildProjectMap,
   computeKanbanDropPatch,
   deleteSubtask,
   filterWorkTasks,
@@ -51,6 +63,7 @@ import {
   resolveValidWorkScope,
   serializeWorkScope,
   toggleSubtask,
+  type WorkBoardCardFields,
   type WorkBoardGroupBy,
   type WorkFilterState,
   type WorkListGroupBy,
@@ -62,13 +75,27 @@ const VIEW_MODE_KEY = 'work_clickup_view_mode';
 const SIDEBAR_OPEN_KEY = 'work_clickup_sidebar_open';
 const EXECUTION_QUEUE_KEY = 'work_show_execution_queue';
 const SCOPE_STORAGE_KEY = 'work_clickup_scope_v1';
+const BOARD_FIELDS_KEY = 'work_clickup_board_fields_v1';
+
+function loadBoardCardFields(): WorkBoardCardFields {
+  try {
+    const raw = localStorage.getItem(BOARD_FIELDS_KEY);
+    if (!raw) return DEFAULT_BOARD_CARD_FIELDS;
+    const parsed = JSON.parse(raw) as Partial<WorkBoardCardFields>;
+    return {
+      ...DEFAULT_BOARD_CARD_FIELDS,
+      ...parsed,
+    };
+  } catch {
+    return DEFAULT_BOARD_CARD_FIELDS;
+  }
+}
 
 interface WorkClickUpWorkspaceProps {
   initialViewMode?: WorkViewMode;
 }
 
 export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ initialViewMode }) => {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [projects, setProjects] = useState<LifeProject[]>([]);
@@ -88,11 +115,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     if (initialViewMode) return initialViewMode;
     try {
       const saved = localStorage.getItem(VIEW_MODE_KEY);
-      if (saved === 'board' || saved === 'list' || saved === 'calendar' || saved === 'gantt') return saved;
+      if (
+        saved === 'board' ||
+        saved === 'list' ||
+        saved === 'calendar' ||
+        saved === 'gantt' ||
+        saved === 'dashboard'
+      ) {
+        return saved;
+      }
     } catch {
       // ignore
     }
-    return 'list';
+    return 'board';
   });
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
     try {
@@ -117,11 +152,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   });
   const [listGroupBy, setListGroupBy] = useState<WorkListGroupBy>('status');
   const [boardGroupBy, setBoardGroupBy] = useState<WorkBoardGroupBy>('status');
+  const [boardCardFields, setBoardCardFields] = useState<WorkBoardCardFields>(() =>
+    loadBoardCardFields()
+  );
+  const [boardExpandSubtasks, setBoardExpandSubtasks] = useState(false);
 
   // Overlays & Modals
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [waitingPromptTaskId, setWaitingPromptTaskId] = useState<string | null>(null);
   const [newTaskModalOpen, setNewTaskModalOpen] = useState(false);
+  const [newTaskOverrideScope, setNewTaskOverrideScope] = useState<{
+    workstreamId?: string;
+    projectId?: string;
+  } | null>(null);
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
 
   const bumpCalendarRefresh = useCallback(() => {
@@ -260,6 +303,20 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     });
   };
 
+  const handleChangeBoardCardFields = (patch: Partial<WorkBoardCardFields>) => {
+    setBoardCardFields((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(BOARD_FIELDS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const projectMap = useMemo(() => buildProjectMap(projects), [projects]);
+
   const filteredTasks = useMemo(
     () => filterWorkTasks(tasks, projects, scope, filters),
     [tasks, projects, scope, filters]
@@ -283,10 +340,15 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     [filteredTasks, projects, workstreams, listGroupBy]
   );
 
-  const boardGroups = useMemo(
-    () => groupTasks(boardTasks, projects, workstreams, boardGroupBy, { includeEmptyGroups: true }),
-    [boardTasks, projects, workstreams, boardGroupBy]
-  );
+  const boardGroups = useMemo(() => {
+    const raw = groupTasks(boardTasks, projects, workstreams, boardGroupBy, {
+      includeEmptyGroups: true,
+    });
+    if (boardGroupBy === 'status' && !filters.showCompleted) {
+      return raw.filter((g) => g.key !== 'DONE');
+    }
+    return raw;
+  }, [boardTasks, projects, workstreams, boardGroupBy, filters.showCompleted]);
 
   const activeGroups = viewMode === 'list' ? listGroups : boardGroups;
   const scopeTrackedMinutes = useMemo(
@@ -322,9 +384,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     [projects, hubProjectId]
   );
 
-  const defaultTaskProjectId = scope.type === 'project' ? scope.projectId : undefined;
+  const defaultTaskProjectId =
+    newTaskOverrideScope !== null
+      ? newTaskOverrideScope.projectId
+      : scope.type === 'project'
+      ? scope.projectId
+      : undefined;
   const defaultTaskWorkstreamId =
-    scope.type === 'workstream'
+    newTaskOverrideScope !== null
+      ? newTaskOverrideScope.workstreamId
+      : scope.type === 'workstream'
       ? scope.workstreamId
       : scope.type === 'project'
       ? projects.find((p) => p.id === scope.projectId)?.workstreamId
@@ -366,6 +435,27 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     }
   };
 
+  const handleDuplicateTask = async (taskId: string) => {
+    const existing = tasks.find((t) => t.id === taskId);
+    if (!existing) return;
+    const now = new Date().toISOString();
+    const cloned: LifeTask = {
+      ...existing,
+      id: `task_work_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      title: `${existing.title} (نسخة)`,
+      focusSessions: [],
+      actualMinutes: 0,
+      boardOrder: (existing.boardOrder ?? 0) + 500,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setTasks((prev) => [...prev, cloned]);
+    await saveTask(cloned);
+    bumpCalendarRefresh();
+    toast.success('تم تكرار المهمة');
+  };
+
+  // Flicker-free DnD move: persist ONLY moved task and changed siblings
   const handleMoveTask = async (
     taskId: string,
     targetColumnKey: string,
@@ -381,7 +471,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       targetColumnKey,
       targetIndex,
       colTasks,
-      boardGroupBy
+      boardGroupBy,
+      new Date(),
+      projectMap
     );
 
     const siblingOrderMap = new Map(reorderedSiblings.map((s) => [s.id, s.boardOrder]));
@@ -403,6 +495,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     if (boardGroupBy === 'status' && targetColumnKey === 'DONE' && activeFocus.focusedTaskId === taskId) {
       await completeTaskWithFocus(taskId);
       sounds.playGoChime();
+      await loadData();
     } else if (boardGroupBy === 'status' && targetColumnKey === 'DONE') {
       await saveTask({ ...task, ...patch });
       sounds.playGoChime();
@@ -410,29 +503,47 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       await saveTask({ ...task, ...patch });
     }
 
-    // Persist sibling order changes
-    for (const sib of reorderedSiblings) {
-      if (sib.id === taskId) continue;
-      const existingSib = tasks.find((t) => t.id === sib.id);
-      if (existingSib && existingSib.boardOrder !== sib.boardOrder) {
-        await saveTask({ ...existingSib, boardOrder: sib.boardOrder });
-      }
-    }
+    // Persist ONLY siblings whose boardOrder actually changed
+    const changedSiblings = reorderedSiblings
+      .filter((sib) => sib.id !== taskId)
+      .map((sib) => ({ sib, existing: tasks.find((t) => t.id === sib.id) }))
+      .filter(
+        (entry): entry is { sib: { id: string; boardOrder: number }; existing: LifeTask } =>
+          Boolean(entry.existing) && entry.existing!.boardOrder !== entry.sib.boardOrder
+      );
+
+    await Promise.all(
+      changedSiblings.map(({ sib, existing }) =>
+        saveTask({ ...existing, boardOrder: sib.boardOrder })
+      )
+    );
 
     if (shouldPromptWaiting) {
       setWaitingPromptTaskId(taskId);
     }
 
-    await loadData();
+    bumpCalendarRefresh();
   };
 
-  const handleQuickAdd = async (title: string, groupKey: string) => {
+  const handleQuickAdd = async (
+    titleOrPayload: string | BoardQuickAddPayload,
+    legacyGroupKey?: string
+  ) => {
+    const title = typeof titleOrPayload === 'string' ? titleOrPayload : titleOrPayload.title;
+    const groupKey =
+      typeof titleOrPayload === 'string' ? legacyGroupKey ?? 'TODO' : titleOrPayload.columnKey;
+    const overridePriority =
+      typeof titleOrPayload === 'string' ? undefined : titleOrPayload.priority;
+    const overrideDueDate =
+      typeof titleOrPayload === 'string' ? undefined : titleOrPayload.dueDate;
+
     const activeGroupBy = viewMode === 'list' ? listGroupBy : boardGroupBy;
     const now = new Date().toISOString();
 
     let status: TaskStatus = scope.type === 'waiting' ? 'WAITING' : 'TODO';
-    let priority: TaskPriority = 'medium';
-    const dueDate: string | undefined = scope.type === 'today' ? getLocalDateString() : undefined;
+    let priority: TaskPriority = overridePriority ?? 'medium';
+    const dueDate: string | undefined =
+      overrideDueDate ?? (scope.type === 'today' ? getLocalDateString() : undefined);
     const isFavorite: boolean | undefined = scope.type === 'favorites' ? true : undefined;
     let projectId: string | undefined = scope.type === 'project' ? scope.projectId : undefined;
     let workstreamId: string | undefined =
@@ -538,7 +649,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     bumpCalendarRefresh();
   };
 
-  // Workstream handlers
+  // ============================================================================
+  // WORKSTREAM (SPACE) MUTATIONS
+  // ============================================================================
   const handleCreateWorkstream = async (preset?: {
     name: string;
     engagementType: WorkstreamEngagementType;
@@ -579,6 +692,51 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     bumpCalendarRefresh();
   };
 
+  const handleToggleFavoriteWorkstream = async (ws: Workstream) => {
+    const updated = { ...ws, isFavorite: !ws.isFavorite };
+    setWorkstreams((prev) => prev.map((w) => (w.id === ws.id ? updated : w)));
+    await saveWorkstream(updated);
+    toast.success(updated.isFavorite ? 'تمت إضافة المساحة للمفضلة' : 'تمت إزالة المساحة من المفضلة');
+  };
+
+  const handleRenameWorkstream = async (wsId: string, name: string) => {
+    const ws = workstreams.find((w) => w.id === wsId);
+    if (!ws || ws.name === name) return;
+    const updated = { ...ws, name };
+    setWorkstreams((prev) => prev.map((w) => (w.id === wsId ? updated : w)));
+    await saveWorkstream(updated);
+    toast.success('تم إعادة تسمية المساحة');
+  };
+
+  const handleQuickAppearanceWorkstream = async (
+    wsId: string,
+    patch: { color?: string; icon?: string }
+  ) => {
+    const ws = workstreams.find((w) => w.id === wsId);
+    if (!ws) return;
+    const updated = { ...ws, ...patch };
+    setWorkstreams((prev) => prev.map((w) => (w.id === wsId ? updated : w)));
+    await saveWorkstream(updated);
+  };
+
+  const handleDuplicateWorkstream = async (wsId: string) => {
+    const cloned = await duplicateWorkstream(wsId);
+    if (!cloned) return;
+    await loadData();
+    bumpCalendarRefresh();
+    toast.success(`تم تكرار المساحة "${cloned.name}"`);
+  };
+
+  const handleArchiveWorkstream = async (wsId: string) => {
+    await archiveWorkstream(wsId, true);
+    if (scope.type === 'workstream' && scope.workstreamId === wsId) {
+      handleSelectScope({ type: 'all' });
+    }
+    await loadData();
+    bumpCalendarRefresh();
+    toast.success('تمت أرشفة المساحة');
+  };
+
   const handleDeleteWorkstream = async (id: string) => {
     await deleteWorkstream(id);
     if (scope.type === 'workstream' && scope.workstreamId === id) {
@@ -586,12 +744,77 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     }
     await loadData();
     bumpCalendarRefresh();
+    toast.success('تم حذف المساحة');
+  };
+
+  // ============================================================================
+  // PROJECT (LIST) MUTATIONS
+  // ============================================================================
+  const handleToggleFavoriteProject = async (project: LifeProject) => {
+    const nextFav = !project.isFavorite;
+    setProjects((prev) => prev.map((p) => (p.id === project.id ? { ...p, isFavorite: nextFav } : p)));
+    await updateProject(project.id, { isFavorite: nextFav });
+    toast.success(nextFav ? 'تمت إضافة المشروع للمفضلة' : 'تمت إزالة المشروع من المفضلة');
+  };
+
+  const handleRenameProject = async (projectId: string, title: string) => {
+    const project = projects.find((p) => p.id === projectId);
+    if (!project || project.title === title) return;
+    setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, title } : p)));
+    await updateProject(projectId, { title });
+    toast.success('تم إعادة تسمية المشروع');
+  };
+
+  const handleQuickAppearanceProject = async (
+    projectId: string,
+    patch: { color?: string; icon?: string }
+  ) => {
+    setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, ...patch } : p)));
+    await updateProject(projectId, patch);
+  };
+
+  const handleMoveProjectToWorkstream = async (
+    projectId: string,
+    workstreamId: string | undefined
+  ) => {
+    await updateProject(projectId, { workstreamId });
+    await loadData();
+    bumpCalendarRefresh();
+    toast.success('تم نقل المشروع');
+  };
+
+  const handleDuplicateProject = async (projectId: string, includeTasks: boolean) => {
+    const cloned = await duplicateProject(projectId, { includeTasks });
+    if (!cloned) return;
+    await loadData();
+    bumpCalendarRefresh();
+    toast.success(includeTasks ? 'تم تكرار المشروع مع مهامه' : 'تم تكرار المشروع فارغاً');
+  };
+
+  const handleArchiveProject = async (projectId: string) => {
+    await archiveProject(projectId, true);
+    if (scope.type === 'project' && scope.projectId === projectId) {
+      handleSelectScope({ type: 'all' });
+    }
+    await loadData();
+    bumpCalendarRefresh();
+    toast.success('تمت أرشفة المشروع');
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    await deleteProject(projectId);
+    if (scope.type === 'project' && scope.projectId === projectId) {
+      handleSelectScope({ type: 'all' });
+    }
+    await loadData();
+    bumpCalendarRefresh();
+    toast.success('تم حذف المشروع');
   };
 
   return (
     <div
       dir="rtl"
-      className="flex h-[calc(100dvh-116px)] md:h-[calc(100dvh-126px)] min-h-[520px] w-full rounded-none sm:rounded-xl border-y sm:border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden shadow-sm"
+      className="flex h-[calc(100dvh-64px)] max-md:h-[calc(100dvh-120px)] min-h-[520px] w-full rounded-none sm:rounded-xl border-y sm:border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden shadow-sm"
     >
       {/* Hierarchy Sidebar */}
       <WorkHierarchySidebar
@@ -608,10 +831,20 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           setEditingWorkstream(ws);
           setWorkstreamModalOpen(true);
         }}
+        onToggleFavoriteWorkstream={(ws) => void handleToggleFavoriteWorkstream(ws)}
+        onRenameWorkstream={(id, name) => void handleRenameWorkstream(id, name)}
+        onQuickAppearanceWorkstream={(id, patch) => void handleQuickAppearanceWorkstream(id, patch)}
+        onDuplicateWorkstream={(id) => void handleDuplicateWorkstream(id)}
+        onArchiveWorkstream={(id) => void handleArchiveWorkstream(id)}
+        onDeleteWorkstream={(id) => void handleDeleteWorkstream(id)}
         onCreateProject={(wsId) => {
           setEditingProject(null);
           setDefaultProjectWorkstreamId(wsId);
           setProjectModalOpen(true);
+        }}
+        onCreateTaskInContext={(ctx) => {
+          setNewTaskOverrideScope(ctx);
+          setNewTaskModalOpen(true);
         }}
         onEditProject={(project) => {
           setEditingProject(project);
@@ -619,6 +852,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           setProjectModalOpen(true);
         }}
         onOpenProjectHub={(project) => setHubProjectId(project.id)}
+        onToggleFavoriteProject={(p) => void handleToggleFavoriteProject(p)}
+        onRenameProject={(id, title) => void handleRenameProject(id, title)}
+        onQuickAppearanceProject={(id, patch) => void handleQuickAppearanceProject(id, patch)}
+        onMoveProjectToWorkstream={(id, wsId) => void handleMoveProjectToWorkstream(id, wsId)}
+        onDuplicateProject={(id, includeTasks) => void handleDuplicateProject(id, includeTasks)}
+        onArchiveProject={(id) => void handleArchiveProject(id)}
+        onDeleteProject={(id) => void handleDeleteProject(id)}
       />
 
       {/* Main Content Area */}
@@ -631,16 +871,24 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           onChangeViewMode={handleChangeViewMode}
           onSelectScope={handleSelectScope}
           onOpenProjectHub={(project) => setHubProjectId(project.id)}
-          onOpenOverview={() => navigate('/work/overview')}
+          onToggleFavoriteWorkstream={(ws) => void handleToggleFavoriteWorkstream(ws)}
+          onToggleFavoriteProject={(p) => void handleToggleFavoriteProject(p)}
           filters={filters}
           onChangeFilters={(next) => setFilters((prev) => ({ ...prev, ...next }))}
           listGroupBy={listGroupBy}
           onChangeListGroupBy={setListGroupBy}
           boardGroupBy={boardGroupBy}
           onChangeBoardGroupBy={setBoardGroupBy}
+          boardCardFields={boardCardFields}
+          onChangeBoardCardFields={handleChangeBoardCardFields}
+          boardExpandSubtasks={boardExpandSubtasks}
+          onToggleBoardExpandSubtasks={() => setBoardExpandSubtasks((prev) => !prev)}
           sidebarOpen={sidebarOpen}
           onToggleSidebar={handleToggleSidebar}
-          onOpenNewTask={() => setNewTaskModalOpen(true)}
+          onOpenNewTask={() => {
+            setNewTaskOverrideScope(null);
+            setNewTaskModalOpen(true);
+          }}
           scopeTrackedMinutes={scopeTrackedMinutes}
           scopeBillableAmount={scopeBillableAmount}
           scopeCurrency={scopeCurrency}
@@ -693,7 +941,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
             elapsedSeconds={elapsedSeconds}
             onSelectTask={setSelectedTaskId}
             onPatchTask={handlePatchTask}
-            onQuickAdd={handleQuickAdd}
+            onQuickAdd={(title, groupKey) => handleQuickAdd(title, groupKey)}
             onToggleFocus={handleToggleFocus}
             onAddSubtask={handleAddSubtask}
             onToggleSubtask={handleToggleSubtask}
@@ -734,18 +982,52 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
               className="h-full min-h-0 flex-1"
             />
           </div>
+        ) : viewMode === 'dashboard' ? (
+          <WorkOverview embedded />
         ) : (
           <WorkKanbanView
             groups={boardGroups}
+            allTasks={tasks}
             groupBy={boardGroupBy}
             projects={projects}
             workstreams={workstreams}
+            cardFields={boardCardFields}
+            defaultExpandSubtasks={boardExpandSubtasks}
             focusedTaskId={activeFocus.focusedTaskId}
             elapsedSeconds={elapsedSeconds}
             onSelectTask={setSelectedTaskId}
             onMoveTask={handleMoveTask}
-            onQuickAdd={handleQuickAdd}
+            onQuickAdd={(payload) => handleQuickAdd(payload)}
+            onPatchTask={handlePatchTask}
+            onDuplicateTask={handleDuplicateTask}
+            onDeleteTask={handleDeleteTask}
+            onToggleSubtask={handleToggleSubtask}
             onToggleFocus={handleToggleFocus}
+            onAddGroup={() => {
+              if (boardGroupBy === 'project') {
+                setEditingProject(null);
+                setDefaultProjectWorkstreamId(
+                  scope.type === 'workstream' ? scope.workstreamId : undefined
+                );
+                setProjectModalOpen(true);
+              } else if (boardGroupBy === 'workstream') {
+                setEditingWorkstream(null);
+                setWorkstreamModalOpen(true);
+              }
+            }}
+            onSwitchGroupBy={(next) => {
+              setBoardGroupBy(next);
+              if (next === 'project') {
+                setEditingProject(null);
+                setDefaultProjectWorkstreamId(
+                  scope.type === 'workstream' ? scope.workstreamId : undefined
+                );
+                setProjectModalOpen(true);
+              } else if (next === 'workstream') {
+                setEditingWorkstream(null);
+                setWorkstreamModalOpen(true);
+              }
+            }}
           />
         )}
       </div>
@@ -826,7 +1108,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       {/* New Task Modal */}
       <WorkTaskModal
         isOpen={newTaskModalOpen}
-        onClose={() => setNewTaskModalOpen(false)}
+        onClose={() => {
+          setNewTaskModalOpen(false);
+          setNewTaskOverrideScope(null);
+        }}
         onTaskSaved={() => {
           void loadData();
           bumpCalendarRefresh();

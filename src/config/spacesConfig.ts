@@ -44,10 +44,6 @@ export const LIFE_SPACES_CONFIG: LifeSpaceConfig[] = [
     defaultEnabled: true,
     navigation: [
       { id: 'work-workspace', path: '/work', labelKey: 'spaceNavWorkspace', iconName: 'Layers' },
-      { id: 'work-overview', path: '/work/overview', labelKey: 'spaceNavOverview', iconName: 'Compass' },
-      { id: 'work-projects', path: '/work/projects', labelKey: 'spaceNavProjects', iconName: 'FolderKanban' },
-      { id: 'work-focus', path: '/work/focus', labelKey: 'spaceNavFocus', iconName: 'Timer' },
-      { id: 'work-progress', path: '/work/progress', labelKey: 'spaceNavProgress', iconName: 'BarChart2' },
     ],
   },
   {

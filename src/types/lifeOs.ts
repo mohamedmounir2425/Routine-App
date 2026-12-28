@@ -26,6 +26,7 @@ export interface Workstream {
   currency?: string; // e.g. 'EGP' | 'USD' | 'SAR'
   weeklyTargetHours?: number;
   sortOrder: number;
+  isFavorite?: boolean;
   isArchived?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -51,7 +52,10 @@ export interface LifeProject {
   workstreamId?: string;
   startDate?: string; // YYYY-MM-DD
   color?: string;
+  icon?: string;
   hourlyRate?: number;
+  isFavorite?: boolean;
+  isArchived?: boolean;
 
   // Work Project Hub Dev Context (Phase 2 - No secrets/tokens)
   repositoryUrl?: string;

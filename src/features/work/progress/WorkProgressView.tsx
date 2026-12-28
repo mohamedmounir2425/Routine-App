@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle2, Clock, Sparkles, Folder, Target, Award, Flame } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, CheckCircle2, Clock, Sparkles, Folder, Target, Award, Flame } from 'lucide-react';
 import { LifeTask, HomeProject } from '../../../types';
 import { getTasksBySpace } from '../../../db/taskQueries';
 import { getWorkProjects } from '../../../db/projectQueries';
@@ -7,6 +8,7 @@ import { SpaceShell } from '../../../components/layout/SpaceShell';
 import { getFocusStats, FocusStats } from '../focus/focusService';
 
 export const WorkProgressView: React.FC = () => {
+  const navigate = useNavigate();
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [projects, setProjects] = useState<HomeProject[]>([]);
   const [focusStats, setFocusStats] = useState<FocusStats>(getFocusStats());
@@ -47,6 +49,18 @@ export const WorkProgressView: React.FC = () => {
       icon="💼"
       title="سجل تقدم العمل والإنتاجية"
       subtitle="مؤشرات إنجاز المهام، تطور المشاريع، وتاريخ جلسات التركيز العميق"
+      backTo="/work"
+      backLabel="العودة لمساحة العمل"
+      actions={
+        <button
+          type="button"
+          onClick={() => navigate('/work')}
+          className="hidden md:inline-flex min-h-10 items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated border border-border-default text-xs font-bold text-text-secondary hover:text-text-primary cursor-pointer transition-colors"
+        >
+          <ArrowRight className="w-3.5 h-3.5" />
+          <span>العودة لمساحة العمل</span>
+        </button>
+      }
       badge={
         <div className="px-3 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5">
           <Award className="w-4 h-4 shrink-0" />

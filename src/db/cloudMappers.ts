@@ -220,6 +220,7 @@ export function workstreamToCloud(userId: string, workstream: Workstream) {
     currency: workstream.currency ?? null,
     weekly_target_hours: typeof workstream.weeklyTargetHours === 'number' ? workstream.weeklyTargetHours : null,
     sort_order: workstream.sortOrder ?? 0,
+    is_favorite: workstream.isFavorite ?? false,
     is_archived: workstream.isArchived ?? false,
     created_at: workstream.createdAt,
     updated_at: workstream.updatedAt,
@@ -249,6 +250,7 @@ export function workstreamFromCloud(
         ? Number(row.weekly_target_hours)
         : undefined,
     sortOrder: typeof row.sort_order === 'number' ? row.sort_order : Number(row.sort_order ?? 0),
+    isFavorite: row.is_favorite ? true : undefined,
     isArchived: row.is_archived ?? false,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -269,7 +271,10 @@ export function projectToCloud(userId: string, project: HomeProject) {
     workstream_id: project.workstreamId ?? null,
     start_date: project.startDate ?? null,
     color: project.color ?? null,
+    icon: project.icon ?? null,
     hourly_rate: typeof project.hourlyRate === 'number' ? project.hourlyRate : null,
+    is_favorite: project.isFavorite ?? false,
+    is_archived: project.isArchived ?? false,
   };
 }
 
@@ -287,7 +292,10 @@ export function projectFromCloud(row: Partial<ReturnType<typeof projectToCloud>>
     workstreamId: row.workstream_id ?? undefined,
     startDate: row.start_date ?? undefined,
     color: row.color ?? undefined,
+    icon: row.icon ?? undefined,
     hourlyRate: row.hourly_rate !== null && row.hourly_rate !== undefined ? Number(row.hourly_rate) : undefined,
+    isFavorite: row.is_favorite ? true : undefined,
+    isArchived: row.is_archived ? true : undefined,
   };
 }
 

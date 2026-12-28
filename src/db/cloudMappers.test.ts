@@ -104,6 +104,8 @@ export async function runCloudMapperTests() {
     updatedAt: stamp,
   };
   check('Workstream round trip preserves engagement type, billing rate, and sortOrder', canonical(workstreamFromCloud(workstreamToCloud('account-a', ws))) === canonical(ws));
+  const favWs: Workstream = { ...ws, id: 'ws_fav', isFavorite: true };
+  check('Workstream round trip preserves isFavorite flag', canonical(workstreamFromCloud(workstreamToCloud('account-a', favWs))) === canonical(favWs));
   const v3Project: HomeProject = {
     ...project,
     workstreamId: ws.id,
@@ -112,6 +114,14 @@ export async function runCloudMapperTests() {
     hourlyRate: 300,
   };
   check('Work project v3 round trip preserves workstreamId, startDate, color, and hourlyRate', canonical(projectFromCloud(projectToCloud('account-a', v3Project))) === canonical(v3Project));
+  const favArchivedProject: HomeProject = {
+    ...v3Project,
+    id: 'proj_fav_arch',
+    icon: '🚀',
+    isFavorite: true,
+    isArchived: true,
+  };
+  check('Work project round trip preserves icon, isFavorite, and isArchived flags', canonical(projectFromCloud(projectToCloud('account-a', favArchivedProject))) === canonical(favArchivedProject));
   const v3Task: LifeTask = {
     ...task,
     status: 'IN_REVIEW',

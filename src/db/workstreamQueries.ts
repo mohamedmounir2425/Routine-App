@@ -82,6 +82,28 @@ export async function createWorkstream(
   return saveWorkstream(workstream);
 }
 
+export async function duplicateWorkstream(id: string): Promise<Workstream | null> {
+  const existing = await db.workstreams.get(id);
+  if (!existing) return null;
+  return createWorkstream({
+    name: `${existing.name} (نسخة)`,
+    engagementType: existing.engagementType,
+    color: existing.color,
+    icon: existing.icon,
+    hourlyRate: existing.hourlyRate,
+    currency: existing.currency,
+    weeklyTargetHours: existing.weeklyTargetHours,
+    isFavorite: false,
+    isArchived: false,
+  });
+}
+
+export async function archiveWorkstream(id: string, isArchived = true): Promise<Workstream | null> {
+  const existing = await db.workstreams.get(id);
+  if (!existing) return null;
+  return saveWorkstream({ ...existing, isArchived });
+}
+
 export async function deleteWorkstream(id: string): Promise<void> {
   const affectedProjects = await db.projects.where('workstreamId').equals(id).toArray();
   const affectedTasks = await db.tasks.where('workstreamId').equals(id).toArray();

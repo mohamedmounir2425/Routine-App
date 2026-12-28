@@ -1,10 +1,13 @@
 import type { LifeProject, LifeTask, Workstream } from '../../../types';
 import {
   addSubtask,
+  buildProjectMap,
   computeKanbanDropPatch,
   computeSidebarCounts,
   deleteSubtask,
   filterWorkTasks,
+  formatBoardDateRange,
+  getBlockedByCount,
   getSubtaskStats,
   groupTasks,
   parseStoredWorkScope,
@@ -292,6 +295,26 @@ export function runWorkWorkspaceEngineTests() {
       validProjectScope.type === 'project' &&
       deletedProjectScope.type === 'all' &&
       deletedWsScope.type === 'all'
+  );
+
+  // 8. Board project grouping, project DnD drop, blocked count & date range
+  const projGroups = groupTasks(tasks, projects, workstreams, 'project', { includeEmptyGroups: true });
+  const projectMap = buildProjectMap(projects);
+  const dropToProject = computeKanbanDropPatch(tasks[2], 'proj_client', 0, [], 'project', now, projectMap);
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
+  const blockedTask: LifeTask = { ...tasks[0], dependsOnTaskIds: ['t2', 't4', 'missing'] };
+  const singleDate = formatBoardDateRange(undefined, '2026-12-28');
+  const rangeDate = formatBoardDateRange('2026-12-25', '2026-12-30');
+  check(
+    'work-os: board project grouping, drop inheritance, blocked count, and date range formatting work',
+    projGroups.some((g) => g.key === 'proj_api') &&
+      projGroups.some((g) => g.key === '__none__') &&
+      dropToProject.patch.projectId === 'proj_client' &&
+      dropToProject.patch.workstreamId === 'ws_pt' &&
+      dropToProject.patch.sourceType === 'project' &&
+      getBlockedByCount(blockedTask, taskMap) === 1 &&
+      Boolean(singleDate) &&
+      rangeDate.includes(' - ')
   );
 
   return results;

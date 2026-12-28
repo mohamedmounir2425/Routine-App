@@ -4,6 +4,7 @@ import {
   CLICKUP_PRIORITIES,
   CLICKUP_STATUSES,
   computeBillableAmount,
+  formatShortDueDate,
   getEffectiveHourlyRate,
 } from '../design/clickupTokens';
 import { deriveActualMinutesFromSessions, normalizeTaskStatus } from '../focus/focusEngine';
@@ -29,10 +30,28 @@ export interface SidebarCounts {
   byProject: Map<string, number>;
 }
 
-export type WorkViewMode = 'list' | 'board' | 'calendar' | 'gantt';
+export type WorkViewMode = 'list' | 'board' | 'calendar' | 'gantt' | 'dashboard';
 
 export type WorkListGroupBy = 'status' | 'priority' | 'workstream' | 'project';
-export type WorkBoardGroupBy = 'status' | 'priority' | 'workstream';
+export type WorkBoardGroupBy = 'status' | 'project' | 'priority' | 'workstream';
+
+export interface WorkBoardCardFields {
+  showContext: boolean;
+  showDates: boolean;
+  showPriority: boolean;
+  showTags: boolean;
+  showSubtasks: boolean;
+  showTime: boolean;
+}
+
+export const DEFAULT_BOARD_CARD_FIELDS: WorkBoardCardFields = {
+  showContext: true,
+  showDates: true,
+  showPriority: true,
+  showTags: true,
+  showSubtasks: true,
+  showTime: true,
+};
 
 export interface WorkFilterState {
   searchQuery: string;
@@ -45,12 +64,40 @@ export interface WorkTaskGroup {
   label: string;
   color: string;
   softBg: string;
+  columnTint?: string;
   tasks: LifeTask[];
   totalEstimatedMinutes: number;
   totalTrackedMinutes: number;
   totalBillableAmount: number;
   currency: string;
   isStatusBadge?: boolean;
+}
+
+const STATUS_COLUMN_TINT: Record<TaskStatus, string> = {
+  TODO: 'var(--cu-col-todo-bg)',
+  IN_PROGRESS: 'var(--cu-col-in-progress-bg)',
+  WAITING: 'var(--cu-col-waiting-bg)',
+  IN_REVIEW: 'var(--cu-col-in-review-bg)',
+  DONE: 'var(--cu-col-done-bg)',
+};
+
+export function getBlockedByCount(task: LifeTask, taskMap: Map<string, LifeTask>): number {
+  const deps = task.dependsOnTaskIds;
+  if (!Array.isArray(deps) || deps.length === 0) return 0;
+  let count = 0;
+  for (const depId of deps) {
+    const dep = taskMap.get(depId);
+    if (dep && normalizeTaskStatus(dep) !== 'DONE') count += 1;
+  }
+  return count;
+}
+
+export function formatBoardDateRange(startDate?: string, dueDate?: string): string {
+  if (!startDate && !dueDate) return '';
+  if (startDate && dueDate && startDate !== dueDate) {
+    return `${formatShortDueDate(startDate)} - ${formatShortDueDate(dueDate)}`;
+  }
+  return formatShortDueDate(dueDate || startDate);
 }
 
 export function buildProjectMap(projects: LifeProject[]): Map<string, LifeProject> {
@@ -303,6 +350,7 @@ export function groupTasks(
         label: meta.labelAr,
         color: meta.color,
         softBg: meta.softBg,
+        columnTint: STATUS_COLUMN_TINT[meta.key],
         tasks: sorted,
         isStatusBadge: true,
         ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
@@ -427,7 +475,8 @@ export function computeKanbanDropPatch(
   targetIndex: number,
   targetColumnTasks: LifeTask[],
   groupBy: WorkBoardGroupBy,
-  now: Date = new Date()
+  now: Date = new Date(),
+  projectMap?: Map<string, LifeProject>
 ): KanbanDropResult {
   const withoutMoved = targetColumnTasks.filter((t) => t.id !== task.id);
   const clampedIndex = Math.max(0, Math.min(targetIndex, withoutMoved.length));
@@ -465,6 +514,14 @@ export function computeKanbanDropPatch(
     patch.priority = targetColumnKey as TaskPriority;
   } else if (groupBy === 'workstream') {
     patch.workstreamId = targetColumnKey === '__none__' ? undefined : targetColumnKey;
+  } else if (groupBy === 'project') {
+    const nextProjectId = targetColumnKey === '__none__' ? undefined : targetColumnKey;
+    patch.projectId = nextProjectId;
+    patch.sourceType = nextProjectId ? 'project' : 'manual';
+    if (nextProjectId) {
+      const targetWs = projectMap?.get(nextProjectId)?.workstreamId;
+      if (targetWs) patch.workstreamId = targetWs;
+    }
   }
 
   return {

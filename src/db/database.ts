@@ -369,6 +369,10 @@ export class RoutineDatabase extends Dexie {
       marsaGoodDayLetters: 'id, isSealed, createdAt, openedAt',
       marsaPreferences: 'id, updatedAt',
     });
+    this.version(19).stores({
+      workstreams: 'id, engagementType, sortOrder, isFavorite, isArchived, updatedAt',
+      projects: 'id, status, workstreamId, isFavorite, isArchived, createdAt',
+    });
   }
 }
 

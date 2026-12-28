@@ -74,13 +74,9 @@ export function App() {
 function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const location = useLocation();
   const isHomeSpace = location.pathname.startsWith('/home');
+  const isWorkSpace = location.pathname.startsWith('/work');
   const isWorkClickUp =
-    location.pathname.startsWith('/calendar') ||
-    location.pathname === '/work' ||
-    location.pathname.startsWith('/work/tasks') ||
-    location.pathname.startsWith('/work/board') ||
-    location.pathname.startsWith('/work/calendar') ||
-    location.pathname.startsWith('/work/gantt');
+    location.pathname.startsWith('/calendar') || isWorkSpace;
   const isPlansSpace = location.pathname.startsWith('/plans');
   const isFinanceSpace = location.pathname.startsWith('/finance');
   const isMarsaSpace = location.pathname.startsWith('/marsa');
@@ -186,9 +182,11 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       <main className={`flex-1 w-full mx-auto relative z-10 ${
         isMarsaSpace
           ? 'px-0 pt-0 pb-0'
-          : isWorkClickUp
-            ? 'max-w-[1800px] px-0 sm:px-3 pt-1 sm:pt-2 pb-24 md:pb-4'
-            : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12'
+          : isWorkSpace
+            ? 'max-w-none px-0 sm:px-2 pt-0 sm:pt-1 pb-20 md:pb-2'
+            : isWorkClickUp
+              ? 'max-w-[1800px] px-0 sm:px-3 pt-1 sm:pt-2 pb-24 md:pb-4'
+              : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12'
       } ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isPlansSpace || isFinanceSpace ? 'max-md:pt-0' : ''}`}>
         <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<p role="status" className="p-6 text-center">جارٍ تحميل المساحة…</p>}><Routes>
           {/* Canonical Today Route */}

@@ -1,7 +1,8 @@
 import { db } from './database';
-import { HomeProject, ProjectStep } from '../types';
+import { HomeProject, LifeTask, ProjectStep } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { syncSingleProject, syncSingleProjectDelete } from './syncEngine';
+import { saveTask } from './taskQueries';
 
 /**
  * Helper to deterministically compute the next action and status of a project based on its steps.
@@ -137,17 +138,90 @@ export async function deleteProject(id: string): Promise<void> {
  * Get projects, optionally filtered by space ('home' | 'work').
  * Legacy records without spaceId are treated as 'home'.
  */
-export async function getProjects(spaceId?: 'home' | 'work'): Promise<HomeProject[]> {
+export async function getProjects(spaceId?: 'home' | 'work', includeArchived = false): Promise<HomeProject[]> {
   try {
     const all = await db.projects.orderBy('createdAt').reverse().toArray();
-    if (!spaceId) return all;
     return all.filter((p) => {
-      const pSpace = p.spaceId || 'home';
-      return pSpace === spaceId;
+      if (!includeArchived && p.isArchived) return false;
+      if (spaceId) {
+        const pSpace = p.spaceId || 'home';
+        return pSpace === spaceId;
+      }
+      return true;
     });
   } catch (error) {
     console.error('Failed to get projects:', error);
     return [];
+  }
+}
+
+export async function archiveProject(id: string, isArchived = true): Promise<HomeProject | null> {
+  return updateProject(id, { isArchived });
+}
+
+export async function duplicateProject(
+  id: string,
+  options?: { includeTasks?: boolean }
+): Promise<HomeProject | null> {
+  try {
+    const existing = await db.projects.get(id);
+    if (!existing) return null;
+
+    const now = new Date().toISOString();
+    const freshSteps: ProjectStep[] = (existing.steps || []).map((s, idx) => ({
+      ...s,
+      id: `step_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+      isCompleted: false,
+      completedAt: undefined,
+    }));
+
+    const cloned = await createProject({
+      spaceId: existing.spaceId,
+      title: `${existing.title} (نسخة)`,
+      description: existing.description,
+      status: existing.status === 'completed' ? 'in_progress' : existing.status,
+      steps: freshSteps,
+      targetDate: existing.targetDate,
+      reviewDate: existing.reviewDate,
+      householdId: existing.householdId,
+      visibility: existing.visibility,
+      workstreamId: existing.workstreamId,
+      startDate: existing.startDate,
+      color: existing.color,
+      icon: existing.icon,
+      hourlyRate: existing.hourlyRate,
+      isFavorite: false,
+      isArchived: false,
+      repositoryUrl: existing.repositoryUrl,
+      devUrl: existing.devUrl,
+      apiUrl: existing.apiUrl,
+      branch: existing.branch,
+      runCommand: existing.runCommand,
+      requiresVpn: existing.requiresVpn,
+      setupNotes: existing.setupNotes,
+    });
+
+    if (options?.includeTasks) {
+      const linkedTasks = await db.tasks.where('projectId').equals(id).toArray();
+      for (const task of linkedTasks) {
+        const clonedTask: LifeTask = {
+          ...task,
+          id: `task_work_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          projectId: cloned.id,
+          sourceId: cloned.id,
+          focusSessions: [],
+          actualMinutes: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await saveTask(clonedTask);
+      }
+    }
+
+    return cloned;
+  } catch (error) {
+    console.error('Failed to duplicate project:', error);
+    return null;
   }
 }
 
@@ -175,8 +249,8 @@ export async function getActiveProjects(spaceId?: 'home' | 'work'): Promise<Home
 /**
  * Convenience queries for Work projects
  */
-export async function getWorkProjects(): Promise<HomeProject[]> {
-  return getProjects('work');
+export async function getWorkProjects(includeArchived = false): Promise<HomeProject[]> {
+  return getProjects('work', includeArchived);
 }
 
 export async function getActiveWorkProjects(): Promise<HomeProject[]> {

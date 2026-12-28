@@ -32,6 +32,13 @@ html.light {
   --cu-status-done: #10b981;
   --cu-status-done-soft: rgba(16, 185, 129, 0.12);
 
+  /* ClickUp Board Column Soft Tints (Light) */
+  --cu-col-todo-bg: #f3f4f6;
+  --cu-col-in-progress-bg: #eff6ff;
+  --cu-col-waiting-bg: #fffbeb;
+  --cu-col-in-review-bg: #faf5ff;
+  --cu-col-done-bg: #ecfdf5;
+
   /* ClickUp Priority Flag Colors */
   --cu-priority-high: #e53935;
   --cu-priority-medium: #f59e0b;
@@ -77,6 +84,13 @@ html.dark,
   --cu-status-in-review-soft: rgba(168, 85, 247, 0.18);
   --cu-status-done: #10b981;
   --cu-status-done-soft: rgba(16, 185, 129, 0.18);
+
+  /* ClickUp Board Column Soft Tints (Dark) */
+  --cu-col-todo-bg: rgba(135, 144, 158, 0.08);
+  --cu-col-in-progress-bg: rgba(59, 130, 246, 0.09);
+  --cu-col-waiting-bg: rgba(245, 158, 11, 0.09);
+  --cu-col-in-review-bg: rgba(168, 85, 247, 0.09);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.09);
 
   /* ClickUp Priority Flag Colors */
   --cu-priority-high: #f87171;

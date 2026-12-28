@@ -13,8 +13,11 @@ import {
   Flame,
   Calendar,
   Layers,
+  BarChart2,
+  Timer,
   X,
 } from 'lucide-react';
+import { FormSelectPicker } from '../../components/ui/form-primitives';
 import { LifeTask, HomeProject, TaskPriority, TaskWaitingContext } from '../../types';
 import { getTasksBySpace, saveTask } from '../../db/taskQueries';
 import { getWorkProjects } from '../../db/projectQueries';
@@ -33,7 +36,7 @@ import {
 import { calculateAvailableWorkMinutes } from './time/workdayTimeEngine';
 import { ProjectHubModal } from './projects/ProjectHubModal';
 
-export const WorkOverview: React.FC = () => {
+export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const navigate = useNavigate();
 
   // Core Data
@@ -367,39 +370,48 @@ export const WorkOverview: React.FC = () => {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  return (
-    <SpaceShell
-      icon="💼"
-      title="غرفة قيادة يوم العمل (Workday Command Center)"
-      subtitle="إدارة التركيز اللحظي، المهام النشطة، وأولويات اليوم في شاشة واحدة متكاملة"
-      badge={
-        <div className="px-3.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5 font-mono">
-          <Clock className="w-3.5 h-3.5 shrink-0" />
-          <span>الوقت المتاح: {workdayTimeStats.formattedAvailable}</span>
-        </div>
-      }
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => navigate('/work')}
-            className="min-h-11 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated text-text-primary border border-border-default font-bold text-xs transition-all active:scale-95 cursor-pointer"
-          >
-            <Layers className="w-4 h-4 text-space-text" />
-            <span>مساحة العمل</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsQuickAddOpen(true)}
-            className="min-h-11 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs transition-all shadow-lg active:scale-95 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>مهمة جديدة لليوم</span>
-          </button>
-        </div>
-      }
-    >
-      <div className="space-y-6 pb-32 sm:pb-28" dir="rtl">
+  const dashboardContent = (
+    <>
+      <div className={embedded ? 'space-y-5 pb-16' : 'space-y-6 pb-32 sm:pb-28'} dir="rtl">
+        {embedded && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--cu-border)]">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <h2 className="text-base sm:text-lg font-black text-[var(--cu-text-primary)] font-['Tajawal']">
+                لوحة التحكم (Dashboard)
+              </h2>
+              <span className="px-2.5 py-1 rounded-lg bg-space-soft border border-space-border text-[11px] font-bold text-space-text flex items-center gap-1.5 font-mono">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>المتاح: {workdayTimeStats.formattedAvailable}</span>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/work/focus')}
+                className="h-8 px-3 rounded-lg bg-bg-subtle hover:bg-bg-surface-elevated border border-border-default text-xs font-bold text-text-secondary hover:text-text-primary flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Timer className="w-3.5 h-3.5 text-space-text" />
+                <span>جلسات التركيز</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/work/progress')}
+                className="h-8 px-3 rounded-lg bg-bg-subtle hover:bg-bg-surface-elevated border border-border-default text-xs font-bold text-text-secondary hover:text-text-primary flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <BarChart2 className="w-3.5 h-3.5 text-space-text" />
+                <span>التقدم والإحصائيات</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsQuickAddOpen(true)}
+                className="h-8 px-3 rounded-lg bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-sm"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>مهمة لليوم</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* ==================================================================== */}
         {/* 1. NOW / FOCUSED TASK SECTION (Prominent Command Header)              */}
@@ -1168,15 +1180,17 @@ export const WorkOverview: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-text-secondary mb-1">الأولوية</label>
-                  <select
+                  <FormSelectPicker
                     value={quickPriority}
-                    onChange={(e) => setQuickPriority(e.target.value as TaskPriority)}
-                    className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
-                  >
-                    <option value="low">منخفضة</option>
-                    <option value="medium">متوسطة</option>
-                    <option value="high">عالية ⚡</option>
-                  </select>
+                    onChange={(next) => setQuickPriority(next as TaskPriority)}
+                    options={[
+                      { value: 'low', label: 'منخفضة' },
+                      { value: 'medium', label: 'متوسطة' },
+                      { value: 'high', label: 'عالية ⚡' },
+                    ]}
+                    title="الأولوية"
+                    ariaLabel="الأولوية"
+                  />
                 </div>
 
                 <div>
@@ -1195,16 +1209,14 @@ export const WorkOverview: React.FC = () => {
               {projects.length > 0 && (
                 <div>
                   <label className="block text-[11px] font-bold text-text-secondary mb-1">ربط بمشروع (اختياري)</label>
-                  <select
+                  <FormSelectPicker
                     value={quickProjectId}
-                    onChange={(e) => setQuickProjectId(e.target.value)}
-                    className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
-                  >
-                    <option value="">بدون مشروع (مهمة مستقلة)</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>{p.title}</option>
-                    ))}
-                  </select>
+                    onChange={setQuickProjectId}
+                    options={projects.map((p) => ({ value: p.id, label: p.title }))}
+                    emptyLabel="بدون مشروع (مهمة مستقلة)"
+                    title="ربط بمشروع"
+                    ariaLabel="ربط بمشروع"
+                  />
                 </div>
               )}
             </form>
@@ -1240,6 +1252,50 @@ export const WorkOverview: React.FC = () => {
           handleStartFocus(taskId);
         }}
       />
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex-1 overflow-y-auto bg-[var(--cu-bg-app)] p-3 sm:p-5">
+        {dashboardContent}
+      </div>
+    );
+  }
+
+  return (
+    <SpaceShell
+      icon="💼"
+      title="غرفة قيادة يوم العمل (Workday Command Center)"
+      subtitle="إدارة التركيز اللحظي، المهام النشطة، وأولويات اليوم في شاشة واحدة متكاملة"
+      badge={
+        <div className="px-3.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text flex items-center gap-1.5 font-mono">
+          <Clock className="w-3.5 h-3.5 shrink-0" />
+          <span>الوقت المتاح: {workdayTimeStats.formattedAvailable}</span>
+        </div>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/work')}
+            className="min-h-11 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated text-text-primary border border-border-default font-bold text-xs transition-all active:scale-95 cursor-pointer"
+          >
+            <Layers className="w-4 h-4 text-space-text" />
+            <span>مساحة العمل</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsQuickAddOpen(true)}
+            className="min-h-11 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs transition-all shadow-lg active:scale-95 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>مهمة جديدة لليوم</span>
+          </button>
+        </div>
+      }
+    >
+      {dashboardContent}
     </SpaceShell>
   );
 };

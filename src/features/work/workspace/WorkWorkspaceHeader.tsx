@@ -1,26 +1,27 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
-  AlertCircle,
   Calendar,
   CheckCircle2,
-  Compass,
+  Filter,
   GanttChartSquare,
-  Hourglass,
-  Inbox,
   Kanban,
   Layers,
+  LayoutDashboard,
   List,
   ListOrdered,
+  ListTree,
   PanelRightOpen,
   Pause,
   Plus,
   Search,
+  SlidersHorizontal,
   Star,
-  Sun,
+  X,
   Zap,
 } from 'lucide-react';
 import { FormSelectPicker } from '../../../components/ui/form-primitives';
 import { Input } from '../../../components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import type { LifeProject, LifeTask, TaskPriority, Workstream } from '../../../types';
 import {
   CLICKUP_PRIORITIES,
@@ -29,6 +30,7 @@ import {
   formatMinutesCompact,
 } from '../design/clickupTokens';
 import type {
+  WorkBoardCardFields,
   WorkBoardGroupBy,
   WorkFilterState,
   WorkListGroupBy,
@@ -44,13 +46,18 @@ interface WorkWorkspaceHeaderProps {
   onChangeViewMode: (mode: WorkViewMode) => void;
   onSelectScope: (scope: WorkScope) => void;
   onOpenProjectHub: (project: LifeProject) => void;
-  onOpenOverview: () => void;
+  onToggleFavoriteWorkstream: (workstream: Workstream) => void;
+  onToggleFavoriteProject: (project: LifeProject) => void;
   filters: WorkFilterState;
   onChangeFilters: (next: Partial<WorkFilterState>) => void;
   listGroupBy: WorkListGroupBy;
   onChangeListGroupBy: (val: WorkListGroupBy) => void;
   boardGroupBy: WorkBoardGroupBy;
   onChangeBoardGroupBy: (val: WorkBoardGroupBy) => void;
+  boardCardFields: WorkBoardCardFields;
+  onChangeBoardCardFields: (patch: Partial<WorkBoardCardFields>) => void;
+  boardExpandSubtasks: boolean;
+  onToggleBoardExpandSubtasks: () => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onOpenNewTask: () => void;
@@ -74,9 +81,19 @@ const LIST_GROUP_OPTIONS = [
 ];
 
 const BOARD_GROUP_OPTIONS = [
-  { value: 'status', label: 'الحالة (5 أعمدة)' },
+  { value: 'status', label: 'الحالة' },
+  { value: 'project', label: 'المشروع' },
   { value: 'priority', label: 'الأولوية' },
   { value: 'workstream', label: 'المساحة' },
+];
+
+const CARD_FIELD_TOGGLES: Array<{ key: keyof WorkBoardCardFields; label: string }> = [
+  { key: 'showContext', label: 'المساحة / المشروع' },
+  { key: 'showDates', label: 'التاريخ والمدى الزمني' },
+  { key: 'showPriority', label: 'علم الأولوية' },
+  { key: 'showTags', label: 'الوسوم (Tags)' },
+  { key: 'showSubtasks', label: 'المهام الفرعية' },
+  { key: 'showTime', label: 'الوقت وزر التركيز' },
 ];
 
 export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
@@ -87,13 +104,18 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   onChangeViewMode,
   onSelectScope,
   onOpenProjectHub,
-  onOpenOverview,
+  onToggleFavoriteWorkstream,
+  onToggleFavoriteProject,
   filters,
   onChangeFilters,
   listGroupBy,
   onChangeListGroupBy,
   boardGroupBy,
   onChangeBoardGroupBy,
+  boardCardFields,
+  onChangeBoardCardFields,
+  boardExpandSubtasks,
+  onToggleBoardExpandSubtasks,
   sidebarOpen,
   onToggleSidebar,
   onOpenNewTask,
@@ -108,6 +130,9 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   onToggleExecutionQueue,
   executionQueueCount,
 }) => {
+  const [searchOpen, setSearchOpen] = useState(Boolean(filters.searchQuery));
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
   const activeProject =
     scope.type === 'project' ? projects.find((p) => p.id === scope.projectId) : undefined;
   const activeWorkstream =
@@ -117,20 +142,46 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
       ? workstreams.find((w) => w.id === activeProject.workstreamId)
       : undefined;
 
+  const isCurrentFavorite = activeProject
+    ? Boolean(activeProject.isFavorite)
+    : activeWorkstream
+    ? Boolean(activeWorkstream.isFavorite)
+    : false;
+
+  const handleToggleFavorite = () => {
+    if (activeProject) onToggleFavoriteProject(activeProject);
+    else if (activeWorkstream) onToggleFavoriteWorkstream(activeWorkstream);
+  };
+
   const activeRate = activeProject?.hourlyRate ?? activeWorkstream?.hourlyRate;
+
+  const tabs: Array<{ key: WorkViewMode; label: string; icon: React.ReactNode }> = [
+    { key: 'list', label: 'قائمة', icon: <List className="w-3.5 h-3.5" /> },
+    { key: 'board', label: 'بورد', icon: <Kanban className="w-3.5 h-3.5" /> },
+    { key: 'calendar', label: 'كالندر', icon: <Calendar className="w-3.5 h-3.5" /> },
+    { key: 'gantt', label: 'Gantt', icon: <GanttChartSquare className="w-3.5 h-3.5" /> },
+    { key: 'dashboard', label: 'لوحة التحكم', icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
+  ];
+
+  const openSearch = () => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => searchInputRef.current?.focus());
+  };
+
+  const hasActiveFilter = filters.priority !== 'all';
 
   return (
     <header className="bg-[var(--cu-bg-surface)] border-b border-[var(--cu-border)] shrink-0">
-      {/* Row 1: Breadcrumbs + View Switcher + CTA */}
-      <div className="min-h-[44px] px-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cu-border)]">
-        {/* Start: Sidebar toggle + Clickable Breadcrumbs */}
-        <div className="flex items-center gap-2 min-w-0 py-1">
+      {/* Row 1: Breadcrumb Row */}
+      <div className="min-h-[40px] px-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
           {!sidebarOpen && (
             <button
               type="button"
               onClick={onToggleSidebar}
               className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
               title="إظهار الشجرة الجانبية"
+              aria-label="إظهار الشجرة الجانبية"
             >
               <PanelRightOpen className="w-4 h-4" />
             </button>
@@ -141,61 +192,18 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               onClick={onToggleSidebar}
               className="lg:hidden w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
               title="القائمة الجانبية"
+              aria-label="القائمة الجانبية"
             >
               <PanelRightOpen className="w-4 h-4" />
             </button>
           )}
 
-          {/* Clickable Breadcrumb Trail */}
+          {/* Clickable Breadcrumbs */}
           <div className="flex items-center gap-1.5 text-xs min-w-0">
-            <button
-              type="button"
-              onClick={() => onSelectScope({ type: 'all' })}
-              className="text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:underline font-semibold shrink-0 hidden sm:inline cursor-pointer transition-colors"
-            >
-              العمل
-            </button>
-            <span className="text-[var(--cu-text-muted)] hidden sm:inline">/</span>
-
             {scope.type === 'all' && (
               <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
                 <Layers className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
                 <span>كل المهام</span>
-              </span>
-            )}
-
-            {scope.type === 'today' && (
-              <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
-                <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>اليوم</span>
-              </span>
-            )}
-
-            {scope.type === 'overdue' && (
-              <span className="flex items-center gap-1.5 font-extrabold text-red-500 dark:text-red-400 truncate">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>المتأخرة</span>
-              </span>
-            )}
-
-            {scope.type === 'waiting' && (
-              <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-status-waiting)] truncate">
-                <Hourglass className="w-3.5 h-3.5 shrink-0" />
-                <span>في الانتظار</span>
-              </span>
-            )}
-
-            {scope.type === 'favorites' && (
-              <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
-                <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
-                <span>المفضلة</span>
-              </span>
-            )}
-
-            {scope.type === 'unassigned' && (
-              <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
-                <Inbox className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" />
-                <span>بدون تصنيف</span>
               </span>
             )}
 
@@ -207,7 +215,6 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                     onSelectScope({ type: 'workstream', workstreamId: activeWorkstream.id })
                   }
                   className="flex items-center gap-1.5 min-w-0 text-[var(--cu-text-secondary)] hover:text-[var(--cu-accent)] hover:underline font-semibold cursor-pointer transition-colors"
-                  title={`عرض مهام ${activeWorkstream.name}`}
                 >
                   <span
                     className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white font-bold shrink-0"
@@ -235,18 +242,53 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               <>
                 {activeWorkstream && <span className="text-[var(--cu-text-muted)]">/</span>}
                 <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: activeProject.color || activeWorkstream?.color || '#3b82f6',
-                    }}
-                  />
+                  {activeProject.icon ? (
+                    <span className="text-xs leading-none shrink-0">{activeProject.icon}</span>
+                  ) : (
+                    <List
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{
+                        color: activeProject.color || activeWorkstream?.color || '#3b82f6',
+                      }}
+                    />
+                  )}
                   <span className="truncate">{activeProject.title}</span>
                 </span>
               </>
             )}
 
-            {/* Scope rate & tracked summary */}
+            {/* Favorite star for active Space or Project */}
+            {(activeProject || activeWorkstream) && (
+              <button
+                type="button"
+                onClick={handleToggleFavorite}
+                aria-label={isCurrentFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+                aria-pressed={isCurrentFavorite}
+                className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                  isCurrentFavorite
+                    ? 'text-amber-400 hover:bg-amber-500/10'
+                    : 'text-[var(--cu-text-muted)] hover:text-amber-400 hover:bg-[var(--cu-bg-surface-hover)]'
+                }`}
+                title={isCurrentFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+              >
+                <Star className={`w-3.5 h-3.5 ${isCurrentFavorite ? 'fill-amber-400' : ''}`} />
+              </button>
+            )}
+
+            {/* Project Hub button when inside a project */}
+            {activeProject && (
+              <button
+                type="button"
+                onClick={() => onOpenProjectHub(activeProject)}
+                className="h-6 px-2 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                title="فتح لوحة المشروع (Project Hub)"
+              >
+                <Zap className="w-3 h-3" />
+                <span className="hidden sm:inline">Project Hub</span>
+              </button>
+            )}
+
+            {/* Rate & Tracked summary pills */}
             {typeof activeRate === 'number' && activeRate > 0 && (
               <span className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[var(--cu-bg-surface-hover)] border border-[var(--cu-border)] text-[var(--cu-text-secondary)] shrink-0">
                 {activeRate} {activeWorkstream?.currency || 'EGP'}/س
@@ -263,127 +305,65 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         </div>
 
-        {/* Center: View Switcher Tabs (ClickUp underline style) */}
-        <nav className="flex items-center gap-1 self-stretch overflow-x-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('list')}
-            className={`relative h-10 sm:h-full px-2.5 flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              viewMode === 'list'
-                ? 'text-[var(--cu-accent)]'
-                : 'text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-            <span>قائمة</span>
-            {viewMode === 'list' && (
-              <span className="absolute bottom-0 inset-x-1 h-[2px] rounded-t bg-[var(--cu-accent)]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('board')}
-            className={`relative h-10 sm:h-full px-2.5 flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              viewMode === 'board'
-                ? 'text-[var(--cu-accent)]'
-                : 'text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
-            }`}
-          >
-            <Kanban className="w-3.5 h-3.5" />
-            <span>بورد</span>
-            {viewMode === 'board' && (
-              <span className="absolute bottom-0 inset-x-1 h-[2px] rounded-t bg-[var(--cu-accent)]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('calendar')}
-            className={`relative h-10 sm:h-full px-2.5 flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              viewMode === 'calendar'
-                ? 'text-[var(--cu-accent)]'
-                : 'text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>كالندر</span>
-            {viewMode === 'calendar' && (
-              <span className="absolute bottom-0 inset-x-1 h-[2px] rounded-t bg-[var(--cu-accent)]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('gantt')}
-            className={`relative h-10 sm:h-full px-2.5 flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              viewMode === 'gantt'
-                ? 'text-[var(--cu-accent)]'
-                : 'text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
-            }`}
-          >
-            <GanttChartSquare className="w-3.5 h-3.5" />
-            <span>Gantt</span>
-            {viewMode === 'gantt' && (
-              <span className="absolute bottom-0 inset-x-1 h-[2px] rounded-t bg-[var(--cu-accent)]" />
-            )}
-          </button>
-
-          <span className="h-4 w-px bg-[var(--cu-border)] mx-0.5 shrink-0" aria-hidden="true" />
-
-          <button
-            type="button"
-            onClick={onOpenOverview}
-            className="h-10 sm:h-full px-2.5 flex items-center gap-1.5 text-xs font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-colors whitespace-nowrap shrink-0"
-            title="فتح نظرة عامة ليوم العمل"
-          >
-            <Compass className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">نظرة عامة</span>
-          </button>
-        </nav>
-
-        {/* End: Optional Project Hub button + Primary Add Task button */}
-        <div className="flex items-center gap-1.5 py-1 shrink-0">
-          {activeProject && (
+        {/* Far end: Live focus timer */}
+        {focusedTask && (
+          <div className="flex items-center gap-1.5 h-7 px-2 rounded-md border border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-text-primary)] shrink-0">
+            <span className="w-2 h-2 rounded-full bg-[var(--cu-status-done)] animate-pulse shrink-0" />
             <button
               type="button"
-              onClick={() => onOpenProjectHub(activeProject)}
-              className="h-7 px-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-              title="فتح لوحة المشروع (Project Hub)"
+              onClick={onOpenFocusedTask}
+              className="text-[11px] font-bold max-w-[120px] sm:max-w-[160px] truncate hover:underline cursor-pointer"
+              title={focusedTask.title}
             >
-              <Zap className="w-3 h-3" />
-              <span>Hub</span>
+              {focusedTask.title}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenNewTask}
-            className="h-7 px-3 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>مهمة</span>
-          </button>
-        </div>
+            <span className="font-mono text-[11px] font-extrabold text-[var(--cu-status-done)] tabular-nums">
+              {formatElapsedTimer(elapsedSeconds)}
+            </span>
+            <button
+              type="button"
+              onClick={onPauseFocus}
+              className="w-5 h-5 rounded flex items-center justify-center hover:bg-black/15 cursor-pointer transition-colors"
+              title="إيقاف التركيز مؤقتاً"
+            >
+              <Pause className="w-3 h-3" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Row 2: Compact ClickUp Toolbar (Hidden in Calendar/Gantt modes since they ship their own toolbar) */}
-      {viewMode !== 'calendar' && viewMode !== 'gantt' && (
-        <div className="min-h-[38px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--cu-bg-app)]/60">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Search */}
-            <div className="relative w-44 sm:w-52">
-              <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <Input
-                value={filters.searchQuery}
-                onChange={(e) => onChangeFilters({ searchQuery: e.target.value })}
-                placeholder="بحث في المهام أو الوسوم..."
-                className="w-full h-7 ps-7 pe-2 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
-              />
-            </div>
+      {/* Row 2: View Switcher Bar */}
+      <nav className="h-9 px-3 flex items-center gap-1 border-b border-[var(--cu-border)] overflow-x-auto no-scrollbar">
+        {tabs.map((tab) => {
+          const active = viewMode === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => onChangeViewMode(tab.key)}
+              className={`relative h-full px-2.5 flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                active
+                  ? 'text-[var(--cu-accent)]'
+                  : 'text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+              {active && (
+                <span className="absolute bottom-0 inset-x-1 h-[2px] rounded-t bg-[var(--cu-accent)]" />
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
-            {/* Group By */}
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--cu-text-secondary)] font-semibold">
-              <span className="hidden sm:inline">تجميع:</span>
+      {/* Row 3: View Toolbar (only in List & Board) */}
+      {(viewMode === 'list' || viewMode === 'board') && (
+        <div className="min-h-[40px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--cu-bg-surface)]">
+          {/* Start (Right in RTL): Soft pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1 h-7 px-1.5 rounded-full bg-[var(--cu-accent-soft)]/70 border border-[var(--cu-accent-border)]/60 text-[11px] font-bold text-[var(--cu-accent)]">
+              <span className="ps-1 text-[10.5px] opacity-85">تجميع:</span>
               {viewMode === 'list' ? (
                 <FormSelectPicker
                   value={listGroupBy}
@@ -391,7 +371,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   options={LIST_GROUP_OPTIONS}
                   title="تجميع القائمة حسب"
                   ariaLabel="تجميع القائمة حسب"
-                  className="min-h-7 h-7 py-0 px-2 rounded-md text-[11px] w-auto min-w-[108px] bg-[var(--cu-bg-surface)] border-[var(--cu-border)] text-[var(--cu-text-primary)]"
+                  className="min-h-6 h-6 py-0 px-1.5 rounded-full border-0 bg-transparent shadow-none text-[11px] font-extrabold text-[var(--cu-accent)] w-auto min-w-[74px]"
                 />
               ) : (
                 <FormSelectPicker
@@ -400,80 +380,47 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   options={BOARD_GROUP_OPTIONS}
                   title="تجميع البورد حسب"
                   ariaLabel="تجميع البورد حسب"
-                  className="min-h-7 h-7 py-0 px-2 rounded-md text-[11px] w-auto min-w-[128px] bg-[var(--cu-bg-surface)] border-[var(--cu-border)] text-[var(--cu-text-primary)]"
+                  className="min-h-6 h-6 py-0 px-1.5 rounded-full border-0 bg-transparent shadow-none text-[11px] font-extrabold text-[var(--cu-accent)] w-auto min-w-[74px]"
                 />
               )}
             </div>
 
-            {/* Priority quick pills */}
-            <div className="flex items-center gap-1 bg-[var(--cu-bg-surface)] border border-[var(--cu-border)] rounded-md p-0.5">
+            {viewMode === 'board' && (
               <button
                 type="button"
-                onClick={() => onChangeFilters({ priority: 'all' })}
-                className={`h-6 px-2 rounded text-[10px] font-bold cursor-pointer transition-colors ${
-                  filters.priority === 'all'
-                    ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                    : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
+                aria-pressed={boardExpandSubtasks}
+                onClick={onToggleBoardExpandSubtasks}
+                className={`h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  boardExpandSubtasks
+                    ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
                 }`}
               >
-                الكل
+                <ListTree className="w-3 h-3 shrink-0" />
+                <span>المهام الفرعية</span>
               </button>
-              {CLICKUP_PRIORITIES.map((p) => {
-                const active = filters.priority === p.key;
-                return (
-                  <button
-                    key={p.key}
-                    type="button"
-                    onClick={() => onChangeFilters({ priority: p.key as TaskPriority })}
-                    className={`h-6 px-2 rounded text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                      active
-                        ? 'text-[var(--cu-text-primary)]'
-                        : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
-                    }`}
-                    style={active ? { backgroundColor: p.softBg } : undefined}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: p.color }} />
-                    <span>{p.labelAr}</span>
-                  </button>
-                );
-              })}
-            </div>
+            )}
 
-            {/* Toggle Completed */}
-            <button
-              type="button"
-              onClick={() => onChangeFilters({ showCompleted: !filters.showCompleted })}
-              className={`h-7 px-2 rounded-md border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
-                filters.showCompleted
-                  ? 'border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-status-done)]'
-                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
-              }`}
-            >
-              <CheckCircle2 className="w-3 h-3" />
-              <span>المنجزة</span>
-            </button>
-
-            {/* Toggle Execution Queue */}
             {onToggleExecutionQueue && (
               <button
                 type="button"
                 aria-pressed={showExecutionQueue}
                 onClick={onToggleExecutionQueue}
-                className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   showExecutionQueue
-                    ? 'border-[var(--cu-accent)]/50 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+                    ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
                 }`}
               >
-                <ListOrdered className="w-3.5 h-3.5 shrink-0" />
+                <ListOrdered className="w-3 h-3 shrink-0" />
                 <span>ترتيب التنفيذ</span>
                 {executionQueueCount?.hasDeps && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-black tabular-nums">
-                    <span className="rounded bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-300">
+                    <span className="rounded-full bg-emerald-500/15 px-1.5 text-emerald-700 dark:text-emerald-300">
                       {executionQueueCount.ready}
                     </span>
                     {executionQueueCount.blocked > 0 && (
-                      <span className="rounded bg-amber-500/15 px-1 text-amber-700 dark:text-amber-300">
+                      <span className="rounded-full bg-amber-500/15 px-1.5 text-amber-700 dark:text-amber-300">
                         {executionQueueCount.blocked}
                       </span>
                     )}
@@ -483,31 +430,188 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             )}
           </div>
 
-          {/* Live Focus Timer Indicator */}
-          {focusedTask && (
-            <div className="flex items-center gap-1.5 h-7 px-2 rounded-md border border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-text-primary)] shrink-0">
-              <span className="w-2 h-2 rounded-full bg-[var(--cu-status-done)] animate-pulse shrink-0" />
+          {/* End (Left in RTL): Filter, Completed, Expandable Search, Customize, + Task */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Filter Popover */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className={`h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    hasActiveFilter
+                      ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                      : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+                  }`}
+                >
+                  <Filter className="w-3 h-3" />
+                  <span>فلتر</span>
+                  {hasActiveFilter && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--cu-accent)]" />
+                  )}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-56 p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[var(--cu-text-primary)]">
+                    تصفية حسب الأولوية
+                  </span>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeFilters({ priority: 'all' })}
+                      className="text-[10px] font-bold text-[var(--cu-accent)] hover:underline cursor-pointer"
+                    >
+                      مسح
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onChangeFilters({ priority: 'all' })}
+                    className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                      filters.priority === 'all'
+                        ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                        : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)]'
+                    }`}
+                  >
+                    الكل
+                  </button>
+                  {CLICKUP_PRIORITIES.map((p) => {
+                    const active = filters.priority === p.key;
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => onChangeFilters({ priority: p.key as TaskPriority })}
+                        className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          active
+                            ? 'border-transparent text-[var(--cu-text-primary)]'
+                            : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)]'
+                        }`}
+                        style={active ? { backgroundColor: p.softBg } : undefined}
+                      >
+                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: p.color }} />
+                        <span>{p.labelAr}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            {/* Completed toggle */}
+            <button
+              type="button"
+              onClick={() => onChangeFilters({ showCompleted: !filters.showCompleted })}
+              className={`h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                filters.showCompleted
+                  ? 'border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-status-done)]'
+                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
+              }`}
+            >
+              <CheckCircle2 className="w-3 h-3" />
+              <span>المنجزة</span>
+            </button>
+
+            {/* Expandable Search */}
+            {searchOpen || filters.searchQuery ? (
+              <div className="relative w-40 sm:w-52">
+                <Search className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  ref={searchInputRef}
+                  value={filters.searchQuery}
+                  onChange={(e) => onChangeFilters({ searchQuery: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && !filters.searchQuery) setSearchOpen(false);
+                  }}
+                  onBlur={() => {
+                    if (!filters.searchQuery) setSearchOpen(false);
+                  }}
+                  placeholder="بحث..."
+                  className="h-7 ps-7 pe-6 py-0 rounded-full border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
+                />
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onChangeFilters({ searchQuery: '' });
+                    setSearchOpen(false);
+                  }}
+                  aria-label="إغلاق البحث"
+                  className="w-5 h-5 rounded-full flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] absolute end-1 top-1/2 -translate-y-1/2 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={onOpenFocusedTask}
-                className="text-[11px] font-bold max-w-[140px] truncate hover:underline cursor-pointer"
-                title={focusedTask.title}
+                onClick={openSearch}
+                title="بحث في المهام أو الوسوم"
+                aria-label="بحث في المهام أو الوسوم"
+                className="w-7 h-7 rounded-full border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center justify-center cursor-pointer transition-colors"
               >
-                {focusedTask.title}
+                <Search className="w-3.5 h-3.5" />
               </button>
-              <span className="font-mono text-[11px] font-extrabold text-[var(--cu-status-done)] tabular-nums">
-                {formatElapsedTimer(elapsedSeconds)}
-              </span>
-              <button
-                type="button"
-                onClick={onPauseFocus}
-                className="w-5 h-5 rounded flex items-center justify-center hover:bg-black/15 cursor-pointer transition-colors"
-                title="إيقاف التركيز مؤقتاً"
-              >
-                <Pause className="w-3 h-3" />
-              </button>
-            </div>
-          )}
+            )}
+
+            {/* Customize Board Card Fields */}
+            {viewMode === 'board' && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="h-7 px-2.5 rounded-full border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span className="hidden sm:inline">تخصيص</span>
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-60 p-3 space-y-2">
+                  <span className="block text-xs font-extrabold text-[var(--cu-text-primary)] pb-1 border-b border-[var(--cu-border)]">
+                    حقول كارت البورد
+                  </span>
+                  {CARD_FIELD_TOGGLES.map((item) => {
+                    const checked = boardCardFields[item.key];
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex items-center justify-between gap-2 py-0.5 text-xs"
+                      >
+                        <span className="font-semibold text-[var(--cu-text-secondary)]">
+                          {item.label}
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={checked}
+                          onClick={() => onChangeBoardCardFields({ [item.key]: !checked })}
+                          className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
+                            checked
+                              ? 'bg-[var(--cu-accent)] justify-end'
+                              : 'bg-[var(--cu-border-strong)] justify-start'
+                          }`}
+                        >
+                          <span className="w-4 h-4 rounded-full bg-white shadow-xs block" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </PopoverContent>
+              </Popover>
+            )}
+
+            {/* Primary Add Task CTA */}
+            <button
+              type="button"
+              onClick={onOpenNewTask}
+              className="h-7 px-3 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>مهمة</span>
+            </button>
+          </div>
         </div>
       )}
     </header>
