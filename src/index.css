@@ -1900,12 +1900,28 @@ html.light [data-sonner-toast] {
   animation: marsa-letter-paper-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes marsa-quote-enter-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.marsa-quote-enter {
+  animation: marsa-quote-enter-kf 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .marsa-halo-breathe,
   .marsa-halo-breathe-slow,
   .marsa-one-sec-orb,
   .marsa-spotlight-in,
-  .marsa-letter-paper-rising {
+  .marsa-letter-paper-rising,
+  .marsa-quote-enter {
     animation: none !important;
     transform: none !important;
   }

@@ -1,4 +1,25 @@
 import type { LifeTask } from '../../types/tasks';
+import {
+  MARSA_QUOTES_LIBRARY,
+  MARSA_QUOTE_MOOD_LABELS,
+  MARSA_QUOTE_SOURCE_LABELS,
+  type MarsaCustomQuote,
+  type MarsaQuoteItem,
+  type MarsaQuoteMood,
+  type MarsaQuoteSourceKind,
+} from './marsaQuotesLibrary';
+
+export {
+  MARSA_QUOTES_LIBRARY,
+  MARSA_QUOTE_MOOD_LABELS,
+  MARSA_QUOTE_SOURCE_LABELS,
+};
+export type {
+  MarsaCustomQuote,
+  MarsaQuoteItem,
+  MarsaQuoteMood,
+  MarsaQuoteSourceKind,
+};
 
 // Domain model, curated serene prompts, pure helpers, and validators for «مِرسى» (Marsa).
 
@@ -79,6 +100,9 @@ export interface MarsaPreferences {
   whyIStarted?: string | null;
   returnStepTitle?: string | null;
   lastConsciousDeferDate?: string | null;
+  recentQuoteIds?: string[];
+  favoriteQuoteIds?: string[];
+  customQuotes?: MarsaCustomQuote[];
   isDemoMode: boolean;
   updatedAt: string;
 }
@@ -274,6 +298,9 @@ export function createEmptyMarsaPreferences(): MarsaPreferences {
     whyIStarted: null,
     returnStepTitle: null,
     lastConsciousDeferDate: null,
+    recentQuoteIds: [],
+    favoriteQuoteIds: [],
+    customQuotes: [],
     isDemoMode: false,
     updatedAt: new Date().toISOString(),
   };
@@ -1054,6 +1081,183 @@ export function pickHeroVaultItem(
 }
 
 // ============================================================
+// Non-Repeating Quote Engine (Shuffle Deck)
+// ============================================================
+
+const VALID_QUOTE_MOODS = new Set<string>(['pressure', 'comparison', 'hope', 'unwind']);
+const VALID_QUOTE_SOURCES = new Set<string>(['quran', 'dua', 'reflection', 'story_wisdom']);
+
+export function normalizeQuoteText(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u064B-\u065F\u0670\u0640۝ۚۖۗۘۙۛۜ]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function mapSpaceMoodToQuoteMood(
+  mood?: MarsaMood | 'all' | null
+): MarsaQuoteMood | 'all' {
+  if (!mood || mood === 'all') return 'all';
+  switch (mood) {
+    case 'heavy_pressure':
+      return 'pressure';
+    case 'comparison_guilt':
+      return 'comparison';
+    case 'lost_spark':
+      return 'hope';
+    case 'just_unplug':
+      return 'unwind';
+  }
+}
+
+export type QuoteLibrarySourceFilter =
+  | MarsaQuoteSourceKind
+  | 'all'
+  | 'spiritual'
+  | 'custom'
+  | 'favorites';
+
+export function getQuotesPool(
+  mood: MarsaQuoteMood | 'all',
+  customQuotes: readonly MarsaCustomQuote[] = [],
+  options: {
+    sourceFilter?: QuoteLibrarySourceFilter;
+    favoriteIds?: readonly string[];
+    favoriteOnly?: boolean;
+    searchQuery?: string;
+  } = {}
+): MarsaQuoteItem[] {
+  const customItems: MarsaQuoteItem[] = customQuotes.map((q) => ({
+    id: q.id,
+    mood: q.mood,
+    sourceKind: q.sourceKind,
+    text: q.text,
+    attribution: q.attribution ?? undefined,
+    shortTag: q.shortTag ?? undefined,
+    isCustom: true,
+    createdAt: q.createdAt,
+  }));
+
+  const favSet = new Set(options.favoriteIds ?? []);
+  const sourceFilter = options.sourceFilter ?? 'all';
+  const queryNorm = options.searchQuery ? normalizeQuoteText(options.searchQuery) : '';
+
+  return [...customItems, ...MARSA_QUOTES_LIBRARY].filter((item) => {
+    if (mood !== 'all' && item.mood !== mood) return false;
+    if (options.favoriteOnly && !favSet.has(item.id)) return false;
+
+    if (sourceFilter === 'spiritual') {
+      if (item.sourceKind !== 'quran' && item.sourceKind !== 'dua') return false;
+    } else if (sourceFilter === 'custom') {
+      if (!item.isCustom) return false;
+    } else if (sourceFilter === 'favorites') {
+      if (!favSet.has(item.id)) return false;
+    } else if (sourceFilter !== 'all' && item.sourceKind !== sourceFilter) {
+      return false;
+    }
+
+    if (queryNorm) {
+      const hay = normalizeQuoteText(
+        `${item.text} ${item.attribution ?? ''} ${item.shortTag ?? ''}`
+      );
+      if (!hay.includes(queryNorm)) return false;
+    }
+
+    return true;
+  });
+}
+
+export interface DrawQuoteResult {
+  quote: MarsaQuoteItem | null;
+  deckReset: boolean;
+  unseenRemaining: number;
+}
+
+/**
+ * True non-repeating Shuffle Deck:
+ * Draws only from unseen IDs in the pool. When the whole pool is exhausted,
+ * begins a new round while avoiding repeating lastShownId immediately.
+ */
+export function drawNextQuote(
+  pool: readonly MarsaQuoteItem[],
+  recentIds: readonly string[],
+  options: {
+    favoriteOnly?: boolean;
+    favoriteIds?: readonly string[];
+    lastShownId?: string | null;
+    seed?: number;
+  } = {}
+): DrawQuoteResult {
+  const favSet = new Set(options.favoriteIds ?? []);
+  const effectivePool = options.favoriteOnly
+    ? pool.filter((item) => favSet.has(item.id))
+    : [...pool];
+
+  if (effectivePool.length === 0) {
+    return { quote: null, deckReset: false, unseenRemaining: 0 };
+  }
+
+  if (effectivePool.length === 1) {
+    return { quote: effectivePool[0], deckReset: false, unseenRemaining: 0 };
+  }
+
+  const recentSet = new Set(recentIds);
+  const unseen = effectivePool.filter((item) => !recentSet.has(item.id));
+  const seed = options.seed ?? Date.now();
+
+  if (unseen.length > 0) {
+    const idx = Math.abs(Math.floor(fnv1aHash(`${seed}:${unseen.length}:${recentIds.length}`))) % unseen.length;
+    return {
+      quote: unseen[idx],
+      deckReset: false,
+      unseenRemaining: unseen.length - 1,
+    };
+  }
+
+  // Whole deck completed — reset round while avoiding immediate repeat of lastShownId
+  const lastId = options.lastShownId ?? recentIds[recentIds.length - 1] ?? null;
+  const freshPool =
+    lastId && effectivePool.length > 1
+      ? effectivePool.filter((item) => item.id !== lastId)
+      : effectivePool;
+  const idx = Math.abs(Math.floor(fnv1aHash(`reset:${seed}:${freshPool.length}`))) % freshPool.length;
+  return {
+    quote: freshPool[idx],
+    deckReset: true,
+    unseenRemaining: effectivePool.length - 1,
+  };
+}
+
+export function appendRecentQuoteId(
+  recentIds: readonly string[],
+  id: string,
+  maxSize = 160
+): string[] {
+  const safeMax = Math.max(1, Math.floor(maxSize));
+  const deduped = recentIds.filter((existing) => existing !== id);
+  deduped.push(id);
+  if (deduped.length > safeMax) {
+    return deduped.slice(deduped.length - safeMax);
+  }
+  return deduped;
+}
+
+export function computeMoodDeckProgress(
+  pool: readonly MarsaQuoteItem[],
+  recentIds: readonly string[]
+): { seenCount: number; totalCount: number } {
+  if (pool.length === 0) return { seenCount: 0, totalCount: 0 };
+  const recentSet = new Set(recentIds);
+  const seenCount = pool.filter((item) => recentSet.has(item.id)).length;
+  return { seenCount, totalCount: pool.length };
+}
+
+// ============================================================
 // Record Validators (used by Dexie backup/restore)
 // ============================================================
 
@@ -1129,6 +1333,37 @@ export function validateMarsaPreferencesRecord(value: unknown): asserts value is
   if (value.lastDoor !== undefined && value.lastDoor !== null) {
     if (typeof value.lastDoor !== 'string' || !VALID_MOODS.has(value.lastDoor)) {
       throw new Error('Invalid marsaPreferences.lastDoor');
+    }
+  }
+  if (value.recentQuoteIds !== undefined) {
+    if (!Array.isArray(value.recentQuoteIds) || value.recentQuoteIds.some((id) => typeof id !== 'string')) {
+      throw new Error('Invalid marsaPreferences.recentQuoteIds');
+    }
+  }
+  if (value.favoriteQuoteIds !== undefined) {
+    if (!Array.isArray(value.favoriteQuoteIds) || value.favoriteQuoteIds.some((id) => typeof id !== 'string')) {
+      throw new Error('Invalid marsaPreferences.favoriteQuoteIds');
+    }
+  }
+  if (value.customQuotes !== undefined) {
+    if (!Array.isArray(value.customQuotes)) {
+      throw new Error('Invalid marsaPreferences.customQuotes');
+    }
+    for (const q of value.customQuotes) {
+      if (
+        !isRecord(q) ||
+        typeof q.id !== 'string' ||
+        !q.id.trim() ||
+        typeof q.text !== 'string' ||
+        !q.text.trim() ||
+        typeof q.mood !== 'string' ||
+        !VALID_QUOTE_MOODS.has(q.mood) ||
+        typeof q.sourceKind !== 'string' ||
+        !VALID_QUOTE_SOURCES.has(q.sourceKind) ||
+        typeof q.createdAt !== 'string'
+      ) {
+        throw new Error('Invalid marsaPreferences.customQuotes entry');
+      }
     }
   }
   if (typeof value.updatedAt !== 'string') throw new Error('Invalid marsaPreferences.updatedAt');

@@ -5,6 +5,8 @@ import {
   Anchor,
   ArrowLeft,
   ArrowRight,
+  Bookmark,
+  BookOpen,
   Clock,
   Compass,
   Feather,
@@ -34,6 +36,7 @@ import { getLocalDateString } from '../../utils/dateUtils';
 import { triggerHaptic } from '../../utils/haptics';
 import { playMarsaCue } from './marsaAudio';
 import {
+  MARSA_QUOTE_SOURCE_LABELS,
   MARSA_VAULT_CONTEXT_LABELS,
   MARSA_VAULT_DURATION_LABELS,
   MARSA_VAULT_KIND_LABELS,
@@ -41,7 +44,10 @@ import {
   buildProofMirrorData,
   buildStartCapsuleData,
   createEmptyMarsaPreferences,
+  drawNextQuote,
   getMarsaAtmosphereMood,
+  getQuotesPool,
+  mapSpaceMoodToQuoteMood,
   pickHeroVaultItem,
   pickRandomGoodDayLetter,
   pickSmallestOpenTaskForReturn,
@@ -49,6 +55,7 @@ import {
   type MarsaMemoryStamp,
   type MarsaMood,
   type MarsaPreferences,
+  type MarsaQuoteItem,
   type MarsaRestSession,
   type MarsaVaultItem,
   type ProofAzkarLogRow,
@@ -71,9 +78,11 @@ import {
   deferRemainingTodayTasksToTomorrow,
   extendRestSession,
   openGoodDayLetter,
+  recordQuoteDrawn,
   resealGoodDayLetter,
   returnVaultItemToReady,
   stampVaultItemCompleted,
+  toggleFavoriteQuote,
   updateMarsaPreferences,
   updateVaultItemStamp,
 } from './marsaRepository';
@@ -91,13 +100,14 @@ import { ReturnBridgeOverlay } from './components/ReturnBridgeOverlay';
 import { ProofMirrorView } from './components/ProofMirrorView';
 import { StartCapsuleView } from './components/StartCapsuleView';
 import { GoodDayLettersView } from './components/GoodDayLettersView';
+import { QuotesVaultView } from './components/QuotesVaultView';
 
 export interface MarsaSpaceProps {
   theme?: 'dark' | 'light';
   onToggleTheme?: () => void;
 }
 
-type FocusView = null | 'tranquility' | 'proof_mirror' | 'start_capsule' | 'letters';
+type FocusView = null | 'tranquility' | 'proof_mirror' | 'start_capsule' | 'letters' | 'quotes_vault';
 type MoodPillId = 'all' | MarsaMood;
 
 const MOOD_PILLS: ReadonlyArray<{ id: MoodPillId; label: string }> = [
@@ -154,6 +164,8 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
   const [duelOpen, setDuelOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [capsuleSeed, setCapsuleSeed] = useState(() => Date.now());
+  const [ribbonQuoteId, setRibbonQuoteId] = useState<string | null>(null);
+  const [ribbonAnimKey, setRibbonAnimKey] = useState(0);
 
   const [restOpen, setRestOpen] = useState(false);
   const [pendingRestItem, setPendingRestItem] = useState<MarsaVaultItem | null>(null);
@@ -316,11 +328,66 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
     [plans]
   );
 
+  const recentQuoteIds = prefs.recentQuoteIds ?? [];
+  const favoriteQuoteIds = prefs.favoriteQuoteIds ?? [];
+  const customQuotes = prefs.customQuotes ?? [];
+  const activeQuoteMood = mapSpaceMoodToQuoteMood(selectedMood);
+
+  const ribbonPool = useMemo(
+    () => getQuotesPool(activeQuoteMood, customQuotes),
+    [activeQuoteMood, customQuotes]
+  );
+
+  const ribbonQuote: MarsaQuoteItem | null = useMemo(() => {
+    if (ribbonQuoteId) {
+      const match = ribbonPool.find((q) => q.id === ribbonQuoteId);
+      if (match) return match;
+    }
+    const initial = drawNextQuote(ribbonPool, recentQuoteIds, { seed: 42 });
+    return initial.quote ?? ribbonPool[0] ?? null;
+  }, [ribbonQuoteId, ribbonPool, recentQuoteIds]);
+
+  const isRibbonFav = Boolean(
+    ribbonQuote && favoriteQuoteIds.includes(ribbonQuote.id)
+  );
+
+  const handleDrawRibbonQuote = async () => {
+    const result = drawNextQuote(ribbonPool, recentQuoteIds, {
+      lastShownId: ribbonQuote?.id ?? null,
+      seed: Date.now(),
+    });
+    if (!result.quote) return;
+    setRibbonQuoteId(result.quote.id);
+    setRibbonAnimKey((k) => k + 1);
+    playMarsaCue('quoteDraw', prefs.soundEnabled);
+    await recordQuoteDrawn(
+      result.quote.id,
+      result.deckReset ? ribbonPool.map((q) => q.id) : undefined
+    );
+    if (result.deckReset) {
+      toast('خلصت اللفة كلها — بدأنا دورة جديدة بهدوء');
+    }
+  };
+
+  const handleRecordQuoteDrawn = async (
+    id: string,
+    resetPoolIds?: readonly string[]
+  ) => {
+    await recordQuoteDrawn(id, resetPoolIds);
+  };
+
+  const handleToggleFavQuote = async (id: string) => {
+    const saved = await toggleFavoriteQuote(id);
+    toast(saved ? 'اتحفظت في مفضلتك' : 'اتشالت من المفضلة');
+  };
+
   const isDimmed = restOpen || returnOpen;
 
   const handleSelectMoodPill = (mood: MoodPillId) => {
     setSelectedMood(mood);
     setHeroOffset(0);
+    setRibbonQuoteId(null);
+    setRibbonAnimKey((k) => k + 1);
     if (mood !== 'all') {
       void updateMarsaPreferences({ lastDoor: mood });
     }
@@ -735,7 +802,14 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
               </button>
 
               {focusView === 'tranquility' && (
-                <TranquilityCard soundEnabled={prefs.soundEnabled} />
+                <TranquilityCard
+                  soundEnabled={prefs.soundEnabled}
+                  recentQuoteIds={recentQuoteIds}
+                  favoriteQuoteIds={favoriteQuoteIds}
+                  customQuotes={customQuotes}
+                  onRecordQuoteDrawn={handleRecordQuoteDrawn}
+                  onToggleFavoriteQuote={handleToggleFavQuote}
+                />
               )}
 
               {focusView === 'proof_mirror' && (
@@ -753,6 +827,11 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                   data={startCapsule}
                   rawWhyIStarted={prefs.whyIStarted ?? ''}
                   soundEnabled={prefs.soundEnabled}
+                  recentQuoteIds={recentQuoteIds}
+                  favoriteQuoteIds={favoriteQuoteIds}
+                  customQuotes={customQuotes}
+                  onRecordQuoteDrawn={handleRecordQuoteDrawn}
+                  onToggleFavoriteQuote={handleToggleFavQuote}
                   onSaveWhyIStarted={async (text) => {
                     await updateMarsaPreferences({ whyIStarted: text || null });
                     toast('اتحفظ السطر بهدوء');
@@ -770,6 +849,16 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                     setFocusView(null);
                     vaultSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
                   }}
+                />
+              )}
+
+              {focusView === 'quotes_vault' && (
+                <QuotesVaultView
+                  recentQuoteIds={recentQuoteIds}
+                  favoriteQuoteIds={favoriteQuoteIds}
+                  customQuotes={customQuotes}
+                  soundEnabled={prefs.soundEnabled}
+                  initialMood={activeQuoteMood}
                 />
               )}
 
@@ -828,6 +917,94 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                   })}
                 </div>
               </div>
+
+              {/* 1b) Sleek "رسالة اللحظة" Ribbon (synced with Mood Pill + Shuffle Deck) */}
+              {ribbonQuote && (
+                <section
+                  aria-label="رسالة اللحظة"
+                  className="rounded-[24px] px-5 py-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+                  style={{
+                    backgroundColor: 'var(--marsa-surface)',
+                    border: '1px solid var(--marsa-border-strong)',
+                    backdropFilter: 'blur(14px)',
+                  }}
+                >
+                  <div
+                    key={`${ribbonQuote.id}-${ribbonAnimKey}`}
+                    className="marsa-quote-enter min-w-0 flex-1 space-y-1"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className="text-[10px] font-medium rounded-full px-2.5 py-0.5"
+                        style={{
+                          backgroundColor: 'var(--marsa-surface-soft)',
+                          color: 'var(--marsa-ink-muted)',
+                        }}
+                      >
+                        {ribbonQuote.isCustom
+                          ? 'من إضافتك'
+                          : `${MARSA_QUOTE_SOURCE_LABELS[ribbonQuote.sourceKind]}${
+                              ribbonQuote.attribution ? ` · ${ribbonQuote.attribution}` : ''
+                            }`}
+                      </span>
+                    </div>
+                    <MarsaPoeticText as="p" className="text-[18px] sm:text-[20px] leading-relaxed">
+                      <span style={{ color: 'var(--marsa-ink)' }}>{ribbonQuote.text}</span>
+                    </MarsaPoeticText>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleDrawRibbonQuote()}
+                      className="min-h-10 inline-flex items-center gap-1.5 rounded-full px-3.5 text-xs font-medium cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: 'var(--marsa-surface-soft)',
+                        border: '1px solid var(--marsa-border)',
+                        color: 'var(--marsa-ink)',
+                      }}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 opacity-80" />
+                      <span>معنى تاني</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playMarsaCue('bookmarkToggle', prefs.soundEnabled);
+                        void handleToggleFavQuote(ribbonQuote.id);
+                      }}
+                      aria-label={isRibbonFav ? 'إزالة من المفضلة' : 'حفظ في المفضلة'}
+                      className="min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: isRibbonFav
+                          ? 'var(--marsa-accent-soft)'
+                          : 'var(--marsa-surface-soft)',
+                        border: '1px solid var(--marsa-border)',
+                        color: isRibbonFav
+                          ? 'var(--marsa-mood-accent, var(--marsa-accent))'
+                          : 'var(--marsa-ink-muted)',
+                      }}
+                    >
+                      <Bookmark className={`w-4 h-4 ${isRibbonFav ? 'fill-current' : ''}`} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFocusView('quotes_vault')}
+                      className="min-h-10 inline-flex items-center gap-1.5 rounded-full px-3.5 text-xs font-medium cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: 'var(--marsa-accent-soft)',
+                        border: '1px solid var(--marsa-border-strong)',
+                        color: 'var(--marsa-ink)',
+                      }}
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>افتح الخزنة</span>
+                    </button>
+                  </div>
+                </section>
+              )}
 
               {/* 2) Hero Stage (Above the Fold — Asymmetric 65% / 35%) */}
               <section
@@ -1094,6 +1271,11 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                   <TranquilityCard
                     soundEnabled={prefs.soundEnabled}
                     compact
+                    recentQuoteIds={recentQuoteIds}
+                    favoriteQuoteIds={favoriteQuoteIds}
+                    customQuotes={customQuotes}
+                    onRecordQuoteDrawn={handleRecordQuoteDrawn}
+                    onToggleFavoriteQuote={handleToggleFavQuote}
                     onExpand={() => setFocusView('tranquility')}
                   />
                 </div>

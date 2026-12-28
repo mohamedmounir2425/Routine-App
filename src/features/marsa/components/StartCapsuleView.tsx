@@ -1,6 +1,14 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Edit3, Feather, Sunrise } from 'lucide-react';
-import type { MarsaVaultItem, StartCapsuleData } from '../marsaModel';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Bookmark, Edit3, Feather, RefreshCw, Sunrise } from 'lucide-react';
+import { playMarsaCue } from '../marsaAudio';
+import {
+  MARSA_QUOTE_SOURCE_LABELS,
+  drawNextQuote,
+  getQuotesPool,
+  type MarsaCustomQuote,
+  type MarsaVaultItem,
+  type StartCapsuleData,
+} from '../marsaModel';
 import { MarsaPoeticText } from './MarsaPoeticText';
 import { WaxSealLetterCard } from './WaxSealLetterCard';
 import { CinemaTicketCard } from './CinemaTicketCard';
@@ -9,6 +17,11 @@ export interface StartCapsuleViewProps {
   data: StartCapsuleData;
   rawWhyIStarted: string;
   soundEnabled: boolean;
+  recentQuoteIds?: readonly string[];
+  favoriteQuoteIds?: readonly string[];
+  customQuotes?: readonly MarsaCustomQuote[];
+  onRecordQuoteDrawn?: (id: string, resetPoolIds?: readonly string[]) => Promise<void> | void;
+  onToggleFavoriteQuote?: (id: string) => Promise<void> | void;
   onSaveWhyIStarted: (text: string) => Promise<void>;
   onOpenLetter: (id: string) => Promise<void>;
   onResealLetter: (id: string) => Promise<void>;
@@ -28,6 +41,11 @@ export function StartCapsuleView({
   data,
   rawWhyIStarted,
   soundEnabled,
+  recentQuoteIds = [],
+  favoriteQuoteIds = [],
+  customQuotes = [],
+  onRecordQuoteDrawn,
+  onToggleFavoriteQuote,
   onSaveWhyIStarted,
   onOpenLetter,
   onResealLetter,
@@ -37,6 +55,38 @@ export function StartCapsuleView({
 }: StartCapsuleViewProps) {
   const [editingWhy, setEditingWhy] = useState(false);
   const [draft, setDraft] = useState(rawWhyIStarted);
+
+  const hopePool = useMemo(
+    () => getQuotesPool('hope', customQuotes),
+    [customQuotes]
+  );
+  const [hopeId, setHopeId] = useState<string | null>(() => hopePool[0]?.id ?? null);
+  const [hopeAnimKey, setHopeAnimKey] = useState(0);
+
+  const hopeQuote = useMemo(() => {
+    if (hopeId) {
+      const match = hopePool.find((q) => q.id === hopeId);
+      if (match) return match;
+    }
+    return hopePool[0] ?? null;
+  }, [hopeId, hopePool]);
+
+  const isHopeFav = Boolean(hopeQuote && favoriteQuoteIds.includes(hopeQuote.id));
+
+  const handleNextHope = () => {
+    const result = drawNextQuote(hopePool, recentQuoteIds, {
+      lastShownId: hopeQuote?.id ?? null,
+      seed: Date.now(),
+    });
+    if (!result.quote) return;
+    setHopeId(result.quote.id);
+    setHopeAnimKey((k) => k + 1);
+    playMarsaCue('quoteDraw', soundEnabled);
+    void onRecordQuoteDrawn?.(
+      result.quote.id,
+      result.deckReset ? hopePool.map((q) => q.id) : undefined
+    );
+  };
 
   useEffect(() => {
     setDraft(rawWhyIStarted);
@@ -135,6 +185,68 @@ export function StartCapsuleView({
           )}
         </div>
       </section>
+
+      {/* 1b) Unified Hope Quote from Shuffle Deck */}
+      {hopeQuote && (
+        <section
+          aria-label="شرارة هادية من بنك الكلمات"
+          className="rounded-[24px] p-5 sm:p-6 space-y-3"
+          style={{
+            backgroundColor: 'var(--marsa-surface)',
+            border: '1px solid var(--marsa-border-strong)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[11px] font-medium" style={{ color: 'var(--marsa-ink-muted)' }}>
+              {hopeQuote.isCustom
+                ? 'من إضافتك'
+                : `${MARSA_QUOTE_SOURCE_LABELS[hopeQuote.sourceKind]}${hopeQuote.attribution ? ` · ${hopeQuote.attribution}` : ''}`}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {onToggleFavoriteQuote && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playMarsaCue('bookmarkToggle', soundEnabled);
+                    void onToggleFavoriteQuote(hopeQuote.id);
+                  }}
+                  aria-label={isHopeFav ? 'إزالة من المفضلة' : 'حفظ في المفضلة'}
+                  className="min-w-9 min-h-9 rounded-full flex items-center justify-center cursor-pointer"
+                  style={{
+                    backgroundColor: isHopeFav
+                      ? 'var(--marsa-accent-soft)'
+                      : 'var(--marsa-surface-soft)',
+                    color: isHopeFav
+                      ? 'var(--marsa-mood-accent, var(--marsa-accent))'
+                      : 'var(--marsa-ink-muted)',
+                  }}
+                >
+                  <Bookmark className={`w-3.5 h-3.5 ${isHopeFav ? 'fill-current' : ''}`} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleNextHope}
+                className="min-h-9 inline-flex items-center gap-1.5 rounded-full px-3 text-xs font-medium cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--marsa-surface-soft)',
+                  border: '1px solid var(--marsa-border)',
+                  color: 'var(--marsa-ink)',
+                }}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>شرارة تانية</span>
+              </button>
+            </div>
+          </div>
+
+          <div key={`${hopeQuote.id}-${hopeAnimKey}`} className="marsa-quote-enter">
+            <MarsaPoeticText as="p" className="text-[19px] sm:text-[21px]">
+              <span style={{ color: 'var(--marsa-ink)' }}>{hopeQuote.text}</span>
+            </MarsaPoeticText>
+          </div>
+        </section>
+      )}
 
       {/* 2) Featured Sealed Good-Day Letter */}
       <div className="space-y-3">

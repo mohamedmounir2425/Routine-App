@@ -1,18 +1,23 @@
 import { db } from '../../db/database';
 import { exportCompleteBackup, importCompleteBackup } from '../../db/backup';
 import {
+  MARSA_QUOTES_LIBRARY,
   MARSA_SPIRITUAL_PROMPTS,
   advanceRippleBead,
+  appendRecentQuoteId,
   buildPreviewProofMirrorData,
   buildProofMirrorData,
   buildStartCapsuleData,
   computeHorizonState,
   createEmptyMarsaPreferences,
+  drawNextQuote,
   filterVaultItems,
   generatePosterSpec,
   getDeterministicTiltDeg,
   getMarsaAtmosphereMood,
+  getQuotesPool,
   initDuel,
+  normalizeQuoteText,
   pickAdventureHopeSuggestion,
   pickDuelWinner,
   pickHeroVaultItem,
@@ -34,14 +39,18 @@ import {
 import {
   completeRestSession,
   createRestSession,
+  deleteCustomQuote,
   deleteGoodDayLetter,
   extendRestSession,
   openGoodDayLetter,
   promoteInboxItemToReady,
+  recordQuoteDrawn,
   resealGoodDayLetter,
   returnVaultItemToReady,
   stampVaultItemCompleted,
+  toggleFavoriteQuote,
   updateVaultItemStamp,
+  upsertCustomQuote,
   upsertGoodDayLetter,
   upsertVaultItem,
 } from './marsaRepository';
@@ -559,7 +568,99 @@ export async function runMarsaTests(): Promise<TestResult[]> {
     JSON.stringify({ previewHidden: previewHidden.finance, heroHope: heroHope?.id })
   );
 
-  // 16. Backup round-trip preserves Marsa tables
+  // 16. Quote Engine: library size >= 96, zero duplicate IDs/normalized texts, >= 22 per mood
+  const idSet = new Set<string>();
+  const textSet = new Set<string>();
+  const moodCounts: Record<string, number> = { pressure: 0, comparison: 0, hope: 0, unwind: 0 };
+  let dupIds = 0;
+  let dupTexts = 0;
+  for (const item of MARSA_QUOTES_LIBRARY) {
+    if (idSet.has(item.id)) dupIds++;
+    idSet.add(item.id);
+    const norm = normalizeQuoteText(item.text);
+    if (textSet.has(norm)) dupTexts++;
+    textSet.add(norm);
+    moodCounts[item.mood] = (moodCounts[item.mood] ?? 0) + 1;
+  }
+  check(
+    'Quotes library has >= 96 unique items, zero dupes, and >= 22 per mood',
+    MARSA_QUOTES_LIBRARY.length >= 96 &&
+      dupIds === 0 &&
+      dupTexts === 0 &&
+      moodCounts.pressure >= 22 &&
+      moodCounts.comparison >= 22 &&
+      moodCounts.hope >= 22 &&
+      moodCounts.unwind >= 22,
+    JSON.stringify({ total: MARSA_QUOTES_LIBRARY.length, dupIds, dupTexts, moodCounts })
+  );
+
+  // 17. Shuffle Deck traverses full mood pool with zero repeats, then resets avoiding last shown
+  const pressurePool = getQuotesPool('pressure');
+  let recentDeck: string[] = [];
+  const drawnOrder: string[] = [];
+  let sawReset = false;
+  for (let i = 0; i < pressurePool.length; i++) {
+    const res = drawNextQuote(pressurePool, recentDeck, { seed: 100 + i });
+    if (res.quote) {
+      drawnOrder.push(res.quote.id);
+      recentDeck = appendRecentQuoteId(recentDeck, res.quote.id, 160);
+    }
+    if (res.deckReset) sawReset = true;
+  }
+  const lastShown = drawnOrder[drawnOrder.length - 1];
+  const nextAfterFull = drawNextQuote(pressurePool, recentDeck, { lastShownId: lastShown, seed: 999 });
+  check(
+    'Shuffle Deck serves every pressure quote once with zero repeats, then resets avoiding immediate repeat',
+    new Set(drawnOrder).size === pressurePool.length &&
+      !sawReset &&
+      nextAfterFull.deckReset === true &&
+      Boolean(nextAfterFull.quote) &&
+      nextAfterFull.quote?.id !== lastShown,
+    JSON.stringify({ poolLen: pressurePool.length, uniqueDrawn: new Set(drawnOrder).size, sawReset, nextReset: nextAfterFull.deckReset, lastShown, nextId: nextAfterFull.quote?.id })
+  );
+
+  // 18. Custom quotes merge, favoriteOnly filter, and backward-compatible validator
+  const customQ = await upsertCustomQuote({
+    mood: 'hope',
+    sourceKind: 'story_wisdom',
+    text: 'كل فجر هادي فرصة جديدة تبدأ على مهلك.',
+    attribution: 'ملاحظتي',
+  });
+  await toggleFavoriteQuote(customQ.id);
+  await recordQuoteDrawn(customQ.id);
+  const hopeWithCustom = getQuotesPool('hope', [customQ]);
+  const favOnlyDraw = drawNextQuote(hopeWithCustom, [], { favoriteOnly: true, favoriteIds: [customQ.id] });
+  let legacyValid = false;
+  let enrichedValid = false;
+  try {
+    validateMarsaPreferencesRecord({
+      id: 'default',
+      soundEnabled: false,
+      isDemoMode: true,
+      updatedAt: '2026-12-28T00:00:00.000Z',
+    });
+    legacyValid = true;
+  } catch {
+    legacyValid = false;
+  }
+  try {
+    const currentPrefs = await db.marsaPreferences.get('default');
+    validateMarsaPreferencesRecord(currentPrefs);
+    enrichedValid = true;
+  } catch {
+    enrichedValid = false;
+  }
+  await deleteCustomQuote(customQ.id);
+  check(
+    'Custom quotes merge into mood pool, favoriteOnly filters strictly, and validator keeps old backups valid',
+    hopeWithCustom.some((q) => q.id === customQ.id && q.isCustom) &&
+      favOnlyDraw.quote?.id === customQ.id &&
+      legacyValid &&
+      enrichedValid,
+    JSON.stringify({ hasCustom: hopeWithCustom.some((q) => q.id === customQ.id), favId: favOnlyDraw.quote?.id, legacyValid, enrichedValid })
+  );
+
+  // 19. Backup round-trip preserves Marsa tables
   const exported = await exportCompleteBackup();
   await clearAllMarsaData();
   const afterClearVault = await db.marsaVaultItems.count();

@@ -8,6 +8,8 @@ export type MarsaSoundCue =
   | 'stampPress'
   | 'envelopeOpen'
   | 'beadTap'
+  | 'quoteDraw'
+  | 'bookmarkToggle'
   | 'restEnd';
 
 export type MarsaSoundHandler = (cue: MarsaSoundCue) => void;
@@ -124,6 +126,12 @@ function synthesizeCue(ctx: AudioContext, cue: MarsaSoundCue): void {
       break;
     case 'beadTap':
       playTone(ctx, 'sine', 420, 240, 0.045, 0.03);
+      break;
+    case 'quoteDraw':
+      playFilteredNoise(ctx, 0.14, 1200, 1900, 0.022);
+      break;
+    case 'bookmarkToggle':
+      playTone(ctx, 'sine', 520, 620, 0.11, 0.028);
       break;
     case 'restEnd':
       playTone(ctx, 'sine', 440, 440, 0.72, 0.048, 0);

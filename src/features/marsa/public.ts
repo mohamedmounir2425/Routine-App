@@ -20,5 +20,8 @@ export type {
   MarsaGoodDayLetter,
   MarsaSpiritualPrompt,
   MarsaSpiritualPromptKind,
+  MarsaCustomQuote,
+  MarsaQuoteMood,
+  MarsaQuoteSourceKind,
   MarsaPreferences,
 } from './marsaModel';

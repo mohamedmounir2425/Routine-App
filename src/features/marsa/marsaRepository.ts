@@ -2,10 +2,14 @@ import { db } from '../../db/database';
 import { saveTask } from '../../db/taskQueries';
 import { addDaysToLocalDate } from '../../utils/dateUtils';
 import {
+  appendRecentQuoteId,
   createEmptyMarsaPreferences,
+  type MarsaCustomQuote,
   type MarsaGoodDayLetter,
   type MarsaMemoryStamp,
   type MarsaPreferences,
+  type MarsaQuoteMood,
+  type MarsaQuoteSourceKind,
   type MarsaRestSession,
   type MarsaVaultContext,
   type MarsaVaultDuration,
@@ -277,6 +281,89 @@ export async function deferRemainingTodayTasksToTomorrow(
   }
   await updateMarsaPreferences({ lastConsciousDeferDate: todayStr });
   return toDefer.length;
+}
+
+// ============================================================
+// Quote Engine Persistence (inside marsaPreferences — no schema bump)
+// ============================================================
+
+export async function recordQuoteDrawn(
+  quoteId: string,
+  resetPoolIds?: readonly string[]
+): Promise<string[]> {
+  const current = await getOrCreateMarsaPreferences();
+  const baseRecent = current.recentQuoteIds ?? [];
+  const cleared =
+    resetPoolIds && resetPoolIds.length > 0
+      ? baseRecent.filter((id) => !resetPoolIds.includes(id))
+      : baseRecent;
+  const next = appendRecentQuoteId(cleared, quoteId, 160);
+  await updateMarsaPreferences({ recentQuoteIds: next });
+  return next;
+}
+
+export async function resetQuotesDeckForIds(poolIds: readonly string[]): Promise<string[]> {
+  const current = await getOrCreateMarsaPreferences();
+  const removeSet = new Set(poolIds);
+  const next = (current.recentQuoteIds ?? []).filter((id) => !removeSet.has(id));
+  await updateMarsaPreferences({ recentQuoteIds: next });
+  return next;
+}
+
+export async function toggleFavoriteQuote(quoteId: string): Promise<boolean> {
+  const current = await getOrCreateMarsaPreferences();
+  const existing = current.favoriteQuoteIds ?? [];
+  const alreadySaved = existing.includes(quoteId);
+  const next = alreadySaved
+    ? existing.filter((id) => id !== quoteId)
+    : [...existing, quoteId];
+  await updateMarsaPreferences({ favoriteQuoteIds: next });
+  return !alreadySaved;
+}
+
+export async function upsertCustomQuote(input: {
+  id?: string;
+  mood: MarsaQuoteMood;
+  sourceKind?: MarsaQuoteSourceKind;
+  text: string;
+  attribution?: string | null;
+  shortTag?: string | null;
+}): Promise<MarsaCustomQuote> {
+  const current = await getOrCreateMarsaPreferences();
+  const list = [...(current.customQuotes ?? [])];
+  const existingIdx = input.id ? list.findIndex((q) => q.id === input.id) : -1;
+  const nowIso = new Date().toISOString();
+
+  const saved: MarsaCustomQuote = {
+    id: existingIdx >= 0 ? list[existingIdx].id : input.id ?? genId('mcqt'),
+    mood: input.mood,
+    sourceKind: input.sourceKind ?? 'reflection',
+    text: input.text.trim(),
+    attribution: input.attribution?.trim() || null,
+    shortTag: input.shortTag?.trim() || null,
+    createdAt: existingIdx >= 0 ? list[existingIdx].createdAt : nowIso,
+  };
+
+  if (existingIdx >= 0) {
+    list[existingIdx] = saved;
+  } else {
+    list.unshift(saved);
+  }
+
+  await updateMarsaPreferences({ customQuotes: list });
+  return saved;
+}
+
+export async function deleteCustomQuote(id: string): Promise<void> {
+  const current = await getOrCreateMarsaPreferences();
+  const nextCustom = (current.customQuotes ?? []).filter((q) => q.id !== id);
+  const nextFavs = (current.favoriteQuoteIds ?? []).filter((fid) => fid !== id);
+  const nextRecent = (current.recentQuoteIds ?? []).filter((rid) => rid !== id);
+  await updateMarsaPreferences({
+    customQuotes: nextCustom,
+    favoriteQuoteIds: nextFavs,
+    recentQuoteIds: nextRecent,
+  });
 }
 
 export async function completeRestSession(
