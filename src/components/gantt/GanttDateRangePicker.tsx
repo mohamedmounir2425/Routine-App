@@ -245,16 +245,17 @@ export const GanttDateRangePicker: React.FC<GanttDateRangePickerProps> = ({
           onClick={(e) => e.stopPropagation()}
           className="z-[255] w-[460px] max-w-[95vw] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal'] overflow-hidden focus:outline-none"
         >
-          {/* Top bar: Start & Due field cards */}
-          <div className="p-2.5 border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)]/70 grid grid-cols-2 gap-2">
+          {/* Top bar: Start & Due field cards aligned with Presets & Calendar columns */}
+          <div className="border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)]/70 grid grid-cols-2 sm:grid-cols-[192px_1fr]">
             {/* Start Date Card */}
-            <div
-              className={`flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 transition-colors ${
-                activeField === 'start'
-                  ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/50 ring-1 ring-[var(--cu-accent)]/40'
-                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
-              }`}
-            >
+            <div className="p-2 sm:border-e border-[var(--cu-border)]">
+              <div
+                className={`flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 transition-colors ${
+                  activeField === 'start'
+                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/50 ring-1 ring-[var(--cu-accent)]/40'
+                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
+                }`}
+              >
               <button
                 type="button"
                 onClick={() => {
@@ -289,16 +290,18 @@ export const GanttDateRangePicker: React.FC<GanttDateRangePickerProps> = ({
                   <X className="w-3 h-3" />
                 </button>
               )}
+              </div>
             </div>
 
             {/* Due Date Card */}
-            <div
-              className={`flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 transition-colors ${
-                activeField === 'due'
-                  ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/50 ring-1 ring-[var(--cu-accent)]/40'
-                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
-              }`}
-            >
+            <div className="p-2">
+              <div
+                className={`flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 transition-colors ${
+                  activeField === 'due'
+                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/50 ring-1 ring-[var(--cu-accent)]/40'
+                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
+                }`}
+              >
               <button
                 type="button"
                 onClick={() => {
@@ -333,13 +336,14 @@ export const GanttDateRangePicker: React.FC<GanttDateRangePickerProps> = ({
                   <X className="w-3 h-3" />
                 </button>
               )}
+              </div>
             </div>
           </div>
 
           {/* Body: Presets column + Monthly Calendar Grid */}
-          <div className="flex flex-col sm:flex-row">
+          <div className="grid grid-cols-1 sm:grid-cols-[192px_1fr]">
             {/* Presets Column */}
-            <div className="sm:w-[178px] shrink-0 border-b sm:border-b-0 sm:border-e border-[var(--cu-border)] p-1.5 flex sm:flex-col gap-0.5 overflow-x-auto sm:overflow-visible">
+            <div className="border-b sm:border-b-0 sm:border-e border-[var(--cu-border)] p-2 flex sm:flex-col gap-0.5 overflow-x-auto sm:overflow-visible">
               {presets.map((preset) => {
                 const isSelected =
                   (activeField === 'start' && safeStart === preset.dateStr) ||
