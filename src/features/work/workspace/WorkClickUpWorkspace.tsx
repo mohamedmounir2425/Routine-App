@@ -32,6 +32,7 @@ import { WorkWorkspaceHeader } from './WorkWorkspaceHeader';
 import { WorkListView } from './WorkListView';
 import { WorkKanbanView } from './WorkKanbanView';
 import { ClickUpCalendar } from '../../../components/calendar/ClickUpCalendar';
+import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { WaitingContextPopover } from './WaitingContextPopover';
 import { WorkstreamModal } from './WorkstreamModal';
@@ -68,7 +69,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     if (initialViewMode) return initialViewMode;
     try {
       const saved = localStorage.getItem(VIEW_MODE_KEY);
-      if (saved === 'board' || saved === 'list' || saved === 'calendar') return saved;
+      if (saved === 'board' || saved === 'list' || saved === 'calendar' || saved === 'gantt') return saved;
     } catch {
       // ignore
     }
@@ -564,6 +565,27 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
               projectId={scope.type === 'project' ? scope.projectId : undefined}
               workstreamId={scope.type === 'workstream' ? scope.workstreamId : undefined}
               unassignedOnly={scope.type === 'unassigned'}
+              refreshKey={calendarRefreshKey}
+              onOpenTask={(task) => setSelectedTaskId(task.id)}
+              onTasksChanged={loadData}
+              className="h-full min-h-0 flex-1"
+            />
+          </div>
+        ) : viewMode === 'gantt' ? (
+          <div className="flex-1 min-h-0 p-2 overflow-hidden flex">
+            <ClickUpGantt
+              scopeKey={`work:${scope.type}:${scope.type === 'project' ? scope.projectId : scope.type === 'workstream' ? scope.workstreamId : 'all'}`}
+              spaceId="work"
+              projectId={scope.type === 'project' ? scope.projectId : undefined}
+              workstreamId={scope.type === 'workstream' ? scope.workstreamId : undefined}
+              unassignedOnly={scope.type === 'unassigned'}
+              defaultGroupBy={
+                scope.type === 'project'
+                  ? 'status'
+                  : scope.type === 'workstream'
+                  ? 'project'
+                  : 'workstream'
+              }
               refreshKey={calendarRefreshKey}
               onOpenTask={(task) => setSelectedTaskId(task.id)}
               onTasksChanged={loadData}

@@ -38,6 +38,7 @@ import {
 } from '../features/worship/public';
 import { DayPlan } from '../types/tasks';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
+import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { 
   INITIAL_EXERCISES, 
   INITIAL_ROUTINES, 
@@ -76,7 +77,8 @@ export interface PendingSyncItem {
     | 'learning_items'
     | 'learning_logs'
     | 'workstreams'
-    | 'calendar_view_configs';
+    | 'calendar_view_configs'
+    | 'gantt_view_configs';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
@@ -147,6 +149,7 @@ export class RoutineDatabase extends Dexie {
   learningLogs!: Table<LearningLog, string>;
   workstreams!: Table<Workstream, string>;
   calendarViewConfigs!: Table<CalendarViewConfig, string>;
+  ganttViewConfigs!: Table<GanttViewConfig, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -318,6 +321,9 @@ export class RoutineDatabase extends Dexie {
     this.version(16).stores({
       calendarViewConfigs: 'id, scopeKey, updatedAt',
       tasks: 'id, spaceId, isCompleted, status, startDate, dueDate, priority, sourceType, projectId, planId, workstreamId',
+    });
+    this.version(17).stores({
+      ganttViewConfigs: 'id, scopeKey, updatedAt',
     });
   }
 }

@@ -1,0 +1,44 @@
+/* Shared ClickUp Gantt Design Tokens — CSS custom properties ONLY.
+   Imported globally in src/index.css right after calendar.tokens.css. */
+
+:root,
+html.light {
+  --cu-gantt-weekend-stripe: rgba(15, 23, 42, 0.045);
+  --cu-gantt-weekend-bg: rgba(15, 23, 42, 0.02);
+  --cu-gantt-today-red: #e53935;
+  --cu-gantt-grid-line: rgba(15, 23, 42, 0.09);
+  --cu-gantt-row-line: rgba(15, 23, 42, 0.075);
+  --cu-gantt-rollup-bg: rgba(16, 185, 129, 0.22);
+  --cu-gantt-rollup-fill: rgba(5, 150, 105, 0.68);
+  --cu-gantt-rollup-border: #059669;
+  --cu-gantt-dep-stroke: rgba(100, 116, 139, 0.65);
+  --cu-gantt-dep-hover: #7b68ee;
+  --cu-gantt-dep-critical: #e53935;
+  --cu-gantt-critical: #e53935;
+  --cu-gantt-critical-soft: rgba(229, 57, 53, 0.16);
+  --cu-gantt-unscheduled-dot: #f59e0b;
+  --cu-gantt-ghost-bg: rgba(123, 104, 238, 0.16);
+  --cu-gantt-ghost-border: #7b68ee;
+  --cu-gantt-header-bg: #f8f9fc;
+}
+
+html.dark,
+.dark {
+  --cu-gantt-weekend-stripe: rgba(255, 255, 255, 0.032);
+  --cu-gantt-weekend-bg: rgba(255, 255, 255, 0.015);
+  --cu-gantt-today-red: #ef4444;
+  --cu-gantt-grid-line: rgba(255, 255, 255, 0.08);
+  --cu-gantt-row-line: rgba(255, 255, 255, 0.065);
+  --cu-gantt-rollup-bg: rgba(16, 185, 129, 0.24);
+  --cu-gantt-rollup-fill: rgba(52, 211, 153, 0.72);
+  --cu-gantt-rollup-border: #10b981;
+  --cu-gantt-dep-stroke: rgba(148, 163, 184, 0.6);
+  --cu-gantt-dep-hover: #a78bfa;
+  --cu-gantt-dep-critical: #f87171;
+  --cu-gantt-critical: #ef4444;
+  --cu-gantt-critical-soft: rgba(239, 68, 68, 0.22);
+  --cu-gantt-unscheduled-dot: #fbbf24;
+  --cu-gantt-ghost-bg: rgba(139, 122, 242, 0.24);
+  --cu-gantt-ghost-border: #8b7af2;
+  --cu-gantt-header-bg: #1e2028;
+}

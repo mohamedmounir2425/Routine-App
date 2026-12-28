@@ -6,8 +6,9 @@ import { workspaceGuard } from './workspaceScope';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { db } from './database';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, calendarViewConfigToCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, calendarViewConfigToCloud, ganttViewConfigToCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud } from './cloudMappers';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
+import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { fetchCloudSnapshot, syncErrorMessage } from './cloudSyncChecks';
 import { queueMutation, pendingMutationCount, retryFailedMutations } from './syncQueue';
 export { retryFailedMutations };
@@ -535,6 +536,15 @@ export async function syncSingleCalendarConfig(userId: string, config: CalendarV
 
 export async function syncSingleCalendarConfigDelete(userId: string, configId: string): Promise<void> {
   await submitMutation(userId, 'calendar_view_configs', configId, 'delete', null);
+}
+
+export async function syncSingleGanttConfig(userId: string, config: GanttViewConfig): Promise<void> {
+  const payload = ganttViewConfigToCloud(userId, config);
+  await submitMutation(userId, 'gantt_view_configs', config.id, 'upsert', payload);
+}
+
+export async function syncSingleGanttConfigDelete(userId: string, configId: string): Promise<void> {
+  await submitMutation(userId, 'gantt_view_configs', configId, 'delete', null);
 }
 
 export async function syncSinglePlan(userId: string, plan: GoalPlan): Promise<void> {

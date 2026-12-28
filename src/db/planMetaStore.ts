@@ -12,7 +12,7 @@ const REWARD_VAULT_KEY = 'lifeos_plan_rewards_v1';
 const DAILY_SHUTDOWN_KEY = 'lifeos_daily_shutdown_logs_v1';
 const PLAN_DETAIL_VIEW_KEY = 'lifeos_plan_detail_view_v1';
 
-export type PlanDetailViewMode = 'roadmap' | 'list' | 'board';
+export type PlanDetailViewMode = 'roadmap' | 'list' | 'board' | 'gantt';
 
 export type RewardIconKey = 'bike' | 'keyboard' | 'outing' | 'book' | 'coffee' | 'gift';
 
@@ -283,7 +283,7 @@ export function saveDailyShutdownLog(log: DailyShutdownLog): DailyShutdownLog {
 export function getPlanDetailViewMode(): PlanDetailViewMode {
   try {
     const raw = workspaceStorage.getItem(PLAN_DETAIL_VIEW_KEY);
-    if (raw === 'roadmap' || raw === 'list' || raw === 'board') return raw;
+    if (raw === 'roadmap' || raw === 'list' || raw === 'board' || raw === 'gantt') return raw;
   } catch {
     // ignore
   }

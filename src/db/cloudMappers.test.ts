@@ -2,8 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { db } from './database';
 import { DEFAULT_USER_SETTINGS } from './seedData';
 import type { DayPlan, HomeProject, LifeTask, Routine, Workstream } from '../types';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
 import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
+import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
 import { pullUserDataFromCloud, pushLocalDataToCloud, syncSingleTask, syncSingleProject, syncSingleDayPlan, syncSingleSettings } from './syncEngine';
 
 function canonical(value: unknown): string {
@@ -196,6 +197,23 @@ export async function runCloudMapperTests() {
   check(
     'CalendarViewConfig round trips cleanly through cloud mappers',
     canonical(calendarViewConfigFromCloud(calendarViewConfigToCloud('account-a', calCfg))) === canonical(calCfg)
+  );
+  const ganttCfg = {
+    ...createDefaultGanttViewConfig('work', 'milestone'),
+    zoomScale: 'month' as const,
+    colorBy: 'group' as const,
+    weekendDays: [0, 6],
+    visibleColumns: { dueDate: true, status: true, priority: false, duration: true, assignee: false },
+    toggles: {
+      ...createDefaultGanttViewConfig('work', 'milestone').toggles,
+      showCriticalPath: true,
+      autoRescheduleDependents: true,
+    },
+    updatedAt: stamp,
+  };
+  check(
+    'GanttViewConfig round trips cleanly through cloud mappers',
+    canonical(ganttViewConfigFromCloud(ganttViewConfigToCloud('account-a', ganttCfg))) === canonical(ganttCfg)
   );
   return results;
 }

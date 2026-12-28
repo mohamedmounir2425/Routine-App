@@ -1,8 +1,9 @@
 import type { LifeTask, HomeProject, Workstream, Routine, DayPlan, UserSettings } from '../types';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
+import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { validateHealthRecord } from './healthValidation';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask, type CloudCalendarViewConfig } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask, type CloudCalendarViewConfig, type CloudGanttViewConfig } from './cloudMappers';
 
 export type SyncRow = Record<string, unknown>;
 export interface SyncEntity {
@@ -223,6 +224,11 @@ export const SYNC_ENTITIES: SyncEntity[] = [
     cloud: 'calendar_view_configs', local: 'calendarViewConfigs', optional: true, localKey: value => String(value.id),
     toCloud: (uid, value) => calendarViewConfigToCloud(uid, value as unknown as CalendarViewConfig),
     fromCloud: row => object(calendarViewConfigFromCloud(row as unknown as CloudCalendarViewConfig)),
+  },
+  {
+    cloud: 'gantt_view_configs', local: 'ganttViewConfigs', optional: true, localKey: value => String(value.id),
+    toCloud: (uid, value) => ganttViewConfigToCloud(uid, value as unknown as GanttViewConfig),
+    fromCloud: row => object(ganttViewConfigFromCloud(row as unknown as CloudGanttViewConfig)),
   },
   simple('plans', 'plans', 'title:title category:category description:description targetDate:target_date status:status color:color icon:icon createdAt:created_at updatedAt:updated_at'),
   simple('plan_milestones', 'planMilestones', 'planId:plan_id title:title order:order isCompleted:is_completed targetDate:target_date completedAt:completed_at'),

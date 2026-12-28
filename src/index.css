@@ -6,6 +6,7 @@
 @import "./features/worship/worship.tokens.css";
 @import "./features/work/clickup.tokens.css";
 @import "./components/calendar/calendar.tokens.css";
+@import "./components/gantt/gantt.tokens.css";
 
 @theme inline {
   --font-tajawal: 'Tajawal', sans-serif;

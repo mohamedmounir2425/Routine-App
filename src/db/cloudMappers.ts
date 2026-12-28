@@ -1,6 +1,8 @@
 import type { DayPlan, LifeTask, HomeProject, Workstream, Routine, UserSettings } from '../types';
 import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
+import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
+import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 
 /** Explicit nulls clear removed values; omitted JSON keys would leave old cloud values. */
 export function taskToCloud(userId: string, task: LifeTask) {
@@ -144,6 +146,50 @@ export function calendarViewConfigFromCloud(row: CloudCalendarViewConfig): Calen
     visibleFields: {
       ...defaults.visibleFields,
       ...(raw.visibleFields ?? {}),
+    },
+    filters: {
+      ...defaults.filters,
+      ...(raw.filters ?? {}),
+    },
+    id: row.id,
+    scopeKey: row.scope_key,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function ganttViewConfigToCloud(userId: string, config: GanttViewConfig) {
+  const { id, scopeKey, updatedAt, ...rest } = config;
+  return {
+    id,
+    user_id: userId,
+    scope_key: scopeKey,
+    config: rest,
+    updated_at: updatedAt,
+  };
+}
+
+export type CloudGanttViewConfig = {
+  id: string;
+  user_id?: string;
+  scope_key: string;
+  config?: Partial<GanttViewConfig> | null;
+  updated_at: string;
+};
+
+export function ganttViewConfigFromCloud(row: CloudGanttViewConfig): GanttViewConfig {
+  const defaults = createDefaultGanttViewConfig(row.scope_key);
+  const raw = row.config ?? {};
+  return {
+    ...defaults,
+    ...raw,
+    weekendDays: Array.isArray(raw.weekendDays) ? raw.weekendDays : defaults.weekendDays,
+    visibleColumns: {
+      ...defaults.visibleColumns,
+      ...(raw.visibleColumns ?? {}),
+    },
+    toggles: {
+      ...defaults.toggles,
+      ...(raw.toggles ?? {}),
     },
     filters: {
       ...defaults.filters,

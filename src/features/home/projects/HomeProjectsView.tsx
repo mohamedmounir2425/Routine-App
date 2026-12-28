@@ -11,8 +11,10 @@ import {
   ChevronDown,
   ChevronUp,
   ArrowLeft,
+  GanttChartSquare,
+  LayoutGrid,
 } from 'lucide-react';
-import { DayPlan, HomeProject } from '../../../types';
+import { DayPlan, HomeProject, LifeTask } from '../../../types';
 import { getHomeProjects, deleteProject, completeProjectStep } from '../../../db/projectQueries';
 import {
   getDayPlan,
@@ -24,6 +26,8 @@ import {
 import { getLocalDateString } from '../../../utils/dateUtils';
 import { HomeProjectModal } from './HomeProjectModal';
 import { SharedSectionGate } from '../sharing/SharedSectionGate';
+import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
+import { HomeTaskDetailHost } from '../tasks/HomeTaskDetailHost';
 
 type StatusFilter = 'all' | 'in_progress' | 'backlog' | 'completed';
 
@@ -33,6 +37,9 @@ export const HomeProjectsView: React.FC = () => {
   const [dayPlan, setDayPlan] = useState<DayPlan | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<StatusFilter>('all');
+  const [viewMode, setViewMode] = useState<'cards' | 'gantt'>('cards');
+  const [ganttRefreshKey, setGanttRefreshKey] = useState(0);
+  const [activeHomeTask, setActiveHomeTask] = useState<LifeTask | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<HomeProject | null>(null);
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
@@ -127,43 +134,82 @@ export const HomeProjectsView: React.FC = () => {
   return (
     <SharedSectionGate section="personal_only" title="مشاريع المنزل">
     <section className="flex min-w-0 flex-col gap-4.5 text-home-text" dir="rtl">
-      {/* ================= 1. SEGMENTED TABS + CTA ================= */}
+      {/* ================= 1. SEGMENTED TABS + VIEW TOGGLE + CTA ================= */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-home-raised p-1 [scrollbar-width:none]">
-          {(
-            [
-              { id: 'all' as const, label: 'الكل', count: projects.length },
-              {
-                id: 'in_progress' as const,
-                label: 'قيد التنفيذ',
-                count: projects.filter(p => p.status === 'in_progress').length,
-              },
-              {
-                id: 'backlog' as const,
-                label: 'لاحقًا / للمراجعة',
-                count: projects.filter(p => p.status === 'backlog' || p.status === 'waiting').length,
-              },
-              {
-                id: 'completed' as const,
-                label: 'المكتملة',
-                count: projects.filter(p => p.status === 'completed').length,
-              },
-            ] as const
-          ).map(tab => (
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div
+            role="tablist"
+            aria-label="طريقة عرض مشاريع المنزل"
+            className="inline-flex items-center gap-0.5 rounded-xl bg-home-raised p-1 shrink-0"
+          >
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                activeTab === tab.id
+              role="tab"
+              aria-selected={viewMode === 'cards'}
+              onClick={() => setViewMode('cards')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                viewMode === 'cards'
                   ? 'bg-home-panel text-home-text shadow-xs'
                   : 'text-home-muted hover:text-home-text'
               }`}
             >
-              <span>{tab.label}</span>
-              <span className="ms-1.5 tabular-nums opacity-65">{tab.count}</span>
+              <LayoutGrid size={13} />
+              <span>البطاقات</span>
             </button>
-          ))}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'gantt'}
+              onClick={() => setViewMode('gantt')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                viewMode === 'gantt'
+                  ? 'bg-home-panel text-home-text shadow-xs'
+                  : 'text-home-muted hover:text-home-text'
+              }`}
+            >
+              <GanttChartSquare size={13} />
+              <span>Gantt</span>
+            </button>
+          </div>
+
+          {viewMode === 'cards' && (
+            <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-home-raised p-1 [scrollbar-width:none]">
+              {(
+                [
+                  { id: 'all' as const, label: 'الكل', count: projects.length },
+                  {
+                    id: 'in_progress' as const,
+                    label: 'قيد التنفيذ',
+                    count: projects.filter(p => p.status === 'in_progress').length,
+                  },
+                  {
+                    id: 'backlog' as const,
+                    label: 'لاحقًا / للمراجعة',
+                    count: projects.filter(p => p.status === 'backlog' || p.status === 'waiting').length,
+                  },
+                  {
+                    id: 'completed' as const,
+                    label: 'المكتملة',
+                    count: projects.filter(p => p.status === 'completed').length,
+                  },
+                ] as const
+              ).map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                    activeTab === tab.id
+                      ? 'bg-home-panel text-home-text shadow-xs'
+                      : 'text-home-muted hover:text-home-text'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span className="ms-1.5 tabular-nums opacity-65">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <button
@@ -179,8 +225,18 @@ export const HomeProjectsView: React.FC = () => {
         </button>
       </div>
 
-      {/* ================= 2. PROJECTS LIST ================= */}
-      {isLoading ? (
+      {/* ================= 2. GANTT VIEW OR PROJECTS LIST ================= */}
+      {viewMode === 'gantt' ? (
+        <ClickUpGantt
+          scopeKey="home:projects"
+          spaceId="home"
+          defaultGroupBy="project"
+          refreshKey={ganttRefreshKey}
+          onOpenTask={(task) => setActiveHomeTask(task)}
+          onTasksChanged={() => void loadProjects()}
+          className="h-[calc(100vh-210px)] min-h-[520px]"
+        />
+      ) : isLoading ? (
         <div className="flex flex-col gap-3.5">
           <div className="h-36 animate-pulse rounded-2xl bg-home-raised/70" />
           <div className="h-36 animate-pulse rounded-2xl bg-home-raised/60" />
@@ -398,8 +454,20 @@ export const HomeProjectsView: React.FC = () => {
       <HomeProjectModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        onProjectSaved={() => void loadProjects()}
+        onProjectSaved={() => {
+          void loadProjects();
+          setGanttRefreshKey((k) => k + 1);
+        }}
         initialProject={editingProject}
+      />
+
+      <HomeTaskDetailHost
+        task={activeHomeTask}
+        onClose={() => setActiveHomeTask(null)}
+        onTaskMutated={() => {
+          void loadProjects();
+          setGanttRefreshKey((k) => k + 1);
+        }}
       />
     </section>
     </SharedSectionGate>

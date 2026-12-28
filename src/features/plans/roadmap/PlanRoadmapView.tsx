@@ -16,7 +16,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { CheckCircle, GraduationCap, HandsClapping, Lock, Sparkle } from '@phosphor-icons/react';
-import { ArrowRight, Columns3, List, Map as MapIcon, Pencil, Plus, Share2 } from 'lucide-react';
+import { ArrowRight, Columns3, GanttChartSquare, List, Map as MapIcon, Pencil, Plus, Share2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '../../../db/database';
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
@@ -54,6 +54,7 @@ import { PlanCategoryIcon } from '../components/PlanCategoryIcon';
 import { PlanModal } from '../list/PlanModal';
 import { ProofOfWorkSheet, type ProofOfWorkTarget } from './ProofOfWorkSheet';
 import { PlanBoardViewPanel, PlanListViewPanel } from './PlanListBoardViews';
+import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
 
 type RoadmapNodeState = 'completed' | 'active' | 'locked';
 
@@ -228,6 +229,7 @@ const VIEW_SWITCH_OPTIONS: Array<{
   { key: 'roadmap', label: 'الخريطة', icon: <MapIcon className="size-3.5" strokeWidth={1.75} /> },
   { key: 'list', label: 'القائمة', icon: <List className="size-3.5" strokeWidth={1.75} /> },
   { key: 'board', label: 'لوحة', icon: <Columns3 className="size-3.5" strokeWidth={1.75} /> },
+  { key: 'gantt', label: 'الجدول الزمني', icon: <GanttChartSquare className="size-3.5" strokeWidth={1.75} /> },
 ];
 
 export const PlanRoadmapView: React.FC = () => {
@@ -859,8 +861,19 @@ export const PlanRoadmapView: React.FC = () => {
         )}
       </section>
 
-      {/* Active View: Roadmap | List | Board */}
-      {viewMode === 'list' ? (
+      {/* Active View: Roadmap | List | Board | Gantt */}
+      {viewMode === 'gantt' ? (
+        <ClickUpGantt
+          scopeKey={`plan:${plan.id}`}
+          spaceId="plans"
+          planId={plan.id}
+          defaultGroupBy="milestone"
+          readOnly={isReadOnly}
+          onOpenTask={(task) => openProofForTask(plan, task)}
+          onTasksChanged={() => void loadRoadmap().then((nextSnap) => setSnap(nextSnap))}
+          className="h-[calc(100vh-220px)] min-h-[520px]"
+        />
+      ) : viewMode === 'list' ? (
         <PlanListViewPanel
           plan={plan}
           milestones={milestones}

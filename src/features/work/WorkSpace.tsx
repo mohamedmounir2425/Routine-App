@@ -15,6 +15,7 @@ export const WorkSpace: React.FC = () => {
         <Route path="tasks" element={<WorkTasksView />} />
         <Route path="board" element={<WorkClickUpWorkspace initialViewMode="board" />} />
         <Route path="calendar" element={<WorkClickUpWorkspace initialViewMode="calendar" />} />
+        <Route path="gantt" element={<WorkClickUpWorkspace initialViewMode="gantt" />} />
         <Route path="projects" element={<WorkProjectsView />} />
         <Route path="focus" element={<WorkFocusView />} />
         <Route path="progress" element={<WorkProgressView />} />
