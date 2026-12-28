@@ -71,6 +71,16 @@ const SPACE_META: Record<LifeSpaceId, { label: string; className: string }> = {
     className:
       'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300',
   },
+  finance: {
+    label: 'الماليات',
+    className:
+      'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  },
+  marsa: {
+    label: 'مِرسى',
+    className:
+      'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+  },
 };
 
 const PRIORITY_META: Record<

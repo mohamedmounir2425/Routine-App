@@ -26,6 +26,10 @@ export const en: TranslationDictionary = {
   spaceHomeDesc: 'Household chores, routines, and groceries',
   spacePlansTitle: 'Plans & Goals',
   spacePlansDesc: 'Strategic multi-week roadmaps and habit goals',
+  spaceFinanceTitle: 'Finance & Budget',
+  spaceFinanceDesc: 'Salary split, Gam\'eya, bills, safe-to-spend & savings',
+  spaceMarsaTitle: 'Marsa',
+  spaceMarsaDesc: 'A calm room for conscious rest, serenity, and unwinding',
 
   // Context Nav
   spaceNavOverview: 'Overview',
@@ -55,6 +59,11 @@ export const en: TranslationDictionary = {
   spaceNavGoals: 'Goals',
   spaceNavActivePlans: 'Active Plans',
   spaceNavMilestones: 'Milestones',
+  spaceNavFinanceOverview: 'Overview',
+  spaceNavFinanceCommitments: 'Bills & Gam\'eya',
+  spaceNavFinanceWishlist: 'Wishlist & Vaults',
+  spaceNavFinanceInsights: 'Insights',
+  spaceNavMarsaHome: 'Marsa Gate',
 
   // Common
   today: 'Today',

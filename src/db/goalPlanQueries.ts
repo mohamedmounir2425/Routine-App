@@ -319,6 +319,15 @@ export async function toggleMilestoneCompletion(id: string): Promise<PlanMilesto
 
     await db.planMilestones.put(updated);
 
+    if (updated.isCompleted) {
+      try {
+        const { unlockWishlistRewardsForMilestone } = await import('./financeBridge');
+        await unlockWishlistRewardsForMilestone(updated.id);
+      } catch {
+        // non-fatal
+      }
+    }
+
     if (isSupabaseConfigured()) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {

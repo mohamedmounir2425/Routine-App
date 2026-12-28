@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpLeft, CheckCircle2, Download, Sparkles } from 'lucide-react';
 import { getEnabledSpaceConfigs } from '../../config/spacesConfig';
-import { getSpaceLogoUrl, type PwaSpaceId } from '../../config/pwaSpaces';
+import { getSpaceLogoUrl, isPwaSpaceId, type PwaSpaceId } from '../../config/pwaSpaces';
 import { useTranslation } from '../../i18n';
 import { getSpaceTheme } from '../../theme/spaceTheme';
 
@@ -73,13 +73,19 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
               <div className="relative">
                 <div className="flex items-start justify-between gap-3 mb-4">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
-                      <img
-                        src={getSpaceLogoUrl(space.id)}
-                        alt={t(space.titleKey as any)}
-                        className="w-11 h-11 object-contain drop-shadow-sm"
-                      />
-                    </div>
+                    {isPwaSpaceId(space.id) ? (
+                      <div className="w-12 h-12 flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
+                        <img
+                          src={getSpaceLogoUrl(space.id)}
+                          alt={t(space.titleKey as any)}
+                          className="w-11 h-11 object-contain drop-shadow-sm"
+                        />
+                      </div>
+                    ) : (
+                      <div className={`w-12 h-12 rounded-2xl ${theme.badgeBgClass} border ${theme.badgeBorderClass} flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shrink-0`}>
+                        <span aria-hidden="true">{space.icon}</span>
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <h2 className="text-lg font-black text-text-primary font-['Tajawal'] flex items-center gap-2 truncate">
                         {t(space.titleKey as any)}
@@ -121,7 +127,7 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {onInstallSpacePwa && (
+                  {onInstallSpacePwa && isPwaSpaceId(space.id) && (
                     activePwaSpace === space.id ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-success-soft border border-success-border text-success-text font-bold text-[11px]">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -132,7 +138,7 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void onInstallSpacePwa(space.id);
+                          if (isPwaSpaceId(space.id)) void onInstallSpacePwa(space.id);
                         }}
                         className={`min-h-9 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border ${theme.badgeBorderClass} ${theme.badgeBgClass} ${theme.textClass} hover:opacity-90 font-bold text-[11px] transition-all cursor-pointer`}
                         title={ar ? 'تثبيت هذه المساحة كتطبيق مستقل' : 'Install this space as a standalone app'}

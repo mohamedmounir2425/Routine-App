@@ -23,6 +23,8 @@ const SPACE_OPTIONS: ReadonlyArray<{ id: SpaceSelection; label: string; dot?: st
   { id: 'home', label: 'Home', dot: '#f59e0b' },
   { id: 'work', label: 'Work', dot: '#3b82f6' },
   { id: 'plans', label: 'Goals', dot: '#8b5cf6' },
+  { id: 'finance', label: 'Finance', dot: '#10b981' },
+  { id: 'marsa', label: 'Marsa', dot: '#67a9cf' },
 ];
 
 const PRESET_OPTIONS: ReadonlyArray<{ id: ThemePresetId; label: string; swatch: string }> = [

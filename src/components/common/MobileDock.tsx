@@ -80,7 +80,9 @@ export const MobileDock: React.FC = () => {
       currentPath.startsWith('/health') ||
       currentPath.startsWith('/work') ||
       currentPath.startsWith('/home') ||
-      currentPath.startsWith('/plans')
+      currentPath.startsWith('/plans') ||
+      currentPath.startsWith('/finance') ||
+      currentPath.startsWith('/marsa')
     ) {
       return '/spaces';
     }
@@ -91,7 +93,15 @@ export const MobileDock: React.FC = () => {
 
   const activeTabPath = getActiveTabPath();
 
-  if (sessionActive || isAzkarSessionActive() || currentPath.startsWith('/home') || currentPath.startsWith('/worship')) {
+  if (
+    sessionActive ||
+    isAzkarSessionActive() ||
+    currentPath.startsWith('/home') ||
+    currentPath.startsWith('/worship') ||
+    currentPath.startsWith('/plans') ||
+    currentPath.startsWith('/finance') ||
+    currentPath.startsWith('/marsa')
+  ) {
     return null;
   }
 

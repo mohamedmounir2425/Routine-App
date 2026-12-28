@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { motion } from 'framer-motion';
 import { Check, ChevronDown, ChevronLeft, Plus, X } from 'lucide-react';
@@ -113,6 +113,7 @@ export function FormFocusSection({
   onDone,
   onClear,
   summary,
+  emptySummary = 'غير محدد',
   hint,
   badge,
   isEmptyOptional = false,
@@ -126,6 +127,7 @@ export function FormFocusSection({
   onDone: () => void;
   onClear?: () => void;
   summary?: ReactNode;
+  emptySummary?: string;
   hint?: string;
   badge?: string | number | null;
   isEmptyOptional?: boolean;
@@ -143,33 +145,49 @@ export function FormFocusSection({
 
   useBackClose(open, handleDone);
 
+  useEffect(() => {
+    if (!open || !isMobile || viewportHeight === null) return;
+    const timer = window.setTimeout(() => scrollFocusedFieldIntoView(bodyRef.current, 'auto'), 120);
+    return () => window.clearTimeout(timer);
+  }, [open, isMobile, viewportHeight]);
+
+  const showRow = !(isEmptyOptional && open);
+
   return (
     <>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex min-h-12 w-full shrink-0 items-center justify-between gap-2.5 rounded-2xl border border-border-default bg-bg-subtle/60 px-3.5 py-2.5 text-start transition-colors hover:border-space-border hover:bg-bg-subtle cursor-pointer"
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          {icon && (
-            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-space-soft text-space-text [&_svg]:size-4">
-              {icon}
-            </span>
-          )}
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex items-center gap-1.5 text-xs font-extrabold text-text-primary">
-              <span className="truncate">{title}</span>
-              {badge !== undefined && badge !== null && badge !== '' && (
-                <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
-                  {badge}
-                </span>
-              )}
-            </span>
-            {summary && <div className="flex flex-wrap items-center gap-1">{summary}</div>}
+      {showRow && (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex min-h-12 w-full shrink-0 items-center justify-between gap-2.5 rounded-2xl border border-border-default bg-bg-subtle/60 px-3.5 py-2.5 text-start transition-colors hover:border-space-border hover:bg-bg-subtle cursor-pointer"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            {icon && (
+              <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-space-soft text-space-text [&_svg]:size-4">
+                {icon}
+              </span>
+            )}
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="flex items-center gap-1.5 text-xs font-extrabold text-text-primary">
+                <span className="truncate">{title}</span>
+                {badge !== undefined && badge !== null && badge !== '' && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {badge}
+                  </span>
+                )}
+              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {summary ?? (
+                  <span className="text-[11px] font-medium text-text-muted/85">
+                    {emptySummary}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-        <ChevronLeft className="size-4 shrink-0 text-text-muted" />
-      </button>
+          <ChevronLeft className="size-4 shrink-0 text-text-muted" />
+        </button>
+      )}
 
       <DialogPrimitive.Root
         open={open}
@@ -234,6 +252,11 @@ export function FormFocusSection({
                   </span>
                 )}
                 <span>{title}</span>
+                {badge !== undefined && badge !== null && badge !== '' && (
+                  <span className="rounded-full bg-space-soft px-2 py-0.5 text-[10px] font-bold text-space-text tabular-nums">
+                    {badge}
+                  </span>
+                )}
               </DialogPrimitive.Title>
               <button
                 type="button"
@@ -337,7 +360,7 @@ export function FormSelectPicker({
 }) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
-  const { keyboardInset, viewportHeight } = useVisualViewport(open && isMobile);
+  const { keyboardInset, viewportHeight, isKeyboardOpen } = useVisualViewport(open && isMobile);
 
   const closePicker = () => {
     blurActiveElement();
@@ -417,17 +440,22 @@ export function FormSelectPicker({
           <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay
               data-vaul-no-drag
+              onClick={(e) => e.stopPropagation()}
               className="fixed inset-0 z-[125] pointer-events-auto bg-[var(--bg-overlay)] backdrop-blur-[2px]"
             />
             <DialogPrimitive.Content
               dir="rtl"
               data-vaul-no-drag
               aria-describedby={undefined}
+              onClick={(e) => e.stopPropagation()}
               style={{
                 bottom: keyboardInset,
                 maxHeight: viewportHeight ? `${Math.max(200, viewportHeight - 16)}px` : '72dvh',
               }}
-              className="fixed inset-x-0 z-[130] flex flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none pb-[max(1rem,env(safe-area-inset-bottom))]"
+              className={cn(
+                'fixed inset-x-0 z-[130] flex flex-col overflow-hidden rounded-t-3xl border-t border-border-default bg-bg-surface-elevated text-text-primary shadow-[var(--shadow-elevated)] outline-none',
+                isKeyboardOpen ? 'pb-3' : 'pb-[max(1rem,env(safe-area-inset-bottom))]'
+              )}
             >
               <div
                 aria-hidden="true"

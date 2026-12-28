@@ -7,6 +7,7 @@
 @import "./features/work/clickup.tokens.css";
 @import "./components/calendar/calendar.tokens.css";
 @import "./components/gantt/gantt.tokens.css";
+@import "./features/marsa/marsa.tokens.css";
 
 @theme inline {
   --font-tajawal: 'Tajawal', sans-serif;
@@ -396,6 +397,56 @@ html.dark[data-space="goals"],
   --space-soft: rgba(167, 139, 250, 0.15);
   --space-border: rgba(167, 139, 250, 0.34);
   --space-text: #c4b5fd;
+}
+
+:root[data-space="finance"],
+html.light[data-space="finance"],
+[data-space="finance"] {
+  --space-primary: #047857;
+  --space-primary-hover: #065f46;
+  --space-primary-fg: #ffffff;
+  --space-soft: rgba(4, 120, 87, 0.08);
+  --space-border: rgba(4, 120, 87, 0.22);
+  --space-text: #047857;
+  --primary: var(--space-primary);
+  --primary-foreground: var(--space-primary-fg);
+  --accent: var(--space-soft);
+  --accent-foreground: var(--space-text);
+  --ring: var(--space-primary);
+}
+html.dark[data-space="finance"],
+.dark [data-space="finance"] {
+  --space-primary: #10b981;
+  --space-primary-hover: #34d399;
+  --space-primary-fg: #022c22;
+  --space-soft: rgba(16, 185, 129, 0.12);
+  --space-border: rgba(16, 185, 129, 0.26);
+  --space-text: #34d399;
+}
+
+:root[data-space="marsa"],
+html.light[data-space="marsa"],
+[data-space="marsa"] {
+  --space-primary: #1e5b7a;
+  --space-primary-hover: #174861;
+  --space-primary-fg: #ffffff;
+  --space-soft: rgba(30, 91, 122, 0.10);
+  --space-border: rgba(30, 91, 122, 0.25);
+  --space-text: #1e5b7a;
+  --primary: var(--space-primary);
+  --primary-foreground: var(--space-primary-fg);
+  --accent: var(--space-soft);
+  --accent-foreground: var(--space-text);
+  --ring: var(--space-primary);
+}
+html.dark[data-space="marsa"],
+.dark [data-space="marsa"] {
+  --space-primary: #67a9cf;
+  --space-primary-hover: #8cc2e0;
+  --space-primary-fg: #0c1522;
+  --space-soft: rgba(103, 169, 207, 0.14);
+  --space-border: rgba(103, 169, 207, 0.30);
+  --space-text: #9ad0ec;
 }
 
 /* Curated Palette Presets (Live preview via data-theme-preset) */
@@ -1613,4 +1664,275 @@ html.light .worship-theme .ant-select-arrow {
 
 html.light .ant-message .ant-message-notice-wrapper .ant-message-notice-content {
   box-shadow: 0 14px 32px -8px rgba(15, 23, 42, 0.16), 0 2px 8px -1px rgba(15, 23, 42, 0.08) !important;
+}
+
+/* ============================================================
+   SONNER TOAST — UNIFIED HIGH-CONTRAST PILL (Matches .ant-message)
+   Overrides Sonner's unlayered defaults in both Dark & Light modes
+   ============================================================ */
+[data-sonner-toaster] {
+  --width: min(calc(100vw - 28px), 400px) !important;
+}
+
+[data-sonner-toast] {
+  width: var(--width) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  border-radius: 16px !important;
+  background: var(--bg-surface-elevated) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-inline-start: 4px solid var(--border-strong) !important;
+  padding: 11px 14px !important;
+  font-family: 'Tajawal', sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1.45 !important;
+  box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.42), 0 4px 12px -2px rgba(0, 0, 0, 0.18) !important;
+}
+
+[data-sonner-toast] [data-content] {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  text-align: start !important;
+}
+
+[data-sonner-toast][data-type="success"] {
+  border-inline-start-color: #10b981 !important;
+}
+
+[data-sonner-toast][data-type="error"] {
+  border-inline-start-color: #f43f5e !important;
+}
+
+[data-sonner-toast][data-type="warning"] {
+  border-inline-start-color: #f59e0b !important;
+}
+
+[data-sonner-toast][data-type="info"] {
+  border-inline-start-color: #0ea5e9 !important;
+}
+
+[data-sonner-toast] [data-title] {
+  color: var(--text-primary) !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  line-height: 1.45 !important;
+}
+
+[data-sonner-toast] [data-description] {
+  color: var(--text-secondary) !important;
+  font-weight: 500 !important;
+  font-size: 12px !important;
+}
+
+[data-sonner-toast] [data-button] {
+  border-radius: 10px !important;
+  background: var(--space-soft) !important;
+  color: var(--space-text) !important;
+  border: 1px solid var(--space-border) !important;
+  font-family: 'Tajawal', sans-serif !important;
+  font-weight: 800 !important;
+  font-size: 12px !important;
+  padding: 5px 11px !important;
+  height: auto !important;
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+  margin-inline-start: auto !important;
+  margin-inline-end: 0 !important;
+}
+
+[data-sonner-toast] [data-cancel] {
+  border-radius: 10px !important;
+  background: var(--bg-subtle) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-default) !important;
+  font-family: 'Tajawal', sans-serif !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  padding: 5px 10px !important;
+  height: auto !important;
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+  margin-inline-start: auto !important;
+  margin-inline-end: 0 !important;
+}
+
+html.light [data-sonner-toast] {
+  box-shadow: 0 14px 32px -8px rgba(15, 23, 42, 0.16), 0 2px 8px -1px rgba(15, 23, 42, 0.08) !important;
+}
+
+/* ============================================================
+   MARSA (مِرسى) — LIGHTWEIGHT CSS ANIMATIONS (prefers-reduced-motion safe)
+   ============================================================ */
+@keyframes marsa-halo-breathe {
+  0%, 100% {
+    transform: scale(1) translate3d(0, 0, 0);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scale(1.07) translate3d(0, -10px, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes marsa-ripple-expand {
+  0% {
+    transform: scale(0.76);
+    opacity: 0.68;
+  }
+  100% {
+    transform: scale(1.92);
+    opacity: 0;
+  }
+}
+
+@keyframes marsa-one-sec-breathe {
+  0%, 100% {
+    transform: scale(0.86);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+}
+
+@keyframes marsa-ticket-stub-tear {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  35% {
+    transform: translate3d(-4px, -2px, 0) rotate(-3deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(-26px, 28px, 0) rotate(-13deg);
+    opacity: 0;
+  }
+}
+
+@keyframes marsa-spotlight-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.marsa-halo-breathe {
+  animation: marsa-halo-breathe 14s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.marsa-halo-breathe-slow {
+  animation: marsa-halo-breathe 19s ease-in-out infinite reverse;
+  will-change: transform, opacity;
+}
+
+.marsa-ripple-ring {
+  animation: marsa-ripple-expand 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.marsa-one-sec-orb {
+  animation: marsa-one-sec-breathe 5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.marsa-ticket-stub-tearing {
+  animation: marsa-ticket-stub-tear 0.62s cubic-bezier(0.32, 0.72, 0.25, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.marsa-spotlight-in {
+  animation: marsa-spotlight-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes marsa-wax-seal-break {
+  0% {
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  45% {
+    transform: translate(-50%, -50%) scale(1.14) rotate(-8deg);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -36%) scale(0.72) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes marsa-envelope-flap-open {
+  0% {
+    transform: rotateX(0deg);
+  }
+  100% {
+    transform: rotateX(165deg);
+    opacity: 0.45;
+  }
+}
+
+@keyframes marsa-letter-paper-rise {
+  0% {
+    transform: translate3d(0, 18px, 0) scale(0.98);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.marsa-wax-seal-breaking {
+  animation: marsa-wax-seal-break 0.48s cubic-bezier(0.32, 0.72, 0.25, 1) forwards;
+}
+
+.marsa-envelope-flap-opening {
+  transform-origin: top center;
+  animation: marsa-envelope-flap-open 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.marsa-letter-paper-rising {
+  animation: marsa-letter-paper-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes marsa-quote-enter-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.marsa-quote-enter {
+  animation: marsa-quote-enter-kf 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marsa-halo-breathe,
+  .marsa-halo-breathe-slow,
+  .marsa-one-sec-orb,
+  .marsa-spotlight-in,
+  .marsa-letter-paper-rising,
+  .marsa-quote-enter {
+    animation: none !important;
+    transform: none !important;
+  }
+  .marsa-ripple-ring,
+  .marsa-ticket-stub-tearing,
+  .marsa-wax-seal-breaking,
+  .marsa-envelope-flap-opening {
+    animation: none !important;
+    opacity: 0 !important;
+  }
 }

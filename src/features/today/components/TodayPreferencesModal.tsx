@@ -288,6 +288,23 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* Finance Space Preferences */}
+          <div className="p-3.5 rounded-2xl bg-bg-subtle border border-border-default space-y-2.5">
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="text-sm font-bold text-text-primary flex items-center gap-2">
+                <span>الماليات (تذكير الالتزامات والجمعيات)</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={prefs.showFinance !== false}
+                onChange={() =>
+                  setPrefs((prev) => ({ ...prev, showFinance: prev.showFinance === false }))
+                }
+                className="w-5 h-5 rounded accent-space-primary cursor-pointer"
+              />
+            </label>
+          </div>
         </div>
 
         {/* Footer Actions */}

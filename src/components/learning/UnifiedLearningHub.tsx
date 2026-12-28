@@ -17,9 +17,11 @@ import {
   PlayCircle,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Target,
   Trash2,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { db } from '../../db/database';
 import {
@@ -80,6 +82,19 @@ export interface UnifiedLearningHubProps {
   onChanged?: () => void;
   /** Optional slot rendered at the top (e.g. WorshipSmartNudgeBanner). */
   headerSlot?: React.ReactNode;
+  /** Optional search query forwarded from space floating search pill. */
+  searchQuery?: string;
+  /** Incrementing signal to open the create form externally (e.g. Hub +). */
+  openCreateSignal?: number;
+  /** Incrementing signal to open the filter sheet externally (e.g. floating pill). */
+  openFiltersSignal?: number;
+  /** Reports active filter count for floating pill badge. */
+  onFilterCountChange?: (count: number) => void;
+  /** Hides top filter chips on mobile when using a bottom-tab filter sheet. */
+  hideMobileTopFilters?: boolean;
+  /** Optional controlled space filter (e.g. synced with URL search params). */
+  externalSpaceFilter?: 'all' | 'worship' | 'work' | 'personal';
+  onSpaceFilterChange?: (next: 'all' | 'worship' | 'work' | 'personal') => void;
 }
 
 const SPACE_META: Record<string, { label: string; badgeClass: string }> = {
@@ -180,6 +195,13 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
   todayStr: propTodayStr,
   onChanged,
   headerSlot,
+  searchQuery = '',
+  openCreateSignal = 0,
+  openFiltersSignal = 0,
+  onFilterCountChange,
+  hideMobileTopFilters = false,
+  externalSpaceFilter,
+  onSpaceFilterChange,
 }) => {
   const todayStr = useMemo(() => propTodayStr || getLocalDateString(), [propTodayStr]);
   const [items, setItems] = useState<LearningItem[]>([]);
@@ -192,8 +214,14 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
   const [wipSnoozed, setWipSnoozed] = useState<boolean>(() => isWipBannerSnoozed('learning'));
 
   // Filters
-  const [spaceFilter, setSpaceFilter] = useState<'all' | 'worship' | 'work' | 'personal'>('all');
+  const [internalSpaceFilter, setInternalSpaceFilter] = useState<'all' | 'worship' | 'work' | 'personal'>('all');
+  const spaceFilter = externalSpaceFilter ?? internalSpaceFilter;
+  const setSpaceFilter = (next: 'all' | 'worship' | 'work' | 'personal') => {
+    setInternalSpaceFilter(next);
+    onSpaceFilterChange?.(next);
+  };
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'later' | 'completed'>('all');
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
   // Expanded episode grids (CLOSED by default for calm UX)
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -262,6 +290,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
   );
 
   const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('ar');
     return items
       .filter((item) => {
         if (!lockedSpaceId && spaceFilter !== 'all') {
@@ -272,15 +301,15 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
           }
         }
         if (statusFilter === 'completed') {
-          return item.status === 'completed' || item.completedUnits >= item.totalUnits;
+          if (!(item.status === 'completed' || item.completedUnits >= item.totalUnits)) return false;
+        } else if (statusFilter === 'active') {
+          if (!(item.status === 'active' && item.completedUnits < item.totalUnits)) return false;
+        } else if (statusFilter === 'later') {
+          if (item.status !== 'later') return false;
         }
-        if (statusFilter === 'active') {
-          return item.status === 'active' && item.completedUnits < item.totalUnits;
-        }
-        if (statusFilter === 'later') {
-          return item.status === 'later';
-        }
-        return true;
+        if (!q) return true;
+        const haystack = `${item.title} ${item.authorOrTeacher ?? ''}`.toLocaleLowerCase('ar');
+        return haystack.includes(q);
       })
       .sort((a, b) => {
         const order = (i: LearningItem) => {
@@ -292,7 +321,22 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
         if (diff !== 0) return diff;
         return b.updatedAt.localeCompare(a.updatedAt);
       });
-  }, [items, lockedSpaceId, spaceFilter, statusFilter]);
+  }, [items, lockedSpaceId, spaceFilter, statusFilter, searchQuery]);
+
+  useEffect(() => {
+    if (!onFilterCountChange) return;
+    const count = (!lockedSpaceId && spaceFilter !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0);
+    onFilterCountChange(count);
+  }, [onFilterCountChange, lockedSpaceId, spaceFilter, statusFilter]);
+
+  useEffect(() => {
+    if (openFiltersSignal > 0) setFilterSheetOpen(true);
+  }, [openFiltersSignal]);
+
+  useEffect(() => {
+    if (openCreateSignal > 0) openCreateForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openCreateSignal]);
 
   const selectedDurationDays =
     DURATION_PRESET_OPTIONS.find((o) => o.value === formPreset)?.days ?? null;
@@ -662,7 +706,44 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
 
       {/* Filter & Primary Add Bar */}
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-col gap-2 min-w-0 flex-1">
+        {hideMobileTopFilters && (spaceFilter !== 'all' || statusFilter !== 'all') && (
+          <div className="flex md:hidden items-center gap-2">
+            <div className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-space-border bg-space-soft ps-3 pe-1.5 text-xs font-bold text-space-text">
+              <button
+                type="button"
+                onClick={() => setFilterSheetOpen(true)}
+                className="inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <SlidersHorizontal className="size-3.5 shrink-0" />
+                <span>
+                  {[
+                    !lockedSpaceId && spaceFilter !== 'all'
+                      ? SPACE_FILTER_OPTIONS.find((o) => o.id === spaceFilter)?.label
+                      : null,
+                    statusFilter !== 'all'
+                      ? STATUS_FILTER_OPTIONS.find((o) => o.id === statusFilter)?.label
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="مسح التصفية"
+                onClick={() => {
+                  setSpaceFilter('all');
+                  setStatusFilter('all');
+                }}
+                className="grid size-6 place-items-center rounded-full hover:bg-bg-surface/60 cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className={cn('min-w-0 flex-1 flex-col gap-2', hideMobileTopFilters ? 'hidden md:flex' : 'flex')}>
           {!lockedSpaceId && (
             <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
               {SPACE_FILTER_OPTIONS.map((opt) => {
@@ -671,7 +752,10 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setSpaceFilter(opt.id)}
+                    onClick={() => {
+                      setSpaceFilter(opt.id);
+                      setFilterSheetOpen(false);
+                    }}
                     className={cn(
                       'relative snap-start shrink-0 min-h-10 px-3.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer',
                       active
@@ -693,7 +777,10 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setStatusFilter(opt.id)}
+                  onClick={() => {
+                    setStatusFilter(opt.id);
+                    setFilterSheetOpen(false);
+                  }}
                   className={cn(
                     'snap-start shrink-0 min-h-9 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer',
                     active
@@ -1423,6 +1510,94 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
           placeholder="اكتب فكرة أو آية أو ملاحظة عملية تثبتها..."
           className="w-full p-3.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary focus:outline-none focus:border-space-primary resize-none font-['Tajawal']"
         />
+      </ResponsiveOverlay>
+
+      {/* Filter Sheet (Floating Pill Integration) */}
+      <ResponsiveOverlay
+        open={filterSheetOpen}
+        onOpenChange={setFilterSheetOpen}
+        kind="details"
+        title="تصفية الدورات والكتب"
+        icon={
+          <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
+            <SlidersHorizontal className="size-4" />
+          </div>
+        }
+        desktopClassName="max-w-md"
+        footer={
+          <div className="flex items-center justify-between gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => {
+                setSpaceFilter('all');
+                setStatusFilter('all');
+                setFilterSheetOpen(false);
+              }}
+              className="min-h-11 px-4 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary cursor-pointer"
+            >
+              إعادة ضبط
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterSheetOpen(false)}
+              className="min-h-11 px-5 rounded-xl bg-space-primary text-space-primary-fg text-xs font-black cursor-pointer"
+            >
+              إغلاق
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4 font-['Tajawal']">
+          {!lockedSpaceId && (
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-text-secondary block">المساحة</span>
+              <div className="flex flex-wrap gap-1.5">
+                {SPACE_FILTER_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSpaceFilter(opt.id);
+                      setFilterSheetOpen(false);
+                    }}
+                    className={cn(
+                      'min-h-10 px-3.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors',
+                      spaceFilter === opt.id
+                        ? 'bg-space-soft border-space-border text-space-text'
+                        : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <span className="text-xs font-bold text-text-secondary block">الحالة</span>
+            <div className="flex flex-wrap gap-1.5">
+              {STATUS_FILTER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(opt.id);
+                    setFilterSheetOpen(false);
+                  }}
+                  className={cn(
+                    'min-h-10 px-3.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors',
+                    statusFilter === opt.id
+                      ? 'bg-space-soft border-space-border text-space-text'
+                      : 'bg-bg-subtle border-border-default text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </ResponsiveOverlay>
 
       {/* Delete ConfirmOverlay */}

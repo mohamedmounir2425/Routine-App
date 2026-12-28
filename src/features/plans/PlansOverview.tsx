@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { AnimatePresence, motion } from 'framer-motion';
 import NumberFlow from '@number-flow/react';
@@ -83,6 +83,8 @@ import {
   HeroFocusTimerOverlay,
   HeroProofLogOverlay,
 } from './components/HeroSessionOverlays';
+import { PlansNotificationBell } from './sharing/PlansNotificationBell';
+import { PartnerPulseCard } from './sharing/PartnerPulseCard';
 import { PLAN_CATEGORY_THEME } from './planCategoryTheme';
 import {
   CATEGORY_LABELS_AR,
@@ -166,6 +168,7 @@ function formatNextStepPreview(entry: EnrichedPlanEntry): string {
 
 export const PlansOverview: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const todayStr = useMemo(() => getLocalDateString(), []);
 
   const [snapshot, setSnapshot] = useState<CockpitRawSnapshot | null>(null);
@@ -721,6 +724,36 @@ export const PlansOverview: React.FC = () => {
     toast('تم مسح البيانات التجريبية فقط بأمان');
   };
 
+  useEffect(() => {
+    const action = searchParams.get('action');
+    if (!action) return;
+    if (action === 'vault') setIsVaultOpen(true);
+    else if (action === 'shutdown') setIsShutdownOpen(true);
+    else if (action === 'review') setIsReviewOpen(true);
+    setSearchParams(
+      (curr) => {
+        const next = new URLSearchParams(curr);
+        next.delete('action');
+        return next;
+      },
+      { replace: true }
+    );
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const openVault = () => setIsVaultOpen(true);
+    const openShutdown = () => setIsShutdownOpen(true);
+    const openReview = () => setIsReviewOpen(true);
+    window.addEventListener('plans:open-vault', openVault);
+    window.addEventListener('plans:open-shutdown', openShutdown);
+    window.addEventListener('plans:open-review', openReview);
+    return () => {
+      window.removeEventListener('plans:open-vault', openVault);
+      window.removeEventListener('plans:open-shutdown', openShutdown);
+      window.removeEventListener('plans:open-review', openReview);
+    };
+  }, []);
+
   const activePlansGridCols =
     enrichedPlans.length === 1
       ? 'grid-cols-1'
@@ -731,7 +764,7 @@ export const PlansOverview: React.FC = () => {
   return (
     <div dir="rtl" className="w-full pb-20 text-right font-['Tajawal']">
       {/* Sticky Single-Row Topbar */}
-      <header className="sticky top-0 z-[var(--z-sticky)] -mx-4 sm:-mx-6 lg:-mx-8 mb-5 flex items-center justify-between gap-2 border-b border-border-default bg-bg-surface/92 px-3.5 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
+      <header className="sticky top-0 md:static z-[var(--z-sticky)] -mx-4 sm:-mx-6 lg:-mx-8 mb-5 flex items-center justify-between gap-2 border-b border-border-default bg-bg-surface/92 px-3.5 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -752,6 +785,9 @@ export const PlansOverview: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Plans Notification Bell */}
+          <PlansNotificationBell />
+
           {/* Reward Vault Pill (Warm animated trophy) */}
           <button
             type="button"
@@ -1161,6 +1197,12 @@ export const PlansOverview: React.FC = () => {
               />
             </div>
           </section>
+
+          {/* 1.25 Partner Pulse Social Motivation Card */}
+          <PartnerPulseCard
+            activePlans={enrichedPlans.map((e) => e.plan)}
+            onStartQuickWarmup={() => setFocusOverlay({ open: true, minutes: 10 })}
+          />
 
           {/* 1.3 Active Focus Plans (lg:col-span-12) with Warm Category Tints */}
           <section className="lg:col-span-12 space-y-3.5">

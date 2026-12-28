@@ -282,5 +282,179 @@ export async function runVersionedSyncTests() {
     );
     f.a.close(); f.b.close();
   }
+  {
+    const f = await fixture();
+    const nowIso = '2026-12-28T10:00:00.000Z';
+    await f.a.financeProfile.put({
+      id: 'default',
+      currency: 'ج.م',
+      paydayDay: 25,
+      monthlyIncome: 16000,
+      incomeType: 'fixed',
+      hideBalances: false,
+      lastPaydaySplitCycle: '2026-12',
+      isDemoMode: false,
+      categoryLimits: { groceries: 3000, custom_cat_car1: 1200 },
+      customCategories: [{ id: 'custom_cat_car1', labelAr: 'صيانة السيارة', iconKey: 'wrench' }],
+      cycleIncomes: { '2026-12': 16000 },
+      autoImportHomeShopping: true,
+      autoImportWorshipCharity: true,
+      updatedAt: nowIso,
+    });
+    await f.a.financeCommitments.put({
+      id: 'fcm_1',
+      title: 'جمعية الشغل',
+      kind: 'gameya',
+      amount: 8000,
+      dueDay: 1,
+      isActive: true,
+      paidCycles: ['2026-12'],
+      remindInToday: true,
+      totalMonths: 10,
+      paidMonthsCount: 4,
+      myTurnMonth: 7,
+      countsAsSavings: true,
+      payoutAllocations: [{ id: 'ga_1', targetType: 'vault', targetId: 'fvlt_1', label: 'العربية', amount: 60000 }],
+      payoutReceived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await f.a.financeVaults.put({
+      id: 'fvlt_1',
+      title: 'صندوق العربية',
+      icon: 'car',
+      currentAmount: 35000,
+      targetAmount: 200000,
+      monthlyTarget: 500,
+      linkedPlanId: 'plan_car',
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await f.a.financeWishlist.put({
+      id: 'fwsh_1',
+      title: 'كيبورد ميكانيكال',
+      estimatedPrice: 3000,
+      priority: 'soon',
+      status: 'waiting',
+      tier: 'quick_reward',
+      rewardTrigger: 'إنهاء ميزة',
+      rewardUnlocked: false,
+      savedAmount: 500,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await f.a.financeTransactions.put({
+      id: 'ftx_1',
+      cycleKey: '2026-12',
+      kind: 'expense',
+      amount: 450,
+      title: 'تغيير زيت',
+      categoryId: 'custom_cat_car1',
+      date: '2026-12-18',
+      isImpulse: false,
+      sourceType: 'manual',
+      operationId: 'op_fin_test_1',
+      paymentMethod: 'instapay',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    const up = await f.syncA();
+    const down = await f.syncB();
+    const writesAfterInitial = f.cloud.writes();
+    const resync = await f.syncB();
+    const profB = await f.b.financeProfile.get('default');
+    const commB = await f.b.financeCommitments.get('fcm_1');
+    const vaultB = await f.b.financeVaults.get('fvlt_1');
+    const wishB = await f.b.financeWishlist.get('fwsh_1');
+    const txB = await f.b.financeTransactions.get('ftx_1');
+    check(
+      'All 5 finance tables sync losslessly across devices with stable fingerprints and zero extra writes',
+      up.success &&
+        down.success &&
+        resync.success &&
+        f.cloud.writes() === writesAfterInitial &&
+        profB?.customCategories?.[0]?.id === 'custom_cat_car1' &&
+        profB?.cycleIncomes?.['2026-12'] === 16000 &&
+        commB?.payoutAllocations?.[0]?.amount === 60000 &&
+        vaultB?.linkedPlanId === 'plan_car' &&
+        wishB?.savedAmount === 500 &&
+        txB?.categoryId === 'custom_cat_car1' &&
+        txB?.paymentMethod === 'instapay' &&
+        txB?.operationId === 'op_fin_test_1'
+    );
+
+    // Concurrent edit conflict on finance_transactions
+    await f.a.financeTransactions.update('ftx_1', { amount: 500 });
+    await f.b.financeTransactions.update('ftx_1', { amount: 650 });
+    await f.syncA();
+    const finConflict = await f.syncB();
+    check(
+      'Concurrent finance transaction edits preserve both amounts for explicit review',
+      !finConflict.success &&
+        (await f.b.financeTransactions.get('ftx_1'))?.amount === 650 &&
+        (await f.b.syncConflicts.get('finance_transactions:ftx_1'))?.remote?.amount === 500
+    );
+    await resolveSyncConflict(f.b, 'owner', 'finance_transactions:ftx_1', 'local');
+    const resolvedPush = await f.syncB();
+    check(
+      'Resolving finance conflict with local choice updates cloud cleanly',
+      resolvedPush.success && f.cloud.records.get('finance_transactions:ftx_1')?.row?.amount === 650
+    );
+
+    // Device A syncs B's resolved edit before testing delete tombstone propagation
+    const aBeforeDel = await f.syncA();
+    if (!aBeforeDel.success) {
+      await resolveSyncConflict(f.a, 'owner', 'finance_transactions:ftx_1', 'remote');
+      await f.syncA();
+    }
+    await f.a.financeTransactions.delete('ftx_1');
+    await f.syncA();
+    // Device B sees tombstone on remote delete
+    const bAfterDel = await f.syncB();
+    check(
+      'Finance transaction deletion propagates as a tombstone to the second device',
+      bAfterDel.success && !await f.b.financeTransactions.get('ftx_1') && f.cloud.records.get('finance_transactions:ftx_1')?.deleted === true
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    const f = await fixture();
+    const legacyTransport = {
+      ...f.cloud.transport,
+      snapshot: async () => {
+        const result = await f.cloud.transport.snapshot();
+        delete result.tables.finance_profiles;
+        delete result.tables.finance_commitments;
+        delete result.tables.finance_vaults;
+        delete result.tables.finance_wishlist;
+        delete result.tables.finance_transactions;
+        return result;
+      },
+    };
+    await f.a.tasks.put(task);
+    const okWithoutFinance = await synchronizeVersioned(f.a, 'owner', legacyTransport);
+    await f.a.financeTransactions.put({
+      id: 'ftx_local_only',
+      cycleKey: '2026-12',
+      kind: 'expense',
+      amount: 90,
+      title: 'قهوة',
+      categoryId: 'dining',
+      date: '2026-12-20',
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    });
+    const pendingFin = await synchronizeVersioned(f.a, 'owner', legacyTransport);
+    check(
+      'Older cloud schemas without finance tables still sync other spaces and keep local finance records safe',
+      okWithoutFinance.success &&
+        !pendingFin.success &&
+        Boolean(pendingFin.error?.includes('الماليات')) &&
+        await f.a.financeTransactions.count() === 1
+    );
+    f.a.close(); f.b.close();
+  }
   return results;
 }

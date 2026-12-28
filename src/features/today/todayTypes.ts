@@ -12,7 +12,8 @@ export type TodayItemType =
   | 'home_routine'
   | 'project_action'
   | 'plan_action'
-  | 'focus_session';
+  | 'focus_session'
+  | 'finance_commitment';
 
 export type TodayItemTimeTag =
   | 'now'        // Current window (e.g. current prayer window, workout due right now)
@@ -37,7 +38,8 @@ export type TodayActionType =
   | 'log_learning'
   | 'toggle_task'
   | 'complete_project_step'
-  | 'start_focus';
+  | 'start_focus'
+  | 'toggle_finance_commitment';
 
 /**
  * Normalized read-model item for Today Execution Center.

@@ -12,7 +12,7 @@ export type SharePermission = 'view' | 'edit';
 export type ShareStatus = 'pending' | 'accepted' | 'declined' | 'revoked';
 
 /** Privacy Guard: Personal spaces that can NEVER be shared via SHARE_GRANT */
-export const PRIVACY_GUARDED_SPACES = ['health', 'worship', 'finance', 'today'] as const;
+export const PRIVACY_GUARDED_SPACES = ['health', 'worship', 'finance', 'marsa', 'today'] as const;
 
 export interface ShareGrant {
   id: string;

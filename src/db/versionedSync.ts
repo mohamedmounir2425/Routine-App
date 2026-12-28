@@ -44,12 +44,20 @@ function keyFor(entity: SyncEntity, id: string, local: SyncRow | undefined, remo
   if (remote) return entity.localKey(entity.fromCloud(remote));
   if (baseline?.localKey !== undefined) return baseline.localKey;
   if (entity.cloud === 'profiles') return 'current_settings';
+  if (entity.cloud === 'finance_profiles') return 'default';
   if (entity.cloud === 'weekly_schedule') return /_day_([0-6])$/.test(id) ? Number(id.slice(-1)) : undefined;
   if (entity.cloud === 'day_plans') return id.match(/_date_(\d{4}-\d{2}-\d{2})$/)?.[1];
   return id;
 }
 function pristineSeed(entity: SyncEntity, value: SyncRow, uid: string) {
   if (entity.cloud === 'profiles') return syncFingerprint(entity.toCloud(uid, value)) === syncFingerprint(entity.toCloud(uid, DEFAULT_USER_SETTINGS as unknown as SyncRow));
+  if (entity.cloud === 'finance_profiles') {
+    if (value.isDemoMode === true) return true;
+    const limitsEmpty = !value.categoryLimits || Object.keys(value.categoryLimits as object).length === 0;
+    const customEmpty = !Array.isArray(value.customCategories) || value.customCategories.length === 0;
+    const incomesEmpty = !value.cycleIncomes || Object.keys(value.cycleIncomes as object).length === 0;
+    return Number(value.monthlyIncome ?? 0) === 0 && Number(value.paydayDay ?? 1) === 1 && limitsEmpty && customEmpty && incomesEmpty;
+  }
   if (entity.cloud === 'weekly_schedule') {
     const initial = INITIAL_WEEKLY_SCHEDULE.find(item => item.dayOfWeek === value.dayOfWeek);
     return !!initial && syncFingerprint(entity.toCloud(uid, value)) === syncFingerprint(entity.toCloud(uid, initial as unknown as SyncRow));
@@ -65,6 +73,7 @@ export const VERSIONED_SYNC_ORDER = [
   'worship_settings','prayer_daily_logs','worship_seasons','wird_targets','wird_logs',
   'quran_hifz_tracker','quran_logs','learning_items','learning_logs',
   'calendar_view_configs','gantt_view_configs',
+  'finance_profiles','finance_commitments','finance_vaults','finance_wishlist','finance_transactions',
 ] as const;
 
 /** Full three-way reconciliation. Never pull over a changed local record. */
@@ -85,7 +94,7 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
   for (const name of order) {
     const entity = SYNC_ENTITIES.find(item => item.cloud === name)!;
     if (entity.optional && !Array.isArray(snapshot.tables[name])) {
-      if ((local.rows[name] as SyncRow[]).length || [...local.baselines.values()].some(item => item.table === name) || [...local.pending.values()].some(item => item.table === name)) failures.push(name === 'health_records' ? 'خطط الصحة والتغذية محفوظة على الجهاز؛ يلزم تطبيق ترحيل health_records لإكمال مزامنتها.' : 'بعض بيانات المنزل محفوظة محليًا؛ يلزم تحديث مخطط Supabase لإكمال مزامنتها.');
+      if ((local.rows[name] as SyncRow[]).length || [...local.baselines.values()].some(item => item.table === name) || [...local.pending.values()].some(item => item.table === name)) failures.push(name === 'health_records' ? 'خطط الصحة والتغذية محفوظة على الجهاز؛ يلزم تطبيق ترحيل health_records لإكمال مزامنتها.' : name.startsWith('finance_') ? 'بيانات الماليات محفوظة على الجهاز؛ يلزم تطبيق ترحيل جداول الماليات في Supabase لإكمال مزامنتها.' : 'بعض بيانات المنزل محفوظة محليًا؛ يلزم تحديث مخطط Supabase لإكمال مزامنتها.');
       continue;
     }
     const localRows = new Map<string, SyncRow>((local.rows[name] as SyncRow[]).filter(row => !entity.include || entity.include(row)).map(row => [String(entity.toCloud(uid, row).id), row]));

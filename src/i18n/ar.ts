@@ -26,6 +26,10 @@ export const ar: TranslationDictionary = {
   spaceHomeDesc: 'المسؤوليات المنزلية، الروتين العائلي، وقوائم المشتريات',
   spacePlansTitle: 'الخطط والأهداف',
   spacePlansDesc: 'الخطط الاستراتيجية والأهداف ومتابعة العادات',
+  spaceFinanceTitle: 'الماليات والمصروفات',
+  spaceFinanceDesc: 'إدارة المرتب، الجمعيات، الالتزامات، المتاح للصرف بأمان والادخار',
+  spaceMarsaTitle: 'مِرسى',
+  spaceMarsaDesc: 'غرفة هادية للراحة الواعية، السكينة، وكسر ضغط اليوم',
 
   // Context Nav
   spaceNavOverview: 'نظرة عامة',
@@ -55,6 +59,11 @@ export const ar: TranslationDictionary = {
   spaceNavGoals: 'الأهداف',
   spaceNavActivePlans: 'الخطط النشطة',
   spaceNavMilestones: 'المراحل والإنجازات',
+  spaceNavFinanceOverview: 'الخلاصة',
+  spaceNavFinanceCommitments: 'الالتزامات والجمعيات',
+  spaceNavFinanceWishlist: 'عايز أجيبه والادخار',
+  spaceNavFinanceInsights: 'نظرة على صرفي',
+  spaceNavMarsaHome: 'بوابة مِرسى',
 
   // Common
   today: 'اليوم',

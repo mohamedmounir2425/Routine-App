@@ -9,6 +9,19 @@ import type {
   StockReceipt,
   ShareGrant,
 } from '../features/home/public';
+import type {
+  FinanceProfile,
+  FinanceCommitment,
+  FinanceTransaction,
+  FinanceVault,
+  FinanceWishlistItem,
+} from '../features/finance/public';
+import type {
+  MarsaVaultItem,
+  MarsaRestSession,
+  MarsaGoodDayLetter,
+  MarsaPreferences,
+} from '../features/marsa/public';
 import { CURRENT_WORKSPACE, workspaceDatabaseName } from './workspaceScope';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
 import { 
@@ -78,7 +91,12 @@ export interface PendingSyncItem {
     | 'learning_logs'
     | 'workstreams'
     | 'calendar_view_configs'
-    | 'gantt_view_configs';
+    | 'gantt_view_configs'
+    | 'finance_profiles'
+    | 'finance_commitments'
+    | 'finance_vaults'
+    | 'finance_wishlist'
+    | 'finance_transactions';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
@@ -150,6 +168,15 @@ export class RoutineDatabase extends Dexie {
   workstreams!: Table<Workstream, string>;
   calendarViewConfigs!: Table<CalendarViewConfig, string>;
   ganttViewConfigs!: Table<GanttViewConfig, string>;
+  financeProfile!: Table<FinanceProfile, string>;
+  financeCommitments!: Table<FinanceCommitment, string>;
+  financeTransactions!: Table<FinanceTransaction, string>;
+  financeVaults!: Table<FinanceVault, string>;
+  financeWishlist!: Table<FinanceWishlistItem, string>;
+  marsaVaultItems!: Table<MarsaVaultItem, string>;
+  marsaRestSessions!: Table<MarsaRestSession, string>;
+  marsaGoodDayLetters!: Table<MarsaGoodDayLetter, string>;
+  marsaPreferences!: Table<MarsaPreferences, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -325,6 +352,23 @@ export class RoutineDatabase extends Dexie {
     this.version(17).stores({
       ganttViewConfigs: 'id, scopeKey, updatedAt',
     });
+    this.version(18).stores({
+      // Combined additive schema so upgrades from v14, HEAD v17, or origin/main v17 all end up identical.
+      workstreams: 'id, engagementType, sortOrder, isArchived, updatedAt',
+      tasks: 'id, spaceId, isCompleted, status, startDate, dueDate, priority, sourceType, projectId, planId, workstreamId',
+      projects: 'id, status, workstreamId, createdAt',
+      calendarViewConfigs: 'id, scopeKey, updatedAt',
+      ganttViewConfigs: 'id, scopeKey, updatedAt',
+      financeProfile: 'id, updatedAt',
+      financeCommitments: 'id, kind, isActive, dueDay, updatedAt',
+      financeTransactions: 'id, cycleKey, categoryId, kind, date, operationId, sourceId, createdAt',
+      financeVaults: 'id, isEmergency, linkedPlanId, isArchived, updatedAt',
+      financeWishlist: 'id, status, priority, linkedPlanId, linkedMilestoneId, linkedRewardId, createdAt',
+      marsaVaultItems: 'id, kind, status, context, mood, duration, memoryStamp, createdAt, updatedAt',
+      marsaRestSessions: 'id, status, startedAt, endedAt, createdAt',
+      marsaGoodDayLetters: 'id, isSealed, createdAt, openedAt',
+      marsaPreferences: 'id, updatedAt',
+    });
   }
 }
 
@@ -374,6 +418,34 @@ export async function getUserSettings(): Promise<UserSettings> {
         enabledSpaces: DEFAULT_USER_SETTINGS.enabledSpaces,
       };
       needsUpdate = true;
+    } else if (typeof workspaceStorage !== 'undefined') {
+      try {
+        const migratedKey = 'lifeos_finance_space_migrated_v1';
+        if (!workspaceStorage.getItem(migratedKey)) {
+          if (!settings.enabledSpaces.includes('finance')) {
+            settings = {
+              ...settings,
+              enabledSpaces: [...settings.enabledSpaces, 'finance'],
+            };
+            needsUpdate = true;
+          }
+          workspaceStorage.setItem(migratedKey, '1');
+        }
+        const marsaMigratedKey = 'lifeos_marsa_space_migrated_v1';
+        if (!workspaceStorage.getItem(marsaMigratedKey)) {
+          const currentSpaces = settings.enabledSpaces ?? [];
+          if (!currentSpaces.includes('marsa')) {
+            settings = {
+              ...settings,
+              enabledSpaces: [...currentSpaces, 'marsa'],
+            };
+            needsUpdate = true;
+          }
+          workspaceStorage.setItem(marsaMigratedKey, '1');
+        }
+      } catch {
+        // ignore storage errors
+      }
     }
     if (needsUpdate) {
       await db.settings.put(settings);

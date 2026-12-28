@@ -11,6 +11,7 @@ import {
   Target
 } from 'lucide-react';
 import { SpaceShell } from '../../../components/layout/SpaceShell';
+import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { GoalPlan, PlanMilestone } from '../../../types';
 import { 
   getPlans, 
@@ -30,6 +31,7 @@ export const PlansGoalsView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMilestone, setEditingMilestone] = useState<PlanMilestone | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -106,16 +108,25 @@ export const PlansGoalsView: React.FC = () => {
     await loadData();
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذه المرحلة؟')) {
-      await deleteMilestone(id);
-      await loadData();
-    }
+  const handleDelete = (id: string) => {
+    setDeleteTargetId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTargetId) return;
+    await deleteMilestone(deleteTargetId);
+    setDeleteTargetId(null);
+    await loadData();
   };
 
   return (
     <SpaceShell
-      icon="🎯"
+      backTo="/spaces"
+      icon={
+        <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center">
+          <Target className="size-5" strokeWidth={1.75} />
+        </div>
+      }
       title="خارطة الأهداف والمراحل"
       subtitle="المراحل التسلسلية الكبرى (Milestones) التي ترسم مسار تقدمك من البداية حتى الإنجاز"
       badge={
@@ -275,6 +286,17 @@ export const PlansGoalsView: React.FC = () => {
           plans={plans}
           initialMilestone={editingMilestone}
           defaultPlanId={selectedPlanId !== 'all' ? selectedPlanId : undefined}
+        />
+
+        <ConfirmOverlay
+          open={Boolean(deleteTargetId)}
+          tone="danger"
+          title="حذف هذه المرحلة؟"
+          description="سيتم حذف المرحلة نهائياً من خارطة الخطة."
+          confirmLabel="حذف"
+          cancelLabel="تراجع"
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setDeleteTargetId(null)}
         />
       </div>
     </SpaceShell>

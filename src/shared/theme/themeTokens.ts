@@ -324,9 +324,45 @@ export const SPACE_ACCENT_TOKENS: Record<
       text: '#c4b5fd',
     },
   },
+  finance: {
+    light: {
+      primary: '#047857',
+      primaryHover: '#065f46',
+      primaryFg: '#ffffff',
+      soft: 'rgba(4, 120, 87, 0.08)',
+      border: 'rgba(4, 120, 87, 0.22)',
+      text: '#047857',
+    },
+    dark: {
+      primary: '#10b981',
+      primaryHover: '#34d399',
+      primaryFg: '#022c22',
+      soft: 'rgba(16, 185, 129, 0.12)',
+      border: 'rgba(16, 185, 129, 0.26)',
+      text: '#34d399',
+    },
+  },
+  marsa: {
+    light: {
+      primary: '#1e5b7a',
+      primaryHover: '#174861',
+      primaryFg: '#ffffff',
+      soft: 'rgba(30, 91, 122, 0.10)',
+      border: 'rgba(30, 91, 122, 0.25)',
+      text: '#1e5b7a',
+    },
+    dark: {
+      primary: '#67a9cf',
+      primaryHover: '#8cc2e0',
+      primaryFg: '#0c1522',
+      soft: 'rgba(103, 169, 207, 0.14)',
+      border: 'rgba(103, 169, 207, 0.30)',
+      text: '#9ad0ec',
+    },
+  },
 };
 
-const VALID_SPACES = new Set<CanonicalSpaceId>(['worship', 'health', 'home', 'work', 'plans']);
+const VALID_SPACES = new Set<CanonicalSpaceId>(['worship', 'health', 'home', 'work', 'plans', 'finance', 'marsa']);
 
 export function normalizeSpaceId(space?: string | null): CanonicalSpaceId | undefined {
   if (!space) return undefined;

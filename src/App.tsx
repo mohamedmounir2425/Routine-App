@@ -4,7 +4,7 @@ import { useAppController, type InstallSpaceResult } from './app/useAppControlle
 import { Navbar } from './components/common/Navbar';
 import { SpacePwaInstallModal } from './components/common/SpacePwaInstallModal';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
-import { getPwaSpaceConfig, getSpaceFaviconUrl, type PwaSpaceId } from './config/pwaSpaces';
+import { getPwaSpaceConfig, getSpaceFaviconUrl, isPwaSpaceId, type PwaSpaceId } from './config/pwaSpaces';
 import { AuthModal } from './components/auth/AuthModal';
 import { DevThemeSwitcher } from './components/dev/DevThemeSwitcher';
 import { Toaster } from './components/ui/sonner';
@@ -24,6 +24,8 @@ const HomeSpace = lazy(() => import('./features/home').then(module => ({ default
 const WorkSpace = lazy(() => import('./features/work').then(module => ({ default: module.WorkSpace })));
 const WorshipSpace = lazy(() => import('./features/worship').then(module => ({ default: module.WorshipSpace })));
 const PlansSpace = lazy(() => import('./features/plans').then(module => ({ default: module.PlansSpace })));
+const FinanceSpace = lazy(() => import('./features/finance').then(module => ({ default: module.FinanceSpace })));
+const MarsaSpace = lazy(() => import('./features/marsa').then(module => ({ default: module.MarsaSpace })));
 const GlobalProgressSpace = lazy(() => import('./features/progress').then(module => ({ default: module.GlobalProgressSpace })));
 const TodayPage = lazy(() => import('./features/today').then(module => ({ default: module.TodayPage })));
 const SettingsView = lazy(() => import('./features/settings').then(module => ({ default: module.SettingsView })));
@@ -77,6 +79,9 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
     location.pathname.startsWith('/work/tasks') ||
     location.pathname.startsWith('/work/board') ||
     location.pathname.startsWith('/work/calendar');
+  const isPlansSpace = location.pathname.startsWith('/plans');
+  const isFinanceSpace = location.pathname.startsWith('/finance');
+  const isMarsaSpace = location.pathname.startsWith('/marsa');
   const routeSpace: CanonicalSpaceId | undefined = normalizeSpaceId(location.pathname.split('/')[1]);
   const { settings, isTvMode, setIsTvMode, theme, handleToggleTheme, handleSetTheme,
     handleInstallPwa, handleInstallSpacePwa, deferredPrompt, promptSpaceId, activePwaSpace,
@@ -103,7 +108,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   // Dynamically sync browser tab favicon and title with active space
   const { language } = useTranslation();
   useEffect(() => {
-    const activeSpaceId: PwaSpaceId = routeSpace ?? 'today';
+    const activeSpaceId: PwaSpaceId = isPwaSpaceId(routeSpace) ? routeSpace : 'today';
     const spaceConfig = getPwaSpaceConfig(activeSpaceId);
     const faviconUrl = getSpaceFaviconUrl(activeSpaceId);
     let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -117,7 +122,11 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       iconLink.setAttribute('href', faviconUrl);
       iconLink.type = 'image/png';
     }
-    if (spaceConfig) {
+    if (routeSpace === 'finance') {
+      document.title = language === 'ar' ? 'الماليات | أفق' : 'Finance | Ofoq';
+    } else if (routeSpace === 'marsa') {
+      document.title = language === 'ar' ? 'مِرسى | أفق' : 'Marsa | Ofoq';
+    } else if (spaceConfig) {
       document.title = language === 'ar' ? spaceConfig.nameAr : spaceConfig.nameEn;
     }
   }, [routeSpace, language]);
@@ -127,7 +136,8 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
   return (
     <div className={`min-h-screen bg-[#070b14] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-['Tajawal'] relative overflow-x-hidden ${isHomeSpace ? 'home-app' : ''} ${isTvMode ? 'tv-mode text-lg' : ''}`}>
-      {/* Apple Liquid Glass Dynamic Ambient Fluid Mesh Background */}
+      {/* Apple Liquid Glass Dynamic Ambient Fluid Mesh Background (isolated away from /marsa) */}
+      {!isMarsaSpace && (
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
         <div 
           className="liquid-orb-1 absolute -top-24 -right-24 w-[380px] sm:w-[520px] h-[380px] sm:h-[520px] rounded-full blur-[95px] sm:blur-[125px] transition-all duration-700 opacity-90"
@@ -154,6 +164,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
           }}
         />
       </div>
+      )}
 
       {/* Top Navbar */}
       <Navbar
@@ -170,11 +181,13 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       <SpaceContextBar />
 
       {/* Main Routed Container */}
-      <main className={`flex-1 w-full mx-auto pb-28 md:pb-12 relative z-10 ${
-        isWorkClickUp
-          ? 'max-w-[1680px] px-2 sm:px-4 pt-3'
-          : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6'
-      } ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''}`}>
+      <main className={`flex-1 w-full mx-auto relative z-10 ${
+        isMarsaSpace
+          ? 'px-0 pt-0 pb-0'
+          : isWorkClickUp
+            ? 'max-w-[1680px] px-2 sm:px-4 pt-3 pb-28 md:pb-12'
+            : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12'
+      } ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isPlansSpace || isFinanceSpace ? 'max-md:pt-0' : ''}`}>
         <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<p role="status" className="p-6 text-center">جارٍ تحميل المساحة…</p>}><Routes>
           {/* Canonical Today Route */}
           <Route path="/" element={<Navigate to="/today" replace />} />
@@ -210,7 +223,13 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
           <Route path="/home/*" element={<HomeSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
 
           {/* 🎯 Plans Space */}
-          <Route path="/plans/*" element={<PlansSpace />} />
+          <Route path="/plans/*" element={<PlansSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
+
+          {/* 💰 Finance Space */}
+          <Route path="/finance/*" element={<FinanceSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
+
+          {/* ⚓ Marsa Space */}
+          <Route path="/marsa/*" element={<MarsaSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
 
           {/* 📊 Global Progress */}
           <Route path="/progress/*" element={<GlobalProgressSpace />} />

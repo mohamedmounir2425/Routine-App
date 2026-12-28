@@ -1,4 +1,5 @@
 import {
+  Anchor,
   Bell,
   Briefcase,
   CalendarClock,
@@ -9,6 +10,7 @@ import {
   Palmtree,
   PlaneTakeoff,
   Target,
+  Wallet,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -89,6 +91,24 @@ export const SPACE_META: Record<LifeSpaceId, CalSpaceMeta> = {
     labelEn: 'Plans',
     icon: Target,
     emoji: '🎯',
+  },
+  finance: {
+    id: 'finance',
+    color: '#10b981',
+    softBg: 'rgba(16, 185, 129, 0.14)',
+    labelAr: 'الماليات',
+    labelEn: 'Finance',
+    icon: Wallet,
+    emoji: '💰',
+  },
+  marsa: {
+    id: 'marsa',
+    color: '#67a9cf',
+    softBg: 'rgba(103, 169, 207, 0.16)',
+    labelAr: 'مِرسى',
+    labelEn: 'Marsa',
+    icon: Anchor,
+    emoji: '⚓',
   },
 };
 

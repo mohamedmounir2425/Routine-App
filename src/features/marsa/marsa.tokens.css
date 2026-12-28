@@ -1,0 +1,154 @@
+/* ============================================================
+   MARSA (مِرسى) — ISOLATED ATMOSPHERE DESIGN TOKENS ONLY
+   Strictly CSS custom properties to satisfy check:boundaries.
+   ============================================================ */
+
+:root,
+html.light {
+  --marsa-canvas: #f7f3ec;
+  --marsa-surface: rgba(255, 253, 249, 0.86);
+  --marsa-surface-elevated: #fffdf9;
+  --marsa-surface-soft: rgba(35, 32, 28, 0.04);
+  --marsa-border: rgba(58, 50, 40, 0.13);
+  --marsa-border-strong: rgba(58, 50, 40, 0.24);
+  --marsa-ink: #23201c;
+  --marsa-ink-secondary: #4e473e;
+  --marsa-ink-muted: #786f62;
+  --marsa-accent: #1e5b7a;
+  --marsa-accent-soft: rgba(30, 91, 122, 0.1);
+  --marsa-grain-opacity: 0.03;
+
+  /* Default / heavy_pressure: calm maritime blue + warm lantern */
+  --marsa-glow-a: rgba(66, 122, 158, 0.2);
+  --marsa-glow-b: rgba(214, 162, 92, 0.17);
+  --marsa-glow-c: rgba(125, 166, 190, 0.13);
+  --marsa-orb-core: rgba(232, 196, 134, 0.45);
+  --marsa-orb-ring: rgba(53, 109, 145, 0.45);
+
+  /* Batch 2 warm door tints, ink stamp & projector spotlight */
+  --marsa-door-pressure: rgba(54, 108, 146, 0.1);
+  --marsa-door-comparison: rgba(110, 96, 148, 0.09);
+  --marsa-door-spark: rgba(204, 138, 62, 0.11);
+  --marsa-door-unplug: rgba(142, 74, 98, 0.1);
+  --marsa-stamp-ink: #6e4f3a;
+  --marsa-spotlight: rgba(232, 182, 104, 0.24);
+  --marsa-ticket-surface: #fffbf3;
+
+  /* Batch 3 wax seal & envelope paper tokens */
+  --marsa-wax-seal: #b9752a;
+  --marsa-wax-seal-highlight: #e3a85c;
+  --marsa-envelope-bg: #f3eadb;
+  --marsa-envelope-flap: #e9dcc6;
+  --marsa-letter-paper: #fffdf8;
+}
+
+html.dark,
+.dark {
+  --marsa-canvas: #111622;
+  --marsa-surface: rgba(24, 31, 46, 0.8);
+  --marsa-surface-elevated: #1c2436;
+  --marsa-surface-soft: rgba(243, 238, 230, 0.055);
+  --marsa-border: rgba(232, 224, 210, 0.12);
+  --marsa-border-strong: rgba(232, 224, 210, 0.24);
+  --marsa-ink: #f3eee6;
+  --marsa-ink-secondary: #d4cdc2;
+  --marsa-ink-muted: #9b968d;
+  --marsa-accent: #67a9cf;
+  --marsa-accent-soft: rgba(103, 169, 207, 0.14);
+  --marsa-grain-opacity: 0.028;
+
+  /* Default / heavy_pressure: calm maritime blue + warm lantern */
+  --marsa-glow-a: rgba(52, 104, 145, 0.34);
+  --marsa-glow-b: rgba(212, 156, 84, 0.17);
+  --marsa-glow-c: rgba(39, 75, 108, 0.24);
+  --marsa-orb-core: rgba(236, 196, 128, 0.35);
+  --marsa-orb-ring: rgba(114, 174, 212, 0.5);
+
+  /* Batch 2 warm door tints, ink stamp & projector spotlight */
+  --marsa-door-pressure: rgba(62, 118, 158, 0.18);
+  --marsa-door-comparison: rgba(126, 114, 162, 0.16);
+  --marsa-door-spark: rgba(196, 134, 68, 0.18);
+  --marsa-door-unplug: rgba(146, 78, 102, 0.18);
+  --marsa-stamp-ink: #e0bf8e;
+  --marsa-spotlight: rgba(236, 186, 108, 0.2);
+  --marsa-ticket-surface: rgba(30, 36, 52, 0.88);
+
+  /* Batch 3 wax seal & envelope paper tokens */
+  --marsa-wax-seal: #c48335;
+  --marsa-wax-seal-highlight: #ecc07a;
+  --marsa-envelope-bg: rgba(34, 38, 52, 0.92);
+  --marsa-envelope-flap: rgba(46, 50, 68, 0.96);
+  --marsa-letter-paper: rgba(28, 33, 46, 0.96);
+}
+
+/* Mood: heavy_pressure — Calm maritime blue + warm lantern */
+[data-marsa-mood='heavy_pressure'] {
+  --marsa-glow-a: rgba(52, 104, 145, 0.34);
+  --marsa-glow-b: rgba(212, 156, 84, 0.18);
+  --marsa-glow-c: rgba(39, 75, 108, 0.24);
+  --marsa-orb-core: rgba(236, 196, 128, 0.38);
+  --marsa-orb-ring: rgba(114, 174, 212, 0.52);
+  --marsa-mood-accent: #7cb6d6;
+}
+html.light [data-marsa-mood='heavy_pressure'] {
+  --marsa-glow-a: rgba(66, 122, 158, 0.22);
+  --marsa-glow-b: rgba(214, 162, 92, 0.18);
+  --marsa-glow-c: rgba(125, 166, 190, 0.14);
+  --marsa-orb-core: rgba(226, 178, 104, 0.36);
+  --marsa-orb-ring: rgba(46, 102, 138, 0.42);
+  --marsa-mood-accent: #1e5b7a;
+}
+
+/* Mood: comparison_guilt — Lavender-slate cooling the noise + soft gold */
+[data-marsa-mood='comparison_guilt'] {
+  --marsa-glow-a: rgba(116, 106, 148, 0.32);
+  --marsa-glow-b: rgba(206, 178, 120, 0.14);
+  --marsa-glow-c: rgba(84, 80, 112, 0.24);
+  --marsa-orb-core: rgba(212, 192, 146, 0.3);
+  --marsa-orb-ring: rgba(154, 144, 190, 0.46);
+  --marsa-mood-accent: #b8aed8;
+}
+html.light [data-marsa-mood='comparison_guilt'] {
+  --marsa-glow-a: rgba(128, 118, 158, 0.2);
+  --marsa-glow-b: rgba(202, 172, 110, 0.15);
+  --marsa-glow-c: rgba(164, 156, 188, 0.14);
+  --marsa-orb-core: rgba(196, 168, 108, 0.28);
+  --marsa-orb-ring: rgba(102, 92, 138, 0.38);
+  --marsa-mood-accent: #5d537f;
+}
+
+/* Mood: lost_spark — Amber sunset / vintage projector glow */
+[data-marsa-mood='lost_spark'] {
+  --marsa-glow-a: rgba(194, 128, 68, 0.3);
+  --marsa-glow-b: rgba(226, 176, 102, 0.19);
+  --marsa-glow-c: rgba(128, 76, 52, 0.22);
+  --marsa-orb-core: rgba(242, 198, 124, 0.42);
+  --marsa-orb-ring: rgba(218, 156, 86, 0.52);
+  --marsa-mood-accent: #e0b072;
+}
+html.light [data-marsa-mood='lost_spark'] {
+  --marsa-glow-a: rgba(214, 148, 78, 0.22);
+  --marsa-glow-b: rgba(232, 188, 112, 0.2);
+  --marsa-glow-c: rgba(194, 126, 84, 0.12);
+  --marsa-orb-core: rgba(224, 166, 88, 0.34);
+  --marsa-orb-ring: rgba(168, 104, 44, 0.4);
+  --marsa-mood-accent: #8f5722;
+}
+
+/* Mood: just_unplug — Muted cinema burgundy / dusty mauve */
+[data-marsa-mood='just_unplug'] {
+  --marsa-glow-a: rgba(132, 72, 94, 0.32);
+  --marsa-glow-b: rgba(162, 106, 124, 0.16);
+  --marsa-glow-c: rgba(78, 48, 68, 0.26);
+  --marsa-orb-core: rgba(214, 162, 178, 0.32);
+  --marsa-orb-ring: rgba(176, 112, 134, 0.48);
+  --marsa-mood-accent: #d29cad;
+}
+html.light [data-marsa-mood='just_unplug'] {
+  --marsa-glow-a: rgba(152, 92, 112, 0.18);
+  --marsa-glow-b: rgba(192, 138, 152, 0.16);
+  --marsa-glow-c: rgba(124, 82, 102, 0.11);
+  --marsa-orb-core: rgba(178, 118, 136, 0.26);
+  --marsa-orb-ring: rgba(126, 68, 88, 0.38);
+  --marsa-mood-accent: #7a4256;
+}

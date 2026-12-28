@@ -354,8 +354,28 @@ export const RewardVaultOverlay: React.FC<RewardVaultOverlayProps> = ({
             />
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <label className="block text-xs font-bold text-text-secondary">التكلفة بالنقاط</label>
+            <div className="flex flex-wrap gap-1.5">
+              {[100, 250, 500, 1000, 2500].map((preset) => {
+                const active = String(preset) === draftCost;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setDraftCost(String(preset))}
+                    className={cn(
+                      'min-h-8.5 rounded-full border px-3 text-xs font-mono font-bold tabular-nums cursor-pointer transition-colors',
+                      active
+                        ? 'border-space-border bg-space-soft text-space-text'
+                        : 'border-border-default bg-bg-subtle text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    {preset.toLocaleString('en-US')}
+                  </button>
+                );
+              })}
+            </div>
             <input
               type="number"
               min={10}

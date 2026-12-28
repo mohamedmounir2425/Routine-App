@@ -38,6 +38,14 @@ import {
 import type { ShareGrant } from '../../../db/sharing/shareModel';
 import { listPlanShareGrants } from '../../../db/sharing/shareRepository';
 import { sendPlanEncouragement } from '../../../db/sharing/collabNotificationService';
+import { usePlansSharing } from '../sharing/PlansSharingContext';
+import {
+  CHEER_PRESETS,
+  addSharedMilestoneCloud,
+  notifyPlanMilestoneCompleted,
+  toggleSharedMilestoneCloud,
+} from '../sharing/plansSharingService';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import type { GoalPlan, LearningItem, LifeTask, PlanMilestone } from '../../../types';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { QuickShareModal } from '../../../components/sharing/QuickShareModal';
@@ -255,6 +263,9 @@ export const PlanRoadmapView: React.FC = () => {
   const [discardMsOpen, setDiscardMsOpen] = useState(false);
   const [floatingDeposit, setFloatingDeposit] = useState<{ text: string; key: number } | null>(null);
   const [encouragedRecently, setEncouragedRecently] = useState(false);
+  const [cheerMenuOpen, setCheerMenuOpen] = useState(false);
+  const { getSharedPartnerPlan, sendCheer, refresh: refreshSharing } = usePlansSharing();
+  const sharedPartnerEntry = planId ? getSharedPartnerPlan(planId) : null;
 
   const loadRoadmap = useCallback(async (): Promise<RoadmapSnapshot> => {
     if (!planId) {
@@ -276,6 +287,17 @@ export const PlanRoadmapView: React.FC = () => {
       listPlanShareGrants(planId, db),
       calculatePlanProgress(planId),
     ]);
+    if (!plan && sharedPartnerEntry) {
+      return {
+        plan: sharedPartnerEntry.plan,
+        milestones: sharedPartnerEntry.milestones,
+        tasks: sharedPartnerEntry.tasks.filter((t) => !t.isRecurring),
+        courses: [],
+        shareGrants: [sharedPartnerEntry.grant],
+        progress: sharedPartnerEntry.progress,
+        finMeta: null,
+      };
+    }
     return {
       plan: plan ?? null,
       milestones,
@@ -285,7 +307,7 @@ export const PlanRoadmapView: React.FC = () => {
       progress,
       finMeta: getPlanFinancialMeta(planId),
     };
-  }, [planId]);
+  }, [planId, sharedPartnerEntry]);
 
   useEffect(() => {
     const sub = liveQuery(() => loadRoadmap()).subscribe({
@@ -329,7 +351,10 @@ export const PlanRoadmapView: React.FC = () => {
     );
   }, [snap, currentUserId]);
 
-  const isReadOnly = Boolean(followerGrant);
+  const isPartnerPlan = Boolean(sharedPartnerEntry);
+  const isReadOnly = isPartnerPlan
+    ? sharedPartnerEntry?.grant.permission !== 'edit'
+    : Boolean(followerGrant);
 
   const partnerInitials = useMemo(() => {
     if (!snap) return [] as string[];
@@ -398,6 +423,35 @@ export const PlanRoadmapView: React.FC = () => {
   const handleMilestoneClick = useCallback(
     (plan: GoalPlan, ms: PlanMilestone, state: RoadmapNodeState) => {
       if (isReadOnly) return;
+      if (isPartnerPlan && sharedPartnerEntry) {
+        void toggleSharedMilestoneCloud(ms).then((ok) => {
+          if (!ok) {
+            toast.error('تعذر تحديث المحطة — تأكد من الاتصال بالإنترنت.');
+            return;
+          }
+          if (state !== 'completed' && user?.id) {
+            const actorName = String(
+              user.user_metadata?.user_name ||
+                user.user_metadata?.full_name ||
+                user.email?.split('@')[0] ||
+                'شريك الالتزام'
+            );
+            notifyPlanMilestoneCompleted({
+              roomOwnerId: sharedPartnerEntry.grant.invitedByUserId,
+              actorUserId: user.id,
+              actorName,
+              goalPlanId: plan.id,
+              planTitle: plan.title,
+              milestoneTitle: ms.title,
+            });
+          }
+          toast.success(
+            state === 'completed' ? `أُعيد فتح «${ms.title}»` : `تم إنجاز «${ms.title}»`
+          );
+          void refreshSharing();
+        });
+        return;
+      }
       if (state === 'completed') {
         void toggleMilestoneCompletion(ms.id);
         toast(`تم إعادة فتح المحطة «${ms.title}»`, {
@@ -412,7 +466,7 @@ export const PlanRoadmapView: React.FC = () => {
       }
       openProofForMilestone(plan, ms);
     },
-    [isReadOnly, openProofForMilestone]
+    [isReadOnly, isPartnerPlan, sharedPartnerEntry, user, refreshSharing, openProofForMilestone]
   );
 
   const handleFinancialDeposit = (delta: number) => {
@@ -436,12 +490,26 @@ export const PlanRoadmapView: React.FC = () => {
     if (!clean) return;
     const nextOrder =
       snap.milestones.reduce((max, m) => Math.max(max, m.order || 0), 0) + 1;
-    await saveMilestone({
-      planId: snap.plan.id,
-      title: clean,
-      order: nextOrder,
-      isCompleted: false,
-    });
+    if (isPartnerPlan && sharedPartnerEntry) {
+      const ok = await addSharedMilestoneCloud(
+        sharedPartnerEntry.grant.invitedByUserId,
+        snap.plan.id,
+        clean,
+        nextOrder
+      );
+      if (!ok) {
+        toast.error('تعذر إضافة المحطة المشتركة — تأكد من الاتصال بالإنترنت.');
+        return;
+      }
+      void refreshSharing();
+    } else {
+      await saveMilestone({
+        planId: snap.plan.id,
+        title: clean,
+        order: nextOrder,
+        isCompleted: false,
+      });
+    }
     toast.success(`تمت إضافة المحطة «${clean}»`);
     blurActiveElement();
     setDraftMsTitle('');
@@ -709,7 +777,47 @@ export const PlanRoadmapView: React.FC = () => {
             </div>
           )}
 
-          {isReadOnly ? (
+          {isPartnerPlan && sharedPartnerEntry ? (
+            <Popover open={cheerMenuOpen} onOpenChange={setCheerMenuOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  disabled={encouragedRecently}
+                  className="min-h-11 px-3.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  <HandsClapping className="size-4" weight="duotone" />
+                  <span>{encouragedRecently ? 'تم التشجيع' : 'تشجيع'}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-56 p-2 font-['Tajawal']">
+                <div className="mb-1.5 px-2 text-[11px] font-bold text-text-muted">
+                  ابعت تشجيع لـ {sharedPartnerEntry.ownerName}
+                </div>
+                <div className="flex flex-col gap-1">
+                  {CHEER_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        sendCheer({
+                          ownerUserId: sharedPartnerEntry.grant.invitedByUserId,
+                          goalPlanId: plan.id,
+                          planTitle: plan.title,
+                          message: preset.message,
+                        });
+                        setEncouragedRecently(true);
+                        setCheerMenuOpen(false);
+                        window.setTimeout(() => setEncouragedRecently(false), 4000);
+                      }}
+                      className="min-h-9 rounded-xl px-3 text-start text-xs font-bold text-text-primary hover:bg-amber-500/12 hover:text-amber-700 dark:hover:text-amber-300 cursor-pointer transition-colors"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          ) : isReadOnly ? (
             <button
               type="button"
               disabled={encouragedRecently}
@@ -1173,7 +1281,10 @@ export const PlanRoadmapView: React.FC = () => {
         onOpenChange={setShareModalOpen}
         goalPlanId={plan.id}
         goalPlanTitle={plan.title}
-        onChanged={() => void loadRoadmap().then((nextSnap) => setSnap(nextSnap))}
+        onChanged={() => {
+          void loadRoadmap().then((nextSnap) => setSnap(nextSnap));
+          void refreshSharing();
+        }}
       />
     </div>
   );

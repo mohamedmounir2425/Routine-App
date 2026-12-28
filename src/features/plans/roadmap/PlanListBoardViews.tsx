@@ -347,7 +347,7 @@ export const PlanListViewPanel: React.FC<PlanDetailPanelProps> = ({
               type="text"
               value={quickMsTitle}
               onChange={(e) => setQuickMsTitle(e.target.value)}
-              placeholder="أضف محطة جديدة واضغط Enter…"
+              placeholder="أضف محطة جديدة…"
               className="flex-1 min-w-0 min-h-9 bg-transparent text-xs sm:text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
             />
             {quickMsTitle.trim() && (

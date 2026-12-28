@@ -27,6 +27,7 @@ import {
 import { getLocalDateString } from '../../utils/dateUtils';
 import { startTaskFocus, pauseActiveFocus, completeTaskWithFocus, captureAndStartInterruption, getPersistedActiveFocusState } from '../work/public';
 import { logLearningProgress } from '../worship/public';
+import { toggleFinanceCommitmentPaidForCycle } from '../finance/public';
 import { TodayQuickAddModal } from './components/TodayQuickAddModal';
 import { TodayPreferencesModal } from './components/TodayPreferencesModal';
 import { TodayWorkoutModal } from './components/TodayWorkoutModal';
@@ -151,6 +152,15 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       case 'complete_project_step':
         if (!item.actionPayload?.projectId || !item.actionPayload?.stepId) throw new Error('Missing project action');
         if (!await executeCompleteProjectAction(item.actionPayload.projectId, item.actionPayload.stepId)) throw new Error('Project action failed');
+        break;
+      case 'toggle_finance_commitment':
+        if (!item.actionPayload?.commitmentId || !item.actionPayload?.cycleKey) {
+          throw new Error('Missing finance commitment action');
+        }
+        await toggleFinanceCommitmentPaidForCycle(
+          String(item.actionPayload.commitmentId),
+          String(item.actionPayload.cycleKey)
+        );
         break;
       case 'toggle_task':
         {
@@ -291,10 +301,10 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   );
   const decision = decideToday(data?.items || [], insights?.tasks || [], insights?.dayPlan, new Date(), sessionMinutes);
   const remainingMinutes = (data?.items || []).filter(item => !item.isCompleted).reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0);
-  const spaceNames = { worship: ar ? 'العبادة' : 'Worship', health: ar ? 'الصحة' : 'Health', work: ar ? 'العمل' : 'Work', home: ar ? 'المنزل' : 'Home', plans: ar ? 'الخطط' : 'Plans' };
+  const spaceNames: Record<LifeSpaceId, string> = { worship: ar ? 'العبادة' : 'Worship', health: ar ? 'الصحة' : 'Health', work: ar ? 'العمل' : 'Work', home: ar ? 'المنزل' : 'Home', plans: ar ? 'الخطط' : 'Plans', finance: ar ? 'الماليات' : 'Finance', marsa: ar ? 'مِرسى' : 'Marsa' };
 
   return <div className="today-dashboard">
-    <TodayHeader totalCount={decision.essentials.length} completedCount={decision.essentialCompleted} completionRate={decision.essentials.length ? Math.round(decision.essentialCompleted / decision.essentials.length * 100) : 0} spaceBreakdown={data?.spaceBreakdown || { worship: { total:0, completed:0 }, health: { total:0, completed:0 }, work: { total:0, completed:0 }, home: { total:0, completed:0 }, plans: { total:0, completed:0 } }} onOpenQuickAdd={addTask} onOpenPreferences={() => setIsPreferencesOpen(true)} />
+    <TodayHeader totalCount={decision.essentials.length} completedCount={decision.essentialCompleted} completionRate={decision.essentials.length ? Math.round(decision.essentialCompleted / decision.essentials.length * 100) : 0} spaceBreakdown={data?.spaceBreakdown || { worship: { total:0, completed:0 }, health: { total:0, completed:0 }, work: { total:0, completed:0 }, home: { total:0, completed:0 }, plans: { total:0, completed:0 }, finance: { total:0, completed:0 }, marsa: { total:0, completed:0 } }} onOpenQuickAdd={addTask} onOpenPreferences={() => setIsPreferencesOpen(true)} />
     {preferences.showWorship && (!insights || insights.enabledSpaces.includes('worship')) && <TodayAzkarShortcut ar={ar} />}
     {preferences.showHealth && <NutritionCard/>}
     {error && <div role="alert" className="today-alert"><span>{error}</span><button onClick={() => void loadFeed()}>{ar ? 'إعادة المحاولة' : 'Retry'}</button></div>}
