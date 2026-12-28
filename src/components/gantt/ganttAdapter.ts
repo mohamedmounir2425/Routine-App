@@ -865,3 +865,21 @@ export function exportGanttAsSvg(svgMarkup: string, filename: string): void {
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** True when a keyboard event originated inside a text-editable form field. */
+export function isGanttEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return target.isContentEditable;
+}
+
+/** True when a dialog, alert dialog, or Radix popper overlay is currently mounted. */
+export function hasGanttOpenOverlay(): boolean {
+  if (typeof document === 'undefined') return false;
+  return Boolean(
+    document.querySelector(
+      '[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]'
+    )
+  );
+}

@@ -6,15 +6,15 @@ html.light {
   --cu-cal-weekend-stripe: rgba(15, 23, 42, 0.045);
   --cu-cal-weekend-bg: rgba(15, 23, 42, 0.02);
   --cu-cal-today-red: #e53935;
-  --cu-cal-first-day-bg: rgba(123, 104, 238, 0.14);
+  --cu-cal-first-day-bg: var(--cu-accent-soft, rgba(79, 70, 229, 0.1));
   --cu-cal-now-line: #ef4444;
   --cu-cal-grid-line: rgba(15, 23, 42, 0.1);
   --cu-cal-grid-line-half: rgba(15, 23, 42, 0.055);
-  --cu-cal-slot-selection-bg: rgba(123, 104, 238, 0.18);
-  --cu-cal-slot-selection-border: rgba(123, 104, 238, 0.65);
+  --cu-cal-slot-selection-bg: var(--cu-accent-soft, rgba(79, 70, 229, 0.14));
+  --cu-cal-slot-selection-border: var(--cu-accent-border, rgba(79, 70, 229, 0.45));
   --cu-cal-alt-month-bg: #f6f7fb;
-  --cu-cal-drop-bg: rgba(123, 104, 238, 0.18);
-  --cu-cal-drop-border: #7b68ee;
+  --cu-cal-drop-bg: var(--cu-accent-soft, rgba(79, 70, 229, 0.14));
+  --cu-cal-drop-border: var(--cu-accent, #4f46e5);
   --cu-cal-hour-height: 52px;
 }
 
@@ -23,14 +23,14 @@ html.dark,
   --cu-cal-weekend-stripe: rgba(255, 255, 255, 0.032);
   --cu-cal-weekend-bg: rgba(255, 255, 255, 0.014);
   --cu-cal-today-red: #ef4444;
-  --cu-cal-first-day-bg: rgba(123, 104, 238, 0.24);
+  --cu-cal-first-day-bg: var(--cu-accent-soft, rgba(129, 140, 248, 0.2));
   --cu-cal-now-line: #f87171;
   --cu-cal-grid-line: rgba(255, 255, 255, 0.08);
   --cu-cal-grid-line-half: rgba(255, 255, 255, 0.04);
-  --cu-cal-slot-selection-bg: rgba(123, 104, 238, 0.25);
-  --cu-cal-slot-selection-border: rgba(139, 122, 242, 0.8);
+  --cu-cal-slot-selection-bg: var(--cu-accent-soft, rgba(129, 140, 248, 0.22));
+  --cu-cal-slot-selection-border: var(--cu-accent-border, rgba(129, 140, 248, 0.5));
   --cu-cal-alt-month-bg: rgba(255, 255, 255, 0.022);
-  --cu-cal-drop-bg: rgba(123, 104, 238, 0.26);
-  --cu-cal-drop-border: #8b7af2;
+  --cu-cal-drop-bg: var(--cu-accent-soft, rgba(129, 140, 248, 0.22));
+  --cu-cal-drop-border: var(--cu-accent, #818cf8);
   --cu-cal-hour-height: 52px;
 }

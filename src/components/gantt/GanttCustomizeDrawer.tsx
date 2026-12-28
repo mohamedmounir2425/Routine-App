@@ -451,6 +451,64 @@ export const GanttCustomizeDrawer: React.FC<GanttCustomizeDrawerProps> = ({
           )}
         </section>
       )}
+
+      {/* Navigation Shortcuts */}
+      <section className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-3 py-2.5 space-y-2">
+        <h4 className="text-[11px] font-extrabold text-[var(--cu-text-secondary)]">
+          اختصارات التنقل
+        </h4>
+        <div className="space-y-1.5 text-[10.5px]">
+          {[
+            { keys: 'Space + سحب', label: 'تحريك المخطط' },
+            { keys: 'زر البكرة + سحب', label: 'تحريك سريع' },
+            { keys: 'Shift + العجلة', label: 'تمرير أفقي' },
+            { keys: 'Ctrl + العجلة', label: 'تكبير / تصغير' },
+          ].map((item) => (
+            <div key={item.keys} className="flex items-center justify-between gap-2">
+              <span className="text-[var(--cu-text-secondary)] font-semibold">
+                {item.label}
+              </span>
+              <kbd
+                dir="ltr"
+                className="px-1.5 py-0.5 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-app)] font-mono text-[9.5px] font-bold text-[var(--cu-text-primary)] whitespace-nowrap"
+              >
+                {item.keys}
+              </kbd>
+            </div>
+          ))}
+          <div className="pt-1.5 border-t border-[var(--cu-border)] flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-[var(--cu-text-muted)]">
+            <span className="inline-flex items-center gap-1">
+              <kbd
+                dir="ltr"
+                className="px-1 py-0.5 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-app)] font-mono text-[9px] font-bold text-[var(--cu-text-primary)]"
+              >
+                T
+              </kbd>
+              <span>اليوم</span>
+            </span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              <kbd
+                dir="ltr"
+                className="px-1 py-0.5 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-app)] font-mono text-[9px] font-bold text-[var(--cu-text-primary)]"
+              >
+                F
+              </kbd>
+              <span>ملاءمة تلقائية</span>
+            </span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              <kbd
+                dir="ltr"
+                className="px-1 py-0.5 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-app)] font-mono text-[9px] font-bold text-[var(--cu-text-primary)]"
+              >
+                ← / →
+              </kbd>
+              <span>تنقل أفقي</span>
+            </span>
+          </div>
+        </div>
+      </section>
     </div>
   );
 

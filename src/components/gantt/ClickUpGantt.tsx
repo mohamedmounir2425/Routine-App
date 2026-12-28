@@ -62,6 +62,8 @@ import {
   exportGanttAsSvg,
   filterAndSortGanttTasks,
   getBarHexColor,
+  hasGanttOpenOverlay,
+  isGanttEditableTarget,
   loadGanttData,
   type CreateGanttTaskInput,
   type GanttDataSource,
@@ -622,6 +624,52 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       });
     });
   }, [visibleTasks, todayStr, groupExtraDates, updateConfig, dir]);
+
+  const handleGoToday = useCallback(() => {
+    scrollToDate(todayStr, 'smooth');
+  }, [scrollToDate, todayStr]);
+
+  // Global Gantt navigation shortcuts (layout-independent via e.code for T/F)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (customizeOpen || createOpen || Boolean(contextMenu) || Boolean(renamingTaskId)) {
+        return;
+      }
+      if (isGanttEditableTarget(e.target) || hasGanttOpenOverlay()) return;
+
+      if (e.code === 'KeyT') {
+        e.preventDefault();
+        handleGoToday();
+        return;
+      }
+      if (e.code === 'KeyF') {
+        e.preventDefault();
+        handleAutoFit();
+        return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const el = timelineScrollRef.current;
+        if (!el) return;
+        e.preventDefault();
+        const step = Math.max(140, Math.round(el.clientWidth * 0.25));
+        el.scrollBy({
+          left: e.key === 'ArrowLeft' ? -step : step,
+          behavior: 'smooth',
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    customizeOpen,
+    createOpen,
+    contextMenu,
+    renamingTaskId,
+    handleGoToday,
+    handleAutoFit,
+  ]);
 
   // rAF-guarded vertical scroll sync between Tree and Timeline panes
   const handleTreeScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
@@ -1558,7 +1606,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         activeBaseline={activeBaseline}
         onToggleFullScreen={() => setIsFullScreen((v) => !v)}
         onClearBaseline={() => handleSelectBaseline(null)}
-        onGoToday={() => scrollToDate(todayStr, 'smooth')}
+        onGoToday={handleGoToday}
         onChangeZoom={(zoomScale: GanttZoomScale) => updateConfig({ zoomScale })}
         onAutoFit={handleAutoFit}
         onExportPng={() => void handleExportPng()}

@@ -34,7 +34,12 @@ import {
   type GanttZoomScale,
 } from '../../shared/gantt/ganttTypes';
 import type { LifeTask } from '../../types/tasks';
-import { getBarColor, type GanttDataSource } from './ganttAdapter';
+import {
+  getBarColor,
+  hasGanttOpenOverlay,
+  isGanttEditableTarget,
+  type GanttDataSource,
+} from './ganttAdapter';
 
 const ZOOM_BADGE_LABELS: Record<GanttZoomScale, string> = {
   day: 'يوم',
@@ -201,6 +206,21 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
     y: number;
   } | null>(null);
 
+  const [isSpacePressed, setIsSpacePressed] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
+  const isSpacePressedRef = useRef(false);
+  const panDragRef = useRef<{
+    startX: number;
+    startY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+  } | null>(null);
+  const zoomScaleRef = useRef<GanttZoomScale>(config.zoomScale);
+  zoomScaleRef.current = config.zoomScale;
+  const onChangeZoomRef = useRef(onChangeZoom);
+  onChangeZoomRef.current = onChangeZoom;
+  const lastWheelZoomAtRef = useRef(0);
+
   const barDragMovedRef = useRef(false);
   const barDragRef = useRef<ActiveBarDrag | null>(null);
   barDragRef.current = barDrag;
@@ -269,6 +289,102 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
     onHorizontalScrollChange?.(el.scrollLeft, el.clientWidth || 800);
     if (selectedEdge) setSelectedEdge(null);
     if (hoveredBaseline) setHoveredBaseline(null);
+  };
+
+  // Space-to-pan modifier key (Figma-style)
+  useEffect(() => {
+    const clearSpace = () => {
+      if (isSpacePressedRef.current) {
+        isSpacePressedRef.current = false;
+        setIsSpacePressed(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isGanttEditableTarget(e.target) || hasGanttOpenOverlay()) return;
+      e.preventDefault();
+      if (!isSpacePressedRef.current) {
+        isSpacePressedRef.current = true;
+        setIsSpacePressed(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') clearSpace();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearSpace);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearSpace);
+    };
+  }, []);
+
+  // Active Space+drag or middle-click drag panning
+  useEffect(() => {
+    if (!isPanning) return;
+    const onMove = (ev: PointerEvent) => {
+      const start = panDragRef.current;
+      const el = scrollRef.current;
+      if (!start || !el) return;
+      el.scrollLeft = start.startScrollLeft - (ev.clientX - start.startX);
+      el.scrollTop = start.startScrollTop - (ev.clientY - start.startY);
+    };
+    const onEnd = () => {
+      panDragRef.current = null;
+      setIsPanning(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, [isPanning, scrollRef]);
+
+  // Non-passive wheel gestures: Ctrl/Cmd+Wheel zooms, Shift+Wheel scrolls horizontally
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const now = performance.now();
+        if (now - lastWheelZoomAtRef.current < 180) return;
+        if (e.deltaY === 0) return;
+        lastWheelZoomAtRef.current = now;
+        const step = e.deltaY < 0 ? 1 : -1;
+        onChangeZoomRef.current(stepZoomScale(zoomScaleRef.current, step));
+        return;
+      }
+      if (e.shiftKey) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX;
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [scrollRef]);
+
+  const handlePanPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    const isMiddle = e.button === 1;
+    const isSpaceLeft = isSpacePressedRef.current && e.button === 0;
+    if (!isMiddle && !isSpaceLeft) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    panDragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startScrollLeft: el.scrollLeft,
+      startScrollTop: el.scrollTop,
+    };
+    setIsPanning(true);
   };
 
   // Today line x coordinate
@@ -677,7 +793,13 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
         ref={scrollRef}
         dir="ltr"
         onScroll={handleContainerScroll}
-        className="w-full h-full overflow-auto relative select-none"
+        onPointerDownCapture={handlePanPointerDownCapture}
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
+        className={`w-full h-full overflow-auto relative select-none ${
+          isPanning ? 'cursor-grabbing' : isSpacePressed ? 'cursor-grab' : ''
+        }`}
       >
         <div
           style={{
@@ -1109,7 +1231,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           dir="rtl"
                           className="flex items-center gap-1.5 px-2 whitespace-nowrap text-[10px] font-bold text-[var(--cu-accent)]"
                         >
-                          <span className="w-2.5 h-2.5 rounded-full border-2 border-[var(--cu-accent)] bg-white dark:bg-zinc-900 shrink-0" />
+                          <span className="w-2.5 h-2.5 rounded-full border-2 border-[var(--cu-accent)] bg-[var(--cu-bg-elevated)] shrink-0" />
                           <span>
                             {isGhostDragging
                               ? `${ghostDrag.anchorDate <= ghostDrag.currentDate ? ghostDrag.anchorDate : ghostDrag.currentDate} → ${ghostDrag.anchorDate <= ghostDrag.currentDate ? ghostDrag.currentDate : ghostDrag.anchorDate}`
@@ -1500,7 +1622,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           dir="rtl"
                           className="flex items-center gap-1.5 px-2 whitespace-nowrap text-[9.5px] font-bold text-[var(--cu-accent)]"
                         >
-                          <span className="w-2 h-2 rounded-full border-2 border-[var(--cu-accent)] bg-white dark:bg-zinc-900 shrink-0" />
+                          <span className="w-2 h-2 rounded-full border-2 border-[var(--cu-accent)] bg-[var(--cu-bg-elevated)] shrink-0" />
                           <span>
                             {isSubGhostDragging
                               ? `${ghostDrag.anchorDate <= ghostDrag.currentDate ? ghostDrag.anchorDate : ghostDrag.currentDate} → ${ghostDrag.anchorDate <= ghostDrag.currentDate ? ghostDrag.currentDate : ghostDrag.anchorDate}`
@@ -1945,6 +2067,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
       <div
         dir="rtl"
         data-gantt-export-ignore="true"
+        title="Space+سحب | زر البكرة+سحب | Shift+عجلة | Ctrl+عجلة | T اليوم | F ملاءمة"
         className="absolute bottom-3 left-3 z-[32] flex items-center gap-0.5 rounded-full border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)]/95 backdrop-blur-sm shadow-[var(--cu-shadow-popover)] p-1"
       >
         <button
