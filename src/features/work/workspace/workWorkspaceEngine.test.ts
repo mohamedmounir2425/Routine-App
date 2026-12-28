@@ -2,10 +2,14 @@ import type { LifeProject, LifeTask, Workstream } from '../../../types';
 import {
   addSubtask,
   computeKanbanDropPatch,
+  computeSidebarCounts,
   deleteSubtask,
   filterWorkTasks,
   getSubtaskStats,
   groupTasks,
+  parseStoredWorkScope,
+  resolveValidWorkScope,
+  serializeWorkScope,
   toggleSubtask,
   updateSubtaskTitle,
 } from './workWorkspaceEngine';
@@ -223,6 +227,71 @@ export function runWorkWorkspaceEngineTests() {
     boardFiltered.length === 2 &&
       boardFiltered.some((t) => t.id === 'b-task') &&
       boardFiltered.some((t) => t.id === 'b-focus')
+  );
+
+  // 6. Smart Views scope filtering, counts, and tag search
+  const todayStr = '2026-12-28';
+  const smartTasks: LifeTask[] = [
+    { ...tasks[0], id: 'sv-today', dueDate: todayStr, isFavorite: true, tags: ['backend', 'urgent'] },
+    { ...tasks[0], id: 'sv-overdue', dueDate: '2026-12-20', status: 'IN_PROGRESS', isCompleted: false },
+    { ...tasks[0], id: 'sv-overdue-done', dueDate: '2026-12-19', status: 'DONE', isCompleted: true },
+    { ...tasks[2], id: 'sv-waiting', status: 'WAITING', isCompleted: false },
+    { ...tasks[1], id: 'sv-fav-done', status: 'DONE', isCompleted: true, isFavorite: true },
+  ];
+  const baseFilters = { searchQuery: '', priority: 'all' as const, showCompleted: true };
+
+  check(
+    'work-os: today, overdue, waiting, and favorites scopes filter accurately',
+    filterWorkTasks(smartTasks, projects, { type: 'today' }, baseFilters, { todayStr }).map((t) => t.id).join(',') === 'sv-today' &&
+      filterWorkTasks(smartTasks, projects, { type: 'overdue' }, baseFilters, { todayStr }).map((t) => t.id).join(',') === 'sv-overdue' &&
+      filterWorkTasks(smartTasks, projects, { type: 'waiting' }, baseFilters, { todayStr }).map((t) => t.id).join(',') === 'sv-waiting' &&
+      filterWorkTasks(smartTasks, projects, { type: 'favorites' }, baseFilters, { todayStr }).length === 2
+  );
+
+  const sidebarCounts = computeSidebarCounts(smartTasks, projects, todayStr);
+  check(
+    'work-os: computeSidebarCounts counts active buckets accurately',
+    sidebarCounts.totalActive === 3 &&
+      sidebarCounts.today === 1 &&
+      sidebarCounts.overdue === 1 &&
+      sidebarCounts.waiting === 1 &&
+      sidebarCounts.favorites === 1 &&
+      sidebarCounts.unassigned === 1 &&
+      sidebarCounts.byProject.get('proj_api') === 2 &&
+      sidebarCounts.byWorkstream.get('ws_co') === 2
+  );
+
+  const tagMatches = filterWorkTasks(
+    smartTasks,
+    projects,
+    { type: 'all' },
+    { searchQuery: 'BACKend', priority: 'all', showCompleted: true },
+    { todayStr }
+  );
+  check(
+    'work-os: searchQuery matches task tags case-insensitively',
+    tagMatches.length === 1 && tagMatches[0].id === 'sv-today'
+  );
+
+  // 7. Scope serialization, parsing, and validation
+  const serializedWs = serializeWorkScope({ type: 'workstream', workstreamId: 'ws_co' });
+  const parsedWs = parseStoredWorkScope(serializedWs);
+  const parsedInvalid = parseStoredWorkScope('{not-json');
+  const parsedUnknown = parseStoredWorkScope(JSON.stringify({ type: 'bogus' }));
+  const parsedMissingId = parseStoredWorkScope(JSON.stringify({ type: 'project' }));
+  const validProjectScope = resolveValidWorkScope({ type: 'project', projectId: 'proj_api' }, workstreams, projects);
+  const deletedProjectScope = resolveValidWorkScope({ type: 'project', projectId: 'proj_deleted' }, workstreams, projects);
+  const deletedWsScope = resolveValidWorkScope({ type: 'workstream', workstreamId: 'ws_deleted' }, workstreams, projects);
+  check(
+    'work-os: scope persistence helpers parse, validate, and fall back to all on stale/invalid values',
+    parsedWs.type === 'workstream' &&
+      parsedWs.workstreamId === 'ws_co' &&
+      parsedInvalid.type === 'all' &&
+      parsedUnknown.type === 'all' &&
+      parsedMissingId.type === 'all' &&
+      validProjectScope.type === 'project' &&
+      deletedProjectScope.type === 'all' &&
+      deletedWsScope.type === 'all'
   );
 
   return results;

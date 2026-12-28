@@ -44,6 +44,7 @@ export const ar: TranslationDictionary = {
   spaceNavPlans: 'الخطط',
   spaceNavProgress: 'التقدم',
   spaceNavTasks: 'المهام',
+  spaceNavWorkspace: 'مساحة العمل',
   spaceNavProjects: 'المشاريع',
   spaceNavFocus: 'جلسات التركيز',
   spaceNavRoutines: 'الروتين',

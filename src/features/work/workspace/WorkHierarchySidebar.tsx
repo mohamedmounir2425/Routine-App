@@ -1,19 +1,50 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ChevronDown,
   ChevronLeft,
   Folder,
+  Hourglass,
   Inbox,
   Layers,
   MoreHorizontal,
   PanelRightClose,
   Pencil,
   Plus,
+  Search,
+  Star,
+  Sun,
+  X,
+  Zap,
 } from 'lucide-react';
+import { Input } from '../../../components/ui/input';
 import type { LifeProject, LifeTask, Workstream, WorkstreamEngagementType } from '../../../types';
 import { ENGAGEMENT_TYPE_MAP } from '../design/clickupTokens';
-import { normalizeTaskStatus } from '../focus/focusEngine';
-import { buildProjectMap, resolveTaskWorkstreamId, type WorkScope } from './workWorkspaceEngine';
+import { computeSidebarCounts, type WorkScope } from './workWorkspaceEngine';
+
+const COLLAPSED_WS_KEY = 'work_clickup_collapsed_ws_v1';
+
+function loadCollapsedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_WS_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((item): item is string => typeof item === 'string'));
+    }
+  } catch {
+    // ignore
+  }
+  return new Set();
+}
+
+function saveCollapsedIds(ids: Set<string>): void {
+  try {
+    localStorage.setItem(COLLAPSED_WS_KEY, JSON.stringify([...ids]));
+  } catch {
+    // ignore
+  }
+}
 
 interface WorkHierarchySidebarProps {
   isOpen: boolean;
@@ -24,10 +55,16 @@ interface WorkHierarchySidebarProps {
   tasks: LifeTask[];
   scope: WorkScope;
   onSelectScope: (scope: WorkScope) => void;
-  onCreateWorkstream: (preset?: { name: string; engagementType: WorkstreamEngagementType; color: string; icon: string }) => void;
+  onCreateWorkstream: (preset?: {
+    name: string;
+    engagementType: WorkstreamEngagementType;
+    color: string;
+    icon: string;
+  }) => void;
   onEditWorkstream: (workstream: Workstream) => void;
   onCreateProject: (defaultWorkstreamId?: string) => void;
   onEditProject: (project: LifeProject) => void;
+  onOpenProjectHub: (project: LifeProject) => void;
 }
 
 export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
@@ -43,47 +80,55 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   onEditWorkstream,
   onCreateProject,
   onEditProject,
+  onOpenProjectHub,
 }) => {
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => loadCollapsedIds());
+  const [treeQuery, setTreeQuery] = useState('');
 
-  const projectMap = useMemo(() => buildProjectMap(projects), [projects]);
+  const counts = useMemo(() => computeSidebarCounts(tasks, projects), [tasks, projects]);
 
-  const counts = useMemo(() => {
-    const activeTasks = tasks.filter((t) => normalizeTaskStatus(t) !== 'DONE');
-    const byWorkstream = new Map<string, number>();
-    const byProject = new Map<string, number>();
-    let unassignedCount = 0;
+  const normalizedQuery = treeQuery.trim().toLowerCase();
 
-    for (const t of activeTasks) {
-      if (t.projectId) {
-        byProject.set(t.projectId, (byProject.get(t.projectId) ?? 0) + 1);
-      }
-      const wsId = resolveTaskWorkstreamId(t, projectMap);
-      if (wsId) {
-        byWorkstream.set(wsId, (byWorkstream.get(wsId) ?? 0) + 1);
-      } else if (!t.projectId) {
-        unassignedCount += 1;
-      }
+  const filteredWorkstreams = useMemo(() => {
+    if (!normalizedQuery) {
+      return workstreams.map((ws) => ({
+        workstream: ws,
+        projects: projects.filter((p) => p.workstreamId === ws.id),
+      }));
     }
 
-    return {
-      totalActive: activeTasks.length,
-      byWorkstream,
-      byProject,
-      unassignedCount,
-    };
-  }, [tasks, projectMap]);
+    return workstreams
+      .map((ws) => {
+        const wsMatches = ws.name.toLowerCase().includes(normalizedQuery);
+        const wsProjects = projects.filter((p) => p.workstreamId === ws.id);
+        const matchingProjects = wsProjects.filter((p) =>
+          p.title.toLowerCase().includes(normalizedQuery)
+        );
+        if (wsMatches) {
+          return { workstream: ws, projects: wsProjects };
+        }
+        if (matchingProjects.length > 0) {
+          return { workstream: ws, projects: matchingProjects };
+        }
+        return null;
+      })
+      .filter((entry): entry is { workstream: Workstream; projects: LifeProject[] } => entry !== null);
+  }, [workstreams, projects, normalizedQuery]);
 
-  const legacyProjects = useMemo(
-    () => projects.filter((p) => !p.workstreamId || !workstreams.some((ws) => ws.id === p.workstreamId)),
-    [projects, workstreams]
-  );
+  const legacyProjects = useMemo(() => {
+    const base = projects.filter(
+      (p) => !p.workstreamId || !workstreams.some((ws) => ws.id === p.workstreamId)
+    );
+    if (!normalizedQuery) return base;
+    return base.filter((p) => p.title.toLowerCase().includes(normalizedQuery));
+  }, [projects, workstreams, normalizedQuery]);
 
   const toggleCollapse = (id: string) => {
     setCollapsedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      saveCollapsedIds(next);
       return next;
     });
   };
@@ -104,10 +149,132 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
     return true;
   };
 
+  const smartViews: Array<{
+    scope: WorkScope;
+    label: string;
+    count: number;
+    icon: React.ReactNode;
+    badgeClass?: string;
+  }> = [
+    {
+      scope: { type: 'all' },
+      label: 'كل المهام',
+      count: counts.totalActive,
+      icon: <Layers className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      scope: { type: 'today' },
+      label: 'اليوم',
+      count: counts.today,
+      icon: <Sun className="w-3.5 h-3.5 shrink-0 text-amber-400" />,
+    },
+    {
+      scope: { type: 'overdue' },
+      label: 'المتأخرة',
+      count: counts.overdue,
+      icon: <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-400" />,
+      badgeClass:
+        counts.overdue > 0
+          ? 'bg-red-500/15 text-red-500 dark:text-red-400 border border-red-500/30 font-bold px-1.5 rounded-full'
+          : undefined,
+    },
+    {
+      scope: { type: 'waiting' },
+      label: 'في الانتظار',
+      count: counts.waiting,
+      icon: <Hourglass className="w-3.5 h-3.5 shrink-0 text-[var(--cu-status-waiting)]" />,
+      badgeClass:
+        counts.waiting > 0
+          ? 'bg-[var(--cu-status-waiting-soft)] text-[var(--cu-status-waiting)] border border-[var(--cu-status-waiting)]/30 font-bold px-1.5 rounded-full'
+          : undefined,
+    },
+    {
+      scope: { type: 'favorites' },
+      label: 'المفضلة',
+      count: counts.favorites,
+      icon: <Star className="w-3.5 h-3.5 shrink-0 text-amber-400" />,
+    },
+    {
+      scope: { type: 'unassigned' },
+      label: 'بدون تصنيف',
+      count: counts.unassigned,
+      icon: <Inbox className="w-3.5 h-3.5 shrink-0" />,
+    },
+  ];
+
+  const renderProjectRow = (project: LifeProject, fallbackColor: string, isLegacy = false) => {
+    const pActive = isScopeActive({ type: 'project', projectId: project.id });
+    const pCount = counts.byProject.get(project.id) ?? 0;
+    return (
+      <div
+        key={project.id}
+        className={`group h-7 px-1.5 rounded-md flex items-center justify-between gap-1 cursor-pointer transition-colors ${
+          pActive
+            ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-bold'
+            : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => handleSelect({ type: 'project', projectId: project.id })}
+          className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
+        >
+          {isLegacy ? (
+            <Folder className="w-3 h-3 shrink-0 opacity-75" />
+          ) : (
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: project.color || fallbackColor }}
+            />
+          )}
+          <span className="text-[11px] truncate">{project.title}</span>
+        </button>
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenProjectHub(project);
+              onCloseMobile();
+            }}
+            className={`w-5 h-5 rounded items-center justify-center text-amber-500 hover:bg-[var(--cu-bg-elevated)] cursor-pointer transition-colors ${
+              pActive ? 'flex' : 'hidden group-hover:flex'
+            }`}
+            title="فتح لوحة المشروع (Project Hub)"
+            aria-label="فتح لوحة المشروع"
+          >
+            <Zap className="w-2.5 h-2.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditProject(project);
+            }}
+            className={`w-5 h-5 rounded items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-elevated)] cursor-pointer transition-colors ${
+              pActive ? 'flex' : 'hidden group-hover:flex'
+            }`}
+            title="تعديل المشروع"
+            aria-label="تعديل المشروع"
+          >
+            <Pencil className="w-2.5 h-2.5" />
+          </button>
+          <span
+            className={`text-[10px] font-mono text-[var(--cu-text-muted)] px-0.5 ${
+              pActive ? 'hidden' : 'group-hover:hidden'
+            }`}
+          >
+            {pCount}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
   const sidebarContent = (
     <aside
       dir="rtl"
-      className="flex flex-col h-full w-[248px] shrink-0 bg-[var(--cu-bg-sidebar)] border-e border-[var(--cu-border)] text-[var(--cu-text-primary)] select-none"
+      className="flex flex-col h-full w-[252px] shrink-0 bg-[var(--cu-bg-sidebar)] border-e border-[var(--cu-border)] text-[var(--cu-text-primary)] select-none"
     >
       {/* Sidebar Header */}
       <div className="h-[44px] px-3 flex items-center justify-between border-b border-[var(--cu-border)] shrink-0">
@@ -122,7 +289,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
             type="button"
             onClick={() => onCreateWorkstream()}
             className="w-6 h-6 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
-            title="إضافة جهة عمل جديدة"
+            title="إضافة مساحة جديدة"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -140,53 +307,68 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
         </div>
       </div>
 
-      {/* Tree Body */}
-      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1">
-        {/* Everything */}
-        <button
-          type="button"
-          onClick={() => handleSelect({ type: 'all' })}
-          className={`w-full h-8 px-2 rounded-md flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer transition-colors ${
-            isScopeActive({ type: 'all' })
-              ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-              : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
-          }`}
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">كل المهام</span>
-          </span>
-          <span className="text-[10px] font-mono opacity-80 shrink-0">{counts.totalActive}</span>
-        </button>
+      {/* Tree Search */}
+      <div className="px-2 pt-2 pb-1 shrink-0">
+        <div className="relative">
+          <Search className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            value={treeQuery}
+            onChange={(e) => setTreeQuery(e.target.value)}
+            placeholder="بحث في المساحات والمشاريع..."
+            aria-label="بحث في المساحات والمشاريع"
+            className="h-7 text-[11px] ps-7 pe-6 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
+          />
+          {treeQuery && (
+            <button
+              type="button"
+              onClick={() => setTreeQuery('')}
+              aria-label="مسح البحث"
+              className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] absolute end-1 top-1/2 -translate-y-1/2 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
 
-        {/* Unassigned */}
-        <button
-          type="button"
-          onClick={() => handleSelect({ type: 'unassigned' })}
-          className={`w-full h-8 px-2 rounded-md flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer transition-colors ${
-            isScopeActive({ type: 'unassigned' })
-              ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-              : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
-          }`}
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <Inbox className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">بدون جهة / مشروع</span>
-          </span>
-          <span className="text-[10px] font-mono opacity-80 shrink-0">{counts.unassignedCount}</span>
-        </button>
+      {/* Tree Body */}
+      <div className="flex-1 overflow-y-auto px-2 py-1.5 space-y-0.5">
+        {/* Smart Views */}
+        {smartViews.map((sv) => {
+          const active = isScopeActive(sv.scope);
+          return (
+            <button
+              key={sv.scope.type}
+              type="button"
+              onClick={() => handleSelect(sv.scope)}
+              className={`w-full h-8 px-2 rounded-md flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer transition-colors ${
+                active
+                  ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                  : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                {sv.icon}
+                <span className="truncate">{sv.label}</span>
+              </span>
+              <span className={`text-[10px] font-mono shrink-0 ${sv.badgeClass ?? 'opacity-80'}`}>
+                {sv.count}
+              </span>
+            </button>
+          );
+        })}
 
         {/* Section divider */}
-        <div className="pt-2.5 pb-1 px-2 flex items-center justify-between">
+        <div className="pt-3 pb-1 px-2 flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
-            الجهات والمشاريع
+            المساحات والمشاريع
           </span>
           <button
             type="button"
             onClick={() => onCreateWorkstream()}
             className="text-[10px] font-bold text-[var(--cu-accent)] hover:underline cursor-pointer"
           >
-            + جهة
+            + مساحة
           </button>
         </div>
 
@@ -194,7 +376,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
         {workstreams.length === 0 && (
           <div className="mx-1 p-2.5 rounded-lg border border-dashed border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)] space-y-1.5">
             <p className="text-[10px] text-[var(--cu-text-muted)] leading-relaxed">
-              قسّم شغلك زي ClickUp (شركة، بارت تايم، فريلانس) بضغطة واحدة:
+              قسّم شغلك زي ClickUp (شركة، بارت تايم، فريلانس، مشاريع خاصة) بضغطة واحدة:
             </p>
             <div className="flex flex-col gap-1">
               <button
@@ -242,14 +424,28 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                 <span>💻</span>
                 <span>+ فريلانس</span>
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onCreateWorkstream({
+                    name: 'مشاريع خاصة',
+                    engagementType: 'personal',
+                    color: '#10b981',
+                    icon: '🚀',
+                  })
+                }
+                className="h-7 px-2 rounded text-[11px] font-semibold text-start flex items-center gap-1.5 border border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
+              >
+                <span>🚀</span>
+                <span>+ مشاريع خاصة</span>
+              </button>
             </div>
           </div>
         )}
 
         {/* Workstream Tree */}
-        {workstreams.map((ws) => {
-          const isCollapsed = collapsedIds.has(ws.id);
-          const wsProjects = projects.filter((p) => p.workstreamId === ws.id);
+        {filteredWorkstreams.map(({ workstream: ws, projects: wsProjects }) => {
+          const isCollapsed = !normalizedQuery && collapsedIds.has(ws.id);
           const wsActive = isScopeActive({ type: 'workstream', workstreamId: ws.id });
           const wsCount = counts.byWorkstream.get(ws.id) ?? 0;
           const engagement = ENGAGEMENT_TYPE_MAP[ws.engagementType];
@@ -303,8 +499,10 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                       e.stopPropagation();
                       onCreateProject(ws.id);
                     }}
-                    className="w-5 h-5 rounded hidden group-hover:flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-elevated)] cursor-pointer"
-                    title="إضافة مشروع داخل هذه الجهة"
+                    className={`w-5 h-5 rounded items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-elevated)] cursor-pointer ${
+                      wsActive ? 'flex' : 'hidden group-hover:flex'
+                    }`}
+                    title="إضافة مشروع داخل هذه المساحة"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
@@ -314,13 +512,17 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                       e.stopPropagation();
                       onEditWorkstream(ws);
                     }}
-                    className="w-5 h-5 rounded hidden group-hover:flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-elevated)] cursor-pointer"
-                    title="تعديل جهة العمل"
+                    className={`w-5 h-5 rounded items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-elevated)] cursor-pointer ${
+                      wsActive ? 'flex' : 'hidden group-hover:flex'
+                    }`}
+                    title="تعديل المساحة"
                   >
                     <MoreHorizontal className="w-3 h-3" />
                   </button>
                   <span
-                    className="text-[10px] font-mono text-[var(--cu-text-muted)] group-hover:hidden px-1"
+                    className={`text-[10px] font-mono text-[var(--cu-text-muted)] px-1 ${
+                      wsActive ? 'hidden' : 'group-hover:hidden'
+                    }`}
                     title={engagement?.labelAr}
                   >
                     {wsCount}
@@ -331,48 +533,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
               {/* Nested Projects */}
               {!isCollapsed && (
                 <div className="ms-4 ps-2 border-s border-[var(--cu-border)] space-y-0.5">
-                  {wsProjects.map((project) => {
-                    const pActive = isScopeActive({ type: 'project', projectId: project.id });
-                    const pCount = counts.byProject.get(project.id) ?? 0;
-                    return (
-                      <div
-                        key={project.id}
-                        className={`group h-7 px-1.5 rounded-md flex items-center justify-between gap-1 cursor-pointer transition-colors ${
-                          pActive
-                            ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-bold'
-                            : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleSelect({ type: 'project', projectId: project.id })}
-                          className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
-                        >
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: project.color || ws.color }}
-                          />
-                          <span className="text-[11px] truncate">{project.title}</span>
-                        </button>
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onEditProject(project);
-                            }}
-                            className="w-5 h-5 rounded hidden group-hover:flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer"
-                            title="تعديل المشروع"
-                          >
-                            <Pencil className="w-2.5 h-2.5" />
-                          </button>
-                          <span className="text-[10px] font-mono text-[var(--cu-text-muted)] group-hover:hidden px-0.5">
-                            {pCount}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {wsProjects.map((project) => renderProjectRow(project, ws.color))}
 
                   <button
                     type="button"
@@ -388,6 +549,13 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
           );
         })}
 
+        {/* Search Empty State */}
+        {normalizedQuery && filteredWorkstreams.length === 0 && legacyProjects.length === 0 && (
+          <div className="px-2 py-4 text-center text-[11px] text-[var(--cu-text-muted)]">
+            لا توجد مساحات أو مشاريع مطابقة للبحث.
+          </div>
+        )}
+
         {/* Legacy / Unassigned Projects */}
         {legacyProjects.length > 0 && (
           <div className="pt-2 space-y-0.5">
@@ -399,51 +567,26 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                 type="button"
                 onClick={() => onCreateProject()}
                 className="text-[10px] font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer"
+                title="إضافة مشروع جديد"
               >
                 +
               </button>
             </div>
-            {legacyProjects.map((project) => {
-              const pActive = isScopeActive({ type: 'project', projectId: project.id });
-              const pCount = counts.byProject.get(project.id) ?? 0;
-              return (
-                <div
-                  key={project.id}
-                  className={`group h-7 px-2 rounded-md flex items-center justify-between gap-1 cursor-pointer transition-colors ${
-                    pActive
-                      ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-bold'
-                      : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSelect({ type: 'project', projectId: project.id })}
-                    className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
-                  >
-                    <Folder className="w-3 h-3 shrink-0 opacity-75" />
-                    <span className="text-[11px] truncate">{project.title}</span>
-                  </button>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEditProject(project);
-                      }}
-                      className="w-5 h-5 rounded hidden group-hover:flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer"
-                      title="تعديل المشروع"
-                    >
-                      <Pencil className="w-2.5 h-2.5" />
-                    </button>
-                    <span className="text-[10px] font-mono text-[var(--cu-text-muted)] group-hover:hidden">
-                      {pCount}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+            {legacyProjects.map((project) => renderProjectRow(project, '#3b82f6', true))}
           </div>
         )}
+      </div>
+
+      {/* Sticky Footer CTA */}
+      <div className="p-2 border-t border-[var(--cu-border)] bg-[var(--cu-bg-sidebar)] shrink-0">
+        <button
+          type="button"
+          onClick={() => onCreateWorkstream()}
+          className="w-full h-8 px-2.5 rounded-lg border border-dashed border-[var(--cu-border-strong)] hover:border-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-accent)] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>مساحة جديدة</span>
+        </button>
       </div>
     </aside>
   );

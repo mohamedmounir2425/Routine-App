@@ -12,6 +12,7 @@ import {
   AlertTriangle, 
   Flame,
   Calendar,
+  Layers,
   X,
 } from 'lucide-react';
 import { LifeTask, HomeProject, TaskPriority, TaskWaitingContext } from '../../types';
@@ -378,13 +379,24 @@ export const WorkOverview: React.FC = () => {
         </div>
       }
       actions={
-        <button
-          onClick={() => setIsQuickAddOpen(true)}
-          className="min-h-11 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs transition-all shadow-lg active:scale-95 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>مهمة جديدة لليوم</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/work')}
+            className="min-h-11 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bg-subtle hover:bg-bg-surface-elevated text-text-primary border border-border-default font-bold text-xs transition-all active:scale-95 cursor-pointer"
+          >
+            <Layers className="w-4 h-4 text-space-text" />
+            <span>مساحة العمل</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsQuickAddOpen(true)}
+            className="min-h-11 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-xs transition-all shadow-lg active:scale-95 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>مهمة جديدة لليوم</span>
+          </button>
+        </div>
       }
     >
       <div className="space-y-6 pb-32 sm:pb-28" dir="rtl">
@@ -679,7 +691,7 @@ export const WorkOverview: React.FC = () => {
                   </h3>
                 </div>
                 <button
-                  onClick={() => navigate('/work/tasks')}
+                  onClick={() => navigate('/work')}
                   className="min-h-11 text-xs text-space-text hover:opacity-80 font-bold transition-colors cursor-pointer"
                 >
                   جميع المهام &larr;

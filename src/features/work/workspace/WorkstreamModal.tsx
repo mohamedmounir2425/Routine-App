@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Trash2, X } from 'lucide-react';
+import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import { Input } from '../../../components/ui/input';
 import type { Workstream, WorkstreamEngagementType } from '../../../types';
 import {
   CURRENCY_OPTIONS,
@@ -25,6 +27,8 @@ interface WorkstreamModalProps {
   }) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
 }
+
+const CURRENCY_PICKER_OPTIONS = CURRENCY_OPTIONS.map((c) => ({ value: c, label: c }));
 
 export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
   isOpen,
@@ -93,7 +97,10 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
         engagementType,
         color,
         icon: icon.trim() || undefined,
-        hourlyRate: parsedRate !== undefined && Number.isFinite(parsedRate) && parsedRate >= 0 ? parsedRate : undefined,
+        hourlyRate:
+          parsedRate !== undefined && Number.isFinite(parsedRate) && parsedRate >= 0
+            ? parsedRate
+            : undefined,
         currency: parsedRate !== undefined && parsedRate > 0 ? currency : undefined,
         weeklyTargetHours:
           parsedWeekly !== undefined && Number.isFinite(parsedWeekly) && parsedWeekly > 0
@@ -108,7 +115,8 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
 
   const handleDelete = async () => {
     if (!initialWorkstream || !onDelete || saving) return;
-    if (!window.confirm('هل أنت متأكد من حذف جهة العمل؟ ستبقى المشاريع والمهام محفوظة بدون تصنيف.')) return;
+    if (!window.confirm('هل أنت متأكد من حذف المساحة؟ ستبقى المشاريع والمهام محفوظة بدون تصنيف.'))
+      return;
     setSaving(true);
     try {
       await onDelete(initialWorkstream.id);
@@ -138,7 +146,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
               {icon || '💼'}
             </span>
             <h2 className="text-sm font-bold">
-              {initialWorkstream ? 'تعديل جهة العمل' : 'إضافة جهة عمل جديدة'}
+              {initialWorkstream ? 'تعديل المساحة' : 'إضافة مساحة جديدة'}
             </h2>
           </div>
           <button
@@ -156,16 +164,15 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
           {/* Name */}
           <div className="space-y-1">
             <label className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">
-              اسم جهة العمل / المسار *
+              اسم المساحة / جهة العمل *
             </label>
-            <input
-              type="text"
+            <Input
               required
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="مثال: الشركة الأساسية، عميل X، مشروع جانبي"
-              className="w-full h-9 px-3 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
+              placeholder="مثال: الشركة الأساسية، عميل X، مشاريع خاصة"
+              className="h-9 px-3 rounded-md border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
             />
           </div>
 
@@ -215,7 +222,9 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                     type="button"
                     onClick={() => setColor(swatch)}
                     className={`w-6 h-6 rounded-md cursor-pointer transition-transform ${
-                      color === swatch ? 'ring-2 ring-offset-2 ring-offset-[var(--cu-bg-elevated)] ring-[var(--cu-text-primary)] scale-105' : 'hover:scale-105'
+                      color === swatch
+                        ? 'ring-2 ring-offset-2 ring-offset-[var(--cu-bg-elevated)] ring-[var(--cu-text-primary)] scale-105'
+                        : 'hover:scale-105'
                     }`}
                     style={{ backgroundColor: swatch }}
                     aria-label={swatch}
@@ -253,44 +262,41 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
               <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
                 سعر الساعة (اختياري)
               </label>
-              <input
+              <Input
                 type="number"
                 min={0}
                 step="any"
                 value={hourlyRate}
                 onChange={(e) => setHourlyRate(e.target.value)}
                 placeholder="0"
-                className="w-full h-8 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+                className="h-8 px-2.5 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)]"
               />
             </div>
             <div className="space-y-1 col-span-1">
               <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
                 العملة
               </label>
-              <select
+              <FormSelectPicker
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-                className="w-full h-8 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-semibold text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-              >
-                {CURRENCY_OPTIONS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={setCurrency}
+                options={CURRENCY_PICKER_OPTIONS}
+                title="اختر العملة"
+                ariaLabel="العملة"
+                className="min-h-8 h-8 px-2 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)]"
+              />
             </div>
             <div className="space-y-1 col-span-1">
               <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
                 ساعات/أسبوع
               </label>
-              <input
+              <Input
                 type="number"
                 min={0}
                 step="0.5"
                 value={weeklyTargetHours}
                 onChange={(e) => setWeeklyTargetHours(e.target.value)}
                 placeholder="40"
-                className="w-full h-8 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+                className="h-8 px-2.5 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)]"
               />
             </div>
           </div>

@@ -1,9 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Plus, Trash2, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { HomeProject, ProjectStep, Workstream } from '../../../types';
 import { createWorkProject, updateProject } from '../../../db/projectQueries';
+import { DatePicker } from '../../../components/ui/date-picker';
+import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import { Input } from '../../../components/ui/input';
+import { Textarea } from '../../../components/ui/textarea';
 import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
 
 interface WorkProjectModalProps {
@@ -14,6 +18,13 @@ interface WorkProjectModalProps {
   workstreams?: Workstream[];
   defaultWorkstreamId?: string;
 }
+
+const PROJECT_STATUS_OPTIONS = [
+  { value: 'in_progress', label: 'قيد التنفيذ 🚀' },
+  { value: 'backlog', label: 'مؤجل / انتظار ⏳' },
+  { value: 'waiting', label: 'في الانتظار' },
+  { value: 'completed', label: 'مكتمل ✓' },
+];
 
 export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
   isOpen,
@@ -94,6 +105,15 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
     setMounted(true);
   }, []);
 
+  const workstreamOptions = useMemo(
+    () =>
+      workstreams.map((ws) => ({
+        value: ws.id,
+        label: ws.icon ? `${ws.icon} ${ws.name}` : ws.name,
+      })),
+    [workstreams]
+  );
+
   if (!isOpen) return null;
 
   const handleAddStep = () => {
@@ -122,7 +142,6 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
     e.preventDefault();
     if (!title.trim()) return;
 
-    // Filter out completely empty steps
     const validSteps: ProjectStep[] = steps
       .filter((s) => s.title.trim().length > 0)
       .map((s, idx) => ({ ...s, order: idx + 1 }));
@@ -192,7 +211,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
         className="relative z-[var(--z-modal)] w-full max-w-lg bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
         dir="rtl"
       >
-        {/* Header (Sticky / Non-scrolling) */}
+        {/* Header */}
         <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-xl shrink-0">📂</span>
@@ -219,75 +238,70 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               <span className="font-bold text-danger-base" aria-hidden="true">*</span>
               <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
-            <input
-              type="text"
+            <Input
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="مثال: إطلاق النسخة التجريبية للمنصة"
-              className="w-full min-h-11 px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
+              className="bg-bg-subtle"
             />
           </div>
 
-          {/* ClickUp Hierarchy & Billing (compact row) */}
+          {/* ClickUp Hierarchy & Billing */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {workstreams.length > 0 && (
               <div>
                 <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
-                  جهة العمل (Workstream)
+                  المساحة (Workstream)
                 </label>
-                <select
+                <FormSelectPicker
                   value={workstreamId}
-                  onChange={(e) => setWorkstreamId(e.target.value)}
-                  className="w-full min-h-10 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
-                >
-                  <option value="">بدون جهة عمل</option>
-                  {workstreams.map((ws) => (
-                    <option key={ws.id} value={ws.id}>
-                      {ws.icon ? `${ws.icon} ` : ''}
-                      {ws.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setWorkstreamId}
+                  options={workstreamOptions}
+                  emptyLabel="بدون مساحة"
+                  title="اختر المساحة"
+                  ariaLabel="المساحة"
+                />
               </div>
             )}
             <div>
               <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                 سعر الساعة للمشروع (اختياري)
               </label>
-              <input
+              <Input
                 type="number"
                 min={0}
                 step="any"
                 value={hourlyRate}
                 onChange={(e) => setHourlyRate(e.target.value)}
-                placeholder="يتبع سعر جهة العمل إن تركته فارغاً"
-                className="w-full min-h-10 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-space-primary"
+                placeholder="يتبع سعر المساحة إن تركته فارغاً"
+                className="bg-bg-subtle text-xs font-mono"
               />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                 تاريخ البداية (للـ Gantt)
               </label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full min-h-10 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-space-primary"
+              <DatePicker
+                value={startDate || null}
+                onChange={(next) => setStartDate(next ?? '')}
+                placeholder="اختر تاريخ البداية"
+                showExpiryPresets={false}
+                ariaLabel="تاريخ البداية"
               />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                 لون المشروع
               </label>
-              <div className="flex items-center gap-1.5 flex-wrap pt-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap pt-1">
                 {WORKSTREAM_SWATCHES.map((swatch) => (
                   <button
                     key={swatch}
                     type="button"
                     onClick={() => setColor(color === swatch ? '' : swatch)}
                     className={cn(
-                      'w-5 h-5 rounded-md cursor-pointer transition-transform',
+                      'w-6 h-6 rounded-md cursor-pointer transition-transform',
                       color === swatch && 'ring-2 ring-offset-2 ring-offset-bg-surface-elevated ring-text-primary scale-105'
                     )}
                     style={{ backgroundColor: swatch }}
@@ -315,12 +329,11 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   <span className="w-5 text-center text-xs font-mono font-bold text-space-text shrink-0">
                     {idx + 1}
                   </span>
-                  <input
-                    type="text"
+                  <Input
                     value={step.title}
                     onChange={(e) => handleStepTitleChange(idx, e.target.value)}
                     placeholder={`خطوة ${idx + 1}...`}
-                    className="flex-1 min-w-0 min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
+                    className="flex-1 min-w-0 text-xs"
                   />
                   <button
                     type="button"
@@ -335,8 +348,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
 
             {/* Quick add step */}
             <div className="flex items-center gap-2 pt-1">
-              <input
-                type="text"
+              <Input
                 value={newStepText}
                 onChange={(e) => setNewStepText(e.target.value)}
                 onKeyDown={(e) => {
@@ -346,7 +358,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   }
                 }}
                 placeholder="أضف خطوة تالية..."
-                className="flex-1 min-w-0 min-h-11 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
+                className="flex-1 min-w-0 text-xs"
               />
               <button
                 type="button"
@@ -362,7 +374,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
             <button
               type="button"
-              onClick={() => setShowExtra(v => !v)}
+              onClick={() => setShowExtra((v) => !v)}
               aria-expanded={showExtra}
               className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
             >
@@ -389,30 +401,31 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                     الوصف أو الهدف الأساسي
                   </label>
-                  <textarea
+                  <Textarea
                     rows={2}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="وصف مختصر لمخرجات المشروع..."
-                    className="w-full px-4 py-2.5 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary resize-none"
+                    className="text-xs min-h-[72px] resize-none"
                   />
                 </div>
 
-                {/* Compact 2-Column Status & Target Date */}
-                <div className="grid grid-cols-2 gap-3">
+                {/* Status & Target Date */}
+                <div className="space-y-3">
                   <div>
                     <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                       حالة المشروع
                     </label>
-                    <select
+                    <FormSelectPicker
                       value={status}
-                      onChange={(e) => setStatus(e.target.value as 'backlog' | 'in_progress' | 'waiting' | 'completed')}
-                      className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
-                    >
-                      <option value="in_progress">قيد التنفيذ 🚀</option>
-                      <option value="backlog">مؤجل / انتظار ⏳</option>
-                      <option value="completed">مكتمل ✓</option>
-                    </select>
+                      onChange={(next) =>
+                        setStatus(next as 'backlog' | 'in_progress' | 'waiting' | 'completed')
+                      }
+                      options={PROJECT_STATUS_OPTIONS}
+                      title="حالة المشروع"
+                      ariaLabel="حالة المشروع"
+                      className="bg-bg-surface"
+                    />
                   </div>
 
                   <div>
@@ -420,16 +433,17 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                       <Calendar className="w-3.5 h-3.5 text-space-text" />
                       <span>تاريخ التسليم</span>
                     </label>
-                    <input
-                      type="date"
-                      value={targetDate}
-                      onChange={(e) => setTargetDate(e.target.value)}
-                      className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
+                    <DatePicker
+                      value={targetDate || null}
+                      onChange={(next) => setTargetDate(next ?? '')}
+                      placeholder="بدون تاريخ تسليم"
+                      presetContext="schedule"
+                      ariaLabel="تاريخ التسليم"
                     />
                   </div>
                 </div>
 
-                {/* Developer Work OS Setup Context (Collapsible) */}
+                {/* Developer Work OS Setup Context */}
                 <div className="rounded-xl bg-bg-surface border border-border-default overflow-hidden text-right">
                   <button
                     type="button"
@@ -462,82 +476,84 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-[11px] font-bold text-text-muted mb-1">رابط المستودع (Repository)</label>
-                          <input
+                          <Input
                             type="url"
                             value={repositoryUrl}
                             onChange={(e) => setRepositoryUrl(e.target.value)}
                             placeholder="https://github.com/org/repo"
-                            className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
+                            className="bg-bg-subtle text-xs font-mono"
                           />
                         </div>
 
                         <div>
                           <label className="block text-[11px] font-bold text-text-muted mb-1">بيئة التطوير (Dev URL)</label>
-                          <input
+                          <Input
                             type="url"
                             value={devUrl}
                             onChange={(e) => setDevUrl(e.target.value)}
                             placeholder="http://localhost:3000"
-                            className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
+                            className="bg-bg-subtle text-xs font-mono"
                           />
                         </div>
 
                         <div>
                           <label className="block text-[11px] font-bold text-text-muted mb-1">API / Swagger URL</label>
-                          <input
+                          <Input
                             type="url"
                             value={apiUrl}
                             onChange={(e) => setApiUrl(e.target.value)}
                             placeholder="https://api.dev.domain/docs"
-                            className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
+                            className="bg-bg-subtle text-xs font-mono"
                           />
                         </div>
 
                         <div>
                           <label className="block text-[11px] font-bold text-text-muted mb-1">الفرع الحالي (Branch)</label>
-                          <input
-                            type="text"
+                          <Input
                             value={branch}
                             onChange={(e) => setBranch(e.target.value)}
                             placeholder="main أو feature/xyz"
-                            className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
+                            className="bg-bg-subtle text-xs font-mono"
                           />
                         </div>
 
                         <div className="sm:col-span-2">
                           <label className="block text-[11px] font-bold text-text-muted mb-1">أمر التشغيل (Run Command)</label>
-                          <input
-                            type="text"
+                          <Input
                             value={runCommand}
                             onChange={(e) => setRunCommand(e.target.value)}
                             placeholder="npm run dev أو docker-compose up"
-                            className="w-full min-h-11 px-3 py-1.5 rounded-lg bg-bg-subtle border border-border-default text-xs text-space-text placeholder:text-text-muted focus:outline-none focus:border-space-primary font-mono"
+                            className="bg-bg-subtle text-xs text-space-text font-mono"
                           />
                         </div>
 
                         <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-bg-subtle border border-border-subtle">
                           <span className="text-xs text-text-secondary font-medium font-['Tajawal']">
-                            يتطلب اتصال VPN للعمل؟
+                            يتطلب اتصال VPN للعمل؟ 🔒
                           </span>
-                          <label className="flex items-center gap-2 cursor-pointer text-xs text-text-muted min-h-11">
-                            <input
-                              type="checkbox"
-                              checked={requiresVpn}
-                              onChange={(e) => setRequiresVpn(e.target.checked)}
-                              className="w-4 h-4 rounded border-border-strong accent-space-primary"
-                            />
-                            <span>نعم، يحتاج VPN 🔒</span>
-                          </label>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={requiresVpn}
+                            aria-label="يتطلب اتصال VPN"
+                            onClick={() => setRequiresVpn((prev) => !prev)}
+                            className={cn(
+                              'w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center',
+                              requiresVpn ? 'bg-space-primary justify-end' : 'bg-border-strong justify-start'
+                            )}
+                          >
+                            <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+                          </button>
                         </div>
 
                         <div className="sm:col-span-2">
                           <label className="block text-[11px] font-bold text-text-muted mb-1">ملاحظات الإعداد (Setup Notes)</label>
-                          <textarea
+                          <Textarea
                             rows={2}
                             value={setupNotes}
                             onChange={(e) => setSetupNotes(e.target.value)}
                             placeholder="متطلبات إضافية، خطوات تهيئة، أو اعتمادات محلية..."
-                            className="w-full px-3 py-2 rounded-lg bg-bg-subtle border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary resize-none font-['Tajawal']"
+                            className="bg-bg-subtle text-xs min-h-[72px] resize-none font-['Tajawal']"
                           />
                         </div>
                       </div>
@@ -549,7 +565,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           </div>
         </form>
 
-        {/* Footer (Sticky / Non-scrolling) */}
+        {/* Footer */}
         <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-border-default bg-bg-surface shrink-0">
           <button
             type="button"
@@ -570,5 +586,5 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
     </div>
   );
 
-  return (!mounted || typeof document === 'undefined') ? null : createPortal(modalContent, document.body);
+  return !mounted || typeof document === 'undefined' ? null : createPortal(modalContent, document.body);
 };

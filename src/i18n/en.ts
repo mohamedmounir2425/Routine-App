@@ -44,6 +44,7 @@ export const en: TranslationDictionary = {
   spaceNavPlans: 'Plans',
   spaceNavProgress: 'Progress',
   spaceNavTasks: 'Tasks',
+  spaceNavWorkspace: 'Workspace',
   spaceNavProjects: 'Projects',
   spaceNavFocus: 'Focus Timer',
   spaceNavRoutines: 'Routines',

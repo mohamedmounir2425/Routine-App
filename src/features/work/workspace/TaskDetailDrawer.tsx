@@ -11,9 +11,15 @@ import {
   Pause,
   Play,
   Plus,
+  Star,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
+import { DatePicker } from '../../../components/ui/date-picker';
+import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import { Input } from '../../../components/ui/input';
+import { Textarea } from '../../../components/ui/textarea';
 import type {
   LifeProject,
   LifeTask,
@@ -73,6 +79,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [titleDraft, setTitleDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
   const [subtaskInput, setSubtaskInput] = useState('');
+  const [tagDraft, setTagDraft] = useState('');
   const [activeTab, setActiveTab] = useState<'sessions' | 'waiting'>('sessions');
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
 
@@ -85,6 +92,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     if (!task) return;
     setTitleDraft(task.title);
     setDescDraft(task.description || '');
+    setTagDraft('');
     setWaitingOn(task.waitingContext?.waitingOn || '');
     setWaitingReason(task.waitingContext?.waitingReason || '');
     setFollowUpDate(task.waitingContext?.followUpDate || '');
@@ -104,6 +112,29 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const projectMap = useMemo(() => buildProjectMap(projects), [projects]);
   const workstreamMap = useMemo(() => buildWorkstreamMap(workstreams), [workstreams]);
 
+  const workstreamOptions = useMemo(
+    () =>
+      workstreams.map((ws) => ({
+        value: ws.id,
+        label: ws.icon ? `${ws.icon} ${ws.name}` : ws.name,
+      })),
+    [workstreams]
+  );
+
+  const projectOptions = useMemo(
+    () => projects.map((p) => ({ value: p.id, label: p.title })),
+    [projects]
+  );
+
+  const depOptions = useMemo(() => {
+    if (!task) return [];
+    const current = task.dependsOnTaskIds ?? [];
+    return allTasks
+      .filter((t) => t.id !== task.id && !current.includes(t.id))
+      .slice(0, 40)
+      .map((t) => ({ value: t.id, label: t.title }));
+  }, [allTasks, task]);
+
   if (!task || typeof document === 'undefined') return null;
 
   const status = normalizeTaskStatus(task);
@@ -119,8 +150,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const rateInfo = getEffectiveHourlyRate(task, projectMap, workstreamMap);
   const billable = rateInfo ? computeBillableAmount(liveTotalMins, rateInfo.rate) : 0;
 
-  const candidateDeps = allTasks.filter((t) => t.id !== task.id);
   const currentDeps = task.dependsOnTaskIds ?? [];
+  const currentTags = task.tags ?? [];
 
   const handleSaveTitle = () => {
     const trimmed = titleDraft.trim();
@@ -143,6 +174,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     if (!trimmed) return;
     setSubtaskInput('');
     await onAddSubtask(task.id, trimmed);
+  };
+
+  const handleAddTag = () => {
+    const trimmed = tagDraft.trim().replace(/^#/, '');
+    if (!trimmed) return;
+    setTagDraft('');
+    if (currentTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) return;
+    void onPatchTask(task.id, { tags: [...currentTags, trimmed] });
+  };
+
+  const handleRemoveTag = (tagToRemove: string) => {
+    const next = currentTags.filter((t) => t !== tagToRemove);
+    void onPatchTask(task.id, { tags: next.length > 0 ? next : undefined });
   };
 
   const toggleDependency = (depId: string) => {
@@ -195,7 +239,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           if (statusMenuOpen) setStatusMenuOpen(false);
         }}
       >
-        {/* Top Bar: Breadcrumbs + Focus Timer + Delete + Close */}
+        {/* Top Bar */}
         <div className="h-11 px-4 flex items-center justify-between gap-2 border-b border-[var(--cu-border)] bg-[var(--cu-bg-sidebar)] shrink-0">
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--cu-text-muted)] min-w-0">
             {workstream ? (
@@ -218,6 +262,20 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void onPatchTask(task.id, { isFavorite: !task.isFavorite })}
+              aria-label={task.isFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+              aria-pressed={Boolean(task.isFavorite)}
+              className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                task.isFavorite
+                  ? 'bg-amber-500/15 text-amber-500'
+                  : 'text-[var(--cu-text-muted)] hover:text-amber-500 hover:bg-[var(--cu-bg-surface-hover)]'
+              }`}
+              title={task.isFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+            >
+              <Star className={`w-3.5 h-3.5 ${task.isFavorite ? 'fill-current' : ''}`} />
+            </button>
             <button
               type="button"
               onClick={() => void onToggleFocus(task.id)}
@@ -329,64 +387,56 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           </div>
 
           {/* Inline Editable Title */}
-          <input
-            type="text"
+          <Input
             value={titleDraft}
             onChange={(e) => setTitleDraft(e.target.value)}
             onBlur={handleSaveTitle}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
             }}
-            className="w-full bg-transparent text-lg font-extrabold text-[var(--cu-text-primary)] focus:outline-none border-b border-transparent focus:border-[var(--cu-accent)] pb-1"
+            className="w-full h-auto px-0 py-1 rounded-none bg-transparent border-0 border-b border-transparent focus-visible:border-[var(--cu-accent)] focus-visible:ring-0 text-lg font-extrabold text-[var(--cu-text-primary)]"
           />
 
           {/* 2-Column ClickUp Properties Grid */}
           <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)]/50 p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             {/* Workstream */}
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
-                جهة العمل
+                المساحة (Workstream)
               </span>
-              <select
+              <FormSelectPicker
                 value={task.workstreamId || ''}
-                onChange={(e) =>
-                  void onPatchTask(task.id, { workstreamId: e.target.value || undefined })
+                onChange={(val) =>
+                  void onPatchTask(task.id, { workstreamId: val || undefined })
                 }
-                className="w-full h-7 px-2 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-semibold text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-              >
-                <option value="">حسب المشروع / بدون</option>
-                {workstreams.map((ws) => (
-                  <option key={ws.id} value={ws.id}>
-                    {ws.icon ? `${ws.icon} ` : ''}
-                    {ws.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={workstreamOptions}
+                emptyLabel="حسب المشروع / بدون"
+                title="اختر المساحة"
+                ariaLabel="اختر المساحة"
+                className="min-h-8 h-8 py-0 px-2 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)]"
+              />
+            </div>
 
             {/* Project */}
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
-                المشروع
+                المشروع (List)
               </span>
-              <select
+              <FormSelectPicker
                 value={task.projectId || ''}
-                onChange={(e) =>
+                onChange={(val) =>
                   void onPatchTask(task.id, {
-                    projectId: e.target.value || undefined,
-                    sourceType: e.target.value ? 'project' : 'manual',
+                    projectId: val || undefined,
+                    sourceType: val ? 'project' : 'manual',
                   })
                 }
-                className="w-full h-7 px-2 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-semibold text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-              >
-                <option value="">بدون مشروع</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={projectOptions}
+                emptyLabel="بدون مشروع"
+                title="اختر المشروع"
+                ariaLabel="اختر المشروع"
+                className="min-h-8 h-8 py-0 px-2 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)]"
+              />
+            </div>
 
             {/* Priority */}
             <div className="space-y-1 sm:col-span-2">
@@ -418,43 +468,47 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             </div>
 
             {/* Dates */}
-            <label className="space-y-1">
+            <div className="space-y-1 sm:col-span-2">
               <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
                 <Calendar className="w-3 h-3" />
                 <span>تاريخ البداية</span>
               </span>
-              <input
-                type="date"
-                value={task.startDate || ''}
-                onChange={(e) =>
-                  void onPatchTask(task.id, { startDate: e.target.value || undefined })
+              <DatePicker
+                value={task.startDate || null}
+                onChange={(next) =>
+                  void onPatchTask(task.id, { startDate: next || undefined })
                 }
-                className="w-full h-7 px-2 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+                placeholder="بدون تاريخ بداية"
+                showExpiryPresets={false}
+                ariaLabel="تاريخ البداية"
+                className="h-8 text-[11px] rounded-md"
               />
-            </label>
+            </div>
 
-            <label className="space-y-1">
+            <div className="space-y-1 sm:col-span-2">
               <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
                 <Calendar className="w-3 h-3" />
                 <span>تاريخ التسليم</span>
               </span>
-              <input
-                type="date"
-                value={task.dueDate || ''}
-                onChange={(e) =>
-                  void onPatchTask(task.id, { dueDate: e.target.value || undefined })
+              <DatePicker
+                value={task.dueDate || null}
+                onChange={(next) =>
+                  void onPatchTask(task.id, { dueDate: next || undefined })
                 }
-                className="w-full h-7 px-2 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+                placeholder="بدون تاريخ تسليم"
+                presetContext="schedule"
+                ariaLabel="تاريخ التسليم"
+                className="h-8 text-[11px] rounded-md"
               />
-            </label>
+            </div>
 
             {/* Time Estimate / Tracked / Billable */}
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
                 <Clock className="w-3 h-3" />
                 <span>الوقت المتوقع (دقائق)</span>
               </span>
-              <input
+              <Input
                 type="number"
                 min={0}
                 value={task.estimatedMinutes ?? ''}
@@ -466,15 +520,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   });
                 }}
                 placeholder="مثال: 60"
-                className="w-full h-7 px-2 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+                className="h-8 px-2 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)]"
               />
-            </label>
+            </div>
 
             <div className="space-y-1">
               <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
                 الوقت المسجل / القيمة
               </span>
-              <div className="h-7 px-2 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] flex items-center justify-between text-[11px] font-mono">
+              <div className="h-8 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] flex items-center justify-between text-[11px] font-mono">
                 <span className="font-bold text-[var(--cu-text-primary)]">
                   {formatMinutesCompact(liveTotalMins)}
                 </span>
@@ -486,13 +540,53 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               </div>
             </div>
 
+            {/* Tags */}
+            <div className="space-y-1.5 sm:col-span-2 pt-1 border-t border-[var(--cu-border)]">
+              <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
+                <Tag className="w-3 h-3" />
+                <span>الوسوم (Tags)</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {currentTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="h-6 px-2 rounded-full bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold inline-flex items-center gap-1"
+                  >
+                    <span>#{tag}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTag(tag)}
+                      className="hover:text-red-400 cursor-pointer"
+                      aria-label={`إزالة الوسم ${tag}`}
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </span>
+                ))}
+                <div className="flex items-center gap-1 min-w-[140px] flex-1">
+                  <Input
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        handleAddTag();
+                      }
+                    }}
+                    placeholder="+ إضافة وسم (Enter)"
+                    className="h-6 px-2 py-0 rounded-md border-dashed border-[var(--cu-border-strong)] bg-transparent text-[10px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Dependencies */}
             <div className="space-y-1.5 sm:col-span-2 pt-1 border-t border-[var(--cu-border)]">
               <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
                 <GitBranch className="w-3 h-3" />
                 <span>تعتمد على مهام (Dependencies)</span>
               </span>
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {currentDeps.map((depId) => {
                   const dep = allTasks.find((t) => t.id === depId);
                   if (!dep) return null;
@@ -514,23 +608,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     </button>
                   );
                 })}
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) toggleDependency(e.target.value);
-                  }}
-                  className="h-6 px-2 rounded border border-dashed border-[var(--cu-border-strong)] bg-transparent text-[10px] font-semibold text-[var(--cu-text-secondary)] cursor-pointer focus:outline-none focus:border-[var(--cu-accent)]"
-                >
-                  <option value="">+ ربط بمهمة</option>
-                  {candidateDeps
-                    .filter((t) => !currentDeps.includes(t.id))
-                    .slice(0, 40)
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title}
-                      </option>
-                    ))}
-                </select>
+                {depOptions.length > 0 && (
+                  <FormSelectPicker
+                    value=""
+                    onChange={(val) => {
+                      if (val) toggleDependency(val);
+                    }}
+                    options={depOptions}
+                    placeholder="+ ربط بمهمة"
+                    title="ربط بمهمة سابقة"
+                    ariaLabel="ربط بمهمة سابقة"
+                    className="min-h-6 h-6 py-0 px-2 rounded border-dashed border-[var(--cu-border-strong)] bg-transparent text-[10px] w-auto min-w-[110px] text-[var(--cu-text-secondary)]"
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -540,13 +630,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <label className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">
               الوصف
             </label>
-            <textarea
+            <Textarea
               value={descDraft}
               onChange={(e) => setDescDraft(e.target.value)}
               onBlur={handleSaveDesc}
               rows={3}
               placeholder="أضف تفاصيل أو ملاحظات أو روابط للمهمة..."
-              className="w-full p-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] resize-y"
+              className="p-2.5 rounded-lg border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-y min-h-[76px]"
             />
           </div>
 
@@ -612,8 +702,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               ))}
               <div className="h-8 px-2.5 flex items-center gap-2">
                 <Plus className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" />
-                <input
-                  type="text"
+                <Input
                   value={subtaskInput}
                   onChange={(e) => setSubtaskInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -623,7 +712,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     }
                   }}
                   placeholder="أضف مهمة فرعية واضغط Enter..."
-                  className="flex-1 bg-transparent text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
+                  className="flex-1 h-7 px-0 py-0 border-0 bg-transparent text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus-visible:ring-0"
                 />
               </div>
             </div>
@@ -697,35 +786,35 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
                     مستني مين؟
                   </label>
-                  <input
-                    type="text"
+                  <Input
                     value={waitingOn}
                     onChange={(e) => setWaitingOn(e.target.value)}
                     placeholder="شخص / فريق / جهة"
-                    className="w-full h-8 px-2.5 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs focus:outline-none focus:border-[var(--cu-status-waiting)]"
+                    className="h-8 px-2.5 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)]"
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
                     السبب
                   </label>
-                  <input
-                    type="text"
+                  <Input
                     value={waitingReason}
                     onChange={(e) => setWaitingReason(e.target.value)}
                     placeholder="تفاصيل الانتظار"
-                    className="w-full h-8 px-2.5 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs focus:outline-none focus:border-[var(--cu-status-waiting)]"
+                    className="h-8 px-2.5 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)]"
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
                     تاريخ المتابعة
                   </label>
-                  <input
-                    type="date"
-                    value={followUpDate}
-                    onChange={(e) => setFollowUpDate(e.target.value)}
-                    className="w-full h-8 px-2.5 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono focus:outline-none focus:border-[var(--cu-status-waiting)]"
+                  <DatePicker
+                    value={followUpDate || null}
+                    onChange={(next) => setFollowUpDate(next ?? '')}
+                    placeholder="بدون تاريخ متابعة"
+                    presetContext="schedule"
+                    ariaLabel="تاريخ المتابعة"
+                    className="h-8 text-xs rounded-md"
                   />
                 </div>
                 <div className="flex items-center justify-end gap-2 pt-1">

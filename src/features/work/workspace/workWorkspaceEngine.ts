@@ -1,4 +1,5 @@
 import type { LifeProject, LifeTask, TaskPriority, TaskStatus, TaskSubtask, Workstream } from '../../../types';
+import { getLocalDateString } from '../../../utils/dateUtils';
 import {
   CLICKUP_PRIORITIES,
   CLICKUP_STATUSES,
@@ -9,9 +10,24 @@ import { deriveActualMinutesFromSessions, normalizeTaskStatus } from '../focus/f
 
 export type WorkScope =
   | { type: 'all' }
+  | { type: 'today' }
+  | { type: 'overdue' }
+  | { type: 'waiting' }
+  | { type: 'favorites' }
   | { type: 'unassigned' }
   | { type: 'workstream'; workstreamId: string }
   | { type: 'project'; projectId: string };
+
+export interface SidebarCounts {
+  totalActive: number;
+  today: number;
+  overdue: number;
+  waiting: number;
+  favorites: number;
+  unassigned: number;
+  byWorkstream: Map<string, number>;
+  byProject: Map<string, number>;
+}
 
 export type WorkViewMode = 'list' | 'board' | 'calendar' | 'gantt';
 
@@ -63,15 +79,116 @@ export function getTaskTrackedMinutes(task: LifeTask): number {
     : 0;
 }
 
+export function computeSidebarCounts(
+  tasks: LifeTask[],
+  projects: LifeProject[],
+  todayStr: string = getLocalDateString()
+): SidebarCounts {
+  const projectMap = buildProjectMap(projects);
+  const byWorkstream = new Map<string, number>();
+  const byProject = new Map<string, number>();
+  let totalActive = 0;
+  let today = 0;
+  let overdue = 0;
+  let waiting = 0;
+  let favorites = 0;
+  let unassigned = 0;
+
+  for (const t of tasks) {
+    const status = normalizeTaskStatus(t);
+    if (status === 'WAITING') {
+      waiting += 1;
+    }
+    if (status === 'DONE') continue;
+
+    totalActive += 1;
+    if (t.dueDate === todayStr) today += 1;
+    if (t.dueDate && t.dueDate < todayStr) overdue += 1;
+    if (t.isFavorite) favorites += 1;
+
+    if (t.projectId) {
+      byProject.set(t.projectId, (byProject.get(t.projectId) ?? 0) + 1);
+    }
+    const wsId = resolveTaskWorkstreamId(t, projectMap);
+    if (wsId) {
+      byWorkstream.set(wsId, (byWorkstream.get(wsId) ?? 0) + 1);
+    } else if (!t.projectId) {
+      unassigned += 1;
+    }
+  }
+
+  return {
+    totalActive,
+    today,
+    overdue,
+    waiting,
+    favorites,
+    unassigned,
+    byWorkstream,
+    byProject,
+  };
+}
+
+export function serializeWorkScope(scope: WorkScope): string {
+  return JSON.stringify(scope);
+}
+
+export function parseStoredWorkScope(raw: string | null): WorkScope {
+  if (!raw) return { type: 'all' };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return { type: 'all' };
+    const candidate = parsed as Record<string, unknown>;
+    switch (candidate.type) {
+      case 'all':
+      case 'today':
+      case 'overdue':
+      case 'waiting':
+      case 'favorites':
+      case 'unassigned':
+        return { type: candidate.type };
+      case 'workstream':
+        if (typeof candidate.workstreamId === 'string' && candidate.workstreamId.length > 0) {
+          return { type: 'workstream', workstreamId: candidate.workstreamId };
+        }
+        return { type: 'all' };
+      case 'project':
+        if (typeof candidate.projectId === 'string' && candidate.projectId.length > 0) {
+          return { type: 'project', projectId: candidate.projectId };
+        }
+        return { type: 'all' };
+      default:
+        return { type: 'all' };
+    }
+  } catch {
+    return { type: 'all' };
+  }
+}
+
+export function resolveValidWorkScope(
+  scope: WorkScope,
+  workstreams: Workstream[],
+  projects: LifeProject[]
+): WorkScope {
+  if (scope.type === 'workstream') {
+    return workstreams.some((ws) => ws.id === scope.workstreamId) ? scope : { type: 'all' };
+  }
+  if (scope.type === 'project') {
+    return projects.some((p) => p.id === scope.projectId) ? scope : { type: 'all' };
+  }
+  return scope;
+}
+
 export function filterWorkTasks(
   tasks: LifeTask[],
   projects: LifeProject[],
   scope: WorkScope,
   filters: WorkFilterState,
-  options?: { excludeCalendarOnlyTypes?: boolean }
+  options?: { excludeCalendarOnlyTypes?: boolean; todayStr?: string }
 ): LifeTask[] {
   const projectMap = buildProjectMap(projects);
   const query = filters.searchQuery.trim().toLowerCase();
+  const today = options?.todayStr ?? getLocalDateString();
 
   return tasks.filter((task) => {
     if (
@@ -87,7 +204,15 @@ export function filterWorkTasks(
     if (filters.priority !== 'all' && task.priority !== filters.priority) return false;
 
     // Scope filtering
-    if (scope.type === 'project') {
+    if (scope.type === 'today') {
+      if (task.dueDate !== today) return false;
+    } else if (scope.type === 'overdue') {
+      if (status === 'DONE' || !task.dueDate || task.dueDate >= today) return false;
+    } else if (scope.type === 'waiting') {
+      if (status !== 'WAITING') return false;
+    } else if (scope.type === 'favorites') {
+      if (!task.isFavorite) return false;
+    } else if (scope.type === 'project') {
       if (task.projectId !== scope.projectId) return false;
     } else if (scope.type === 'workstream') {
       const wsId = resolveTaskWorkstreamId(task, projectMap);
@@ -97,12 +222,13 @@ export function filterWorkTasks(
       if (task.projectId || wsId) return false;
     }
 
-    // Search query across title, description, subtasks
+    // Search query across title, description, subtasks, tags
     if (query) {
       const inTitle = task.title.toLowerCase().includes(query);
       const inDesc = task.description?.toLowerCase().includes(query) ?? false;
       const inSubtasks = (task.subtasks ?? []).some((st) => st.title.toLowerCase().includes(query));
-      if (!inTitle && !inDesc && !inSubtasks) return false;
+      const inTags = (task.tags ?? []).some((tag) => tag.toLowerCase().includes(query));
+      if (!inTitle && !inDesc && !inSubtasks && !inTags) return false;
     }
 
     return true;

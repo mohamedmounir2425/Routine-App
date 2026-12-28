@@ -11,7 +11,8 @@ export const WorkSpace: React.FC = () => {
   return (
     <div className="w-full">
       <Routes>
-        <Route index element={<WorkOverview />} />
+        <Route index element={<WorkClickUpWorkspace />} />
+        <Route path="overview" element={<WorkOverview />} />
         <Route path="tasks" element={<WorkTasksView />} />
         <Route path="board" element={<WorkClickUpWorkspace initialViewMode="board" />} />
         <Route path="calendar" element={<WorkClickUpWorkspace initialViewMode="calendar" />} />

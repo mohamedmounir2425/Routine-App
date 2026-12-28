@@ -45,6 +45,7 @@ export interface TranslationDictionary {
   spaceNavPlans: string;
   spaceNavProgress: string;
   spaceNavTasks: string;
+  spaceNavWorkspace: string;
   spaceNavProjects: string;
   spaceNavFocus: string;
   spaceNavRoutines: string;

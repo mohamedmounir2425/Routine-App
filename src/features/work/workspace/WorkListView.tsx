@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Calendar,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -11,8 +10,11 @@ import {
   Pause,
   Play,
   Plus,
+  Star,
   Trash2,
 } from 'lucide-react';
+import { DatePicker } from '../../../components/ui/date-picker';
+import { Input } from '../../../components/ui/input';
 import type { LifeProject, LifeTask, TaskPriority, TaskStatus, Workstream } from '../../../types';
 import {
   CLICKUP_PRIORITIES,
@@ -23,7 +25,6 @@ import {
   formatCurrencyCompact,
   formatElapsedTimer,
   formatMinutesCompact,
-  formatShortDueDate,
   getEffectiveHourlyRate,
   getTaskDueState,
 } from '../design/clickupTokens';
@@ -143,7 +144,6 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
   // Inline popovers
   const [openStatusMenuTaskId, setOpenStatusMenuTaskId] = useState<string | null>(null);
   const [openPriorityMenuTaskId, setOpenPriorityMenuTaskId] = useState<string | null>(null);
-  const [editingDateTaskId, setEditingDateTaskId] = useState<string | null>(null);
   const [editingEstimateTaskId, setEditingEstimateTaskId] = useState<string | null>(null);
   const [estimateDraft, setEstimateDraft] = useState('');
 
@@ -262,7 +262,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
 
               {/* Column Headers (desktop) */}
               {!isCollapsed && (
-                <div className="hidden md:grid grid-cols-[84px_100px_118px_132px] gap-2 text-[10px] font-bold text-[var(--cu-text-muted)] pe-2 shrink-0 text-center">
+                <div className="hidden md:grid grid-cols-[84px_122px_118px_132px] gap-2 text-[10px] font-bold text-[var(--cu-text-muted)] pe-2 shrink-0 text-center">
                   <span>الأولوية</span>
                   <span>التاريخ</span>
                   <span>الوقت</span>
@@ -406,6 +406,27 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                             </span>
                           )}
 
+                          {/* Inline Favorite Star toggle */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onPatchTask(task.id, { isFavorite: !task.isFavorite });
+                            }}
+                            aria-label={task.isFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+                            aria-pressed={Boolean(task.isFavorite)}
+                            className={`w-5 h-5 rounded flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                              task.isFavorite
+                                ? 'text-amber-400 opacity-100'
+                                : 'opacity-0 group-hover:opacity-70 text-[var(--cu-text-muted)] hover:text-amber-400'
+                            }`}
+                            title={task.isFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+                          >
+                            <Star
+                              className={`w-3 h-3 ${task.isFavorite ? 'fill-amber-400' : ''}`}
+                            />
+                          </button>
+
                           {/* Inline Focus Timer trigger */}
                           <button
                             type="button"
@@ -434,7 +455,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                         </div>
 
                         {/* Secondary Metadata Columns */}
-                        <div className="flex md:grid md:grid-cols-[84px_100px_118px_132px] items-center gap-2 shrink-0 text-[11px] pb-1 md:pb-0">
+                        <div className="flex md:grid md:grid-cols-[84px_122px_118px_132px] items-center gap-2 shrink-0 text-[11px] pb-1 md:pb-0">
                           {/* Priority Flag Cell */}
                           <div
                             className="relative flex items-center justify-center"
@@ -481,46 +502,30 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                             )}
                           </div>
 
-                          {/* Due Date Cell */}
-                          <div className="flex items-center justify-center">
-                            {editingDateTaskId === task.id ? (
-                              <input
-                                type="date"
-                                autoFocus
-                                defaultValue={task.dueDate || ''}
-                                onBlur={() => setEditingDateTaskId(null)}
-                                onChange={(e) => {
-                                  const nextDate = e.target.value || undefined;
-                                  setEditingDateTaskId(null);
-                                  void onPatchTask(task.id, { dueDate: nextDate });
-                                }}
-                                className="h-6 w-[98px] px-1 rounded border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[10px] font-mono text-[var(--cu-text-primary)] focus:outline-none"
-                              />
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setEditingDateTaskId(task.id)}
-                                className={`h-6 px-1.5 rounded flex items-center gap-1 text-[10px] font-semibold hover:bg-[var(--cu-bg-app)] cursor-pointer transition-colors ${
-                                  dueState === 'overdue'
-                                    ? 'text-red-400'
-                                    : dueState === 'today'
-                                    ? 'text-amber-400'
-                                    : 'text-[var(--cu-text-muted)]'
-                                }`}
-                                title="تغيير تاريخ التسليم"
-                              >
-                                <Calendar className="w-3 h-3 shrink-0" />
-                                <span className="truncate">
-                                  {task.dueDate ? formatShortDueDate(task.dueDate) : '—'}
-                                </span>
-                              </button>
-                            )}
+                          {/* Due Date Cell (DatePicker — 0 native date inputs) */}
+                          <div className="flex items-center justify-center min-w-[104px] md:min-w-0">
+                            <DatePicker
+                              value={task.dueDate || null}
+                              onChange={(next) =>
+                                void onPatchTask(task.id, { dueDate: next || undefined })
+                              }
+                              placeholder="—"
+                              showExpiryPresets={false}
+                              ariaLabel="تغيير تاريخ التسليم"
+                              className={`h-6 px-1.5 py-0 rounded-md border-0 bg-transparent shadow-none text-[10px] font-semibold hover:bg-[var(--cu-bg-app)] [&_svg]:size-3 ${
+                                dueState === 'overdue'
+                                  ? 'text-red-400 [&_svg]:text-red-400'
+                                  : dueState === 'today'
+                                  ? 'text-amber-400 [&_svg]:text-amber-400'
+                                  : 'text-[var(--cu-text-muted)] [&_svg]:text-[var(--cu-text-muted)]'
+                              }`}
+                            />
                           </div>
 
                           {/* Time Tracked / Estimated Cell */}
                           <div className="flex items-center justify-center">
                             {editingEstimateTaskId === task.id ? (
-                              <input
+                              <Input
                                 type="number"
                                 min={0}
                                 autoFocus
@@ -532,7 +537,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                                   if (e.key === 'Escape') setEditingEstimateTaskId(null);
                                 }}
                                 placeholder="دقائق"
-                                className="h-6 w-20 px-1.5 rounded border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[10px] font-mono text-[var(--cu-text-primary)] focus:outline-none"
+                                className="h-6 w-20 px-1.5 py-0 rounded border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[10px] font-mono text-[var(--cu-text-primary)]"
                               />
                             ) : (
                               <button

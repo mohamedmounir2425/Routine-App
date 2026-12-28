@@ -28,6 +28,7 @@ import {
   PiggyBank,
   PieChart,
   Anchor,
+  Layers,
 } from "lucide-react";
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -53,6 +54,7 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   PiggyBank,
   PieChart,
   Anchor,
+  Layers,
 };
 
 export const SpaceContextBar: React.FC = () => {
@@ -133,7 +135,7 @@ export const SpaceContextBar: React.FC = () => {
 
   return (
     <div className={`w-full border-b border-border-default bg-bg-surface/85 backdrop-blur-md sticky top-14 sm:top-16 z-[var(--z-sticky)] transition-all ${activeSpace.id === 'plans' || activeSpace.id === 'finance' ? 'hidden md:block' : ''}`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
+      <div className={`mx-auto py-2 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar ${activeSpace.id === 'work' ? 'max-w-[1800px] px-2 sm:px-4' : 'max-w-7xl px-4 sm:px-6 lg:px-8'}`}>
         {/* Space Title & Return Button */}
         <div className="flex items-center gap-2 shrink-0">
           <button
@@ -171,7 +173,13 @@ export const SpaceContextBar: React.FC = () => {
             const isChildActive =
               item.path !== activeSpace.route &&
               currentPath.startsWith(item.path);
-            const isActive = isExactActive || isChildActive;
+            const isWorkWorkspaceAlias =
+              item.id === 'work-workspace' &&
+              (currentPath.startsWith('/work/tasks') ||
+                currentPath.startsWith('/work/board') ||
+                currentPath.startsWith('/work/calendar') ||
+                currentPath.startsWith('/work/gantt'));
+            const isActive = isExactActive || isChildActive || isWorkWorkspaceAlias;
 
             return (
               <button

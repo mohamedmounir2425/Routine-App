@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type {
   LifeProject,
   LifeTask,
@@ -16,6 +17,7 @@ import {
   getWorkstreams,
   saveWorkstream,
 } from '../../../db/workstreamQueries';
+import { getLocalDateString } from '../../../utils/dateUtils';
 import {
   completeTaskWithFocus,
   getPersistedActiveFocusState,
@@ -25,6 +27,7 @@ import {
   type ActiveFocusState,
 } from '../focus/focusEngine';
 import { sounds } from '../../../utils/audio';
+import { ProjectHubModal } from '../projects/ProjectHubModal';
 import { WorkProjectModal } from '../projects/WorkProjectModal';
 import { WorkTaskModal } from '../tasks/WorkTaskModal';
 import { WorkHierarchySidebar } from './WorkHierarchySidebar';
@@ -44,6 +47,9 @@ import {
   deleteSubtask,
   filterWorkTasks,
   groupTasks,
+  parseStoredWorkScope,
+  resolveValidWorkScope,
+  serializeWorkScope,
   toggleSubtask,
   type WorkBoardGroupBy,
   type WorkFilterState,
@@ -55,19 +61,29 @@ import {
 const VIEW_MODE_KEY = 'work_clickup_view_mode';
 const SIDEBAR_OPEN_KEY = 'work_clickup_sidebar_open';
 const EXECUTION_QUEUE_KEY = 'work_show_execution_queue';
+const SCOPE_STORAGE_KEY = 'work_clickup_scope_v1';
 
 interface WorkClickUpWorkspaceProps {
   initialViewMode?: WorkViewMode;
 }
 
 export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ initialViewMode }) => {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [projects, setProjects] = useState<LifeProject[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [hasLoadedData, setHasLoadedData] = useState(false);
   const [activeFocus, setActiveFocus] = useState<ActiveFocusState>(getPersistedActiveFocusState());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  const [scope, setScope] = useState<WorkScope>({ type: 'all' });
+  const [scope, setScope] = useState<WorkScope>(() => {
+    try {
+      return parseStoredWorkScope(localStorage.getItem(SCOPE_STORAGE_KEY));
+    } catch {
+      return { type: 'all' };
+    }
+  });
   const [viewMode, setViewMode] = useState<WorkViewMode>(() => {
     if (initialViewMode) return initialViewMode;
     try {
@@ -120,6 +136,54 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   const [defaultProjectWorkstreamId, setDefaultProjectWorkstreamId] = useState<string | undefined>(
     undefined
   );
+  const [hubProjectId, setHubProjectId] = useState<string | null>(null);
+
+  const handleSelectScope = useCallback((nextScope: WorkScope) => {
+    setScope(nextScope);
+    try {
+      localStorage.setItem(SCOPE_STORAGE_KEY, serializeWorkScope(nextScope));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Consume deep-link query params (?project=..., ?workstream=..., ?scope=...)
+  useEffect(() => {
+    const projectParam = searchParams.get('project');
+    const workstreamParam = searchParams.get('workstream');
+    const scopeParam = searchParams.get('scope');
+    if (!projectParam && !workstreamParam && !scopeParam) return;
+
+    if (projectParam) {
+      handleSelectScope({ type: 'project', projectId: projectParam });
+    } else if (workstreamParam) {
+      handleSelectScope({ type: 'workstream', workstreamId: workstreamParam });
+    } else if (
+      scopeParam === 'all' ||
+      scopeParam === 'today' ||
+      scopeParam === 'overdue' ||
+      scopeParam === 'waiting' ||
+      scopeParam === 'favorites' ||
+      scopeParam === 'unassigned'
+    ) {
+      handleSelectScope({ type: scopeParam });
+    }
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('project');
+    nextParams.delete('workstream');
+    nextParams.delete('scope');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams, handleSelectScope]);
+
+  // Validate persisted scope once data has loaded from IndexedDB
+  useEffect(() => {
+    if (!hasLoadedData) return;
+    const valid = resolveValidWorkScope(scope, workstreams, projects);
+    if (valid.type !== scope.type) {
+      handleSelectScope(valid);
+    }
+  }, [hasLoadedData, scope, workstreams, projects, handleSelectScope]);
 
   useEffect(() => {
     if (initialViewMode) setViewMode(initialViewMode);
@@ -135,6 +199,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     setProjects(projectList);
     setWorkstreams(wsList);
     setActiveFocus(getPersistedActiveFocusState());
+    setHasLoadedData(true);
   }, []);
 
   useEffect(() => {
@@ -252,6 +317,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     [waitingPromptTaskId, tasks]
   );
 
+  const hubProject = useMemo(
+    () => (hubProjectId ? projects.find((p) => p.id === hubProjectId) ?? null : null),
+    [projects, hubProjectId]
+  );
+
+  const defaultTaskProjectId = scope.type === 'project' ? scope.projectId : undefined;
+  const defaultTaskWorkstreamId =
+    scope.type === 'workstream'
+      ? scope.workstreamId
+      : scope.type === 'project'
+      ? projects.find((p) => p.id === scope.projectId)?.workstreamId
+      : undefined;
+
   // ============================================================================
   // TASK MUTATIONS
   // ============================================================================
@@ -352,8 +430,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     const activeGroupBy = viewMode === 'list' ? listGroupBy : boardGroupBy;
     const now = new Date().toISOString();
 
-    let status: TaskStatus = 'TODO';
+    let status: TaskStatus = scope.type === 'waiting' ? 'WAITING' : 'TODO';
     let priority: TaskPriority = 'medium';
+    const dueDate: string | undefined = scope.type === 'today' ? getLocalDateString() : undefined;
+    const isFavorite: boolean | undefined = scope.type === 'favorites' ? true : undefined;
     let projectId: string | undefined = scope.type === 'project' ? scope.projectId : undefined;
     let workstreamId: string | undefined =
       scope.type === 'workstream'
@@ -387,6 +467,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       title,
       priority,
       status,
+      dueDate,
+      isFavorite,
       isCompleted: status === 'DONE',
       completedAt: status === 'DONE' ? now : undefined,
       projectId,
@@ -467,7 +549,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       const created = await createWorkstream(preset);
       await loadData();
       bumpCalendarRefresh();
-      setScope({ type: 'workstream', workstreamId: created.id });
+      handleSelectScope({ type: 'workstream', workstreamId: created.id });
       return;
     }
     setEditingWorkstream(null);
@@ -491,7 +573,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       }
     } else {
       const created = await createWorkstream(data);
-      setScope({ type: 'workstream', workstreamId: created.id });
+      handleSelectScope({ type: 'workstream', workstreamId: created.id });
     }
     await loadData();
     bumpCalendarRefresh();
@@ -500,7 +582,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   const handleDeleteWorkstream = async (id: string) => {
     await deleteWorkstream(id);
     if (scope.type === 'workstream' && scope.workstreamId === id) {
-      setScope({ type: 'all' });
+      handleSelectScope({ type: 'all' });
     }
     await loadData();
     bumpCalendarRefresh();
@@ -509,7 +591,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   return (
     <div
       dir="rtl"
-      className="flex h-[calc(100vh-124px)] min-h-[560px] w-full rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden shadow-sm"
+      className="flex h-[calc(100dvh-116px)] md:h-[calc(100dvh-126px)] min-h-[520px] w-full rounded-none sm:rounded-xl border-y sm:border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden shadow-sm"
     >
       {/* Hierarchy Sidebar */}
       <WorkHierarchySidebar
@@ -520,7 +602,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         projects={projects}
         tasks={tasks}
         scope={scope}
-        onSelectScope={setScope}
+        onSelectScope={handleSelectScope}
         onCreateWorkstream={handleCreateWorkstream}
         onEditWorkstream={(ws) => {
           setEditingWorkstream(ws);
@@ -536,6 +618,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           setDefaultProjectWorkstreamId(project.workstreamId);
           setProjectModalOpen(true);
         }}
+        onOpenProjectHub={(project) => setHubProjectId(project.id)}
       />
 
       {/* Main Content Area */}
@@ -546,6 +629,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           projects={projects}
           viewMode={viewMode}
           onChangeViewMode={handleChangeViewMode}
+          onSelectScope={handleSelectScope}
+          onOpenProjectHub={(project) => setHubProjectId(project.id)}
+          onOpenOverview={() => navigate('/work/overview')}
           filters={filters}
           onChangeFilters={(next) => setFilters((prev) => ({ ...prev, ...next }))}
           listGroupBy={listGroupBy}
@@ -718,6 +804,25 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         defaultWorkstreamId={defaultProjectWorkstreamId}
       />
 
+      {/* Project Hub Modal */}
+      <ProjectHubModal
+        isOpen={Boolean(hubProject)}
+        project={hubProject}
+        onClose={() => setHubProjectId(null)}
+        onEditProject={(project) => {
+          setEditingProject(project);
+          setDefaultProjectWorkstreamId(project.workstreamId);
+          setProjectModalOpen(true);
+        }}
+        onProjectUpdated={() => {
+          void loadData();
+          bumpCalendarRefresh();
+        }}
+        onStartFocusTask={(taskId) => {
+          void handleToggleFocus(taskId);
+        }}
+      />
+
       {/* New Task Modal */}
       <WorkTaskModal
         isOpen={newTaskModalOpen}
@@ -727,6 +832,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           bumpCalendarRefresh();
         }}
         workProjects={projects}
+        workstreams={workstreams}
+        defaultWorkstreamId={defaultTaskWorkstreamId}
+        defaultProjectId={defaultTaskProjectId}
+        defaultStatus={scope.type === 'waiting' ? 'WAITING' : 'TODO'}
+        defaultDueDate={scope.type === 'today' ? getLocalDateString() : undefined}
+        defaultIsFavorite={scope.type === 'favorites' ? true : undefined}
       />
     </div>
   );
