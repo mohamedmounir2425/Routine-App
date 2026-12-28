@@ -387,6 +387,20 @@ export async function logWirdCompletion(input: {
 
   await db.wirdLogs.put(log);
   await enqueueCloudSync('wird_logs', log, 'upsert');
+  if (log.charityAmount && log.charityAmount > 0) {
+    try {
+      const { recordWorshipCharityExpense } = await import('../../../db/financeBridge');
+      await recordWorshipCharityExpense({
+        wirdOperationId: log.operationId,
+        wirdLogId: log.id,
+        charityAmount: log.charityAmount,
+        date: log.logDate,
+        note: log.note,
+      });
+    } catch {
+      // Never block Worship log if Finance bridge fails
+    }
+  }
   return log;
 }
 
@@ -402,6 +416,14 @@ export async function toggleSimpleWirdToday(
   if (existing && !extra?.charityAmount && !extra?.note) {
     await db.wirdLogs.delete(existing.id);
     await enqueueCloudSync('wird_logs', existing, 'delete');
+    if (existing.charityAmount && existing.charityAmount > 0) {
+      try {
+        const { removeFinanceTransactionByOperationId } = await import('../../../db/financeBridge');
+        await removeFinanceTransactionByOperationId(`worship_wird:${existing.operationId}`);
+      } catch {
+        // non-fatal
+      }
+    }
     return false;
   }
 

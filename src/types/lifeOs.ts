@@ -85,6 +85,7 @@ export interface TodayPreferences {
   showWork: boolean;
   showHome: boolean;
   showPlans: boolean;
+  showFinance?: boolean;
   worshipOptions?: {
     prayers?: boolean;
     azkar?: boolean;
@@ -110,6 +111,7 @@ export const DEFAULT_TODAY_PREFERENCES: TodayPreferences = {
   showWork: true,
   showHome: true,
   showPlans: true,
+  showFinance: true,
   worshipOptions: {
     prayers: true,
     azkar: true,

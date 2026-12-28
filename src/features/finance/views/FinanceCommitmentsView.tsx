@@ -114,7 +114,7 @@ export function FinanceCommitmentsView({
       />
 
       {/* Unified 3-column Summary Bar */}
-      <div className="grid grid-cols-3 divide-x divide-x-reverse divide-border-subtle rounded-2xl border border-border-default bg-bg-surface py-3.5 px-2">
+      <div className="grid grid-cols-3 [&>*:not(:first-child)]:border-s [&>*:not(:first-child)]:border-border-subtle rounded-2xl border border-border-default bg-bg-surface py-3.5 px-2">
         <div className="px-2 text-center space-y-0.5">
           <div className="text-[11px] font-medium text-text-muted">الإجمالي الشهري</div>
           <MoneyValue amount={snapshot.totalCommitments} currency={currency} hidden={hide} size="md" />
@@ -188,7 +188,7 @@ export function FinanceCommitmentsView({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
           {filtered.map((item) => {
             const meta = COMMITMENT_KIND_META[item.kind];
             const isPaid = item.paidCycles.includes(cycleKey);
@@ -204,7 +204,7 @@ export function FinanceCommitmentsView({
               <div
                 key={item.id}
                 className={cn(
-                  'rounded-2xl border border-border-default bg-bg-surface p-4 flex flex-col gap-3.5 transition-opacity',
+                  'rounded-2xl border border-border-default bg-bg-surface p-4 flex flex-col gap-3 transition-opacity',
                   !item.isActive && 'opacity-55'
                 )}
               >
@@ -329,7 +329,7 @@ export function FinanceCommitmentsView({
                 )}
 
                 {/* Footer */}
-                <div className="mt-auto pt-3 border-t border-border-subtle flex items-center justify-between gap-2">
+                <div className="pt-3 border-t border-border-subtle flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"

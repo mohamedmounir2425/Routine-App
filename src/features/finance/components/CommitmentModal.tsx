@@ -39,6 +39,7 @@ export function CommitmentModal({
   const [amount, setAmount] = useState('');
   const [dueDay, setDueDay] = useState('1');
   const [isActive, setIsActive] = useState(true);
+  const [remindInToday, setRemindInToday] = useState(true);
   const [totalMonths, setTotalMonths] = useState('10');
   const [paidMonthsCount, setPaidMonthsCount] = useState('0');
   const [myTurnMonth, setMyTurnMonth] = useState('');
@@ -64,6 +65,7 @@ export function CommitmentModal({
           amount: String(editing.amount),
           dueDay: String(editing.dueDay),
           isActive: editing.isActive,
+          remindInToday: editing.remindInToday !== false,
           totalMonths: String(editing.totalMonths ?? 10),
           paidMonthsCount: String(editing.paidMonthsCount ?? 0),
           myTurnMonth: editing.myTurnMonth ? String(editing.myTurnMonth) : '',
@@ -79,6 +81,7 @@ export function CommitmentModal({
           amount: '',
           dueDay: '1',
           isActive: true,
+          remindInToday: true,
           totalMonths: '10',
           paidMonthsCount: '0',
           myTurnMonth: '',
@@ -93,6 +96,7 @@ export function CommitmentModal({
     setAmount(init.amount);
     setDueDay(init.dueDay);
     setIsActive(init.isActive);
+    setRemindInToday(init.remindInToday);
     setTotalMonths(init.totalMonths);
     setPaidMonthsCount(init.paidMonthsCount);
     setMyTurnMonth(init.myTurnMonth);
@@ -114,6 +118,7 @@ export function CommitmentModal({
       amount,
       dueDay,
       isActive,
+      remindInToday,
       totalMonths,
       paidMonthsCount,
       myTurnMonth,
@@ -152,6 +157,7 @@ export function CommitmentModal({
         amount: numericAmount,
         dueDay: Math.max(1, Math.min(31, Number(dueDay) || 1)),
         isActive,
+        remindInToday,
         paidCycles: editing?.paidCycles,
         totalMonths: kind === 'gameya' ? numericTotalMonths : undefined,
         paidMonthsCount: kind === 'gameya' ? Math.max(0, Number(paidMonthsCount) || 0) : undefined,
@@ -393,6 +399,13 @@ export function CommitmentModal({
             label="مفعّل ويُخصم تلقائياً كل شهر"
             checked={isActive}
             onChange={setIsActive}
+          />
+
+          <FinanceSwitchRow
+            label="تذكير في صفحة اليوم عند اقتراب الموعد"
+            description="يظهر قبل الاستحقاق بـ 3 أيام لتسجيل السداد مباشرة"
+            checked={remindInToday}
+            onChange={setRemindInToday}
           />
 
           {/* Progressive Optional Notes */}

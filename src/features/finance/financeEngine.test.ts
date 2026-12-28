@@ -1,14 +1,46 @@
 import { db } from '../../db/database';
 import { exportCompleteBackup, importCompleteBackup } from '../../db/backup';
 import {
+  recordHomeShoppingExpense,
+  recordWorshipCharityExpense,
+  removeFinanceTransactionByOperationId,
+} from '../../db/financeBridge';
+import { toggleMilestoneCompletion } from '../../db/goalPlanQueries';
+import { addPlanReward, claimPlanReward, getPlanFinancialMeta } from '../../db/planMetaStore';
+import {
   computeCycleSnapshot,
   computeReconciliationDiff,
   evaluateWishlistItem,
   getCycleInfo,
+  getCycleInfoForKey,
+  shiftCycleKey,
 } from './financeEngine';
-import { parseQuickExpenseInput, type FinanceCommitment, type FinanceProfile, type FinanceTransaction, type FinanceVault } from './financeModel';
+import {
+  getFinanceCategory,
+  parseQuickExpenseInput,
+  validateFinanceProfileRecord,
+  validateFinanceTransactionRecord,
+  type FinanceCommitment,
+  type FinanceProfile,
+  type FinanceTransaction,
+  type FinanceVault,
+} from './financeModel';
 import { clearAllFinanceData, seedFinanceDemoData } from './financeDemoData';
-import { distributeGameyaPayout } from './financeRepository';
+import {
+  addCustomFinanceCategory,
+  addFinanceTransaction,
+  deleteCustomFinanceCategory,
+  depositToVault,
+  distributeGameyaPayout,
+  getDueFinanceCommitmentsForDate,
+  setCategoryBudgetLimit,
+  toggleCommitmentPaid,
+  updateFinanceProfile,
+  updateFinanceTransaction,
+  upsertFinanceCommitment,
+  upsertFinanceVault,
+  upsertWishlistItem,
+} from './financeRepository';
 
 interface TestResult {
   name: string;
@@ -290,7 +322,231 @@ export async function runFinanceEngineTests(): Promise<TestResult[]> {
     `afterClear=${afterClear} afterRestore=${afterRestore}`
   );
 
+  // 11. Batch 1: Edit transaction, extra income, paymentMethod & past cycles
+  await clearAllFinanceData();
+  await updateFinanceProfile({
+    monthlyIncome: 16000,
+    paydayDay: 1,
+    cycleIncomes: { '2026-11': 14000, '2026-12': 16000 },
+  });
+  const createdTx = await addFinanceTransaction({
+    kind: 'expense',
+    amount: 250,
+    title: 'أوبر قديم',
+    categoryId: 'transport',
+    date: '2026-12-10',
+    paymentMethod: 'instapay',
+  });
+  const editedTx = await updateFinanceTransaction(createdTx.id, {
+    amount: 320,
+    title: 'أوبر معدل',
+    paymentMethod: 'card',
+  });
+  await addFinanceTransaction({
+    kind: 'income',
+    amount: 2000,
+    title: 'فريلانس',
+    categoryId: 'other',
+    date: '2026-12-15',
+  });
+  await upsertFinanceCommitment({
+    title: 'التزام جديد',
+    kind: 'bill',
+    amount: 500,
+    dueDay: 15,
+    isActive: true,
+    startCycleKey: '2026-12',
+  });
+  const [profB1, commB1, txB1, vaultB1] = await Promise.all([
+    db.financeProfile.get('default'),
+    db.financeCommitments.toArray(),
+    db.financeTransactions.toArray(),
+    db.financeVaults.toArray(),
+  ]);
+  const prevCycleKey = shiftCycleKey('2026-12', -1);
+  const pastCycleInfo = getCycleInfoForKey(prevCycleKey, 1, '2026-12-20');
+  const pastSnap = computeCycleSnapshot(profB1!, commB1, txB1, vaultB1, '2026-12-20', prevCycleKey);
+  const currSnap = computeCycleSnapshot(profB1!, commB1, txB1, vaultB1, '2026-12-20', '2026-12');
+  check(
+    'Edit transaction, extra income, historical cycleIncomes, and startCycleKey work accurately',
+    editedTx?.amount === 320 &&
+      editedTx.title === 'أوبر معدل' &&
+      editedTx.paymentMethod === 'card' &&
+      pastCycleInfo.isPastCycle === true &&
+      pastCycleInfo.daysRemaining === 0 &&
+      pastSnap.totalIncome === 14000 &&
+      pastSnap.totalCommitments === 0 &&
+      currSnap.totalIncome === 18000 &&
+      currSnap.totalCommitments === 500 &&
+      currSnap.variableSpent === 320,
+    JSON.stringify({ editedTx, pastTotal: pastSnap.totalIncome, pastComm: pastSnap.totalCommitments, currTotal: currSnap.totalIncome })
+  );
+
+  // 12. Bridge #1: Home shopping totalCost -> Finance groceries (idempotent + opt-out)
+  const hr1 = await recordHomeShoppingExpense({
+    receiptOperationId: 'op_shop_1',
+    receiptId: 'rcpt_1',
+    itemTitle: 'رز وسكر',
+    totalCost: 420,
+    date: '2026-12-18',
+  });
+  const hrDup = await recordHomeShoppingExpense({
+    receiptOperationId: 'op_shop_1',
+    receiptId: 'rcpt_1',
+    itemTitle: 'رز وسكر',
+    totalCost: 420,
+    date: '2026-12-18',
+  });
+  await updateFinanceProfile({ autoImportHomeShopping: false });
+  const hrOptOut = await recordHomeShoppingExpense({
+    receiptOperationId: 'op_shop_2',
+    receiptId: 'rcpt_2',
+    itemTitle: 'زيت',
+    totalCost: 200,
+    date: '2026-12-18',
+  });
+  await updateFinanceProfile({ autoImportHomeShopping: true });
+  check(
+    'Bridge #1 mirrors Home shopping totalCost once and respects autoImportHomeShopping opt-out',
+    hr1 !== null && hr1.categoryId === 'groceries' && hr1.sourceType === 'home_shopping' && hrDup?.id === hr1.id && hrOptOut === null,
+    JSON.stringify({ hr1Id: hr1?.id, hrDupId: hrDup?.id, hrOptOut })
+  );
+
+  // 13. Bridge #2: Worship charity -> Finance charity + removal on toggle off
+  const wc1 = await recordWorshipCharityExpense({
+    wirdOperationId: 'op_charity_1',
+    wirdLogId: 'wl_1',
+    charityAmount: 150,
+    date: '2026-12-18',
+  });
+  const wcDup = await recordWorshipCharityExpense({
+    wirdOperationId: 'op_charity_1',
+    wirdLogId: 'wl_1',
+    charityAmount: 150,
+    date: '2026-12-18',
+  });
+  const wcRemoved = await removeFinanceTransactionByOperationId('worship_wird:op_charity_1');
+  check(
+    'Bridge #2 mirrors Worship charity once and removes cleanly on undo',
+    wc1 !== null && wc1.categoryId === 'charity' && wc1.sourceType === 'worship_charity' && wcDup?.id === wc1.id && wcRemoved === true,
+    JSON.stringify({ wc1Id: wc1?.id, wcDupId: wcDup?.id, wcRemoved })
+  );
+
+  // 14. Bridge #3: Plans <-> Vaults & Wishlist auto-unlock
+  await db.plans.put({
+    id: 'fin_test_plan',
+    title: 'شراء عجلة',
+    category: 'finance',
+    status: 'active',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  await db.planMilestones.put({
+    id: 'fin_test_ms',
+    planId: 'fin_test_plan',
+    title: 'توفير الدفعة الأولى',
+    order: 1,
+    isCompleted: false,
+  });
+  const rewardItem = addPlanReward({ title: 'كيبورد', costPoints: 100, iconKey: 'keyboard' });
+  const linkedVault = await upsertFinanceVault({
+    title: 'حصالة العجلة',
+    icon: 'car',
+    currentAmount: 1000,
+    targetAmount: 8000,
+    monthlyTarget: 500,
+    linkedPlanId: 'fin_test_plan',
+  });
+  await depositToVault(linkedVault.id, 500, '2026-12-18');
+  const planMeta = getPlanFinancialMeta('fin_test_plan');
+  const wishMs = await upsertWishlistItem({
+    title: 'كيبورد ميكانيكال',
+    estimatedPrice: 3000,
+    priority: 'soon',
+    status: 'waiting',
+    linkedPlanId: 'fin_test_plan',
+    linkedMilestoneId: 'fin_test_ms',
+    rewardTrigger: 'توفير الدفعة الأولى',
+    rewardUnlocked: false,
+  });
+  const wishRw = await upsertWishlistItem({
+    title: 'ماوس احترافي',
+    estimatedPrice: 1200,
+    priority: 'later',
+    status: 'waiting',
+    linkedRewardId: rewardItem.id,
+    rewardTrigger: 'كيبورد',
+    rewardUnlocked: false,
+  });
+  await toggleMilestoneCompletion('fin_test_ms');
+  claimPlanReward(rewardItem.id);
+  // Wait microtask tick for dynamic import unlock in claimPlanReward
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const [wishMsAfter, wishRwAfter] = await Promise.all([
+    db.financeWishlist.get(wishMs.id),
+    db.financeWishlist.get(wishRw.id),
+  ]);
+  check(
+    'Bridge #3 syncs Vault deposits to PlanFinancialMeta and auto-unlocks Wishlist rewards on milestone/reward completion',
+    planMeta?.currentAmount === 1500 &&
+      planMeta.targetAmount === 8000 &&
+      wishMsAfter?.rewardUnlocked === true &&
+      wishRwAfter?.rewardUnlocked === true,
+    JSON.stringify({ planMeta, msUnlocked: wishMsAfter?.rewardUnlocked, rwUnlocked: wishRwAfter?.rewardUnlocked })
+  );
+
+  // 15. Bridge #4: Finance due commitments in Today
+  const dueCommitments = await getDueFinanceCommitmentsForDate('2026-12-13');
+  const markedPaid = dueCommitments.length > 0 ? await toggleCommitmentPaid(dueCommitments[0].commitment.id, dueCommitments[0].cycleKey) : false;
+  check(
+    'Bridge #4 surfaces unpaid commitments due within 3 days and marks paid cleanly',
+    dueCommitments.length === 1 && dueCommitments[0].daysUntilDue === 2 && markedPaid === true,
+    JSON.stringify({ dueCount: dueCommitments.length, daysUntil: dueCommitments[0]?.daysUntilDue, markedPaid })
+  );
+
+  // 16. Custom expense categories: CRUD, validators, resolver, snapshot breakdown, cleanup
+  await updateFinanceProfile({ monthlyIncome: 10000, paydayDay: 1 });
+  const customCat = await addCustomFinanceCategory({ labelAr: 'صيانة السيارة', iconKey: 'wrench' });
+  await setCategoryBudgetLimit(customCat.id, 1200);
+  const customTx = await addFinanceTransaction({
+    kind: 'expense',
+    amount: 450,
+    title: 'تغيير زيت',
+    categoryId: customCat.id,
+    date: '2026-12-18',
+  });
+  const profCustom = (await db.financeProfile.get('default'))!;
+  let validatorsPassed = false;
+  try {
+    validateFinanceProfileRecord(profCustom);
+    validateFinanceTransactionRecord(customTx);
+    validatorsPassed = true;
+  } catch {
+    validatorsPassed = false;
+  }
+  const resolvedCustom = getFinanceCategory(customCat.id, profCustom.customCategories);
+  const snapWithCustom = computeCycleSnapshot(profCustom, [], [customTx], [], '2026-12-20', '2026-12');
+  const breakdownItem = snapWithCustom.categoryBreakdown.find((b) => b.categoryId === customCat.id);
+  await deleteCustomFinanceCategory(customCat.id);
+  const profAfterDel = (await db.financeProfile.get('default'))!;
+  const snapAfterDel = computeCycleSnapshot(profAfterDel, [], [customTx], [], '2026-12-20', '2026-12');
+  check(
+    'Custom expense categories persist, validate, resolve, appear in snapshot breakdown, and clean up on delete',
+    validatorsPassed &&
+      resolvedCustom.labelAr === 'صيانة السيارة' &&
+      resolvedCustom.iconKey === 'wrench' &&
+      resolvedCustom.isCustom === true &&
+      breakdownItem?.spent === 450 &&
+      breakdownItem.limit === 1200 &&
+      (profAfterDel.customCategories ?? []).length === 0 &&
+      !(customCat.id in profAfterDel.categoryLimits) &&
+      snapAfterDel.categoryBreakdown.some((b) => b.categoryId === customCat.id && b.spent === 450),
+    JSON.stringify({ validatorsPassed, resolvedCustom, breakdownItem, afterDelCats: profAfterDel.customCategories })
+  );
+
   // Clean up test DB state
+  await db.plans.delete('fin_test_plan');
+  await db.planMilestones.delete('fin_test_ms');
   await clearAllFinanceData();
 
   return results;

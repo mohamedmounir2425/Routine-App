@@ -10,6 +10,13 @@ import {
   useFormFocusSection,
 } from '../../../components/ui/form-primitives';
 import {
+  listLinkablePlanRewards,
+  listLinkablePlansAndMilestones,
+} from '../../../db/financeBridge';
+import type { PlanRewardItem } from '../../../db/planMetaStore';
+import type { GoalPlan, PlanMilestone } from '../../../types';
+import { cn } from '../../../lib/utils';
+import {
   WISHLIST_PRIORITY_META,
   WISHLIST_TIER_META,
   type FinanceWishlistItem,
@@ -36,6 +43,12 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
   const [priority, setPriority] = useState<FinanceWishlistPriority>('soon');
   const [tier, setTier] = useState<FinanceWishlistTier>('quick_reward');
   const [rewardTrigger, setRewardTrigger] = useState('');
+  const [linkedPlanId, setLinkedPlanId] = useState<string | null>(null);
+  const [linkedMilestoneId, setLinkedMilestoneId] = useState<string | null>(null);
+  const [linkedRewardId, setLinkedRewardId] = useState<string | null>(null);
+  const [plans, setPlans] = useState<GoalPlan[]>([]);
+  const [milestones, setMilestones] = useState<PlanMilestone[]>([]);
+  const [rewards, setRewards] = useState<PlanRewardItem[]>([]);
   const [useCoolingOff, setUseCoolingOff] = useState(true);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -46,6 +59,17 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
+    void listLinkablePlansAndMilestones()
+      .then(({ plans: p, milestones: m }) => {
+        if (active) {
+          setPlans(p);
+          setMilestones(m);
+        }
+      })
+      .catch(() => {});
+    setRewards(listLinkablePlanRewards());
+
     const init = editing
       ? {
           title: editing.title,
@@ -54,6 +78,9 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
           priority: editing.priority,
           tier: editing.tier ?? 'quick_reward',
           rewardTrigger: editing.rewardTrigger ?? '',
+          linkedPlanId: editing.linkedPlanId ?? null,
+          linkedMilestoneId: editing.linkedMilestoneId ?? null,
+          linkedRewardId: editing.linkedRewardId ?? null,
           useCoolingOff: editing.status === 'cooling',
           notes: editing.notes ?? '',
         }
@@ -64,6 +91,9 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
           priority: 'soon' as FinanceWishlistPriority,
           tier: 'quick_reward' as FinanceWishlistTier,
           rewardTrigger: '',
+          linkedPlanId: null,
+          linkedMilestoneId: null,
+          linkedRewardId: null,
           useCoolingOff: true,
           notes: '',
         };
@@ -73,11 +103,17 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
     setPriority(init.priority);
     setTier(init.tier);
     setRewardTrigger(init.rewardTrigger);
+    setLinkedPlanId(init.linkedPlanId);
+    setLinkedMilestoneId(init.linkedMilestoneId);
+    setLinkedRewardId(init.linkedRewardId);
     setUseCoolingOff(init.useCoolingOff);
     setNotes(init.notes);
     setInitialSnapshot(JSON.stringify(init));
     setConfirmDiscardOpen(false);
     focus.closeSection();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing]);
 
@@ -89,6 +125,9 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
       priority,
       tier,
       rewardTrigger,
+      linkedPlanId,
+      linkedMilestoneId,
+      linkedRewardId,
       useCoolingOff,
       notes,
     }) !== initialSnapshot;
@@ -125,6 +164,9 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
         tier,
         rewardTrigger: rewardTrigger.trim() || undefined,
         rewardUnlocked: editing?.rewardUnlocked ?? false,
+        linkedPlanId,
+        linkedMilestoneId,
+        linkedRewardId,
         status: useCoolingOff
           ? 'cooling'
           : editing?.status === 'cooling'
@@ -150,7 +192,7 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
   };
 
   const hasSaved = Boolean(Number(savedAmount) > 0);
-  const hasReward = Boolean(rewardTrigger.trim());
+  const hasReward = Boolean(rewardTrigger.trim() || linkedMilestoneId || linkedRewardId);
   const hasNotes = Boolean(notes.trim());
 
   const launcherItems = [
@@ -185,6 +227,8 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
         ]
       : []),
   ];
+
+  const planById = new Map(plans.map((p) => [p.id, p]));
 
   return (
     <>
@@ -323,21 +367,112 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
               open={focus.isOpen('reward')}
               onOpen={() => focus.openSection('reward')}
               onDone={focus.closeSection}
-              onClear={() => setRewardTrigger('')}
+              onClear={() => {
+                setRewardTrigger('');
+                setLinkedPlanId(null);
+                setLinkedMilestoneId(null);
+                setLinkedRewardId(null);
+              }}
               isEmptyOptional={!hasReward}
-              summary={<FormSummaryPill tone="warning">{rewardTrigger.trim()}</FormSummaryPill>}
+              summary={
+                <FormSummaryPill tone="warning">
+                  {rewardTrigger.trim() || 'مرتبط بالخطط'}
+                </FormSummaryPill>
+              }
             >
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-text-secondary">
-                  متى تستحق شراءه؟
-                </label>
-                <input
-                  type="text"
-                  value={rewardTrigger}
-                  onChange={(e) => setRewardTrigger(e.target.value)}
-                  placeholder="مثال: عند إنهاء كورس أو الالتزام بشهر رياضة"
-                  className="w-full min-h-11 rounded-xl border border-border-default bg-bg-surface px-3.5 text-base sm:text-sm text-text-primary focus:border-space-primary focus:outline-none"
-                />
+              <div className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-text-secondary">
+                    متى تستحق شراءه؟
+                  </label>
+                  <input
+                    type="text"
+                    value={rewardTrigger}
+                    onChange={(e) => setRewardTrigger(e.target.value)}
+                    placeholder="مثال: عند إنهاء كورس أو الالتزام بشهر رياضة"
+                    className="w-full min-h-11 rounded-xl border border-border-default bg-bg-surface px-3.5 text-base sm:text-sm text-text-primary focus:border-space-primary focus:outline-none"
+                  />
+                </div>
+
+                {milestones.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-text-muted">
+                      أو اربطه بمرحلة في الخطط (تُفتح المكافأة تلقائياً عند إنجازها)
+                    </div>
+                    <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto">
+                      {milestones.map((m) => {
+                        const active = linkedMilestoneId === m.id;
+                        const planTitle = planById.get(m.planId)?.title;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => {
+                              if (active) {
+                                setLinkedMilestoneId(null);
+                                setLinkedPlanId(null);
+                              } else {
+                                setLinkedMilestoneId(m.id);
+                                setLinkedPlanId(m.planId);
+                                setLinkedRewardId(null);
+                                if (!rewardTrigger.trim()) setRewardTrigger(m.title);
+                              }
+                            }}
+                            className={cn(
+                              'min-h-9 rounded-xl border px-3 py-1.5 text-xs text-start cursor-pointer transition-colors',
+                              active
+                                ? 'border-space-border bg-space-soft text-space-text font-semibold'
+                                : 'border-border-default bg-bg-surface text-text-secondary hover:bg-bg-subtle'
+                            )}
+                          >
+                            <span className="block truncate">{m.title}</span>
+                            {planTitle && (
+                              <span className="block text-[10px] opacity-70 truncate">
+                                {planTitle}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {rewards.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-text-muted">
+                      أو اربطه بمكافأة في خزنة الخطط
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {rewards.map((r) => {
+                        const active = linkedRewardId === r.id;
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => {
+                              if (active) {
+                                setLinkedRewardId(null);
+                              } else {
+                                setLinkedRewardId(r.id);
+                                setLinkedMilestoneId(null);
+                                if (!rewardTrigger.trim()) setRewardTrigger(r.title);
+                              }
+                            }}
+                            className={cn(
+                              'min-h-8 rounded-full border px-3 text-[11px] font-semibold cursor-pointer transition-colors',
+                              active
+                                ? 'border-space-border bg-space-soft text-space-text'
+                                : 'border-border-default bg-bg-surface text-text-secondary hover:bg-bg-subtle'
+                            )}
+                          >
+                            {r.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </FormFocusSection>
           )}

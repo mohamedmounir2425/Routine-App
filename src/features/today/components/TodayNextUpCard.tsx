@@ -89,6 +89,17 @@ export const TodayNextUpCard: React.FC<TodayNextUpCardProps> = ({
           </button>
         );
 
+      case 'toggle_finance_commitment':
+        return (
+          <button
+            onClick={() => onExecuteAction(nextUp)}
+            className="min-h-11 flex items-center gap-2 px-5 py-3 rounded-2xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-bold text-xs sm:text-sm shadow-xl cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98]"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{nextUp.isCompleted ? 'تم السداد' : 'تسجيل السداد'}</span>
+          </button>
+        );
+
       case 'open_quran':
         return (
           <button

@@ -1,5 +1,5 @@
 import {
-  FINANCE_CATEGORIES,
+  getAllFinanceCategories,
   type FinanceCategoryId,
   type FinanceCommitment,
   type FinanceProfile,
@@ -16,6 +16,8 @@ export interface CycleInfo {
   daysElapsed: number;
   daysRemaining: number;
   timeProgressPct: number;
+  isCurrentCycle: boolean;
+  isPastCycle: boolean;
 }
 
 export type PacingStatus = 'overspent' | 'fast' | 'watch' | 'healthy';
@@ -162,7 +164,63 @@ export function getCycleInfo(todayStr: string, paydayDay: number): CycleInfo {
     daysElapsed,
     daysRemaining,
     timeProgressPct,
+    isCurrentCycle: true,
+    isPastCycle: false,
   };
+}
+
+export function shiftCycleKey(cycleKey: string, deltaMonths: number): string {
+  const [y, m] = cycleKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1 + deltaMonths, 1));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}`;
+}
+
+export function getCycleInfoForKey(
+  cycleKey: string,
+  paydayDay: number,
+  todayStr: string
+): CycleInfo {
+  const current = getCycleInfo(todayStr, paydayDay);
+  if (!cycleKey || cycleKey === current.cycleKey) return current;
+
+  const safePayday = Math.max(1, Math.min(31, Math.round(paydayDay || 1)));
+  const [y, m] = cycleKey.split('-').map(Number);
+  const startYear = y || new Date().getFullYear();
+  const startMonth0 = (m || 1) - 1;
+  let nextYear = startYear;
+  let nextMonth0 = startMonth0 + 1;
+  if (nextMonth0 > 11) {
+    nextMonth0 = 0;
+    nextYear += 1;
+  }
+
+  const startDate = makeDateStr(startYear, startMonth0, safePayday);
+  const nextCycleStartDate = makeDateStr(nextYear, nextMonth0, safePayday);
+  const endDate = addDaysDateStr(nextCycleStartDate, -1);
+  const totalDays = Math.max(1, diffDaysUtc(startDate, nextCycleStartDate));
+  const isPastCycle = cycleKey < current.cycleKey;
+
+  return {
+    cycleKey: `${startYear}-${pad2(startMonth0 + 1)}`,
+    startDate,
+    endDate,
+    totalDays,
+    daysElapsed: isPastCycle ? totalDays : 0,
+    daysRemaining: isPastCycle ? 0 : totalDays,
+    timeProgressPct: isPastCycle ? 100 : 0,
+    isCurrentCycle: false,
+    isPastCycle,
+  };
+}
+
+export function getCommitmentDueDateInCycle(cycle: CycleInfo, dueDay: number): string {
+  const [sy, sm] = cycle.startDate.split('-').map(Number);
+  const startCandidate = makeDateStr(sy, (sm || 1) - 1, dueDay);
+  if (startCandidate >= cycle.startDate && startCandidate <= cycle.endDate) {
+    return startCandidate;
+  }
+  const [ey, em] = cycle.endDate.split('-').map(Number);
+  return makeDateStr(ey, (em || 1) - 1, dueDay);
 }
 
 export function computeCycleSnapshot(
@@ -170,9 +228,12 @@ export function computeCycleSnapshot(
   commitments: FinanceCommitment[],
   transactions: FinanceTransaction[],
   vaults: FinanceVault[],
-  todayStr: string
+  todayStr: string,
+  targetCycleKey?: string
 ): CycleSnapshot {
-  const cycle = getCycleInfo(todayStr, profile.paydayDay);
+  const cycle = targetCycleKey
+    ? getCycleInfoForKey(targetCycleKey, profile.paydayDay, todayStr)
+    : getCycleInfo(todayStr, profile.paydayDay);
   const cycleTransactions = transactions
     .filter((t) => t.cycleKey === cycle.cycleKey)
     .sort((a, b) => (b.date === a.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)));
@@ -201,9 +262,10 @@ export function computeCycleSnapshot(
     }
   }
 
-  const totalIncome = profile.monthlyIncome + extraIncome;
+  const baseIncome = profile.cycleIncomes?.[cycle.cycleKey] ?? profile.monthlyIncome;
+  const totalIncome = baseIncome + extraIncome;
   const activeCommitments = commitments
-    .filter((c) => c.isActive)
+    .filter((c) => c.isActive && (!c.startCycleKey || c.startCycleKey <= cycle.cycleKey))
     .sort((a, b) => a.dueDay - b.dueDay);
 
   const paidCommitments = activeCommitments.filter((c) => c.paidCycles.includes(cycle.cycleKey));
@@ -213,7 +275,9 @@ export function computeCycleSnapshot(
   const paidCommitmentsTotal = paidCommitments.reduce((sum, c) => sum + c.amount, 0);
   const unpaidCommitmentsTotal = totalCommitments - paidCommitmentsTotal;
 
-  const plannedVaultSavings = vaults.reduce((sum, v) => sum + v.monthlyTarget, 0);
+  const plannedVaultSavings = vaults
+    .filter((v) => !v.isArchived)
+    .reduce((sum, v) => sum + v.monthlyTarget, 0);
   // Prevent double-deducting when a user actually deposits toward their monthly vault target.
   const reservedSavingsTotal = Math.max(plannedVaultSavings, vaultDepositsTotal);
 
@@ -257,9 +321,12 @@ export function computeCycleSnapshot(
 
   const spendableBudget = Math.max(0, totalIncome - totalCommitments - reservedSavingsTotal);
   const safeToSpend = totalIncome - totalCommitments - reservedSavingsTotal - variableSpent;
-  const dailyAllowance = safeToSpend > 0 ? Math.floor(safeToSpend / Math.max(1, cycle.daysRemaining)) : 0;
+  const dailyAllowance =
+    !cycle.isPastCycle && safeToSpend > 0
+      ? Math.floor(safeToSpend / Math.max(1, cycle.daysRemaining))
+      : 0;
   const weeklyAllowance =
-    safeToSpend > 0
+    !cycle.isPastCycle && safeToSpend > 0
       ? Math.min(Math.round(safeToSpend), Math.floor(safeToSpend / Math.max(1, cycle.daysRemaining / 7)))
       : 0;
 
@@ -284,13 +351,21 @@ export function computeCycleSnapshot(
     totalIncome - paidCommitmentsTotal - vaultDepositsTotal - variableSpent
   );
 
-  const categoryBreakdown: CategoryBreakdownItem[] = FINANCE_CATEGORIES.map((cat) => {
-    const entry = catTotals.get(cat.id) ?? { spent: 0, count: 0 };
-    const limit = profile.categoryLimits[cat.id] ?? 0;
+  const knownCategories = getAllFinanceCategories(profile.customCategories);
+  const knownIds = new Set<string>(knownCategories.map((c) => c.id));
+  const extraIds = Array.from(catTotals.keys()).filter((id) => !knownIds.has(id));
+  const breakdownIds: FinanceCategoryId[] = [
+    ...knownCategories.map((c) => c.id),
+    ...extraIds,
+  ];
+
+  const categoryBreakdown: CategoryBreakdownItem[] = breakdownIds.map((categoryId) => {
+    const entry = catTotals.get(categoryId) ?? { spent: 0, count: 0 };
+    const limit = profile.categoryLimits[categoryId] ?? 0;
     const pctOfLimit = limit > 0 ? Math.round((entry.spent / limit) * 100) : null;
     const pctOfTotal = variableSpent > 0 ? Math.round((entry.spent / variableSpent) * 100) : 0;
     return {
-      categoryId: cat.id,
+      categoryId,
       spent: entry.spent,
       limit,
       pctOfLimit,

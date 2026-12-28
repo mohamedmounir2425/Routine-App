@@ -1,12 +1,16 @@
 import { db } from '../../db/database';
 import { getLocalDateString } from '../../utils/dateUtils';
-import { getCycleInfo, type ReconciliationPreview } from './financeEngine';
+import { getCommitmentDueDateInCycle, getCycleInfo, type ReconciliationPreview } from './financeEngine';
 import {
   createEmptyFinanceProfile,
+  type CustomFinanceCategory,
+  type CustomFinanceCategoryIconKey,
   type FinanceCategoryId,
   type FinanceCommitment,
+  type FinancePaymentMethod,
   type FinanceProfile,
   type FinanceTransaction,
+  type FinanceTransactionSourceType,
   type FinanceVault,
   type FinanceWishlistItem,
   type GameyaAllocation,
@@ -17,6 +21,16 @@ function genId(prefix: string): string {
     return `${prefix}_${crypto.randomUUID()}`;
   }
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function notifyLinkedPlan(vault: FinanceVault, currency?: string): Promise<void> {
+  if (!vault.linkedPlanId) return;
+  try {
+    const { syncVaultToLinkedPlan } = await import('../../db/financeBridge');
+    syncVaultToLinkedPlan(vault, currency);
+  } catch {
+    // non-fatal
+  }
 }
 
 export async function getOrCreateFinanceProfile(): Promise<FinanceProfile> {
@@ -50,6 +64,39 @@ export async function setCategoryBudgetLimit(categoryId: FinanceCategoryId, limi
   await updateFinanceProfile({ categoryLimits: nextLimits });
 }
 
+export async function addCustomFinanceCategory(input: {
+  labelAr: string;
+  iconKey: CustomFinanceCategoryIconKey;
+}): Promise<CustomFinanceCategory> {
+  const labelAr = input.labelAr.trim();
+  if (!labelAr) {
+    throw new Error('Category label cannot be empty');
+  }
+  const current = await getOrCreateFinanceProfile();
+  const newCategory: CustomFinanceCategory = {
+    id: `custom_cat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    labelAr,
+    iconKey: input.iconKey,
+  };
+  await updateFinanceProfile({
+    customCategories: [...(current.customCategories ?? []), newCategory],
+  });
+  return newCategory;
+}
+
+export async function deleteCustomFinanceCategory(id: string): Promise<void> {
+  const current = await getOrCreateFinanceProfile();
+  const nextCategories = (current.customCategories ?? []).filter((c) => c.id !== id);
+  const nextLimits = { ...current.categoryLimits };
+  if (id in nextLimits) {
+    delete nextLimits[id];
+  }
+  await updateFinanceProfile({
+    customCategories: nextCategories,
+    categoryLimits: nextLimits,
+  });
+}
+
 export async function runPaydaySplit(params: {
   monthlyIncome: number;
   incomeType: 'fixed' | 'variable';
@@ -57,12 +104,16 @@ export async function runPaydaySplit(params: {
   todayStr?: string;
 }): Promise<FinanceProfile> {
   const todayStr = params.todayStr ?? getLocalDateString();
-  const cycle = getCycleInfo(todayStr, params.paydayDay);
+  const cleanIncome = Math.max(0, Math.round(params.monthlyIncome));
+  const cleanPayday = Math.max(1, Math.min(31, Math.round(params.paydayDay)));
+  const cycle = getCycleInfo(todayStr, cleanPayday);
+  const current = await getOrCreateFinanceProfile();
   return updateFinanceProfile({
-    monthlyIncome: Math.max(0, Math.round(params.monthlyIncome)),
+    monthlyIncome: cleanIncome,
     incomeType: params.incomeType,
-    paydayDay: Math.max(1, Math.min(31, Math.round(params.paydayDay))),
+    paydayDay: cleanPayday,
     lastPaydaySplitCycle: cycle.cycleKey,
+    cycleIncomes: { ...(current.cycleIncomes ?? {}), [cycle.cycleKey]: cleanIncome },
     isDemoMode: false,
   });
 }
@@ -76,6 +127,10 @@ export async function addFinanceTransaction(input: {
   isImpulse?: boolean;
   commitmentId?: string | null;
   vaultId?: string | null;
+  sourceType?: FinanceTransactionSourceType;
+  sourceId?: string | null;
+  operationId?: string | null;
+  paymentMethod?: FinancePaymentMethod | null;
   notes?: string;
 }): Promise<FinanceTransaction> {
   const profile = await getOrCreateFinanceProfile();
@@ -93,12 +148,55 @@ export async function addFinanceTransaction(input: {
     isImpulse: Boolean(input.isImpulse),
     commitmentId: input.commitmentId ?? null,
     vaultId: input.vaultId ?? null,
+    sourceType: input.sourceType ?? 'manual',
+    sourceId: input.sourceId ?? null,
+    operationId: input.operationId ?? null,
+    paymentMethod: input.paymentMethod ?? null,
     notes: input.notes?.trim() || undefined,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
   await db.financeTransactions.put(tx);
   return tx;
+}
+
+export async function updateFinanceTransaction(
+  id: string,
+  patch: {
+    kind?: FinanceTransaction['kind'];
+    amount?: number;
+    title?: string;
+    categoryId?: FinanceCategoryId;
+    date?: string;
+    isImpulse?: boolean;
+    paymentMethod?: FinancePaymentMethod | null;
+    notes?: string;
+  }
+): Promise<FinanceTransaction | null> {
+  const existing = await db.financeTransactions.get(id);
+  if (!existing) return null;
+  const profile = await getOrCreateFinanceProfile();
+  const nextDate = patch.date || existing.date;
+  const cycle = getCycleInfo(nextDate, profile.paydayDay);
+  const updated: FinanceTransaction = {
+    ...existing,
+    kind: patch.kind ?? existing.kind,
+    amount:
+      patch.amount !== undefined
+        ? Math.max(0, Math.round(patch.amount * 100) / 100)
+        : existing.amount,
+    title: patch.title !== undefined ? patch.title.trim() : existing.title,
+    categoryId: patch.categoryId ?? existing.categoryId,
+    date: nextDate,
+    cycleKey: cycle.cycleKey,
+    isImpulse: patch.isImpulse !== undefined ? Boolean(patch.isImpulse) : existing.isImpulse,
+    paymentMethod:
+      patch.paymentMethod !== undefined ? patch.paymentMethod : (existing.paymentMethod ?? null),
+    notes: patch.notes !== undefined ? patch.notes.trim() || undefined : existing.notes,
+    updatedAt: new Date().toISOString(),
+  };
+  await db.financeTransactions.put(updated);
+  return updated;
 }
 
 export async function deleteFinanceTransaction(id: string): Promise<void> {
@@ -120,6 +218,7 @@ export async function applyBalanceReconciliation(
     title: isSpend ? 'تحديث رصيد (مصروف غير مصنف)' : 'تحديث رصيد (فائض / دخل إضافي)',
     categoryId: 'other',
     date: todayStr,
+    sourceType: 'reconcile',
     notes: `المتوقع: ${Math.round(preview.expected)} ← الفعلي: ${Math.round(preview.actual)}`,
   });
 }
@@ -139,6 +238,9 @@ export async function upsertFinanceCommitment(
     amount: Math.max(0, Math.round(input.amount)),
     dueDay: Math.max(1, Math.min(31, Math.round(input.dueDay))),
     paidCycles: input.paidCycles ?? existing?.paidCycles ?? [],
+    remindInToday: input.remindInToday ?? existing?.remindInToday ?? true,
+    startCycleKey: input.startCycleKey ?? existing?.startCycleKey ?? null,
+    payoutCycleKey: input.payoutCycleKey ?? existing?.payoutCycleKey ?? null,
     createdAt: existing?.createdAt ?? nowIso,
     updatedAt: nowIso,
   };
@@ -199,10 +301,15 @@ export async function updateCommitmentPayoutAllocations(
 }
 
 export async function distributeGameyaPayout(
-  commitmentId: string
+  commitmentId: string,
+  todayStr: string = getLocalDateString()
 ): Promise<{ distributedCount: number; totalDistributed: number }> {
   const nowIso = new Date().toISOString();
-  return db.transaction(
+  const profile = await getOrCreateFinanceProfile();
+  const cycle = getCycleInfo(todayStr, profile.paydayDay);
+  const updatedVaults: FinanceVault[] = [];
+
+  const result = await db.transaction(
     'rw',
     [db.financeCommitments, db.financeVaults, db.financeWishlist],
     async () => {
@@ -220,11 +327,13 @@ export async function distributeGameyaPayout(
         if (alloc.targetType === 'vault' && alloc.targetId) {
           const vault = await db.financeVaults.get(alloc.targetId);
           if (vault) {
-            await db.financeVaults.put({
+            const nextVault: FinanceVault = {
               ...vault,
               currentAmount: vault.currentAmount + cleanAmount,
               updatedAt: nowIso,
-            });
+            };
+            await db.financeVaults.put(nextVault);
+            updatedVaults.push(nextVault);
             distributedCount += 1;
             totalDistributed += cleanAmount;
           }
@@ -245,18 +354,25 @@ export async function distributeGameyaPayout(
       await db.financeCommitments.put({
         ...commitment,
         payoutReceived: true,
+        payoutCycleKey: cycle.cycleKey,
         updatedAt: nowIso,
       });
 
       return { distributedCount, totalDistributed };
     }
   );
+
+  for (const v of updatedVaults) {
+    await notifyLinkedPlan(v, profile.currency);
+  }
+  return result;
 }
 
 export async function upsertFinanceVault(
   input: Omit<FinanceVault, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
 ): Promise<FinanceVault> {
   const nowIso = new Date().toISOString();
+  const profile = await getOrCreateFinanceProfile();
   const existing = input.id ? await db.financeVaults.get(input.id) : undefined;
   const vault: FinanceVault = {
     ...input,
@@ -265,24 +381,33 @@ export async function upsertFinanceVault(
     currentAmount: Math.max(0, Math.round(input.currentAmount)),
     targetAmount: Math.max(0, Math.round(input.targetAmount)),
     monthlyTarget: Math.max(0, Math.round(input.monthlyTarget)),
+    linkedPlanId: input.linkedPlanId !== undefined ? input.linkedPlanId : (existing?.linkedPlanId ?? null),
+    isArchived: input.isArchived !== undefined ? input.isArchived : (existing?.isArchived ?? false),
     createdAt: existing?.createdAt ?? nowIso,
     updatedAt: nowIso,
   };
   await db.financeVaults.put(vault);
+  await notifyLinkedPlan(vault, profile.currency);
   return vault;
 }
 
-export async function depositToVault(vaultId: string, amount: number, todayStr: string = getLocalDateString()): Promise<void> {
+export async function depositToVault(
+  vaultId: string,
+  amount: number,
+  todayStr: string = getLocalDateString()
+): Promise<void> {
   const cleanAmount = Math.max(0, Math.round(amount));
   if (cleanAmount <= 0) return;
   const vault = await db.financeVaults.get(vaultId);
   if (!vault) return;
+  const profile = await getOrCreateFinanceProfile();
   const nowIso = new Date().toISOString();
-  await db.financeVaults.put({
+  const nextVault: FinanceVault = {
     ...vault,
     currentAmount: vault.currentAmount + cleanAmount,
     updatedAt: nowIso,
-  });
+  };
+  await db.financeVaults.put(nextVault);
   await addFinanceTransaction({
     kind: 'vault_deposit',
     amount: cleanAmount,
@@ -290,7 +415,10 @@ export async function depositToVault(vaultId: string, amount: number, todayStr: 
     categoryId: 'other',
     date: todayStr,
     vaultId: vault.id,
+    sourceType: 'vault_deposit',
+    sourceId: vault.id,
   });
+  await notifyLinkedPlan(nextVault, profile.currency);
 }
 
 export async function deleteFinanceVault(id: string): Promise<void> {
@@ -308,6 +436,15 @@ export async function upsertWishlistItem(
     title: input.title.trim(),
     estimatedPrice: Math.max(0, Math.round(input.estimatedPrice)),
     savedAmount: input.savedAmount !== undefined ? Math.max(0, Math.round(input.savedAmount)) : undefined,
+    linkedPlanId: input.linkedPlanId !== undefined ? input.linkedPlanId : (existing?.linkedPlanId ?? null),
+    linkedMilestoneId:
+      input.linkedMilestoneId !== undefined ? input.linkedMilestoneId : (existing?.linkedMilestoneId ?? null),
+    linkedRewardId:
+      input.linkedRewardId !== undefined ? input.linkedRewardId : (existing?.linkedRewardId ?? null),
+    purchasedTransactionId:
+      input.purchasedTransactionId !== undefined
+        ? input.purchasedTransactionId
+        : (existing?.purchasedTransactionId ?? null),
     createdAt: existing?.createdAt ?? nowIso,
     updatedAt: nowIso,
   };
@@ -315,25 +452,34 @@ export async function upsertWishlistItem(
   return item;
 }
 
-export async function markWishlistBought(id: string, logAsExpense: boolean, todayStr: string = getLocalDateString()): Promise<void> {
+export async function markWishlistBought(
+  id: string,
+  logAsExpense: boolean,
+  todayStr: string = getLocalDateString()
+): Promise<void> {
   const item = await db.financeWishlist.get(id);
   if (!item) return;
-  await db.financeWishlist.put({
-    ...item,
-    status: 'bought',
-    coolingUntil: null,
-    updatedAt: new Date().toISOString(),
-  });
+  let purchasedTransactionId: string | null = item.purchasedTransactionId ?? null;
   if (logAsExpense && item.estimatedPrice > 0) {
-    await addFinanceTransaction({
+    const tx = await addFinanceTransaction({
       kind: 'expense',
       amount: item.estimatedPrice,
       title: item.title,
       categoryId: 'shopping',
       date: todayStr,
+      sourceType: 'wishlist',
+      sourceId: item.id,
       notes: 'من قائمة "عايز أجيبه"',
     });
+    purchasedTransactionId = tx.id;
   }
+  await db.financeWishlist.put({
+    ...item,
+    status: 'bought',
+    coolingUntil: null,
+    purchasedTransactionId,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 export async function markWishlistSkipped(id: string): Promise<void> {
@@ -361,4 +507,58 @@ export async function toggleWishlistRewardUnlocked(id: string): Promise<boolean>
     updatedAt: new Date().toISOString(),
   });
   return next;
+}
+
+export interface DueFinanceCommitment {
+  commitment: FinanceCommitment;
+  cycleKey: string;
+  dueDate: string;
+  daysUntilDue: number;
+  isPaid: boolean;
+  currency: string;
+  hideBalances: boolean;
+}
+
+function diffDaysUtc(fromDateStr: string, toDateStr: string): number {
+  const [fy, fm, fd] = fromDateStr.split('-').map(Number);
+  const [ty, tm, td] = toDateStr.split('-').map(Number);
+  const fromMs = Date.UTC(fy || 2026, (fm || 1) - 1, fd || 1);
+  const toMs = Date.UTC(ty || 2026, (tm || 1) - 1, td || 1);
+  return Math.round((toMs - fromMs) / 86_400_000);
+}
+
+export async function getDueFinanceCommitmentsForDate(
+  dateStr: string = getLocalDateString()
+): Promise<DueFinanceCommitment[]> {
+  const [profile, commitments] = await Promise.all([
+    db.financeProfile.get('default'),
+    db.financeCommitments.toArray(),
+  ]);
+  const activeProfile = profile ?? createEmptyFinanceProfile();
+  const cycle = getCycleInfo(dateStr, activeProfile.paydayDay);
+  const results: DueFinanceCommitment[] = [];
+
+  for (const commitment of commitments) {
+    if (!commitment.isActive) continue;
+    if (commitment.remindInToday === false) continue;
+    if (commitment.startCycleKey && commitment.startCycleKey > cycle.cycleKey) continue;
+
+    const dueDate = getCommitmentDueDateInCycle(cycle, commitment.dueDay);
+    const daysUntilDue = diffDaysUtc(dateStr, dueDate);
+    const isPaid = commitment.paidCycles.includes(cycle.cycleKey);
+
+    if ((!isPaid && daysUntilDue <= 3) || (isPaid && daysUntilDue === 0)) {
+      results.push({
+        commitment,
+        cycleKey: cycle.cycleKey,
+        dueDate,
+        daysUntilDue,
+        isPaid,
+        currency: activeProfile.currency,
+        hideBalances: activeProfile.hideBalances,
+      });
+    }
+  }
+
+  return results.sort((a, b) => Number(a.isPaid) - Number(b.isPaid) || a.daysUntilDue - b.daysUntilDue);
 }

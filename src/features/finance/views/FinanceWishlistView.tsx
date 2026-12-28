@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Link2,
   Lock,
   Pencil,
   PiggyBank,
@@ -162,6 +163,11 @@ export function FinanceWishlistView({
                           {vault.isEmergency && (
                             <StatusPill tone="neutral" icon={<ShieldCheck />}>
                               طوارئ
+                            </StatusPill>
+                          )}
+                          {vault.linkedPlanId && (
+                            <StatusPill tone="neutral" icon={<Link2 />}>
+                              مرتبط بخطة
                             </StatusPill>
                           )}
                         </div>
@@ -353,13 +359,22 @@ export function FinanceWishlistView({
                       <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
                         <WishlistTierIcon tier={tierKey} className="size-3.5 shrink-0" />
                         <span>{tierMeta.labelAr}</span>
+                        {(item.linkedMilestoneId || item.linkedRewardId) && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 text-text-secondary">
+                              <Link2 className="size-3" />
+                              <span>مرتبط بالخطط</span>
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
-                    <div className="text-end shrink-0 space-y-0.5">
+                    <div className="flex flex-col items-end gap-1 shrink-0">
                       <MoneyValue amount={item.estimatedPrice} currency={currency} hidden={hide} size="sm" />
                       {(item.savedAmount ?? 0) > 0 && (
-                        <div className="text-[11px] text-text-muted inline-flex items-baseline gap-1">
+                        <div className="text-[11px] text-text-muted inline-flex items-baseline gap-1.5">
                           <span>مدخر</span>
                           <MoneyValue
                             amount={item.savedAmount ?? 0}

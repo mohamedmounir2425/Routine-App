@@ -323,6 +323,11 @@ export class RoutineDatabase extends Dexie {
       financeVaults: 'id, isEmergency, updatedAt',
       financeWishlist: 'id, status, priority, createdAt',
     });
+    this.version(16).stores({
+      financeTransactions: 'id, cycleKey, categoryId, kind, date, operationId, sourceId, createdAt',
+      financeVaults: 'id, isEmergency, linkedPlanId, isArchived, updatedAt',
+      financeWishlist: 'id, status, priority, linkedPlanId, linkedMilestoneId, linkedRewardId, createdAt',
+    });
   }
 }
 

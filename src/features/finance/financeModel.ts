@@ -1,4 +1,4 @@
-export type FinanceCategoryId =
+export type BuiltInFinanceCategoryId =
   | 'groceries'
   | 'dining'
   | 'transport'
@@ -11,11 +11,42 @@ export type FinanceCategoryId =
   | 'bills'
   | 'other';
 
+export type FinanceCategoryId = BuiltInFinanceCategoryId | (string & {});
+
+export const CUSTOM_FINANCE_CATEGORY_RE = /^custom_cat_[a-z0-9_-]{2,48}$/;
+
+export const CUSTOM_FINANCE_CATEGORY_ICON_KEYS = [
+  'tag',
+  'coffee',
+  'car',
+  'gamepad',
+  'bag',
+  'heart',
+  'home',
+  'book',
+  'dumbbell',
+  'wrench',
+  'plane',
+  'sparkles',
+] as const;
+
+export type CustomFinanceCategoryIconKey = (typeof CUSTOM_FINANCE_CATEGORY_ICON_KEYS)[number];
+
+const CUSTOM_CATEGORY_ICON_KEY_SET = new Set<string>(CUSTOM_FINANCE_CATEGORY_ICON_KEYS);
+
+export interface CustomFinanceCategory {
+  id: string;
+  labelAr: string;
+  iconKey: CustomFinanceCategoryIconKey;
+}
+
 export interface FinanceCategoryDef {
   id: FinanceCategoryId;
   labelAr: string;
   labelEn: string;
   icon: string;
+  iconKey?: CustomFinanceCategoryIconKey;
+  isCustom?: boolean;
   colorClass: string;
   barClass: string;
   keywords: string[];
@@ -123,15 +154,43 @@ export const FINANCE_CATEGORIES: readonly FinanceCategoryDef[] = [
   },
 ] as const;
 
-const CATEGORY_MAP = new Map<FinanceCategoryId, FinanceCategoryDef>(
+const CATEGORY_MAP = new Map<string, FinanceCategoryDef>(
   FINANCE_CATEGORIES.map((c) => [c.id, c])
 );
 
 const CATEGORY_IDS = new Set<string>(FINANCE_CATEGORIES.map((c) => c.id));
 
-export function getFinanceCategory(id: string | undefined | null): FinanceCategoryDef {
-  if (id && CATEGORY_MAP.has(id as FinanceCategoryId)) {
-    return CATEGORY_MAP.get(id as FinanceCategoryId)!;
+function mapCustomCategoryToDef(custom: CustomFinanceCategory): FinanceCategoryDef {
+  return {
+    id: custom.id,
+    labelAr: custom.labelAr,
+    labelEn: custom.labelAr,
+    icon: '',
+    iconKey: custom.iconKey,
+    isCustom: true,
+    colorClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/25',
+    barClass: 'bg-slate-500',
+    keywords: [],
+  };
+}
+
+export function getAllFinanceCategories(
+  customCategories?: readonly CustomFinanceCategory[]
+): FinanceCategoryDef[] {
+  if (!customCategories?.length) return [...FINANCE_CATEGORIES];
+  return [...FINANCE_CATEGORIES, ...customCategories.map(mapCustomCategoryToDef)];
+}
+
+export function getFinanceCategory(
+  id: string | undefined | null,
+  customCategories?: readonly CustomFinanceCategory[]
+): FinanceCategoryDef {
+  if (id && CATEGORY_MAP.has(id)) {
+    return CATEGORY_MAP.get(id)!;
+  }
+  if (id && customCategories?.length) {
+    const custom = customCategories.find((c) => c.id === id);
+    if (custom) return mapCustomCategoryToDef(custom);
   }
   return CATEGORY_MAP.get('other')!;
 }
@@ -165,7 +224,11 @@ export interface FinanceProfile {
   lastPaydaySplitCycle: string | null;
   isDemoMode: boolean;
   categoryLimits: Record<string, number>;
+  customCategories?: CustomFinanceCategory[];
   quickPresets?: QuickSpendPreset[];
+  cycleIncomes?: Record<string, number>;
+  autoImportHomeShopping?: boolean;
+  autoImportWorshipCharity?: boolean;
   updatedAt: string;
 }
 
@@ -187,6 +250,8 @@ export interface FinanceCommitment {
   dueDay: number;
   isActive: boolean;
   paidCycles: string[];
+  remindInToday?: boolean;
+  startCycleKey?: string | null;
   totalMonths?: number;
   paidMonthsCount?: number;
   myTurnMonth?: number;
@@ -194,6 +259,7 @@ export interface FinanceCommitment {
   countsAsSavings?: boolean;
   payoutAllocations?: GameyaAllocation[];
   payoutReceived?: boolean;
+  payoutCycleKey?: string | null;
   totalInstallments?: number;
   remainingMonths?: number;
   notes?: string;
@@ -239,6 +305,36 @@ export const COMMITMENT_KIND_META: Record<
 
 export type FinanceTransactionKind = 'expense' | 'income' | 'reconcile_adjustment' | 'vault_deposit';
 
+export type FinanceTransactionSourceType =
+  | 'manual'
+  | 'home_shopping'
+  | 'worship_charity'
+  | 'wishlist'
+  | 'gameya_payout'
+  | 'reconcile'
+  | 'vault_deposit';
+
+export type FinancePaymentMethod = 'cash' | 'bank' | 'instapay' | 'card';
+
+export const PAYMENT_METHOD_META: Record<FinancePaymentMethod, { labelAr: string }> = {
+  cash: { labelAr: 'نقدي' },
+  bank: { labelAr: 'حساب بنكي' },
+  instapay: { labelAr: 'إنستاباي' },
+  card: { labelAr: 'بطاقة' },
+};
+
+const SOURCE_TYPES = new Set<string>([
+  'manual',
+  'home_shopping',
+  'worship_charity',
+  'wishlist',
+  'gameya_payout',
+  'reconcile',
+  'vault_deposit',
+]);
+
+const PAYMENT_METHODS = new Set<string>(['cash', 'bank', 'instapay', 'card']);
+
 export interface FinanceTransaction {
   id: string;
   cycleKey: string;
@@ -250,6 +346,10 @@ export interface FinanceTransaction {
   isImpulse?: boolean;
   commitmentId?: string | null;
   vaultId?: string | null;
+  sourceType?: FinanceTransactionSourceType;
+  sourceId?: string | null;
+  operationId?: string | null;
+  paymentMethod?: FinancePaymentMethod | null;
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -263,6 +363,8 @@ export interface FinanceVault {
   targetAmount: number;
   monthlyTarget: number;
   isEmergency?: boolean;
+  linkedPlanId?: string | null;
+  isArchived?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -289,6 +391,10 @@ export interface FinanceWishlistItem {
   tier?: FinanceWishlistTier;
   rewardTrigger?: string;
   rewardUnlocked?: boolean;
+  linkedPlanId?: string | null;
+  linkedMilestoneId?: string | null;
+  linkedRewardId?: string | null;
+  purchasedTransactionId?: string | null;
   coolingUntil?: string | null;
   savedAmount?: number;
   notes?: string;
@@ -328,6 +434,10 @@ export function createEmptyFinanceProfile(nowIso = new Date().toISOString()): Fi
     lastPaydaySplitCycle: null,
     isDemoMode: false,
     categoryLimits: {},
+    customCategories: [],
+    cycleIncomes: {},
+    autoImportHomeShopping: true,
+    autoImportWorshipCharity: true,
     updatedAt: nowIso,
   };
 }
@@ -402,6 +512,28 @@ export function validateFinanceProfileRecord(record: unknown): asserts record is
   for (const val of Object.values(record.categoryLimits)) {
     if (!isFiniteNonNegative(val)) throw new Error('Invalid finance category limit value');
   }
+  if (record.cycleIncomes !== undefined) {
+    if (!isRecord(record.cycleIncomes)) throw new Error('Invalid finance cycleIncomes');
+    for (const val of Object.values(record.cycleIncomes)) {
+      if (!isFiniteNonNegative(val)) throw new Error('Invalid finance cycle income value');
+    }
+  }
+  if (record.customCategories !== undefined) {
+    if (!Array.isArray(record.customCategories)) throw new Error('Invalid finance customCategories');
+    for (const cat of record.customCategories) {
+      if (
+        !isRecord(cat) ||
+        typeof cat.id !== 'string' ||
+        !CUSTOM_FINANCE_CATEGORY_RE.test(cat.id) ||
+        typeof cat.labelAr !== 'string' ||
+        !cat.labelAr.trim() ||
+        typeof cat.iconKey !== 'string' ||
+        !CUSTOM_CATEGORY_ICON_KEY_SET.has(cat.iconKey)
+      ) {
+        throw new Error('Invalid finance customCategory item');
+      }
+    }
+  }
 }
 
 export function validateFinanceCommitmentRecord(record: unknown): asserts record is FinanceCommitment {
@@ -442,11 +574,24 @@ export function validateFinanceTransactionRecord(record: unknown): asserts recor
   }
   if (!isFiniteNonNegative(record.amount)) throw new Error('Invalid finance transaction amount');
   if (typeof record.title !== 'string') throw new Error('Invalid finance transaction title');
-  if (typeof record.categoryId !== 'string' || !CATEGORY_IDS.has(record.categoryId)) {
+  if (
+    typeof record.categoryId !== 'string' ||
+    (!CATEGORY_IDS.has(record.categoryId) && !CUSTOM_FINANCE_CATEGORY_RE.test(record.categoryId))
+  ) {
     throw new Error('Invalid finance transaction categoryId');
   }
   if (typeof record.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.date)) {
     throw new Error('Invalid finance transaction date');
+  }
+  if (record.sourceType !== undefined && !SOURCE_TYPES.has(String(record.sourceType))) {
+    throw new Error('Invalid finance transaction sourceType');
+  }
+  if (
+    record.paymentMethod !== undefined &&
+    record.paymentMethod !== null &&
+    !PAYMENT_METHODS.has(String(record.paymentMethod))
+  ) {
+    throw new Error('Invalid finance transaction paymentMethod');
   }
 }
 

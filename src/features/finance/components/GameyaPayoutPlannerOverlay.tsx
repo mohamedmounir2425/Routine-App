@@ -244,7 +244,7 @@ export function GameyaPayoutPlannerOverlay({
         <div className="flex flex-col gap-4 [&>*]:shrink-0">
           {/* Neutral 3-column Summary Bar */}
           <div className="rounded-2xl border border-border-default bg-bg-subtle/60 p-3.5 space-y-2.5">
-            <div className="grid grid-cols-3 divide-x divide-x-reverse divide-border-subtle text-center">
+            <div className="grid grid-cols-3 [&>*:not(:first-child)]:border-s [&>*:not(:first-child)]:border-border-subtle text-center">
               <div className="px-1 space-y-0.5">
                 <div className="text-[10.5px] font-medium text-text-muted">إجمالي القبض</div>
                 <MoneyValue amount={totalPayout} currency={currency} hidden={hideBalances} size="xs" />

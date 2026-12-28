@@ -481,7 +481,7 @@ export async function receiveShoppingToInventory(
   const expiresOn = input.expiresOn?.trim() ? input.expiresOn.trim() : null;
   const roundedAdded = Math.round(input.quantityAdded * 1000) / 1000;
 
-  return database.transaction(
+  const result = await database.transaction(
     'rw',
     [
       database.householdItems,
@@ -730,6 +730,25 @@ export async function receiveShoppingToInventory(
       };
     }
   );
+
+  // Silent idempotent bridge: mirror receipt totalCost into Finance groceries.
+  try {
+    const receipt = result.receipt;
+    if (!result.deduplicated && receipt.totalCost && receipt.totalCost > 0) {
+      const { recordHomeShoppingExpense } = await import('../../../db/financeBridge');
+      await recordHomeShoppingExpense({
+        receiptOperationId: receipt.operationId,
+        receiptId: receipt.id,
+        itemTitle: result.shoppingItem.title,
+        totalCost: receipt.totalCost,
+        date: receipt.createdAt.slice(0, 10),
+      });
+    }
+  } catch {
+    // Never block or roll back stock receipt if Finance bridge fails
+  }
+
+  return result;
 }
 
 export async function previewLegacyShoppingTasks(

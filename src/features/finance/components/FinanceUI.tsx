@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import {
   Bike,
+  BookOpen,
   Car,
   CircleEllipsis,
   Coffee,
   CreditCard,
+  Dumbbell,
   Gamepad2,
   Gem,
   Gift,
@@ -13,6 +15,7 @@ import {
   HeartPulse,
   Home,
   Laptop,
+  Pencil,
   PiggyBank,
   Plane,
   Receipt,
@@ -22,14 +25,22 @@ import {
   ShoppingBag,
   ShoppingBasket,
   Smartphone,
+  Sparkles,
+  Tag,
   Trash2,
   User,
   Users,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import {
+  CUSTOM_FINANCE_CATEGORY_RE,
   getFinanceCategory,
+  PAYMENT_METHOD_META,
+  type BuiltInFinanceCategoryId,
+  type CustomFinanceCategory,
+  type CustomFinanceCategoryIconKey,
   type FinanceCategoryId,
   type FinanceCommitmentKind,
   type FinanceTransaction,
@@ -127,7 +138,7 @@ export function MoneyValue({
    2. Uniform Lucide Icon Mappers (zero emojis across UI)
    ========================================================================= */
 
-const CATEGORY_ICONS: Record<FinanceCategoryId, LucideIcon> = {
+const CATEGORY_ICONS: Record<BuiltInFinanceCategoryId, LucideIcon> = {
   groceries: ShoppingBasket,
   dining: Coffee,
   transport: Car,
@@ -141,16 +152,61 @@ const CATEGORY_ICONS: Record<FinanceCategoryId, LucideIcon> = {
   other: CircleEllipsis,
 };
 
+export interface CustomCategoryIconOption {
+  key: CustomFinanceCategoryIconKey;
+  label: string;
+  Icon: LucideIcon;
+}
+
+export const CUSTOM_CATEGORY_ICON_OPTIONS: readonly CustomCategoryIconOption[] = [
+  { key: 'tag', label: 'عام', Icon: Tag },
+  { key: 'coffee', label: 'قهوة ومشروبات', Icon: Coffee },
+  { key: 'car', label: 'سيارة ومواصلات', Icon: Car },
+  { key: 'gamepad', label: 'ترفيه وألعاب', Icon: Gamepad2 },
+  { key: 'bag', label: 'مشتريات', Icon: ShoppingBag },
+  { key: 'heart', label: 'صحة وعناية', Icon: HeartPulse },
+  { key: 'home', label: 'بيت وعائلة', Icon: Home },
+  { key: 'book', label: 'تعليم ودروس', Icon: BookOpen },
+  { key: 'dumbbell', label: 'رياضة وجيم', Icon: Dumbbell },
+  { key: 'wrench', label: 'صيانة وإصلاح', Icon: Wrench },
+  { key: 'plane', label: 'سفر ومشاوير', Icon: Plane },
+  { key: 'sparkles', label: 'أخرى مميزة', Icon: Sparkles },
+];
+
+const CUSTOM_CATEGORY_ICON_MAP = new Map<CustomFinanceCategoryIconKey, LucideIcon>(
+  CUSTOM_CATEGORY_ICON_OPTIONS.map((o) => [o.key, o.Icon] as const)
+);
+
 export function CategoryIcon({
   categoryId,
   txKind,
+  iconKey,
+  customCategories,
   className = 'size-4',
 }: {
   categoryId: FinanceCategoryId;
   txKind?: FinanceTransactionKind;
+  iconKey?: CustomFinanceCategoryIconKey;
+  customCategories?: readonly CustomFinanceCategory[];
   className?: string;
 }) {
-  const Icon = txKind === 'vault_deposit' ? PiggyBank : (CATEGORY_ICONS[categoryId] ?? CircleEllipsis);
+  let Icon: LucideIcon;
+  if (txKind === 'vault_deposit') {
+    Icon = PiggyBank;
+  } else if (iconKey && CUSTOM_CATEGORY_ICON_MAP.has(iconKey)) {
+    Icon = CUSTOM_CATEGORY_ICON_MAP.get(iconKey)!;
+  } else if (categoryId in CATEGORY_ICONS) {
+    Icon = CATEGORY_ICONS[categoryId as BuiltInFinanceCategoryId];
+  } else {
+    const customMatch = customCategories?.find((c) => c.id === categoryId);
+    if (customMatch && CUSTOM_CATEGORY_ICON_MAP.has(customMatch.iconKey)) {
+      Icon = CUSTOM_CATEGORY_ICON_MAP.get(customMatch.iconKey)!;
+    } else if (CUSTOM_FINANCE_CATEGORY_RE.test(categoryId)) {
+      Icon = Tag;
+    } else {
+      Icon = CircleEllipsis;
+    }
+  }
   return <Icon className={className} strokeWidth={1.85} />;
 }
 
@@ -470,23 +526,42 @@ export function TransactionRow({
   currency,
   hideBalances,
   showCategory = false,
+  customCategories,
+  onEdit,
   onDelete,
 }: {
   tx: FinanceTransaction;
   currency: string;
   hideBalances: boolean;
   showCategory?: boolean;
+  customCategories?: readonly CustomFinanceCategory[];
+  onEdit?: (tx: FinanceTransaction) => void;
   onDelete: (tx: FinanceTransaction) => void;
 }) {
-  const cat = getFinanceCategory(tx.categoryId);
+  const cat = getFinanceCategory(tx.categoryId, customCategories);
   const isIncome = tx.kind === 'income';
   const isDeposit = tx.kind === 'vault_deposit';
+  const canEdit = Boolean(onEdit && (tx.kind === 'expense' || tx.kind === 'income'));
+  const methodLabel = tx.paymentMethod ? PAYMENT_METHOD_META[tx.paymentMethod]?.labelAr : null;
+  const sourceLabel =
+    tx.sourceType === 'home_shopping'
+      ? 'من المشتريات'
+      : tx.sourceType === 'worship_charity'
+        ? 'من العبادة'
+        : tx.sourceType === 'wishlist'
+          ? 'من عايز أجيبه'
+          : null;
 
   return (
     <div className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-bg-subtle/40">
       <div className="flex items-center gap-3 min-w-0">
         <FinanceIconTile size="md">
-          <CategoryIcon categoryId={tx.categoryId} txKind={tx.kind} className="size-4" />
+          <CategoryIcon
+            categoryId={tx.categoryId}
+            txKind={tx.kind}
+            customCategories={customCategories}
+            className="size-4"
+          />
         </FinanceIconTile>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -503,12 +578,14 @@ export function TransactionRow({
             {tx.date}
             {showCategory && !isDeposit ? ` · ${cat.labelAr}` : ''}
             {isDeposit ? ' · تحويل لحصالة' : ''}
+            {methodLabel ? ` · ${methodLabel}` : ''}
+            {sourceLabel ? ` · ${sourceLabel}` : ''}
             {tx.notes ? ` · ${tx.notes}` : ''}
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
         <MoneyValue
           amount={tx.amount}
           currency={currency}
@@ -517,6 +594,16 @@ export function TransactionRow({
           tone={isIncome ? 'positive' : 'default'}
           size="sm"
         />
+        {canEdit && onEdit && (
+          <button
+            type="button"
+            onClick={() => onEdit(tx)}
+            aria-label="تعديل الحركة"
+            className="size-8 rounded-lg flex items-center justify-center text-text-muted/70 hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
+          >
+            <Pencil className="size-3.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onDelete(tx)}

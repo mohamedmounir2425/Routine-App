@@ -5,7 +5,7 @@ import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/Respon
 import { cn } from '../../../lib/utils';
 import { type CycleSnapshot } from '../financeEngine';
 import {
-  FINANCE_CATEGORIES,
+  getAllFinanceCategories,
   getFinanceCategory,
   type FinanceCategoryId,
   type FinanceProfile,
@@ -24,9 +24,14 @@ import {
 export interface FinanceInsightsViewProps {
   profile: FinanceProfile;
   snapshot: CycleSnapshot;
+  onEditTransaction: (tx: FinanceTransaction) => void;
 }
 
-export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewProps) {
+export function FinanceInsightsView({
+  profile,
+  snapshot,
+  onEditTransaction,
+}: FinanceInsightsViewProps) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | FinanceCategoryId>('all');
   const [impulseOnly, setImpulseOnly] = useState(false);
@@ -39,19 +44,24 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
   const impulseSharePct =
     snapshot.variableSpent > 0 ? Math.round((snapshot.impulseTotal / snapshot.variableSpent) * 100) : 0;
 
+  const allCategories = useMemo(
+    () => getAllFinanceCategories(profile.customCategories),
+    [profile.customCategories]
+  );
+
   const filteredTx = useMemo(() => {
     const q = search.trim().toLowerCase();
     return snapshot.cycleTransactions.filter((tx) => {
       if (categoryFilter !== 'all' && tx.categoryId !== categoryFilter) return false;
       if (impulseOnly && !tx.isImpulse) return false;
       if (q) {
-        const cat = getFinanceCategory(tx.categoryId);
+        const cat = getFinanceCategory(tx.categoryId, profile.customCategories);
         const hay = `${tx.title} ${tx.notes ?? ''} ${cat.labelAr}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [snapshot.cycleTransactions, search, categoryFilter, impulseOnly]);
+  }, [snapshot.cycleTransactions, search, categoryFilter, impulseOnly, profile.customCategories]);
 
   const openLimitEditor = (catId: FinanceCategoryId) => {
     setEditingLimitCat(catId);
@@ -62,8 +72,8 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
   return (
     <div className="space-y-5">
       {/* Unified 3-column Neutral KPI Card */}
-      <section className="rounded-2xl border border-border-default bg-bg-surface grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-border-subtle overflow-hidden">
-        <div className="p-4 space-y-1">
+      <section className="rounded-2xl border border-border-default bg-bg-surface grid grid-cols-1 sm:grid-cols-3 [&>*:not(:first-child)]:border-t sm:[&>*:not(:first-child)]:border-t-0 sm:[&>*:not(:first-child)]:border-s [&>*:not(:first-child)]:border-border-subtle overflow-hidden">
+        <div className="p-4 flex flex-col items-start gap-1.5">
           <div className="text-[11px] font-medium text-text-muted">المصاريف المتغيرة</div>
           <MoneyValue amount={snapshot.variableSpent} currency={currency} hidden={hide} size="lg" />
           <div className="text-[11px] text-text-muted tabular-nums">
@@ -71,26 +81,24 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
           </div>
         </div>
 
-        <div className="p-4 space-y-1">
+        <div className="p-4 flex flex-col items-start gap-1.5">
           <div className="text-[11px] font-medium text-text-muted flex items-center gap-1">
             <Zap className="size-3" />
             <span>مصروفات اندفاعية</span>
           </div>
-          <span className={snapshot.impulseTotal > 0 ? 'text-warning-text' : undefined}>
-            <MoneyValue
-              amount={snapshot.impulseTotal}
-              currency={currency}
-              hidden={hide}
-              size="lg"
-              className={snapshot.impulseTotal > 0 ? 'text-warning-text' : undefined}
-            />
-          </span>
+          <MoneyValue
+            amount={snapshot.impulseTotal}
+            currency={currency}
+            hidden={hide}
+            size="lg"
+            className={snapshot.impulseTotal > 0 ? 'text-warning-text' : undefined}
+          />
           <div className="text-[11px] text-text-muted tabular-nums">
             {impulseSharePct}% من الصرف · {snapshot.impulseCount} عمليات
           </div>
         </div>
 
-        <div className="p-4 space-y-1">
+        <div className="p-4 flex flex-col items-start gap-1.5">
           <div className="text-[11px] font-medium text-text-muted">المتبقي في المتاح الآمن</div>
           <MoneyValue
             amount={snapshot.safeToSpend}
@@ -99,7 +107,7 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
             size="lg"
             tone={snapshot.safeToSpend < 0 ? 'negative' : 'accent'}
           />
-          <div className="text-[11px] text-text-muted inline-flex items-baseline gap-1">
+          <div className="text-[11px] text-text-muted inline-flex items-baseline gap-1.5">
             <span>يومياً</span>
             <MoneyValue amount={snapshot.dailyAllowance} currency={currency} hidden={hide} size="xs" tone="muted" />
           </div>
@@ -122,7 +130,7 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
         ) : (
           <div className="divide-y divide-border-subtle">
             {snapshot.categoryBreakdown.map((item) => {
-              const cat = getFinanceCategory(item.categoryId);
+              const cat = getFinanceCategory(item.categoryId, profile.customCategories);
               const isOver = item.pctOfLimit !== null && item.pctOfLimit >= 100;
               const isWarn = item.pctOfLimit !== null && item.pctOfLimit >= 80 && !isOver;
               const barPct =
@@ -133,7 +141,11 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <FinanceIconTile size="sm">
-                        <CategoryIcon categoryId={item.categoryId} className="size-4" />
+                        <CategoryIcon
+                          categoryId={item.categoryId}
+                          customCategories={profile.customCategories}
+                          className="size-4"
+                        />
                       </FinanceIconTile>
                       <div className="min-w-0">
                         <div className="text-[13px] font-semibold text-text-primary truncate">
@@ -256,7 +268,7 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
             >
               الكل
             </button>
-            {FINANCE_CATEGORIES.map((cat) => (
+            {allCategories.map((cat) => (
               <button
                 key={cat.id}
                 type="button"
@@ -268,7 +280,12 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
                     : 'border-border-default bg-bg-surface text-text-secondary hover:bg-bg-subtle'
                 )}
               >
-                <CategoryIcon categoryId={cat.id} className="size-3" />
+                <CategoryIcon
+                  categoryId={cat.id}
+                  iconKey={cat.iconKey}
+                  customCategories={profile.customCategories}
+                  className="size-3"
+                />
                 <span>{cat.labelAr}</span>
               </button>
             ))}
@@ -288,6 +305,8 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
                 currency={currency}
                 hideBalances={hide}
                 showCategory
+                customCategories={profile.customCategories}
+                onEdit={onEditTransaction}
                 onDelete={setDeletingTx}
               />
             ))}
@@ -302,7 +321,7 @@ export function FinanceInsightsView({ profile, snapshot }: FinanceInsightsViewPr
         kind="form"
         title={
           editingLimitCat
-            ? `سقف بند: ${getFinanceCategory(editingLimitCat).labelAr}`
+            ? `سقف بند: ${getFinanceCategory(editingLimitCat, profile.customCategories).labelAr}`
             : 'تحديد سقف'
         }
         description="اختياري — اتركه فارغاً أو صفراً لإلغاء السقف"

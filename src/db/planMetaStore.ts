@@ -250,6 +250,9 @@ export function claimPlanReward(rewardId: string): PlanRewardItem | null {
   if (!updated) return null;
   writeJson(REWARD_VAULT_KEY, next);
   emitPlanMetaChanged();
+  void import('./financeBridge')
+    .then((m) => m.unlockWishlistRewardsForReward(rewardId))
+    .catch(() => {});
   return updated;
 }
 

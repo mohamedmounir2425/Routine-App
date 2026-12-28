@@ -1,7 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { Link2, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import {
+  FormFocusSection,
+  FormSectionLauncher,
+  FormSummaryPill,
+  useFormFocusSection,
+} from '../../../components/ui/form-primitives';
+import { listLinkablePlansAndMilestones } from '../../../db/financeBridge';
+import type { GoalPlan } from '../../../types';
 import { cn } from '../../../lib/utils';
 import type { FinanceVault } from '../financeModel';
 import { upsertFinanceVault } from '../financeRepository';
@@ -41,12 +49,23 @@ export function VaultModal({ open, onOpenChange, editing, currency }: VaultModal
   const [currentAmount, setCurrentAmount] = useState('0');
   const [monthlyTarget, setMonthlyTarget] = useState('');
   const [isEmergency, setIsEmergency] = useState(false);
+  const [linkedPlanId, setLinkedPlanId] = useState<string | null>(null);
+  const [plans, setPlans] = useState<GoalPlan[]>([]);
   const [saving, setSaving] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [initialSnapshot, setInitialSnapshot] = useState('');
 
+  const focus = useFormFocusSection<'plan'>(null);
+
   useEffect(() => {
     if (!open) return;
+    let active = true;
+    void listLinkablePlansAndMilestones()
+      .then(({ plans: loaded }) => {
+        if (active) setPlans(loaded);
+      })
+      .catch(() => {});
+
     const init = editing
       ? {
           title: editing.title,
@@ -55,6 +74,7 @@ export function VaultModal({ open, onOpenChange, editing, currency }: VaultModal
           currentAmount: String(editing.currentAmount),
           monthlyTarget: String(editing.monthlyTarget),
           isEmergency: Boolean(editing.isEmergency),
+          linkedPlanId: editing.linkedPlanId ?? null,
         }
       : {
           title: '',
@@ -63,6 +83,7 @@ export function VaultModal({ open, onOpenChange, editing, currency }: VaultModal
           currentAmount: '0',
           monthlyTarget: '',
           isEmergency: false,
+          linkedPlanId: null,
         };
     setTitle(init.title);
     setIcon(init.icon);
@@ -70,13 +91,26 @@ export function VaultModal({ open, onOpenChange, editing, currency }: VaultModal
     setCurrentAmount(init.currentAmount);
     setMonthlyTarget(init.monthlyTarget);
     setIsEmergency(init.isEmergency);
+    setLinkedPlanId(init.linkedPlanId);
     setInitialSnapshot(JSON.stringify(init));
     setConfirmDiscardOpen(false);
+    focus.closeSection();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing]);
 
   const isDirty =
-    JSON.stringify({ title, icon, targetAmount, currentAmount, monthlyTarget, isEmergency }) !==
-    initialSnapshot;
+    JSON.stringify({
+      title,
+      icon,
+      targetAmount,
+      currentAmount,
+      monthlyTarget,
+      isEmergency,
+      linkedPlanId,
+    }) !== initialSnapshot;
 
   const requestClose = () => {
     if (saving) return;
@@ -103,6 +137,7 @@ export function VaultModal({ open, onOpenChange, editing, currency }: VaultModal
         currentAmount: Number(currentAmount) || 0,
         monthlyTarget: Number(monthlyTarget) || 0,
         isEmergency,
+        linkedPlanId,
       });
       toast.success(editing ? 'تم تحديث الحصالة' : 'تم إنشاء صندوق الادخار');
       onOpenChange(false);
@@ -113,6 +148,8 @@ export function VaultModal({ open, onOpenChange, editing, currency }: VaultModal
       setSaving(false);
     }
   };
+
+  const linkedPlan = plans.find((p) => p.id === linkedPlanId);
 
   return (
     <>
@@ -235,6 +272,69 @@ export function VaultModal({ open, onOpenChange, editing, currency }: VaultModal
             checked={isEmergency}
             onChange={setIsEmergency}
           />
+
+          {/* Optional Link to Goal Plan */}
+          {(linkedPlanId || focus.activeSection === 'plan') && (
+            <FormFocusSection
+              title="ربط بهدف في الخطط"
+              icon={<Link2 className="size-4" />}
+              open={focus.isOpen('plan')}
+              onOpen={() => focus.openSection('plan')}
+              onDone={focus.closeSection}
+              onClear={() => setLinkedPlanId(null)}
+              isEmptyOptional={!linkedPlanId}
+              summary={
+                linkedPlan ? (
+                  <FormSummaryPill tone="primary">{linkedPlan.title}</FormSummaryPill>
+                ) : undefined
+              }
+            >
+              <div className="space-y-2">
+                <p className="text-[11px] text-text-muted">
+                  أي إيداع في هذا الصندوق يحدّث تقدم الهدف المالي في مساحة الخطط تلقائياً.
+                </p>
+                {plans.length === 0 ? (
+                  <div className="text-xs text-text-muted py-3 text-center">
+                    لا توجد أهداف في مساحة الخطط حالياً
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {plans.map((p) => {
+                      const active = linkedPlanId === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setLinkedPlanId(active ? null : p.id)}
+                          className={cn(
+                            'min-h-10 rounded-xl border px-3 text-xs font-semibold text-start cursor-pointer transition-colors',
+                            active
+                              ? 'border-space-border bg-space-soft text-space-text'
+                              : 'border-border-default bg-bg-surface text-text-secondary hover:bg-bg-subtle'
+                          )}
+                        >
+                          {p.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </FormFocusSection>
+          )}
+
+          {!linkedPlanId && focus.activeSection !== 'plan' && (
+            <FormSectionLauncher
+              items={[
+                {
+                  key: 'plan',
+                  label: 'ربط بهدف في الخطط',
+                  icon: <Link2 className="size-3.5" />,
+                  onClick: () => focus.openSection('plan'),
+                },
+              ]}
+            />
+          )}
         </form>
       </ResponsiveOverlay>
 

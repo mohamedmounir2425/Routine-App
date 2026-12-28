@@ -290,6 +290,30 @@ export const TodayPreferencesSettings: React.FC<TodayPreferencesSettingsProps> =
           </div>
         )}
       </div>
+
+      {/* Finance Reminders Toggle */}
+      <div className="p-4 rounded-2xl bg-bg-subtle border border-border-default">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h4 className="text-xs sm:text-sm font-bold text-text-primary">الماليات (الالتزامات والجمعيات)</h4>
+            <p className="text-[11px] text-text-muted">إظهار تذكير قبل موعد استحقاق الفواتير والجمعيات بـ 3 أيام</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => updateField('showFinance', prefs.showFinance === false)}
+            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+              prefs.showFinance !== false ? 'bg-space-primary' : 'bg-border-strong'
+            }`}
+            aria-label="تبديل تذكيرات الماليات في اليوم"
+          >
+            <span
+              className={`w-4 h-4 rounded-full bg-bg-surface shadow-sm absolute top-1 transition-transform ${
+                prefs.showFinance !== false ? 'right-1' : 'right-6'
+              }`}
+            />
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

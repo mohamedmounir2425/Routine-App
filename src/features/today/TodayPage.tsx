@@ -25,6 +25,7 @@ import {
 import { getLocalDateString } from '../../utils/dateUtils';
 import { startTaskFocus, pauseActiveFocus, completeTaskWithFocus, captureAndStartInterruption, getPersistedActiveFocusState } from '../work/public';
 import { logLearningProgress } from '../worship/public';
+import { toggleFinanceCommitmentPaidForCycle } from '../finance/public';
 import { TodayQuickAddModal } from './components/TodayQuickAddModal';
 import { TodayPreferencesModal } from './components/TodayPreferencesModal';
 import { TodayWorkoutModal } from './components/TodayWorkoutModal';
@@ -149,6 +150,15 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       case 'complete_project_step':
         if (!item.actionPayload?.projectId || !item.actionPayload?.stepId) throw new Error('Missing project action');
         if (!await executeCompleteProjectAction(item.actionPayload.projectId, item.actionPayload.stepId)) throw new Error('Project action failed');
+        break;
+      case 'toggle_finance_commitment':
+        if (!item.actionPayload?.commitmentId || !item.actionPayload?.cycleKey) {
+          throw new Error('Missing finance commitment action');
+        }
+        await toggleFinanceCommitmentPaidForCycle(
+          String(item.actionPayload.commitmentId),
+          String(item.actionPayload.cycleKey)
+        );
         break;
       case 'toggle_task':
         {

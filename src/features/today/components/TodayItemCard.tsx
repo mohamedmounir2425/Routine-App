@@ -163,6 +163,25 @@ export const TodayItemCard: React.FC<TodayItemCardProps> = ({
       );
     }
 
+    // 3b. Finance Commitment Payment Toggle
+    if (item.actionType === 'toggle_finance_commitment') {
+      return (
+        <button
+          type="button"
+          onClick={() => onExecuteAction(item)}
+          aria-label={`تسجيل سداد: ${item.title}`}
+          className={`min-h-11 flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold text-xs cursor-pointer transition-all focus:outline-none focus:ring-2 focus:ring-space-primary/40 ${
+            item.isCompleted
+              ? 'bg-success-soft text-success-text border border-success-border'
+              : 'bg-bg-subtle hover:bg-space-soft text-text-primary hover:text-space-text border border-border-default hover:border-space-border'
+          }`}
+        >
+          <Check className="w-3.5 h-3.5" />
+          <span>{item.isCompleted ? 'تم السداد' : 'تسجيل السداد'}</span>
+        </button>
+      );
+    }
+
     // 4. Azkar Category Launcher
     if (item.actionType === 'open_azkar') {
       return (

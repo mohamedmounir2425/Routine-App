@@ -31,6 +31,7 @@ import {
   buildRoutineOccurrenceRefKey,
 } from '../../db/dayPlanQueries';
 import { isShoppingTask } from '../home/public';
+import { getDueFinanceCommitmentsForDate } from '../finance/public';
 import {
   calculatePrayerTimes,
   getSavedLocation,
@@ -926,6 +927,62 @@ export async function aggregateTodayFeed(
       }
     }
   }
+
+  // ==========================================
+  // 5b. FINANCE COMMITMENTS REMINDERS (Due within 3 days or overdue)
+  // ==========================================
+  if (enabled.has('finance') && prefs.showFinance !== false) {
+    try {
+      const dueCommitments = await getDueFinanceCommitmentsForDate(targetDateStr);
+      for (const entry of dueCommitments) {
+        const { commitment, cycleKey, dueDate, daysUntilDue, isPaid, currency, hideBalances } = entry;
+        const amountLabel = hideBalances
+          ? '•••••'
+          : `${Math.round(commitment.amount).toLocaleString('en-US')} ${currency}`;
+        const dueLabel =
+          daysUntilDue < 0
+            ? `متأخر منذ ${Math.abs(daysUntilDue)} يوم`
+            : daysUntilDue === 0
+              ? 'مستحق اليوم'
+              : daysUntilDue === 1
+                ? 'مستحق غداً'
+                : `بعد ${daysUntilDue} أيام (${dueDate})`;
+        const timeTag: TodayItemTimeTag = isPaid
+          ? 'completed'
+          : daysUntilDue < 0
+            ? 'overdue'
+            : daysUntilDue === 0
+              ? 'now'
+              : 'flexible';
+        const status: TodayItemStatus = isPaid
+          ? 'completed'
+          : daysUntilDue < 0
+            ? 'overdue'
+            : daysUntilDue === 0
+              ? 'now'
+              : 'pending';
+
+        rawItems.push({
+          id: `finance_commitment_${commitment.id}_${cycleKey}`,
+          sourceId: commitment.id,
+          type: 'finance_commitment',
+          space: 'finance',
+          title: commitment.title,
+          subtitle: `${amountLabel} · ${dueLabel}`,
+          categoryLabel: 'التزام مالي',
+          priority: daysUntilDue <= 0 ? 'high' : 'medium',
+          timeTag,
+          status,
+          isCompleted: isPaid,
+          actionType: 'toggle_finance_commitment',
+          actionPayload: { commitmentId: commitment.id, cycleKey },
+          sortKey: computeTodaySortKey(timeTag, isPaid, daysUntilDue <= 0 ? 'high' : 'medium', 'finance_commitment'),
+        });
+      }
+    } catch {
+      // Non-fatal: keep Today rendering if Finance read fails
+    }
+  }
   // ==========================================
   // 6. DETERMINISTIC SORTING & SECTIONING
   // ==========================================
@@ -937,7 +994,7 @@ export async function aggregateTodayFeed(
     work: prefs.showWork,
     home: prefs.showHome,
     plans: prefs.showPlans,
-    finance: false,
+    finance: prefs.showFinance !== false,
   };
 
   const reconciled = rawItems.filter(
