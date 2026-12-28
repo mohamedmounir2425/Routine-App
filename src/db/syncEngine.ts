@@ -553,11 +553,13 @@ export async function syncSinglePlan(userId: string, plan: GoalPlan): Promise<vo
     user_id: userId,
     title: plan.title,
     category: plan.category,
-    description: plan.description,
-    target_date: plan.targetDate,
+    description: plan.description ?? null,
+    start_date: plan.startDate ?? null,
+    target_date: plan.targetDate ?? null,
     status: plan.status,
-    color: plan.color,
-    icon: plan.icon,
+    color: plan.color ?? null,
+    icon: plan.icon ?? null,
+    depends_on_plan_ids: Array.isArray(plan.dependsOnPlanIds) ? plan.dependsOnPlanIds : [],
     created_at: plan.createdAt,
     updated_at: plan.updatedAt,
   };
@@ -576,8 +578,12 @@ export async function syncSingleMilestone(userId: string, milestone: PlanMilesto
     title: milestone.title,
     order: milestone.order,
     is_completed: milestone.isCompleted,
-    target_date: milestone.targetDate,
-    completed_at: milestone.completedAt,
+    start_date: milestone.startDate ?? null,
+    target_date: milestone.targetDate ?? null,
+    completed_at: milestone.completedAt ?? null,
+    depends_on_milestone_ids: Array.isArray(milestone.dependsOnMilestoneIds)
+      ? milestone.dependsOnMilestoneIds
+      : [],
   };
   await submitMutation(userId, 'plan_milestones', milestone.id, 'upsert', payload);
 }

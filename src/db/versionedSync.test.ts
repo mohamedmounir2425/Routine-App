@@ -1,6 +1,8 @@
 import { RoutineDatabase } from './database';
 import { SYNC_ENTITIES, entityKey, type SyncRow } from './syncEntities';
-import { captureUnversionedRows, resolveSyncConflict, synchronizeVersioned, type VersionedTransport, type MutationRequest, type MutationReply } from './versionedSync';
+import { captureUnversionedRows, resolveSyncConflict, synchronizeVersioned, VERSIONED_SYNC_ORDER, type VersionedTransport, type MutationRequest, type MutationReply } from './versionedSync';
+import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
+import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
 import type { LifeTask } from '../types';
 import { emptyRecipe } from '../features/home/recipes/recipeModel';
 import { saveRecipe, deleteRecipe } from '../features/home/recipes/recipeRepository';
@@ -163,6 +165,121 @@ export async function runVersionedSyncTests() {
     await saveInventoryBatch([{ mode: 'count', draft: { ...emptyInventory(), name: 'Pending inventory' } }], f.a, 'owner');
     const pending = await synchronizeVersioned(f.a, 'owner', legacyTransport);
     check('Pending inventory remains local and reports incomplete sync until its cloud schema is enabled', !pending.success && await f.a.inventoryItems.count() === 1 && await f.a.pendingSync.count() > 0);
+    f.a.close(); f.b.close();
+  }
+  {
+    const orderSet = new Set<string>(VERSIONED_SYNC_ORDER);
+    const entitySet = new Set(SYNC_ENTITIES.map(e => e.cloud));
+    const allCovered =
+      VERSIONED_SYNC_ORDER.length === SYNC_ENTITIES.length &&
+      orderSet.size === entitySet.size &&
+      [...entitySet].every(name => orderSet.has(name));
+    const wsIdx = VERSIONED_SYNC_ORDER.indexOf('workstreams');
+    const projIdx = VERSIONED_SYNC_ORDER.indexOf('projects');
+    const taskIdx = VERSIONED_SYNC_ORDER.indexOf('life_tasks');
+    check(
+      'VERSIONED_SYNC_ORDER covers every SYNC_ENTITIES table with workstreams before projects and life_tasks',
+      allCovered && wsIdx >= 0 && wsIdx < projIdx && wsIdx < taskIdx
+    );
+
+    const f = await fixture();
+    const ws = {
+      id: 'ws_sync_1',
+      name: 'Main Company',
+      engagementType: 'full_time' as const,
+      color: '#4f46e5',
+      sortOrder: 1,
+      createdAt: '2026-12-28T10:00:00Z',
+      updatedAt: '2026-12-28T10:00:00Z',
+    };
+    const calCfg = {
+      ...createDefaultCalendarViewConfig('work', 'space'),
+      id: 'cal_cfg_work',
+      viewMode: 'schedule' as const,
+    };
+    const ganttCfg = {
+      ...createDefaultGanttViewConfig('plans:portfolio', 'project'),
+      id: 'gantt_cfg_plans',
+      timelineDirection: 'ltr' as const,
+      baselines: [
+        {
+          id: 'bl_1',
+          name: 'Initial Plan',
+          createdAt: '2026-12-28T10:00:00Z',
+          items: { plan_a: { startDate: '2026-12-28', dueDate: '2027-01-10' } },
+        },
+      ],
+      activeBaselineId: 'bl_1',
+    };
+    const planA = {
+      id: 'plan_a',
+      title: 'Plan A',
+      category: 'career' as const,
+      startDate: '2026-12-28',
+      targetDate: '2027-01-10',
+      status: 'active' as const,
+      createdAt: '2026-12-28T10:00:00Z',
+      updatedAt: '2026-12-28T10:00:00Z',
+    };
+    const planB = {
+      id: 'plan_b',
+      title: 'Plan B',
+      category: 'career' as const,
+      startDate: '2027-01-11',
+      targetDate: '2027-01-30',
+      dependsOnPlanIds: ['plan_a'],
+      status: 'active' as const,
+      createdAt: '2026-12-28T10:00:00Z',
+      updatedAt: '2026-12-28T10:00:00Z',
+    };
+    const ms1 = {
+      id: 'ms_1',
+      planId: 'plan_a',
+      title: 'Milestone 1',
+      order: 0,
+      isCompleted: false,
+      startDate: '2026-12-28',
+      targetDate: '2027-01-03',
+    };
+    const ms2 = {
+      id: 'ms_2',
+      planId: 'plan_a',
+      title: 'Milestone 2',
+      order: 1,
+      isCompleted: false,
+      startDate: '2027-01-04',
+      targetDate: '2027-01-10',
+      dependsOnMilestoneIds: ['ms_1'],
+    };
+
+    await f.a.workstreams.put(ws);
+    await f.a.calendarViewConfigs.put(calCfg);
+    await f.a.ganttViewConfigs.put(ganttCfg);
+    await f.a.plans.bulkPut([planA, planB]);
+    await f.a.planMilestones.bulkPut([ms1, ms2]);
+
+    const up = await f.syncA();
+    const down = await f.syncB();
+    const pulledPlanB = await f.b.plans.get('plan_b');
+    const pulledMs2 = await f.b.planMilestones.get('ms_2');
+    const pulledGantt = await f.b.ganttViewConfigs.get('gantt_cfg_plans');
+    const pulledCal = await f.b.calendarViewConfigs.get('cal_cfg_work');
+    const pulledWs = await f.b.workstreams.get('ws_sync_1');
+
+    check(
+      'Versioned sync pushes and pulls workstreams, calendar/gantt configs, and plan timeline fields cleanly',
+      up.success &&
+        down.success &&
+        pulledWs?.name === 'Main Company' &&
+        pulledCal?.viewMode === 'schedule' &&
+        pulledGantt?.timelineDirection === 'ltr' &&
+        pulledGantt?.activeBaselineId === 'bl_1' &&
+        pulledGantt?.baselines?.[0]?.name === 'Initial Plan' &&
+        pulledPlanB?.startDate === '2027-01-11' &&
+        pulledPlanB?.dependsOnPlanIds?.[0] === 'plan_a' &&
+        pulledMs2?.startDate === '2027-01-04' &&
+        pulledMs2?.dependsOnMilestoneIds?.[0] === 'ms_1'
+    );
     f.a.close(); f.b.close();
   }
   return results;

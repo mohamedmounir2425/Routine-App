@@ -226,17 +226,17 @@ export const SYNC_ENTITIES: SyncEntity[] = [
     fromCloud: row => object(projectFromCloud(row as unknown as ReturnType<typeof projectToCloud>)),
   },
   {
-    cloud: 'workstreams', local: 'workstreams', optional: true, localKey: value => String(value.id),
+    cloud: 'workstreams', local: 'workstreams', localKey: value => String(value.id),
     toCloud: (uid, value) => workstreamToCloud(uid, value as unknown as Workstream),
     fromCloud: row => object(workstreamFromCloud(row as unknown as ReturnType<typeof workstreamToCloud>)),
   },
   {
-    cloud: 'calendar_view_configs', local: 'calendarViewConfigs', optional: true, localKey: value => String(value.id),
+    cloud: 'calendar_view_configs', local: 'calendarViewConfigs', localKey: value => String(value.id),
     toCloud: (uid, value) => calendarViewConfigToCloud(uid, value as unknown as CalendarViewConfig),
     fromCloud: row => object(calendarViewConfigFromCloud(row as unknown as CloudCalendarViewConfig)),
   },
   {
-    cloud: 'gantt_view_configs', local: 'ganttViewConfigs', optional: true, localKey: value => String(value.id),
+    cloud: 'gantt_view_configs', local: 'ganttViewConfigs', localKey: value => String(value.id),
     toCloud: (uid, value) => ganttViewConfigToCloud(uid, value as unknown as GanttViewConfig),
     fromCloud: row => object(ganttViewConfigFromCloud(row as unknown as CloudGanttViewConfig)),
   },
