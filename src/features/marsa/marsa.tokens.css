@@ -24,6 +24,15 @@ html.light {
   --marsa-glow-c: rgba(125, 166, 190, 0.13);
   --marsa-orb-core: rgba(232, 196, 134, 0.45);
   --marsa-orb-ring: rgba(53, 109, 145, 0.45);
+
+  /* Batch 2 warm door tints, ink stamp & projector spotlight */
+  --marsa-door-pressure: rgba(54, 108, 146, 0.1);
+  --marsa-door-comparison: rgba(110, 96, 148, 0.09);
+  --marsa-door-spark: rgba(204, 138, 62, 0.11);
+  --marsa-door-unplug: rgba(142, 74, 98, 0.1);
+  --marsa-stamp-ink: #6e4f3a;
+  --marsa-spotlight: rgba(232, 182, 104, 0.24);
+  --marsa-ticket-surface: #fffbf3;
 }
 
 html.dark,
@@ -47,6 +56,15 @@ html.dark,
   --marsa-glow-c: rgba(39, 75, 108, 0.24);
   --marsa-orb-core: rgba(236, 196, 128, 0.35);
   --marsa-orb-ring: rgba(114, 174, 212, 0.5);
+
+  /* Batch 2 warm door tints, ink stamp & projector spotlight */
+  --marsa-door-pressure: rgba(62, 118, 158, 0.18);
+  --marsa-door-comparison: rgba(126, 114, 162, 0.16);
+  --marsa-door-spark: rgba(196, 134, 68, 0.18);
+  --marsa-door-unplug: rgba(146, 78, 102, 0.18);
+  --marsa-stamp-ink: #e0bf8e;
+  --marsa-spotlight: rgba(236, 186, 108, 0.2);
+  --marsa-ticket-surface: rgba(30, 36, 52, 0.88);
 }
 
 /* Mood: heavy_pressure — Calm maritime blue + warm lantern */

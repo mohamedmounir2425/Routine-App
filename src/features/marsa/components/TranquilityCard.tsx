@@ -35,11 +35,12 @@ export function TranquilityCard() {
   return (
     <section
       aria-label="كارت السكينة"
-      className="rounded-[28px] p-6 sm:p-8 transition-colors duration-[1200ms]"
+      className="rounded-[30px] p-6 sm:p-9 transition-colors duration-[1200ms] shadow-[0_18px_46px_-24px_rgba(0,0,0,0.4)]"
       style={{
-        backgroundColor: 'var(--marsa-surface)',
-        border: '1px solid var(--marsa-border)',
-        backdropFilter: 'blur(14px)',
+        background:
+          'linear-gradient(160deg, var(--marsa-door-pressure) 0%, var(--marsa-surface) 58%)',
+        border: '1px solid var(--marsa-border-strong)',
+        backdropFilter: 'blur(16px)',
       }}
     >
       {/* Top quiet meta + calm switch button */}

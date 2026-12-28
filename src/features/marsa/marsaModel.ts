@@ -1,3 +1,5 @@
+import type { LifeTask } from '../../types/tasks';
+
 // Domain model, curated serene prompts, pure helpers, and validators for «مِرسى» (Marsa).
 
 export type MarsaMood =
@@ -42,6 +44,8 @@ export interface MarsaRestSession {
   plannedEndAt: string;
   endedAt?: string | null;
   status: MarsaRestSessionStatus;
+  vaultItemId?: string | null;
+  vaultItemTitle?: string | null;
   note?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -73,9 +77,58 @@ export interface MarsaPreferences {
   soundEnabled: boolean;
   lastDoor?: MarsaMood | null;
   whyIStarted?: string | null;
+  returnStepTitle?: string | null;
+  lastConsciousDeferDate?: string | null;
   isDemoMode: boolean;
   updatedAt: string;
 }
+
+export const MARSA_DHIKR_OPTIONS = [
+  'أستغفر الله',
+  'سبحان الله',
+  'الحمد لله',
+] as const;
+
+export const MARSA_VAULT_KIND_LABELS: Record<MarsaVaultKind, string> = {
+  movie: 'فيلم',
+  series: 'مسلسل',
+  anime: 'أنمي',
+  game: 'لعبة',
+  video: 'فيديو',
+};
+
+export const MARSA_VAULT_CONTEXT_LABELS: Record<MarsaVaultContext, string> = {
+  solo: 'لوحدي',
+  couple: 'مع مراتي',
+  friends: 'مع صحابي',
+};
+
+export const MARSA_VAULT_MOOD_LABELS: Record<MarsaVaultMood, string> = {
+  adventure_hope: 'مغامرة وأمل',
+  laugh_unplug: 'ضحك وفصلان',
+  calm_cozy: 'هادي ورايق',
+  play_challenge: 'لعب وتحدي',
+};
+
+export const MARSA_VAULT_DURATION_LABELS: Record<MarsaVaultDuration, string> = {
+  short: 'قصيرة',
+  session: 'سهرة',
+  open: 'مفتوح',
+};
+
+export const MARSA_MEMORY_STAMP_LABELS: Record<MarsaMemoryStamp, string> = {
+  recharged: 'فصلني بجد',
+  restored_hope: 'رجّعلي الأمل',
+  good_night: 'سهرة حلوة',
+};
+
+export const MARSA_REST_DURATION_PRESETS = [
+  { minutes: 20, label: '٢٠ د' },
+  { minutes: 30, label: '٣٠ د' },
+  { minutes: 60, label: 'ساعة' },
+  { minutes: 90, label: 'ساعة ونص' },
+  { minutes: 120, label: 'ساعتين' },
+] as const;
 
 export interface MarsaDoorConfig {
   id: MarsaMood;
@@ -89,28 +142,28 @@ export const MARSA_DOORS: readonly MarsaDoorConfig[] = [
   {
     id: 'heavy_pressure',
     label: 'زحمة شغل وضغط نفسي',
-    hint: 'سكينة قصيرة وسبحة مائية',
+    hint: 'آية هادية وسبحة بسيطة تفك ضغط دماغك',
     roomTitle: 'كارت السكينة',
     iconKey: 'waves',
   },
   {
     id: 'comparison_guilt',
     label: 'مقارنة أو إحساس بالتقصير',
-    hint: 'نبرّد الدوشة ونشوف الطريق اللي عدّى',
+    hint: 'أدلة حقيقية من إنجازاتك تسكّت صوت المقارنة',
     roomTitle: 'مرآة الإثبات',
     iconKey: 'compass',
   },
   {
     id: 'lost_spark',
     label: 'فاقد الشغف ومحتاج أمل',
-    hint: 'جواب هادي وأفق دافي',
+    hint: 'تذكير ليه بدأت + رسالة من يوم حلو + ترشيح مغامرة',
     roomTitle: 'كبسولة البداية',
     iconKey: 'sunrise',
   },
   {
     id: 'just_unplug',
     label: 'عايز أفصل وخلاص',
-    hint: 'اختيار مريح للسهرة من غير لف',
+    hint: 'أفلامك وألعابك + مباراة اختيار سريعة بدل التدوير بالساعات',
     roomTitle: 'خزنة الفصلان',
     iconKey: 'film',
   },
@@ -219,6 +272,8 @@ export function createEmptyMarsaPreferences(): MarsaPreferences {
     soundEnabled: false,
     lastDoor: null,
     whyIStarted: null,
+    returnStepTitle: null,
+    lastConsciousDeferDate: null,
     isDemoMode: false,
     updatedAt: new Date().toISOString(),
   };
@@ -291,6 +346,210 @@ export function filterVaultItems(
     if (filter.status && filter.status !== 'all' && item.status !== filter.status) return false;
     return true;
   });
+}
+
+// ============================================================
+// Batch 2 Pure Helpers (Tilt, Two-Card Duel, Horizon Timer, Bridges)
+// ============================================================
+
+/** Deterministic subtle ticket tilt in [-2, -1] or [1, 2] degrees based on id. */
+export function getDeterministicTiltDeg(id: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const unsigned = hash >>> 0;
+  const sign = unsigned % 2 === 0 ? 1 : -1;
+  const magnitude = 1.1 + ((unsigned >>> 4) % 10) / 10; // 1.1 .. 2.0
+  return Math.round(sign * magnitude * 10) / 10;
+}
+
+export type DuelPhase = 'empty' | 'duel' | 'winner';
+
+export interface DuelState {
+  phase: DuelPhase;
+  round: number; // 1 or 2 max
+  maxRounds: number;
+  pair: [MarsaVaultItem, MarsaVaultItem] | null;
+  challenger: MarsaVaultItem | null;
+  winner: MarsaVaultItem | null;
+}
+
+function deterministicShuffle<T extends { id: string }>(
+  items: readonly T[],
+  seed: number
+): T[] {
+  const copy = [...items];
+  let s = (seed || 1) >>> 0;
+  for (let i = copy.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+export function initDuel(
+  items: readonly MarsaVaultItem[],
+  seed: number = Date.now()
+): DuelState {
+  if (items.length === 0) {
+    return {
+      phase: 'empty',
+      round: 0,
+      maxRounds: 2,
+      pair: null,
+      challenger: null,
+      winner: null,
+    };
+  }
+  if (items.length === 1) {
+    return {
+      phase: 'winner',
+      round: 1,
+      maxRounds: 1,
+      pair: null,
+      challenger: null,
+      winner: items[0],
+    };
+  }
+  const ordered = deterministicShuffle(items, seed);
+  if (ordered.length === 2) {
+    return {
+      phase: 'duel',
+      round: 1,
+      maxRounds: 1,
+      pair: [ordered[0], ordered[1]],
+      challenger: null,
+      winner: null,
+    };
+  }
+  return {
+    phase: 'duel',
+    round: 1,
+    maxRounds: 2,
+    pair: [ordered[0], ordered[1]],
+    challenger: ordered[2],
+    winner: null,
+  };
+}
+
+export function pickDuelWinner(state: DuelState, winnerId: string): DuelState {
+  if (state.phase !== 'duel' || !state.pair) return state;
+  const picked = state.pair.find((item) => item.id === winnerId);
+  if (!picked) return state;
+
+  if (state.round >= state.maxRounds || !state.challenger) {
+    return {
+      phase: 'winner',
+      round: state.round,
+      maxRounds: state.maxRounds,
+      pair: null,
+      challenger: null,
+      winner: picked,
+    };
+  }
+
+  return {
+    phase: 'duel',
+    round: state.round + 1,
+    maxRounds: state.maxRounds,
+    pair: [picked, state.challenger],
+    challenger: null,
+    winner: null,
+  };
+}
+
+export interface HorizonTimerState {
+  progress: number; // 0..1 (0 = sun high, 1 = sunset complete)
+  remainingMinutes: number;
+  elapsedMinutes: number;
+  isFinished: boolean;
+  calmLabel: string;
+}
+
+export function computeHorizonState(
+  startedAtIso: string,
+  plannedEndAtIso: string,
+  nowMs: number = Date.now()
+): HorizonTimerState {
+  const startMs = Date.parse(startedAtIso);
+  const endMs = Date.parse(plannedEndAtIso);
+  const totalMs = Math.max(60_000, Number.isFinite(endMs - startMs) ? endMs - startMs : 60_000);
+  const rawElapsed = Number.isFinite(startMs) ? Math.max(0, nowMs - startMs) : 0;
+  const progress = Math.min(1, rawElapsed / totalMs);
+  const remainingMs = Math.max(0, totalMs - rawElapsed);
+  const remainingMinutes = Math.ceil(remainingMs / 60_000);
+  const elapsedMinutes = Math.floor(Math.min(rawElapsed, totalMs) / 60_000);
+  const isFinished = remainingMs <= 0;
+
+  let calmLabel: string;
+  if (isFinished) {
+    calmLabel = 'خلصت رخصة الراحة بهدوء';
+  } else if (remainingMinutes <= 2) {
+    calmLabel = 'قرّبت تخلص… لحظات هادية';
+  } else if (remainingMinutes <= 5) {
+    calmLabel = 'باقي دقايق بسيطة';
+  } else if (remainingMinutes <= 12) {
+    calmLabel = 'حوالي ١٠ دقايق راحة';
+  } else if (remainingMinutes <= 22) {
+    calmLabel = 'حوالي ربع ساعة لسه قدامك';
+  } else if (remainingMinutes <= 40) {
+    calmLabel = 'حوالي نص ساعة لسه معاك';
+  } else if (remainingMinutes <= 75) {
+    calmLabel = 'حوالي ساعة راحة صافية';
+  } else if (remainingMinutes <= 105) {
+    calmLabel = 'أكتر من ساعة وربع بهدوء';
+  } else {
+    calmLabel = 'لسه وقتك واسع ومريح';
+  }
+
+  return {
+    progress,
+    remainingMinutes,
+    elapsedMinutes,
+    isFinished,
+    calmLabel,
+  };
+}
+
+export function pickAdventureHopeSuggestion(
+  items: readonly MarsaVaultItem[]
+): MarsaVaultItem | null {
+  return (
+    items.find((item) => item.status === 'ready' && item.mood === 'adventure_hope') ??
+    null
+  );
+}
+
+export function pickSmallestOpenTaskForReturn(
+  tasks: readonly LifeTask[],
+  todayStr: string
+): LifeTask | null {
+  const open = tasks.filter(
+    (t) =>
+      !t.isCompleted &&
+      t.status !== 'DONE' &&
+      !t.isSomeday &&
+      typeof t.title === 'string' &&
+      t.title.trim().length > 0
+  );
+  if (open.length === 0) return null;
+
+  const dueToday = open.filter((t) => t.dueDate === todayStr);
+  const pool = dueToday.length > 0 ? dueToday : open;
+
+  const sorted = [...pool].sort((a, b) => {
+    const estA = typeof a.estimatedMinutes === 'number' && a.estimatedMinutes > 0 ? a.estimatedMinutes : 25;
+    const estB = typeof b.estimatedMinutes === 'number' && b.estimatedMinutes > 0 ? b.estimatedMinutes : 25;
+    if (estA !== estB) return estA - estB;
+    return (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99');
+  });
+
+  return sorted[0] ?? null;
 }
 
 // ============================================================

@@ -1796,6 +1796,32 @@ html.light [data-sonner-toast] {
   }
 }
 
+@keyframes marsa-ticket-stub-tear {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  35% {
+    transform: translate3d(-4px, -2px, 0) rotate(-3deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(-26px, 28px, 0) rotate(-13deg);
+    opacity: 0;
+  }
+}
+
+@keyframes marsa-spotlight-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
 .marsa-halo-breathe {
   animation: marsa-halo-breathe 14s ease-in-out infinite;
   will-change: transform, opacity;
@@ -1816,14 +1842,25 @@ html.light [data-sonner-toast] {
   will-change: transform, opacity;
 }
 
+.marsa-ticket-stub-tearing {
+  animation: marsa-ticket-stub-tear 0.62s cubic-bezier(0.32, 0.72, 0.25, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.marsa-spotlight-in {
+  animation: marsa-spotlight-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .marsa-halo-breathe,
   .marsa-halo-breathe-slow,
-  .marsa-one-sec-orb {
+  .marsa-one-sec-orb,
+  .marsa-spotlight-in {
     animation: none !important;
     transform: none !important;
   }
-  .marsa-ripple-ring {
+  .marsa-ripple-ring,
+  .marsa-ticket-stub-tearing {
     animation: none !important;
     opacity: 0 !important;
   }

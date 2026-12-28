@@ -3,10 +3,16 @@ import { exportCompleteBackup, importCompleteBackup } from '../../db/backup';
 import {
   MARSA_SPIRITUAL_PROMPTS,
   advanceRippleBead,
+  computeHorizonState,
   createEmptyMarsaPreferences,
   filterVaultItems,
+  getDeterministicTiltDeg,
   getMarsaAtmosphereMood,
+  initDuel,
+  pickAdventureHopeSuggestion,
+  pickDuelWinner,
   pickNextSpiritualPrompt,
+  pickSmallestOpenTaskForReturn,
   validateMarsaGoodDayLetterRecord,
   validateMarsaPreferencesRecord,
   validateMarsaRestSessionRecord,
@@ -20,6 +26,11 @@ import {
 import {
   completeRestSession,
   createRestSession,
+  extendRestSession,
+  promoteInboxItemToReady,
+  returnVaultItemToReady,
+  stampVaultItemCompleted,
+  updateVaultItemStamp,
   upsertGoodDayLetter,
   upsertVaultItem,
 } from './marsaRepository';
@@ -223,7 +234,113 @@ export async function runMarsaTests(): Promise<TestResult[]> {
     JSON.stringify({ createdItem, createdLetter, completedSession })
   );
 
-  // 8. Backup round-trip preserves Marsa tables
+  // 8. Batch 2 pure helpers: deterministic tilt, two-card duel, horizon timer, suggestions
+  const tiltA = getDeterministicTiltDeg('marsa_demo_done_soul');
+  const tiltA2 = getDeterministicTiltDeg('marsa_demo_done_soul');
+  check(
+    'Ticket shelf tilt is deterministic and stays within ±1°..2°',
+    tiltA === tiltA2 && Math.abs(tiltA) >= 1 && Math.abs(tiltA) <= 2,
+    `tiltA=${tiltA}`
+  );
+
+  const duelEmpty = initDuel([], 42);
+  const duelOne = initDuel([sampleItems[0]], 42);
+  const duelTwo = initDuel(sampleItems.slice(0, 2), 42);
+  const duelTwoWin = duelTwo.pair ? pickDuelWinner(duelTwo, duelTwo.pair[0].id) : duelTwo;
+  const duelThree = initDuel(sampleItems, 42);
+  const duelR2 = duelThree.pair ? pickDuelWinner(duelThree, duelThree.pair[0].id) : duelThree;
+  const duelThreeWin = duelR2.pair ? pickDuelWinner(duelR2, duelR2.pair[1].id) : duelR2;
+  check(
+    'Two-card duel handles 0, 1, 2, and 3+ items in at most 2 rounds',
+    duelEmpty.phase === 'empty' &&
+      duelOne.phase === 'winner' &&
+      duelOne.winner?.id === sampleItems[0].id &&
+      duelTwo.phase === 'duel' &&
+      duelTwo.maxRounds === 1 &&
+      duelTwoWin.phase === 'winner' &&
+      duelThree.phase === 'duel' &&
+      duelThree.maxRounds === 2 &&
+      duelR2.phase === 'duel' &&
+      duelR2.round === 2 &&
+      duelThreeWin.phase === 'winner',
+    JSON.stringify({ duelEmpty, duelOne, duelTwoWin, duelR2: duelR2.phase, duelThreeWin: duelThreeWin.phase })
+  );
+
+  const hStart = '2026-12-28T20:00:00.000Z';
+  const hEnd = '2026-12-28T20:30:00.000Z';
+  const hMid = computeHorizonState(hStart, hEnd, Date.parse('2026-12-28T20:15:00.000Z'));
+  const hDone = computeHorizonState(hStart, hEnd, Date.parse('2026-12-28T20:35:00.000Z'));
+  check(
+    'Horizon timer calculates calm approximate progress without MM:SS',
+    hMid.progress === 0.5 &&
+      !hMid.isFinished &&
+      !hMid.calmLabel.includes(':') &&
+      hDone.progress === 1 &&
+      hDone.isFinished === true,
+    JSON.stringify({ hMid, hDone })
+  );
+
+  const hopePick = pickAdventureHopeSuggestion([
+    sampleItems[0],
+    { ...sampleItems[2], status: 'ready' },
+  ]);
+  const smallestTask = pickSmallestOpenTaskForReturn(
+    [
+      {
+        id: 't_big',
+        spaceId: 'work',
+        title: 'مهمة كبيرة',
+        priority: 'high',
+        isCompleted: false,
+        dueDate: '2026-12-28',
+        estimatedMinutes: 60,
+        createdAt: '2026-12-28T00:00:00.000Z',
+      },
+      {
+        id: 't_small',
+        spaceId: 'home',
+        title: 'خطوة صغيرة',
+        priority: 'low',
+        isCompleted: false,
+        dueDate: '2026-12-28',
+        estimatedMinutes: 10,
+        createdAt: '2026-12-28T00:00:00.000Z',
+      },
+    ],
+    '2026-12-28'
+  );
+  check(
+    'Adventure suggestion and Return Bridge task picker choose the calmest match',
+    hopePick?.id === 'v3' && smallestTask?.id === 't_small',
+    JSON.stringify({ hopePick: hopePick?.id, smallestTask: smallestTask?.id })
+  );
+
+  // 9. Batch 2 repository lifecycle: inbox -> ready -> extend rest -> stamp -> return to ready
+  const promoted = await promoteInboxItemToReady(createdItem.id, {
+    kind: 'anime',
+    context: 'couple',
+    mood: 'laugh_unplug',
+    duration: 'short',
+  });
+  const extended = await extendRestSession(session.id, 15);
+  const stamped = await stampVaultItemCompleted(createdItem.id, 'recharged');
+  const restamped = await updateVaultItemStamp(createdItem.id, 'good_night');
+  const returned = await returnVaultItemToReady(createdItem.id);
+  check(
+    'Vault promote, rest extend (+15m), stamp, restamp, and return-to-ready persist cleanly',
+    promoted?.status === 'ready' &&
+      promoted.kind === 'anime' &&
+      extended?.durationMinutes === 30 &&
+      extended.status === 'active' &&
+      stamped?.status === 'completed' &&
+      stamped.memoryStamp === 'recharged' &&
+      restamped?.memoryStamp === 'good_night' &&
+      returned?.status === 'ready' &&
+      returned.memoryStamp === null,
+    JSON.stringify({ promoted: promoted?.status, extended: extended?.durationMinutes, stamped: stamped?.memoryStamp, restamped: restamped?.memoryStamp, returned: returned?.status })
+  );
+
+  // 10. Backup round-trip preserves Marsa tables
   const exported = await exportCompleteBackup();
   await clearAllMarsaData();
   const afterClearVault = await db.marsaVaultItems.count();

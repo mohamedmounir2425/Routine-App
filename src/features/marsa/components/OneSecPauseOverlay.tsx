@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Film, RotateCcw, X } from 'lucide-react';
+import { Film, RotateCcw, Shuffle, X } from 'lucide-react';
 import { triggerHaptic } from '../../../utils/haptics';
 
 const PAUSE_SECONDS = 5;
@@ -10,6 +10,7 @@ export interface OneSecPauseOverlayProps {
   open: boolean;
   onClose: () => void;
   onChooseVault: () => void;
+  onChooseDuel?: () => void;
 }
 
 /**
@@ -20,6 +21,7 @@ export function OneSecPauseOverlay({
   open,
   onClose,
   onChooseVault,
+  onChooseDuel,
 }: OneSecPauseOverlayProps) {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [round, setRound] = useState(0);
@@ -184,6 +186,22 @@ export function OneSecPauseOverlay({
               <Film className="w-4 h-4" />
               <span>اختار فصلة حقيقية من مِرسى</span>
             </button>
+
+            {onChooseDuel && (
+              <button
+                type="button"
+                onClick={onChooseDuel}
+                className="min-h-11 w-full inline-flex items-center justify-center gap-2 rounded-2xl px-4 text-xs font-semibold cursor-pointer transition-all active:scale-[0.99]"
+                style={{
+                  backgroundColor: 'var(--marsa-accent-soft)',
+                  border: '1px solid var(--marsa-border-strong)',
+                  color: 'var(--marsa-ink)',
+                }}
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                <span>افتح «ده ولا ده؟» فوراً</span>
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <button

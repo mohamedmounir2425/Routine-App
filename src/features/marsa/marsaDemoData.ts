@@ -262,16 +262,27 @@ export async function clearAllMarsaData(): Promise<void> {
 
 export async function ensureMarsaInitialized(todayStr: string = getLocalDateString()): Promise<void> {
   const existing = await db.marsaPreferences.get('default');
-  if (existing) return;
   let optedOut = false;
   try {
     optedOut = workspaceStorage.getItem(MARSA_DEMO_OPT_OUT_KEY) === '1';
   } catch {
     optedOut = false;
   }
-  if (!optedOut) {
-    await seedMarsaDemoData(todayStr);
-  } else {
-    await db.marsaPreferences.put(createEmptyMarsaPreferences());
+  if (!existing) {
+    if (!optedOut) {
+      await seedMarsaDemoData(todayStr);
+    } else {
+      await db.marsaPreferences.put(createEmptyMarsaPreferences());
+    }
+    return;
+  }
+  if (!existing.isDemoMode && !optedOut) {
+    const [vaultCount, letterCount] = await Promise.all([
+      db.marsaVaultItems.count(),
+      db.marsaGoodDayLetters.count(),
+    ]);
+    if (vaultCount === 0 && letterCount === 0) {
+      await seedMarsaDemoData(todayStr);
+    }
   }
 }

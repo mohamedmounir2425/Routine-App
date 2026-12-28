@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { triggerHaptic } from '../../../utils/haptics';
-import { advanceRippleBead } from '../marsaModel';
+import { MARSA_DHIKR_OPTIONS, advanceRippleBead } from '../marsaModel';
 
 const CYCLE_SIZE = 33;
 const RING_RADIUS = 72;
@@ -13,11 +13,13 @@ interface RippleWave {
 
 /**
  * السبحة المائية (Ripple Beads)
- * Single calm tactile circle. No nervous numeric counter.
- * Each tap radiates a soft outward light ripple and gradually warms/brightens
- * the orb + outer glow ring across 33 gentle taps.
+ * Clear at first glance: short instruction + calm dhikr selector +
+ * faint low-stress counter (count / 33) + expanding water-light ripples.
  */
 export function RippleBeads() {
+  const [dhikr, setDhikr] = useState<(typeof MARSA_DHIKR_OPTIONS)[number]>(
+    MARSA_DHIKR_OPTIONS[0]
+  );
   const [count, setCount] = useState(0);
   const [justCompleted, setJustCompleted] = useState(false);
   const [ripples, setRipples] = useState<RippleWave[]>([]);
@@ -64,6 +66,13 @@ export function RippleBeads() {
     triggerHaptic(12);
   }, []);
 
+  const handleSelectDhikr = (next: (typeof MARSA_DHIKR_OPTIONS)[number]) => {
+    setDhikr(next);
+    setCount(0);
+    setJustCompleted(false);
+    triggerHaptic(8);
+  };
+
   // Soft progressive luminance without any harsh jump
   const innerGlowOpacity = 0.16 + ratio * 0.62;
   const ringOpacity = 0.25 + ratio * 0.72;
@@ -72,13 +81,51 @@ export function RippleBeads() {
 
   const statusText = justCompleted
     ? 'اكتملت اللفة بهدوء… خد نَفَس عميق'
-    : count === 0
-      ? 'اضغط بهدوء مع كل ذِكر'
-      : 'خلّي إيقاعك بطيء وناعم';
+    : 'اضغط على الدايرة مع كل ذكر';
 
   return (
-    <div className="flex flex-col items-center gap-5 py-2 select-none">
-      <div className="relative flex items-center justify-center w-48 h-48 sm:w-52 sm:h-52">
+    <div className="flex flex-col items-center gap-4 py-2 select-none">
+      {/* Clear short title + dhikr pills */}
+      <div className="text-center space-y-2.5">
+        <p
+          className="text-xs font-medium"
+          style={{ color: 'var(--marsa-ink-secondary)' }}
+        >
+          السبحة المائية — اضغط على الدايرة مع كل ذكر
+        </p>
+
+        <div
+          role="radiogroup"
+          aria-label="اختيار الذكر"
+          className="flex items-center justify-center gap-1.5 flex-wrap"
+        >
+          {MARSA_DHIKR_OPTIONS.map((option) => {
+            const active = dhikr === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => handleSelectDhikr(option)}
+                className="min-h-10 rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-all"
+                style={{
+                  backgroundColor: active
+                    ? 'var(--marsa-accent-soft)'
+                    : 'var(--marsa-surface-soft)',
+                  border: `1px solid ${active ? 'var(--marsa-border-strong)' : 'var(--marsa-border)'}`,
+                  color: active ? 'var(--marsa-ink)' : 'var(--marsa-ink-muted)',
+                }}
+              >
+                {option}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Tactile Orb */}
+      <div className="relative flex items-center justify-center w-48 h-48 sm:w-52 sm:h-52 my-1">
         {/* Progressive soft outer aura */}
         <div
           aria-hidden="true"
@@ -104,7 +151,7 @@ export function RippleBeads() {
           />
         ))}
 
-        {/* Lightweight SVG circular progress halo (no numeric readout) */}
+        {/* Lightweight SVG circular progress halo */}
         <svg
           viewBox="0 0 168 168"
           aria-hidden="true"
@@ -123,7 +170,7 @@ export function RippleBeads() {
             cy="84"
             r={RING_RADIUS}
             fill="none"
-            strokeWidth={justCompleted ? '3.2' : '2.6'}
+            strokeWidth={justCompleted ? '3.4' : '2.6'}
             strokeLinecap="round"
             strokeDasharray={RING_CIRCUMFERENCE}
             strokeDashoffset={strokeDashoffset}
@@ -137,12 +184,12 @@ export function RippleBeads() {
           />
         </svg>
 
-        {/* Single calm tactile orb */}
+        {/* Single calm tactile orb with selected dhikr inside */}
         <button
           type="button"
           onClick={handleTap}
-          aria-label="السبحة المائية — اضغط بهدوء مع كل تسبيحة"
-          className="relative z-10 w-32 h-32 sm:w-36 sm:h-36 rounded-full cursor-pointer transition-transform duration-300 active:scale-[0.94] focus:outline-none focus-visible:ring-2"
+          aria-label={`${dhikr} — ${count} من ${CYCLE_SIZE}`}
+          className="relative z-10 w-32 h-32 sm:w-36 sm:h-36 rounded-full cursor-pointer transition-transform duration-200 active:scale-[0.93] focus:outline-none focus-visible:ring-2 flex items-center justify-center p-3 text-center overflow-hidden"
           style={{
             background: `radial-gradient(circle at 38% 34%, var(--marsa-orb-core) 0%, var(--marsa-surface-elevated) 78%)`,
             border: '1px solid var(--marsa-border-strong)',
@@ -151,22 +198,35 @@ export function RippleBeads() {
         >
           <span
             aria-hidden="true"
-            className="block w-full h-full rounded-full transition-opacity duration-700 ease-out"
+            className="absolute inset-0 rounded-full transition-opacity duration-700 ease-out pointer-events-none"
             style={{
               background:
                 'radial-gradient(circle, var(--marsa-orb-core) 0%, transparent 66%)',
               opacity: innerGlowOpacity,
             }}
           />
+          <span
+            className="relative z-10 text-sm sm:text-[15px] font-semibold leading-snug"
+            style={{ color: 'var(--marsa-ink)' }}
+          >
+            {dhikr}
+          </span>
         </button>
       </div>
 
-      {/* Gentle whisper caption + quiet restart */}
-      <div className="flex flex-col items-center gap-2.5 text-center">
+      {/* Quiet faint counter + calm guidance + restart */}
+      <div className="flex flex-col items-center gap-2 text-center">
+        <div
+          aria-live="polite"
+          className="text-sm font-medium tabular-nums tracking-wide"
+          style={{ color: 'var(--marsa-ink-muted)', opacity: 0.85 }}
+        >
+          {count} / {CYCLE_SIZE}
+        </div>
+
         <p
           role="status"
-          aria-live="polite"
-          className="text-sm font-medium transition-opacity duration-500"
+          className="text-xs transition-opacity duration-500"
           style={{
             color: justCompleted
               ? 'var(--marsa-ink)'
@@ -180,7 +240,7 @@ export function RippleBeads() {
           <button
             type="button"
             onClick={handleReset}
-            className="min-h-10 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-colors"
+            className="min-h-10 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-colors mt-1"
             style={{
               color: 'var(--marsa-ink-muted)',
               backgroundColor: 'var(--marsa-surface-soft)',
