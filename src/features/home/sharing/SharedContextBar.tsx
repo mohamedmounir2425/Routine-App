@@ -12,7 +12,7 @@ function currentSectionKey(pathname: string): SharedSectionKey | 'overview' | 'p
   if (pathname.startsWith('/home/tasks') || pathname.startsWith('/home/routines') || pathname.startsWith('/home/maintenance')) {
     return 'home_tasks';
   }
-  if (pathname.startsWith('/home/projects')) return 'personal_only';
+  if (pathname.startsWith('/home/projects')) return 'home_projects';
   return 'overview';
 }
 

@@ -357,6 +357,7 @@ export function subscribeHomeCollaboration(
     'household_items',
     'recipes',
     'life_tasks',
+    'projects',
     'share_grants',
     'collab_notifications',
   ] as const;

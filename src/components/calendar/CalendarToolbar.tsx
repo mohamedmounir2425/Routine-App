@@ -60,6 +60,8 @@ interface CalendarToolbarProps {
   periodTitle: string;
   config: CalendarViewConfig;
   isDirty: boolean;
+  readOnly?: boolean;
+  toolbarExtra?: React.ReactNode;
   unscheduledCount: number;
   backlogOpen: boolean;
   availableTags: string[];
@@ -86,6 +88,8 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
   periodTitle,
   config,
   isDirty,
+  readOnly = false,
+  toolbarExtra,
   unscheduledCount,
   backlogOpen,
   availableTags,
@@ -212,6 +216,13 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Slim mobile toolbarExtra strip (e.g., Shared Tasks toggle) */}
+          {toolbarExtra && (
+            <div className="px-2.5 py-1 border-t border-[var(--cu-border)] bg-[var(--cu-bg-app)]/50 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {toolbarExtra}
+            </div>
+          )}
 
           {/* Slim Save/Discard bar when dirty & autosave disabled */}
           {isDirty && !config.autosave && (
@@ -431,68 +442,75 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
             <span className="hidden md:inline">تخصيص</span>
           </button>
 
-          {/* Backlog Toggle */}
-          <button
-            type="button"
-            onClick={onToggleBacklog}
-            className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
-              backlogOpen
-                ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
-            }`}
-          >
-            <PanelLeft className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">الانتظار</span>
-            {unscheduledCount > 0 && (
-              <span className="min-w-4 h-4 px-1 rounded-full bg-[var(--cu-bg-column)] border border-[var(--cu-border)] text-[9px] font-mono font-bold text-[var(--cu-text-primary)] flex items-center justify-center">
-                {unscheduledCount}
-              </span>
-            )}
-          </button>
+          {/* Optional External Extra Control (e.g., Shared Tasks toggle) */}
+          {toolbarExtra}
 
-          {/* Split Add Task Button */}
-          <div className="flex items-center rounded-md overflow-hidden shadow-sm shrink-0">
+          {/* Backlog Toggle */}
+          {!readOnly && (
             <button
               type="button"
-              onClick={() => onOpenFullCreate('task')}
-              className="h-7 px-2.5 bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+              onClick={onToggleBacklog}
+              className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
+                backlogOpen
+                  ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+              }`}
             >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span className="hidden sm:inline">إضافة مهمة</span>
+              <PanelLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">الانتظار</span>
+              {unscheduledCount > 0 && (
+                <span className="min-w-4 h-4 px-1 rounded-full bg-[var(--cu-bg-column)] border border-[var(--cu-border)] text-[9px] font-mono font-bold text-[var(--cu-text-primary)] flex items-center justify-center">
+                  {unscheduledCount}
+                </span>
+              )}
             </button>
-            <DropdownMenu.Root modal={false} dir="rtl">
-              <DropdownMenu.Trigger asChild>
-                <button
-                  type="button"
-                  aria-label="خيارات الإضافة"
-                  className="h-7 w-6 bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] border-s border-current/25 flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  align="end"
-                  sideOffset={5}
-                  className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
-                >
-                  {CAL_ITEM_TYPE_LIST.map((it) => {
-                    const Icon = it.icon;
-                    return (
-                      <DropdownMenu.Item
-                        key={it.key}
-                        onSelect={() => onOpenFullCreate(it.key)}
-                        className="h-8 px-2.5 rounded-lg text-xs font-bold flex items-center gap-2 hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer outline-none"
-                      >
-                        <Icon className="w-3.5 h-3.5" style={{ color: it.defaultColor }} />
-                        <span>{it.labelAr}</span>
-                      </DropdownMenu.Item>
-                    );
-                  })}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          </div>
+          )}
+
+          {/* Split Add Task Button */}
+          {!readOnly && (
+            <div className="flex items-center rounded-md overflow-hidden shadow-sm shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenFullCreate('task')}
+                className="h-7 px-2.5 bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span className="hidden sm:inline">إضافة مهمة</span>
+              </button>
+              <DropdownMenu.Root modal={false} dir="rtl">
+                <DropdownMenu.Trigger asChild>
+                  <button
+                    type="button"
+                    aria-label="خيارات الإضافة"
+                    className="h-7 w-6 bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] border-s border-current/25 flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    align="end"
+                    sideOffset={5}
+                    className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                  >
+                    {CAL_ITEM_TYPE_LIST.map((it) => {
+                      const Icon = it.icon;
+                      return (
+                        <DropdownMenu.Item
+                          key={it.key}
+                          onSelect={() => onOpenFullCreate(it.key)}
+                          className="h-8 px-2.5 rounded-lg text-xs font-bold flex items-center gap-2 hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer outline-none"
+                        >
+                          <Icon className="w-3.5 h-3.5" style={{ color: it.defaultColor }} />
+                          <span>{it.labelAr}</span>
+                        </DropdownMenu.Item>
+                      );
+                    })}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            </div>
+          )}
         </div>
       </div>
       )}

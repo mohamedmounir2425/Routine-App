@@ -1,9 +1,10 @@
 export const SHARE_SECTION_SCOPES = [
-  { id: 'all', label: 'مساحة المنزل بالكامل', description: 'المخزون + المشتريات + الوصفات + المهام المنزلية' },
+  { id: 'all', label: 'مساحة المنزل بالكامل', description: 'المخزون + المشتريات + الوصفات + المهام المنزلية + مشاريع المنزل' },
   { id: 'kitchen_inventory', label: 'خزين البيت فقط', description: 'كتالوج الأصناف والدفعات والجرد' },
   { id: 'shopping', label: 'قائمة المشتريات فقط', description: 'إضافة وتأكيد الشراء وإدخال المخزون' },
   { id: 'recipes', label: 'أكلات البيت فقط', description: 'مكتبة الوصفات ومطابقة المخزون' },
   { id: 'home_tasks', label: 'المهام المنزلية فقط', description: 'المهام اليومية والروتين المنزلي' },
+  { id: 'home_projects', label: 'مشاريع المنزل فقط', description: 'مشاريع التجديد والتشطيبات ومخطط Gantt' },
 ] as const;
 
 export type ShareSectionScope = (typeof SHARE_SECTION_SCOPES)[number]['id'];

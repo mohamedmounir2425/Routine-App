@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Repeat,
+  Users,
   Wrench,
 } from 'lucide-react';
 import {
@@ -98,6 +99,8 @@ interface CalendarMobileMonthViewProps {
   tasks: LifeTask[];
   config: CalendarViewConfig;
   mode: 'space' | 'global';
+  readOnly?: boolean;
+  sharedBadgeByTaskId?: Map<string, string>;
   focusedTaskId?: string | null;
   elapsedSeconds?: number;
   onSelectDate: (dateStr: string, navigateMonth?: boolean) => void;
@@ -114,6 +117,8 @@ export const CalendarMobileMonthView: React.FC<CalendarMobileMonthViewProps> = (
   tasks,
   config,
   mode,
+  readOnly = false,
+  sharedBadgeByTaskId,
   focusedTaskId = null,
   elapsedSeconds = 0,
   onSelectDate,
@@ -309,15 +314,17 @@ export const CalendarMobileMonthView: React.FC<CalendarMobileMonthViewProps> = (
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onQuickCreateForDate(selectedDateStr)}
-          aria-label="إضافة مهمة لهذا اليوم"
-          className="h-7 px-2.5 rounded-lg bg-[var(--cu-accent-soft)] hover:bg-[var(--cu-accent)]/20 text-[var(--cu-accent)] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>إضافة</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => onQuickCreateForDate(selectedDateStr)}
+            aria-label="إضافة مهمة لهذا اليوم"
+            className="h-7 px-2.5 rounded-lg bg-[var(--cu-accent-soft)] hover:bg-[var(--cu-accent)]/20 text-[var(--cu-accent)] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>إضافة</span>
+          </button>
+        )}
       </div>
 
       {/* BOTTOM HALF: Scrollable Selected-Day Task Cards */}
@@ -330,14 +337,16 @@ export const CalendarMobileMonthView: React.FC<CalendarMobileMonthViewProps> = (
             <p className="text-xs font-bold text-[var(--cu-text-secondary)]">
               لا توجد مهام في هذا اليوم
             </p>
-            <button
-              type="button"
-              onClick={() => onQuickCreateForDate(selectedDateStr)}
-              className="h-8 px-3.5 rounded-xl bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>إضافة مهمة</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => onQuickCreateForDate(selectedDateStr)}
+                className="h-8 px-3.5 rounded-xl bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>إضافة مهمة</span>
+              </button>
+            )}
           </div>
         ) : (
           selectedTasks.map((task) => {
@@ -349,6 +358,8 @@ export const CalendarMobileMonthView: React.FC<CalendarMobileMonthViewProps> = (
             const isMaint = task.spaceId === 'home' && isHomeMaintenanceTask(task);
             const isRoutine = isHomeRoutineTask(task);
             const timeLabel = getTaskTimeLabel(task, config.timeFormat);
+            const sharedBadge = sharedBadgeByTaskId?.get(task.id);
+            const isTaskReadOnly = readOnly || Boolean(sharedBadge);
 
             return (
               <div
@@ -371,9 +382,10 @@ export const CalendarMobileMonthView: React.FC<CalendarMobileMonthViewProps> = (
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  onTaskContextMenu(task, e.clientX, e.clientY);
+                  if (!isTaskReadOnly) onTaskContextMenu(task, e.clientX, e.clientY);
                 }}
                 onTouchStart={(e) => {
+                  if (isTaskReadOnly) return;
                   const touch = e.touches[0];
                   if (!touch) return;
                   longPressTriggeredRef.current = false;
@@ -445,10 +457,17 @@ export const CalendarMobileMonthView: React.FC<CalendarMobileMonthViewProps> = (
                         روتين
                       </span>
                     )}
+
+                    {sharedBadge && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold inline-flex items-center gap-0.5">
+                        <Users className="w-2.5 h-2.5" />
+                        {sharedBadge}
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
+                {!isTaskReadOnly && onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
                   <button
                     type="button"
                     onClick={(e) => {

@@ -9,6 +9,7 @@ import {
   Play,
   Plus,
   Repeat,
+  Users,
   Wrench,
 } from 'lucide-react';
 import {
@@ -90,6 +91,8 @@ interface CalendarScheduleViewProps {
   tasks: LifeTask[];
   config: CalendarViewConfig;
   mode: 'space' | 'global';
+  readOnly?: boolean;
+  sharedBadgeByTaskId?: Map<string, string>;
   focusedTaskId?: string | null;
   elapsedSeconds?: number;
   onOpenTask: (task: LifeTask) => void;
@@ -105,6 +108,8 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
   tasks,
   config,
   mode,
+  readOnly = false,
+  sharedBadgeByTaskId,
   focusedTaskId = null,
   elapsedSeconds = 0,
   onOpenTask,
@@ -214,14 +219,16 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => onQuickCreateForDate(anchorDateStr)}
-              className="h-9 px-4 rounded-xl bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>إضافة مهمة</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => onQuickCreateForDate(anchorDateStr)}
+                className="h-9 px-4 rounded-xl bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>إضافة مهمة</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onAdvanceWindow(addDaysStr(anchorDateStr, SCHEDULE_WINDOW_DAYS))}
@@ -275,27 +282,35 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onQuickCreateForDate(section.dateStr)}
-                    aria-label={`إضافة مهمة في ${heading.primary}`}
-                    className="h-6 w-6 rounded-lg hover:bg-[var(--cu-accent-soft)] text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onQuickCreateForDate(section.dateStr)}
+                      aria-label={`إضافة مهمة في ${heading.primary}`}
+                      className="h-6 w-6 rounded-lg hover:bg-[var(--cu-accent-soft)] text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                    </button>
+                  )}
                 </div>
 
                 {/* Day Tasks */}
                 <div className="px-3 sm:px-4 py-2 space-y-2">
                   {section.tasks.length === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => onQuickCreateForDate(section.dateStr)}
-                      className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[var(--cu-border)] bg-[var(--cu-bg-surface)]/50 hover:border-[var(--cu-accent-border)] text-[11px] font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>لا توجد مهام اليوم — اضغط لإضافة مهمة</span>
-                    </button>
+                    readOnly ? (
+                      <div className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[var(--cu-border)] bg-[var(--cu-bg-surface)]/50 text-[11px] font-bold text-[var(--cu-text-muted)] flex items-center justify-center">
+                        لا توجد مهام اليوم
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onQuickCreateForDate(section.dateStr)}
+                        className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[var(--cu-border)] bg-[var(--cu-bg-surface)]/50 hover:border-[var(--cu-accent-border)] text-[11px] font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>لا توجد مهام اليوم — اضغط لإضافة مهمة</span>
+                      </button>
+                    )
                   ) : (
                     section.tasks.map((task) => {
                       const accent = getTaskAccentColor(task, config.colorBy);
@@ -306,6 +321,8 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
                       const isMaint = task.spaceId === 'home' && isHomeMaintenanceTask(task);
                       const isRoutine = isHomeRoutineTask(task);
                       const timeLabel = getTaskTimeLabel(task, config.timeFormat);
+                      const sharedBadge = sharedBadgeByTaskId?.get(task.id);
+                      const isTaskReadOnly = readOnly || Boolean(sharedBadge);
 
                       return (
                         <div
@@ -328,9 +345,10 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
                           onContextMenu={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            onTaskContextMenu(task, e.clientX, e.clientY);
+                            if (!isTaskReadOnly) onTaskContextMenu(task, e.clientX, e.clientY);
                           }}
                           onTouchStart={(e) => {
+                            if (isTaskReadOnly) return;
                             const touch = e.touches[0];
                             if (!touch) return;
                             longPressTriggeredRef.current = false;
@@ -406,10 +424,18 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
                                   روتين
                                 </span>
                               )}
+
+                              {sharedBadge && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold inline-flex items-center gap-0.5">
+                                  <Users className="w-2.5 h-2.5" />
+                                  {sharedBadge}
+                                </span>
+                              )}
                             </div>
                           </div>
 
-                          {onToggleFocus &&
+                          {!isTaskReadOnly &&
+                            onToggleFocus &&
                             (task.calendarItemType === 'focus_time' || isFocused) && (
                               <button
                                 type="button"
@@ -449,14 +475,16 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
               <p className="text-xs font-bold text-[var(--cu-text-muted)]">
                 لا توجد مهام أخرى في الـ 30 يوماً القادمة.
               </p>
-              <button
-                type="button"
-                onClick={() => onQuickCreateForDate(anchorDateStr)}
-                className="h-8 px-3.5 rounded-xl bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>إضافة مهمة</span>
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => onQuickCreateForDate(anchorDateStr)}
+                  className="h-8 px-3.5 rounded-xl bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>إضافة مهمة</span>
+                </button>
+              )}
             </div>
           )}
 

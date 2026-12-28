@@ -128,7 +128,7 @@ const MANAGEMENT_NAV: NavEntry[] = [
     label: 'مشاريع المنزل',
     icon: <FolderKanban size={17} strokeWidth={2.1} />,
     match: p => p.startsWith('/home/projects'),
-    shareKey: 'personal_only',
+    shareKey: 'home_projects',
   },
   {
     to: '/home/sharing',
@@ -438,7 +438,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
               ),
               onClick: () => {
                 setActiveSharedOwnerId(home.ownerUserId);
-                if (pathname.startsWith('/home/projects')) {
+                if (pathname.startsWith('/home/projects') && home.permissions.home_projects === 'none') {
                   navigate(getFirstAccessibleRouteForHome(home.permissions));
                 }
               },

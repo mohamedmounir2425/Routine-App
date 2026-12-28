@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, ChefHat, Eye, Home, ListChecks, Lock, ShoppingBasket } from 'lucide-react';
+import { Archive, ChefHat, Eye, FolderKanban, Home, ListChecks, Lock, ShoppingBasket } from 'lucide-react';
 import { useSharedHome, type SharedSectionKey } from './SharedHomeContext';
 
 const SECTION_META: Record<SharedSectionKey, { label: string; to: string; icon: React.ReactNode }> = {
@@ -8,6 +8,7 @@ const SECTION_META: Record<SharedSectionKey, { label: string; to: string; icon: 
   kitchen_inventory: { label: 'خزين البيت', to: '/home/inventory', icon: <Archive size={15} /> },
   recipes: { label: 'أكلات البيت', to: '/home/recipes', icon: <ChefHat size={15} /> },
   home_tasks: { label: 'المهام المنزلية', to: '/home/tasks', icon: <ListChecks size={15} /> },
+  home_projects: { label: 'مشاريع المنزل', to: '/home/projects', icon: <FolderKanban size={15} /> },
 };
 
 interface SharedSectionGateProps {

@@ -10,6 +10,7 @@ import {
 } from '../../db/ganttConfigQueries';
 import { saveMilestone, updatePlan } from '../../db/goalPlanQueries';
 import { deleteTask, saveTask } from '../../db/taskQueries';
+import { isShoppingTask } from '../../features/home/public';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { diffDaysStr, toLocalDateStr } from '../../shared/calendar/calendarMath';
 import {
@@ -92,6 +93,9 @@ export interface ClickUpGanttProps {
   defaultGroupBy?: GanttGroupBy;
   readOnly?: boolean;
   refreshKey?: number;
+  externalData?: { tasks: LifeTask[]; projects?: LifeProject[] };
+  onExternalSaveTask?: (task: LifeTask) => Promise<void>;
+  onExternalDeleteTask?: (taskId: string) => Promise<void>;
   onOpenTask?: (task: LifeTask) => void;
   onOpenGroup?: (group: GanttGroupMeta) => void;
   onOpenMilestone?: (planId: string, milestone: PlanMilestone) => void;
@@ -120,6 +124,9 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   defaultGroupBy,
   readOnly = false,
   refreshKey = 0,
+  externalData,
+  onExternalSaveTask,
+  onExternalDeleteTask,
   onOpenTask,
   onOpenGroup,
   onOpenMilestone,
@@ -128,6 +135,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 }) => {
   const isMobile = useIsMobile();
   const isPortfolio = dataSource === 'plans-portfolio';
+  const hasExternalData = !isPortfolio && externalData !== undefined;
   const todayStr = useMemo(() => toLocalDateStr(new Date()), []);
   const resolvedDefaultGroup: GanttGroupBy =
     defaultGroupBy ?? (spaceId === 'plans' ? 'milestone' : 'project');
@@ -236,8 +244,63 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     };
   }, [scopeKey, resolvedDefaultGroup, isMobile]);
 
+  // Sync directly from externalData in 'tasks' mode (skip Dexie liveQuery)
+  useEffect(() => {
+    if (!hasExternalData || !externalData) return;
+    const rawTasks = externalData.tasks;
+    const allProjects = externalData.projects ?? [];
+    const filteredProjects =
+      spaceId === 'work'
+        ? allProjects.filter(
+            (p) =>
+              p.spaceId === 'work' &&
+              (!projectId || p.id === projectId) &&
+              (!workstreamId || p.workstreamId === workstreamId) &&
+              !unassignedOnly
+          )
+        : spaceId === 'home'
+        ? allProjects.filter(
+            (p) =>
+              (!p.spaceId || p.spaceId === 'home') &&
+              (!projectId || p.id === projectId)
+          )
+        : [];
+    const projectMap = new Map(allProjects.map((p) => [p.id, p]));
+    const filteredTasks = rawTasks.filter((task) => {
+      if (task.isArchived) return false;
+      if (task.spaceId === 'home' && isShoppingTask(task)) return false;
+      if (task.calendarItemType === 'event' || task.calendarItemType === 'reminder') {
+        return false;
+      }
+      if (planId && task.planId !== planId) return false;
+      if (projectId && task.projectId !== projectId) return false;
+      if (unassignedOnly) {
+        const wsId =
+          task.workstreamId ??
+          (task.projectId ? projectMap.get(task.projectId)?.workstreamId : undefined);
+        if (task.projectId || wsId) return false;
+      }
+      if (workstreamId) {
+        const wsId =
+          task.workstreamId ??
+          (task.projectId ? projectMap.get(task.projectId)?.workstreamId : undefined);
+        if (wsId !== workstreamId) return false;
+      }
+      return true;
+    });
+
+    setTasks(filteredTasks);
+    setProjects(filteredProjects);
+    setWorkstreams([]);
+    setMilestones([]);
+    setPlans([]);
+    setPlanProgressMap({});
+    setLoading(false);
+  }, [hasExternalData, externalData, spaceId, projectId, workstreamId, planId, unassignedOnly]);
+
   // Live Dexie subscription for tasks/projects/workstreams/milestones (or plans+milestones in portfolio mode)
   useEffect(() => {
+    if (hasExternalData) return;
     let mounted = true;
     const subscription = liveQuery(() =>
       loadGanttData({
@@ -270,6 +333,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       subscription.unsubscribe();
     };
   }, [
+    hasExternalData,
     spaceId,
     dataSource,
     planCategoryFilter,
@@ -733,8 +797,30 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   }, []);
 
   // =========================================================================
-  // Task & Portfolio Milestone/Plan Mutations (optimistic + Dexie + toasts)
+  // Task & Portfolio Milestone/Plan Mutations (optimistic + persistence + toasts)
   // =========================================================================
+  const persistTask = useCallback(
+    async (task: LifeTask) => {
+      if (onExternalSaveTask) {
+        await onExternalSaveTask(task);
+      } else if (!hasExternalData) {
+        await saveTask(task);
+      }
+    },
+    [onExternalSaveTask, hasExternalData]
+  );
+
+  const removeTask = useCallback(
+    async (taskId: string) => {
+      if (onExternalDeleteTask) {
+        await onExternalDeleteTask(taskId);
+      } else if (!hasExternalData) {
+        await deleteTask(taskId);
+      }
+    },
+    [onExternalDeleteTask, hasExternalData]
+  );
+
   const handlePatchTask = useCallback(
     async (task: LifeTask, patch: Partial<LifeTask>) => {
       if (readOnly) return;
@@ -793,14 +879,14 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       };
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
       try {
-        await saveTask(updated);
+        await persistTask(updated);
         onTasksChanged?.();
       } catch (err) {
         console.error('Failed to update gantt task:', err);
         toast.error('تعذر تحديث المهمة');
       }
     },
-    [readOnly, isPortfolio, milestones, onTasksChanged]
+    [readOnly, isPortfolio, milestones, persistTask, onTasksChanged]
   );
 
   const handleRescheduleTask = useCallback(
@@ -876,11 +962,11 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       );
 
       try {
-        await saveTask({ ...task, startDate: safeStart, dueDate: safeDue, updatedAt: now });
+        await persistTask({ ...task, startDate: safeStart, dueDate: safeDue, updatedAt: now });
         for (const depPatch of patches) {
           const depTask = tasks.find((t) => t.id === depPatch.taskId);
           if (depTask) {
-            await saveTask({
+            await persistTask({
               ...depTask,
               startDate: depPatch.startDate,
               dueDate: depPatch.dueDate,
@@ -900,7 +986,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         toast.error('تعذر حفظ الجدولة');
       }
     },
-    [readOnly, isPortfolio, tasks, milestones, config.toggles.autoRescheduleDependents, onTasksChanged]
+    [readOnly, isPortfolio, tasks, milestones, config.toggles.autoRescheduleDependents, persistTask, onTasksChanged]
   );
 
   const handleAddSubtask = useCallback(
@@ -1217,11 +1303,11 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         planId: input.planId ?? planId,
       });
       setTasks((prev) => [...prev, created]);
-      await saveTask(created);
+      await persistTask(created);
       onTasksChanged?.();
       toast.success(`تمت إضافة «${created.title}»`);
     },
-    [readOnly, spaceId, projectId, workstreamId, planId, onTasksChanged]
+    [readOnly, spaceId, projectId, workstreamId, planId, persistTask, onTasksChanged]
   );
 
   const handleInlineCreate = useCallback(
@@ -1296,24 +1382,24 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       if (readOnly || isPortfolio) return;
       const copy = duplicateGanttTask(task);
       setTasks((prev) => [...prev, copy]);
-      await saveTask(copy);
+      await persistTask(copy);
       onTasksChanged?.();
       toast.success('تم تكرار المهمة');
     },
-    [readOnly, isPortfolio, onTasksChanged]
+    [readOnly, isPortfolio, persistTask, onTasksChanged]
   );
 
   const handleDeleteTask = useCallback(
     async (task: LifeTask) => {
       if (readOnly || isPortfolio) return;
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
-      await deleteTask(task.id);
+      await removeTask(task.id);
       const dependents = tasks.filter((t) =>
         (t.dependsOnTaskIds ?? []).includes(task.id)
       );
       for (const dep of dependents) {
         const cleaned = (dep.dependsOnTaskIds ?? []).filter((id) => id !== task.id);
-        await saveTask({
+        await persistTask({
           ...dep,
           dependsOnTaskIds: cleaned.length > 0 ? cleaned : undefined,
         });
@@ -1321,7 +1407,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       onTasksChanged?.();
       toast.success('تم حذف المهمة');
     },
-    [readOnly, isPortfolio, tasks, onTasksChanged]
+    [readOnly, isPortfolio, tasks, removeTask, persistTask, onTasksChanged]
   );
 
   const handleToggleSubtask = useCallback(

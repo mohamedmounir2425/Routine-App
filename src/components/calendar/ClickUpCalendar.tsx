@@ -17,7 +17,7 @@ import {
 import { getEventCoordinates } from '@dnd-kit/utilities';
 import * as Dialog from '@radix-ui/react-dialog';
 import { liveQuery } from 'dexie';
-import { ExternalLink, Filter, Inbox, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { ExternalLink, Eye, Filter, Inbox, Plus, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '../../db/database';
 import { deleteTask, saveTask } from '../../db/taskQueries';
@@ -144,11 +144,122 @@ export interface ClickUpCalendarProps {
   homeCategoryFilter?: HomeCalendarCategoryFilter;
   defaultHomeKind?: 'general' | 'maintenance' | 'routine';
   refreshKey?: number;
+  scopeKeyOverride?: string;
+  readOnly?: boolean;
+  externalData?: { tasks: LifeTask[]; projects?: LifeProject[] };
+  onExternalSaveTask?: (task: LifeTask) => Promise<void>;
+  onExternalDeleteTask?: (taskId: string) => Promise<void>;
+  extraReadOnlyTasks?: Array<{ task: LifeTask; badgeLabel: string }>;
+  toolbarExtra?: React.ReactNode;
   onOpenTask?: (task: LifeTask) => boolean | void;
   onTaskCreated?: (task: LifeTask) => void;
   onTasksChanged?: () => void;
   className?: string;
 }
+
+const ReadOnlySharedTaskDialog: React.FC<{
+  task: LifeTask | null;
+  badgeLabel?: string;
+  onClose: () => void;
+}> = ({ task, badgeLabel, onClose }) => {
+  if (!task) return null;
+  const range = getTaskDateRange(task);
+  const status = normalizeCalStatus(task);
+  const statusLabel =
+    status === 'DONE'
+      ? 'مكتملة'
+      : status === 'IN_PROGRESS'
+      ? 'قيد التنفيذ'
+      : status === 'WAITING'
+      ? 'في الانتظار'
+      : status === 'IN_REVIEW'
+      ? 'قيد المراجعة'
+      : 'مطلوبة';
+  const priorityLabel =
+    task.priority === 'high' ? 'عاجلة' : task.priority === 'low' ? 'مرنة' : 'متوسطة';
+
+  return (
+    <Dialog.Root open={Boolean(task)} onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-[2px]" />
+        <Dialog.Content
+          dir="rtl"
+          className="fixed left-1/2 top-1/2 z-[205] w-[min(440px,calc(100vw-24px))] max-h-[85vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal'] focus:outline-none"
+        >
+          <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cu-border)]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Eye className="w-4 h-4 text-amber-500 shrink-0" />
+              <Dialog.Title className="text-sm font-extrabold truncate">
+                تفاصيل مهمة (مشاهدة فقط)
+              </Dialog.Title>
+            </div>
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                aria-label="إغلاق"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </Dialog.Close>
+          </div>
+
+          <div className="p-4 space-y-3">
+            {badgeLabel && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                <Users className="w-3 h-3" />
+                {badgeLabel}
+              </span>
+            )}
+
+            <h3 className="text-base font-extrabold text-[var(--cu-text-primary)] leading-snug break-words">
+              {task.title}
+            </h3>
+
+            {task.description && (
+              <p className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] p-3 text-xs leading-relaxed text-[var(--cu-text-secondary)] whitespace-pre-wrap">
+                {task.description}
+              </p>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-3 py-2">
+                <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">الحالة</span>
+                <span className="font-bold">{statusLabel}</span>
+              </div>
+              <div className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-3 py-2">
+                <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">الأولوية</span>
+                <span className="font-bold">{priorityLabel}</span>
+              </div>
+              {range?.startDate && (
+                <div className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-3 py-2">
+                  <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">تاريخ البداية</span>
+                  <span className="font-mono font-bold">{range.startDate}</span>
+                </div>
+              )}
+              {range?.endDate && (
+                <div className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-3 py-2">
+                  <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">تاريخ النهاية</span>
+                  <span className="font-mono font-bold">{range.endDate}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end px-4 py-3 border-t border-[var(--cu-border)] bg-[var(--cu-bg-surface)] rounded-b-2xl">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-8 px-4 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-elevated)] hover:bg-[var(--cu-bg-surface-hover)] text-xs font-bold text-[var(--cu-text-primary)] cursor-pointer"
+            >
+              إغلاق
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+};
 
 interface QuickEditDialogProps {
   task: LifeTask | null;
@@ -475,17 +586,26 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   homeCategoryFilter = 'all',
   defaultHomeKind = 'general',
   refreshKey,
+  scopeKeyOverride,
+  readOnly = false,
+  externalData,
+  onExternalSaveTask,
+  onExternalDeleteTask,
+  extraReadOnlyTasks,
+  toolbarExtra,
   onOpenTask,
   onTaskCreated,
   onTasksChanged,
   className = '',
 }) => {
-  const scopeKey = useMemo(() => {
+  const computedScopeKey = useMemo(() => {
     if (mode === 'global') return 'global';
     if (projectId) return `${spaceId ?? 'work'}:proj:${projectId}`;
     if (workstreamId) return `${spaceId ?? 'work'}:ws:${workstreamId}`;
     return spaceId ?? 'work';
   }, [mode, spaceId, projectId, workstreamId]);
+  const scopeKey = scopeKeyOverride ?? computedScopeKey;
+  const hasExternalData = externalData !== undefined;
 
   const isMobile = useIsMobile(768);
   const excludeLegacyShopping = mode === 'space' && spaceId === 'home';
@@ -524,6 +644,10 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
 
   // Fallback internal task edit dialog when onOpenTask prop is omitted
   const [editingTask, setEditingTask] = useState<LifeTask | null>(null);
+  const [viewingSharedTask, setViewingSharedTask] = useState<{
+    task: LifeTask;
+    badgeLabel?: string;
+  } | null>(null);
 
   // Active dragged task for DragOverlay
   const [activeDragTask, setActiveDragTask] = useState<LifeTask | null>(null);
@@ -589,14 +713,29 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     })
   );
 
-  // Load config & data
+  // Load config & data (skip Dexie tasks/projects when externalData is supplied)
   useEffect(() => {
     let active = true;
     setLoading(true);
-    Promise.all([
-      getCalendarViewConfig(scopeKey, mode),
-      loadCalendarData({ mode, spaceId }),
-    ])
+    const configPromise = getCalendarViewConfig(scopeKey, mode);
+    if (hasExternalData) {
+      configPromise
+        .then((cfg) => {
+          if (!active) return;
+          setSavedConfig(cfg);
+          setDraftConfig(cfg);
+          setLoading(false);
+        })
+        .catch((err) => {
+          console.error('Failed to load calendar view config:', err);
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
+    Promise.all([configPromise, loadCalendarData({ mode, spaceId })])
       .then(([cfg, data]) => {
         if (!active) return;
         setSavedConfig(cfg);
@@ -615,11 +754,20 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     return () => {
       active = false;
     };
-  }, [scopeKey, mode, spaceId]);
+  }, [scopeKey, mode, spaceId, hasExternalData]);
+
+  // Sync tasks/projects directly from externalData when supplied
+  useEffect(() => {
+    if (!externalData) return;
+    setTasks(externalData.tasks);
+    if (externalData.projects) {
+      setProjects(externalData.projects);
+    }
+  }, [externalData]);
 
   // Silent task/project reload when parent signals external mutations via refreshKey
   useEffect(() => {
-    if (refreshKey === undefined || refreshKey === lastRefreshKeyRef.current) {
+    if (hasExternalData || refreshKey === undefined || refreshKey === lastRefreshKeyRef.current) {
       return;
     }
     lastRefreshKeyRef.current = refreshKey;
@@ -639,10 +787,11 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     return () => {
       active = false;
     };
-  }, [refreshKey, mode, spaceId]);
+  }, [refreshKey, mode, spaceId, hasExternalData]);
 
   // Live metadata sync so Workstreams, Projects, Plans, and Milestones update instantaneously
   useEffect(() => {
+    if (hasExternalData) return;
     const sub = liveQuery(async () => {
       const [projList, wsList, planList, msList] = await Promise.all([
         db.projects.orderBy('createdAt').reverse().toArray(),
@@ -670,7 +819,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       },
     });
     return () => sub.unsubscribe();
-  }, []);
+  }, [hasExternalData]);
 
   const isDirty = useMemo(
     () => !areCalendarConfigsEqual(savedConfig, draftConfig),
@@ -733,9 +882,28 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     [workstreams]
   );
 
+  // Merge optional extraReadOnlyTasks (deduped against tasks by id)
+  const { mergedTasks, sharedBadgeByTaskId } = useMemo(() => {
+    const badgeMap = new Map<string, string>();
+    if (!extraReadOnlyTasks || extraReadOnlyTasks.length === 0) {
+      return { mergedTasks: tasks, sharedBadgeByTaskId: badgeMap };
+    }
+    const ownIds = new Set(tasks.map((t) => t.id));
+    const extras: LifeTask[] = [];
+    for (const entry of extraReadOnlyTasks) {
+      if (!entry?.task || ownIds.has(entry.task.id) || badgeMap.has(entry.task.id)) continue;
+      badgeMap.set(entry.task.id, entry.badgeLabel);
+      extras.push(entry.task);
+    }
+    return {
+      mergedTasks: extras.length > 0 ? [...tasks, ...extras] : tasks,
+      sharedBadgeByTaskId: badgeMap,
+    };
+  }, [tasks, extraReadOnlyTasks]);
+
   const filteredTasks = useMemo(
     () =>
-      applyCalendarFilters(tasks, draftConfig.filters, draftConfig.showClosed, {
+      applyCalendarFilters(mergedTasks, draftConfig.filters, draftConfig.showClosed, {
         projectId,
         workstreamId,
         unassignedOnly,
@@ -745,7 +913,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         excludeLegacyShopping,
       }),
     [
-      tasks,
+      mergedTasks,
       draftConfig.filters,
       draftConfig.showClosed,
       projectId,
@@ -758,18 +926,18 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     ]
   );
 
-  const availableTags = useMemo(() => extractAllTags(tasks), [tasks]);
+  const availableTags = useMemo(() => extractAllTags(mergedTasks), [mergedTasks]);
 
   const assigneeCounts = useMemo(() => {
     let me = 0;
     let unassigned = 0;
-    for (const t of tasks) {
+    for (const t of mergedTasks) {
       if (t.isArchived) continue;
       if (t.assignedUserId || t.visibility !== 'household') me += 1;
       if (!t.assignedUserId) unassigned += 1;
     }
-    return { all: tasks.filter((t) => !t.isArchived).length, me, unassigned };
-  }, [tasks]);
+    return { all: mergedTasks.filter((t) => !t.isArchived).length, me, unassigned };
+  }, [mergedTasks]);
 
   const unscheduledCount = useMemo(
     () =>
@@ -805,9 +973,32 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     [anchorDateStr, draftConfig.viewMode, rangeDates]
   );
 
-  // Optimistic Task Mutations (0ms UI + rollback on Dexie failure)
+  const persistTask = useCallback(
+    async (task: LifeTask) => {
+      if (onExternalSaveTask) {
+        await onExternalSaveTask(task);
+      } else if (!hasExternalData) {
+        await saveTask(task);
+      }
+    },
+    [onExternalSaveTask, hasExternalData]
+  );
+
+  const removeTask = useCallback(
+    async (taskId: string) => {
+      if (onExternalDeleteTask) {
+        await onExternalDeleteTask(taskId);
+      } else if (!hasExternalData) {
+        await deleteTask(taskId);
+      }
+    },
+    [onExternalDeleteTask, hasExternalData]
+  );
+
+  // Optimistic Task Mutations (0ms UI + rollback on persistence failure)
   const handlePatchTask = useCallback(
     (taskId: string, patch: Partial<LifeTask>) => {
+      if (readOnly || sharedBadgeByTaskId.has(taskId)) return;
       let prevTask: LifeTask | undefined;
       let nextTask: LifeTask | undefined;
 
@@ -821,7 +1012,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       );
 
       if (!nextTask) return;
-      void saveTask(nextTask)
+      void persistTask(nextTask)
         .then(() => {
           onTasksChanged?.();
         })
@@ -832,17 +1023,18 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           toast.error('تعذر حفظ التغيير في قاعدة البيانات');
         });
     },
-    [onTasksChanged]
+    [readOnly, sharedBadgeByTaskId, persistTask, onTasksChanged]
   );
 
   const handleCreateTask = useCallback(
     (input: CreateCalendarTaskInput) => {
+      if (readOnly) return;
       const created = createCalendarTask(input);
       setTasks((prev) => [...prev, created]);
       onTaskCreated?.(created);
       const willAutoRevealRoutine =
         mode === 'space' && spaceId === 'home' && excludeRecurring && isHomeRoutineTask(created);
-      void saveTask(created)
+      void persistTask(created)
         .then(() => {
           onTasksChanged?.();
           toast.success(
@@ -856,14 +1048,15 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           toast.error('تعذر إنشاء المهمة');
         });
     },
-    [onTasksChanged, onTaskCreated, mode, spaceId, excludeRecurring]
+    [readOnly, persistTask, onTasksChanged, onTaskCreated, mode, spaceId, excludeRecurring]
   );
 
   const handleDuplicateTask = useCallback(
     (source: LifeTask) => {
+      if (readOnly || sharedBadgeByTaskId.has(source.id)) return;
       const copy = duplicateCalendarTask(source);
       setTasks((prev) => [...prev, copy]);
-      void saveTask(copy)
+      void persistTask(copy)
         .then(() => {
           onTasksChanged?.();
           toast.success('تم تكرار المهمة');
@@ -873,13 +1066,14 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           toast.error('تعذر تكرار المهمة');
         });
     },
-    [onTasksChanged]
+    [readOnly, sharedBadgeByTaskId, persistTask, onTasksChanged]
   );
 
   const handleDeleteTask = useCallback(
     (target: LifeTask) => {
+      if (readOnly || sharedBadgeByTaskId.has(target.id)) return;
       setTasks((prev) => prev.filter((t) => t.id !== target.id));
-      void deleteTask(target.id)
+      void removeTask(target.id)
         .then(() => {
           onTasksChanged?.();
           toast.success('تم حذف المهمة');
@@ -889,11 +1083,12 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           toast.error('تعذر حذف المهمة');
         });
     },
-    [onTasksChanged]
+    [readOnly, sharedBadgeByTaskId, removeTask, onTasksChanged]
   );
 
   const handleMoveToBacklog = useCallback(
     (target: LifeTask) => {
+      if (readOnly || sharedBadgeByTaskId.has(target.id)) return;
       handlePatchTask(target.id, {
         startDate: undefined,
         dueDate: undefined,
@@ -904,12 +1099,13 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       });
       toast.success('تم نقل المهمة إلى قائمة الانتظار');
     },
-    [handlePatchTask]
+    [readOnly, sharedBadgeByTaskId, handlePatchTask]
   );
 
   // Resize handler supporting live 0ms preview and commit on pointer-up
   const handleResizeTaskEnd = useCallback(
     (taskId: string, patch: Partial<LifeTask>, commit: boolean) => {
+      if (readOnly || sharedBadgeByTaskId.has(taskId)) return;
       if (!commit) {
         setTasks((prev) =>
           prev.map((t) => {
@@ -937,7 +1133,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       );
 
       if (!updatedTask) return;
-      void saveTask(updatedTask)
+      void persistTask(updatedTask)
         .then(() => onTasksChanged?.())
         .catch(() => {
           if (prevTask) {
@@ -946,35 +1142,53 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           toast.error('تعذر حفظ المدة الجديدة');
         });
     },
-    [onTasksChanged]
+    [readOnly, sharedBadgeByTaskId, persistTask, onTasksChanged]
   );
 
   const handleOpenTaskInternal = useCallback(
     (task: LifeTask) => {
+      const badgeLabel = sharedBadgeByTaskId.get(task.id);
+      if (badgeLabel) {
+        setViewingSharedTask({ task, badgeLabel });
+        return;
+      }
       if (onOpenTask) {
         const handled = onOpenTask(task);
-        if (handled === false) setEditingTask(task);
+        if (handled === false) {
+          if (readOnly) setViewingSharedTask({ task });
+          else setEditingTask(task);
+        }
+      } else if (readOnly) {
+        setViewingSharedTask({ task });
       } else {
         setEditingTask(task);
       }
     },
-    [onOpenTask]
+    [sharedBadgeByTaskId, onOpenTask, readOnly]
   );
 
-  const handleContextMenuInternal = useCallback((task: LifeTask, x: number, y: number) => {
-    setContextMenuState({ task, x, y });
-  }, []);
+  const handleContextMenuInternal = useCallback(
+    (task: LifeTask, x: number, y: number) => {
+      if (readOnly || sharedBadgeByTaskId.has(task.id)) return;
+      setContextMenuState({ task, x, y });
+    },
+    [readOnly, sharedBadgeByTaskId]
+  );
 
-  const handleQuickCreateAtDay = useCallback((dateStr: string, x: number, y: number) => {
-    setQuickCreateAnchor({
-      x,
-      y,
-      startDate: dateStr,
-      dueDate: dateStr,
-      isAllDay: true,
-      itemType: 'task',
-    });
-  }, []);
+  const handleQuickCreateAtDay = useCallback(
+    (dateStr: string, x: number, y: number) => {
+      if (readOnly) return;
+      setQuickCreateAnchor({
+        x,
+        y,
+        startDate: dateStr,
+        dueDate: dateStr,
+        isAllDay: true,
+        itemType: 'task',
+      });
+    },
+    [readOnly]
+  );
 
   const handleSlotRangeSelect = useCallback(
     (params: {
@@ -984,6 +1198,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       x: number;
       y: number;
     }) => {
+      if (readOnly) return;
       setQuickCreateAnchor({
         x: params.x,
         y: params.y,
@@ -995,7 +1210,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         itemType: 'task',
       });
     },
-    []
+    [readOnly]
   );
 
   // Filter helpers
@@ -1052,12 +1267,14 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   const handleDragStart = (event: DragStartEvent) => {
     setQuickCreateAnchor(null);
     setContextMenuState(null);
+    if (readOnly) return;
     const task = event.active.data.current?.task as LifeTask | undefined;
-    if (task) setActiveDragTask(task);
+    if (task && !sharedBadgeByTaskId.has(task.id)) setActiveDragTask(task);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     setActiveDragTask(null);
+    if (readOnly) return;
     const { active, over } = event;
     if (!over) return;
 
@@ -1075,7 +1292,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         ? activeId.slice('timed:'.length).split(':')[0]
         : null);
 
-    if (!taskId) return;
+    if (!taskId || sharedBadgeByTaskId.has(taskId)) return;
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
 
@@ -1121,6 +1338,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
 
   const handleToggleFocus = useCallback(
     (task: LifeTask) => {
+      if (readOnly || hasExternalData || sharedBadgeByTaskId.has(task.id)) return;
       if (activeFocus.focusedTaskId === task.id) {
         void pauseActiveFocus()
           .then(async () => {
@@ -1143,11 +1361,12 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           .catch(() => toast.error('تعذر بدء جلسة التركيز'));
       }
     },
-    [activeFocus.focusedTaskId, mode, spaceId, onTasksChanged]
+    [readOnly, hasExternalData, sharedBadgeByTaskId, activeFocus.focusedTaskId, mode, spaceId, onTasksChanged]
   );
 
   const handleToggleRestDay = useCallback(
     (dateStr: string) => {
+      if (readOnly) return;
       setDraftConfig((prev) => {
         const current = Array.isArray(prev.restDays) ? prev.restDays : [];
         const exists = current.includes(dateStr);
@@ -1156,7 +1375,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         return { ...prev, restDays: next };
       });
     },
-    []
+    [readOnly]
   );
 
   const handleToggleContextLayer = useCallback((layer: keyof CalendarContextLayers) => {
@@ -1195,6 +1414,8 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           periodTitle={periodTitle}
           config={draftConfig}
           isDirty={isDirty}
+          readOnly={readOnly}
+          toolbarExtra={toolbarExtra}
           unscheduledCount={unscheduledCount}
           backlogOpen={backlogOpen}
           availableTags={availableTags}
@@ -1249,18 +1470,21 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               tasks={filteredTasks}
               config={draftConfig}
               mode={mode}
+              readOnly={readOnly}
+              sharedBadgeByTaskId={sharedBadgeByTaskId}
               focusedTaskId={activeFocus.focusedTaskId}
               elapsedSeconds={elapsedSeconds}
-              onToggleFocus={handleToggleFocus}
+              onToggleFocus={hasExternalData || readOnly ? undefined : handleToggleFocus}
               onOpenTask={handleOpenTaskInternal}
               onTaskContextMenu={handleContextMenuInternal}
-              onQuickCreateForDate={(dateStr) =>
+              onQuickCreateForDate={(dateStr) => {
+                if (readOnly) return;
                 setFullCreateState({
                   open: true,
                   itemType: 'task',
                   initialDate: dateStr,
-                })
-              }
+                });
+              }}
               onAdvanceWindow={(nextAnchor) => {
                 setAnchorDateStr(nextAnchor);
                 setSelectedMobileDate(nextAnchor);
@@ -1274,9 +1498,11 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               tasks={filteredTasks}
               config={draftConfig}
               mode={mode}
+              readOnly={readOnly}
+              sharedBadgeByTaskId={sharedBadgeByTaskId}
               focusedTaskId={activeFocus.focusedTaskId}
               elapsedSeconds={elapsedSeconds}
-              onToggleFocus={handleToggleFocus}
+              onToggleFocus={hasExternalData || readOnly ? undefined : handleToggleFocus}
               onSelectDate={(dateStr, navigateMonth) => {
                 setSelectedMobileDate(dateStr);
                 if (navigateMonth) {
@@ -1285,13 +1511,14 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               }}
               onOpenTask={handleOpenTaskInternal}
               onTaskContextMenu={handleContextMenuInternal}
-              onQuickCreateForDate={(dateStr) =>
+              onQuickCreateForDate={(dateStr) => {
+                if (readOnly) return;
                 setFullCreateState({
                   open: true,
                   itemType: 'task',
                   initialDate: dateStr,
-                })
-              }
+                });
+              }}
             />
           ) : draftConfig.viewMode === 'month' ? (
             <CalendarMonthGrid
@@ -1303,12 +1530,14 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               mode={mode}
               projectMap={projectMap}
               workstreamMap={workstreamMap}
+              readOnly={readOnly}
+              sharedBadgeByTaskId={sharedBadgeByTaskId}
               isOverlayOpen={isOverlayOpen}
               focusedTaskId={activeFocus.focusedTaskId}
               elapsedSeconds={elapsedSeconds}
               contextData={contextData}
-              onToggleFocus={handleToggleFocus}
-              onToggleRestDay={handleToggleRestDay}
+              onToggleFocus={hasExternalData || readOnly ? undefined : handleToggleFocus}
+              onToggleRestDay={readOnly ? undefined : handleToggleRestDay}
               onVisibleMonthChange={handleVisibleMonthChange}
               onQuickCreateAt={handleQuickCreateAtDay}
               onOpenTask={handleOpenTaskInternal}
@@ -1323,12 +1552,14 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               config={draftConfig}
               mode={mode}
               viewMode={draftConfig.viewMode}
+              readOnly={readOnly}
+              sharedBadgeByTaskId={sharedBadgeByTaskId}
               isOverlayOpen={isOverlayOpen}
               focusedTaskId={activeFocus.focusedTaskId}
               elapsedSeconds={elapsedSeconds}
               contextData={contextData}
-              onToggleFocus={handleToggleFocus}
-              onToggleRestDay={handleToggleRestDay}
+              onToggleFocus={hasExternalData || readOnly ? undefined : handleToggleFocus}
+              onToggleRestDay={readOnly ? undefined : handleToggleRestDay}
               onOpenTask={handleOpenTaskInternal}
               onTaskContextMenu={handleContextMenuInternal}
               onSlotRangeSelect={handleSlotRangeSelect}
@@ -1336,18 +1567,20 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
             />
           )}
 
-          <CalendarBacklogSidebar
-            open={backlogOpen}
-            onClose={() => setBacklogOpen(false)}
-            tasks={tasks}
-            mode={mode}
-            todayStr={todayStr}
-            excludeRecurring={excludeRecurring}
-            excludeLegacyShopping={excludeLegacyShopping}
-            homeCategoryFilter={homeCategoryFilter}
-            onOpenTask={handleOpenTaskInternal}
-            onTaskContextMenu={handleContextMenuInternal}
-          />
+          {!readOnly && (
+            <CalendarBacklogSidebar
+              open={backlogOpen}
+              onClose={() => setBacklogOpen(false)}
+              tasks={tasks}
+              mode={mode}
+              todayStr={todayStr}
+              excludeRecurring={excludeRecurring}
+              excludeLegacyShopping={excludeLegacyShopping}
+              homeCategoryFilter={homeCategoryFilter}
+              onOpenTask={handleOpenTaskInternal}
+              onTaskContextMenu={handleContextMenuInternal}
+            />
+          )}
         </div>
 
         {/* Mobile Bottom Action Bar (INSIDE calendar container so it never overlaps app BottomNavBar!) */}
@@ -1413,23 +1646,25 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
                 </button>
 
                 {/* Backlog Toggle with badge */}
-                <button
-                  type="button"
-                  onClick={() => setBacklogOpen((v) => !v)}
-                  aria-label="غير المجدولة"
-                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
-                    backlogOpen
-                      ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                      : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
-                  }`}
-                >
-                  <Inbox className="w-[18px] h-[18px]" />
-                  {unscheduledCount > 0 && (
-                    <span className="absolute top-1 end-1 min-w-4 h-4 px-1 rounded-full bg-[var(--cu-accent)] text-[var(--space-primary-fg,#ffffff)] text-[9px] font-mono font-extrabold flex items-center justify-center leading-none">
-                      {unscheduledCount > 99 ? '99+' : unscheduledCount}
-                    </span>
-                  )}
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setBacklogOpen((v) => !v)}
+                    aria-label="غير المجدولة"
+                    className={`relative w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                      backlogOpen
+                        ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                        : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                    }`}
+                  >
+                    <Inbox className="w-[18px] h-[18px]" />
+                    {unscheduledCount > 0 && (
+                      <span className="absolute top-1 end-1 min-w-4 h-4 px-1 rounded-full bg-[var(--cu-accent)] text-[var(--space-primary-fg,#ffffff)] text-[9px] font-mono font-extrabold flex items-center justify-center leading-none">
+                        {unscheduledCount > 99 ? '99+' : unscheduledCount}
+                      </span>
+                    )}
+                  </button>
+                )}
 
                 {/* Customize vaul Drawer */}
                 <button
@@ -1476,21 +1711,23 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               </div>
 
               {/* Prominent Circular + Button */}
-              <button
-                type="button"
-                onClick={() =>
-                  setFullCreateState({
-                    open: true,
-                    itemType: 'task',
-                    initialDate:
-                      draftConfig.viewMode === 'month' ? selectedMobileDate : anchorDateStr,
-                  })
-                }
-                aria-label="إضافة مهمة"
-                className="size-10 rounded-full bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] shadow-md flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0"
-              >
-                <Plus className="w-5 h-5 stroke-[2.5]" />
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFullCreateState({
+                      open: true,
+                      itemType: 'task',
+                      initialDate:
+                        draftConfig.viewMode === 'month' ? selectedMobileDate : anchorDateStr,
+                    })
+                  }
+                  aria-label="إضافة مهمة"
+                  className="size-10 rounded-full bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] shadow-md flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0"
+                >
+                  <Plus className="w-5 h-5 stroke-[2.5]" />
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1526,51 +1763,57 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         )}
 
       {/* SINGLE SHARED Quick Create Popover */}
-      <CalendarQuickCreatePopover
-        anchor={quickCreateAnchor}
-        mode={mode}
-        defaultSpaceId={defaultSpaceId}
-        defaultHomeKind={defaultHomeKind}
-        defaultProjectId={projectId}
-        defaultWorkstreamId={workstreamId}
-        projects={projects}
-        workstreams={workstreams}
-        plans={plans}
-        milestones={milestones}
-        onClose={() => setQuickCreateAnchor(null)}
-        onCreate={handleCreateTask}
-      />
+      {!readOnly && (
+        <CalendarQuickCreatePopover
+          anchor={quickCreateAnchor}
+          mode={mode}
+          defaultSpaceId={defaultSpaceId}
+          defaultHomeKind={defaultHomeKind}
+          defaultProjectId={projectId}
+          defaultWorkstreamId={workstreamId}
+          projects={projects}
+          workstreams={workstreams}
+          plans={plans}
+          milestones={milestones}
+          onClose={() => setQuickCreateAnchor(null)}
+          onCreate={handleCreateTask}
+        />
+      )}
 
       {/* SINGLE SHARED Right-Click Context Menu */}
-      <CalendarTaskContextMenu
-        state={contextMenuState}
-        focusedTaskId={activeFocus.focusedTaskId}
-        onClose={() => setContextMenuState(null)}
-        onOpenTask={handleOpenTaskInternal}
-        onPatchTask={handlePatchTask}
-        onDuplicate={handleDuplicateTask}
-        onMoveToBacklog={handleMoveToBacklog}
-        onDelete={handleDeleteTask}
-        onToggleFocus={handleToggleFocus}
-      />
+      {!readOnly && (
+        <CalendarTaskContextMenu
+          state={contextMenuState}
+          focusedTaskId={activeFocus.focusedTaskId}
+          onClose={() => setContextMenuState(null)}
+          onOpenTask={handleOpenTaskInternal}
+          onPatchTask={handlePatchTask}
+          onDuplicate={handleDuplicateTask}
+          onMoveToBacklog={handleMoveToBacklog}
+          onDelete={handleDeleteTask}
+          onToggleFocus={hasExternalData ? undefined : handleToggleFocus}
+        />
+      )}
 
       {/* Full Create Modal */}
-      <CalendarFullCreateModal
-        open={fullCreateState.open}
-        initialItemType={fullCreateState.itemType}
-        initialDate={fullCreateState.initialDate ?? anchorDateStr}
-        mode={mode}
-        defaultSpaceId={defaultSpaceId}
-        defaultHomeKind={defaultHomeKind}
-        defaultProjectId={projectId}
-        defaultWorkstreamId={workstreamId}
-        projects={projects}
-        workstreams={workstreams}
-        plans={plans}
-        milestones={milestones}
-        onClose={() => setFullCreateState((prev) => ({ ...prev, open: false }))}
-        onCreate={handleCreateTask}
-      />
+      {!readOnly && (
+        <CalendarFullCreateModal
+          open={fullCreateState.open}
+          initialItemType={fullCreateState.itemType}
+          initialDate={fullCreateState.initialDate ?? anchorDateStr}
+          mode={mode}
+          defaultSpaceId={defaultSpaceId}
+          defaultHomeKind={defaultHomeKind}
+          defaultProjectId={projectId}
+          defaultWorkstreamId={workstreamId}
+          projects={projects}
+          workstreams={workstreams}
+          plans={plans}
+          milestones={milestones}
+          onClose={() => setFullCreateState((prev) => ({ ...prev, open: false }))}
+          onCreate={handleCreateTask}
+        />
+      )}
 
       {/* Customize Drawer */}
       <CalendarCustomizeDrawer
@@ -1582,14 +1825,23 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       />
 
       {/* Built-in Edit Dialog (fallback when onOpenTask is omitted or returns false) */}
-      <BuiltinTaskEditDialog
-        task={editingTask}
-        mode={mode}
-        plans={plans}
-        milestones={milestones}
-        onClose={() => setEditingTask(null)}
-        onSave={handlePatchTask}
-        onDelete={handleDeleteTask}
+      {!readOnly && (
+        <BuiltinTaskEditDialog
+          task={editingTask}
+          mode={mode}
+          plans={plans}
+          milestones={milestones}
+          onClose={() => setEditingTask(null)}
+          onSave={handlePatchTask}
+          onDelete={handleDeleteTask}
+        />
+      )}
+
+      {/* Read-only Info Dialog for shared / read-only tasks */}
+      <ReadOnlySharedTaskDialog
+        task={viewingSharedTask?.task ?? null}
+        badgeLabel={viewingSharedTask?.badgeLabel}
+        onClose={() => setViewingSharedTask(null)}
       />
     </DndContext>
   );

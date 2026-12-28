@@ -8,6 +8,7 @@ import {
   Check,
   ChefHat,
   Eye,
+  FolderKanban,
   Home,
   ListChecks,
   Lock,
@@ -57,6 +58,7 @@ const SECTION_LIST: Array<{ key: SharedSectionKey; label: string; icon: React.Re
   { key: 'kitchen_inventory', label: 'الخزين', icon: <Archive size={13} /> },
   { key: 'recipes', label: 'الأكلات', icon: <ChefHat size={13} /> },
   { key: 'home_tasks', label: 'المهام', icon: <ListChecks size={13} /> },
+  { key: 'home_projects', label: 'المشاريع', icon: <FolderKanban size={13} /> },
 ];
 
 interface MemberGroup {
@@ -144,6 +146,7 @@ export const HomeSharingView: React.FC = () => {
             kitchen_inventory: { level: 'none' },
             recipes: { level: 'none' },
             home_tasks: { level: 'none' },
+            home_projects: { level: 'none' },
           },
         };
         map.set(key, group);
@@ -600,7 +603,7 @@ export const HomeSharingView: React.FC = () => {
                       </Dropdown>
                     </div>
 
-                    {/* 4-Section Interactive Permission Matrix */}
+                    {/* 5-Section Interactive Permission Matrix */}
                     <div className="grid grid-cols-2 gap-2">
                       {SECTION_LIST.map(sec => {
                         const info = member.sectionPerms[sec.key];

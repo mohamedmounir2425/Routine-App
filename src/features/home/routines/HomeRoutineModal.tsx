@@ -22,6 +22,7 @@ interface HomeRoutineModalProps {
   onClose: () => void;
   onRoutineSaved: () => void;
   initialRoutine?: LifeTask | null;
+  onSaveTaskOverride?: (task: LifeTask) => Promise<void>;
 }
 
 export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
@@ -29,6 +30,7 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
   onClose,
   onRoutineSaved,
   initialRoutine,
+  onSaveTaskOverride,
 }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -99,7 +101,8 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
       updatedAt: new Date().toISOString(),
     };
 
-    await saveTask(routineToSave);
+    if (onSaveTaskOverride) await onSaveTaskOverride(routineToSave);
+    else await saveTask(routineToSave);
     onRoutineSaved();
     onClose();
   };

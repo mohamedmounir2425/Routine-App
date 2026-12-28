@@ -29,6 +29,7 @@ interface HomeTaskModalProps {
   initialTask?: LifeTask | null;
   homeProjects?: HomeProject[];
   defaultCategory?: 'general' | 'shopping' | 'maintenance';
+  onSaveTaskOverride?: (task: LifeTask) => Promise<void>;
 }
 
 export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
@@ -38,6 +39,7 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
   initialTask,
   homeProjects = [],
   defaultCategory,
+  onSaveTaskOverride,
 }) => {
   const [title, setTitle] = useState('');
   const [shoppingQty, setShoppingQty] = useState('');
@@ -161,7 +163,12 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
     }
 
     setSaving(true); setError('');
-    try { await saveTask(taskToSave); onTaskSaved(); onClose(); }
+    try {
+      if (onSaveTaskOverride) await onSaveTaskOverride(taskToSave);
+      else await saveTask(taskToSave);
+      onTaskSaved();
+      onClose();
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر الحفظ. حاول مرة أخرى.'); }
     finally { setSaving(false); }
   };

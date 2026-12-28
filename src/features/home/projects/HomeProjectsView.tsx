@@ -15,7 +15,12 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { DayPlan, HomeProject, LifeTask } from '../../../types';
-import { getHomeProjects, deleteProject, completeProjectStep } from '../../../db/projectQueries';
+import {
+  getHomeProjects,
+  deleteProject,
+  completeProjectStep,
+  advanceToNextAction,
+} from '../../../db/projectQueries';
 import {
   getDayPlan,
   addItemToDayPlan,
@@ -25,7 +30,8 @@ import {
 } from '../../../db/dayPlanQueries';
 import { getLocalDateString } from '../../../utils/dateUtils';
 import { HomeProjectModal } from './HomeProjectModal';
-import { SharedSectionGate } from '../sharing/SharedSectionGate';
+import { useSharedHome } from '../sharing/SharedHomeContext';
+import { SharedSectionGate, ReadOnlyBanner } from '../sharing/SharedSectionGate';
 import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
 import { HomeTaskDetailHost } from '../tasks/HomeTaskDetailHost';
 
@@ -33,9 +39,18 @@ type StatusFilter = 'all' | 'in_progress' | 'backlog' | 'completed';
 
 export const HomeProjectsView: React.FC = () => {
   const { message } = App.useApp();
-  const [projects, setProjects] = useState<HomeProject[]>([]);
+  const {
+    isViewingShared,
+    sharedData,
+    loadingShared,
+    sectionPermission,
+    mutateSharedRow,
+  } = useSharedHome();
+  const canEditProjects = !isViewingShared || sectionPermission('home_projects') === 'edit';
+
+  const [localProjects, setLocalProjects] = useState<HomeProject[]>([]);
   const [dayPlan, setDayPlan] = useState<DayPlan | undefined>(undefined);
-  const [isLoading, setIsLoading] = useState(true);
+  const [localLoading, setLocalLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<StatusFilter>('all');
   const [viewMode, setViewMode] = useState<'cards' | 'gantt'>('cards');
   const [ganttRefreshKey, setGanttRefreshKey] = useState(0);
@@ -45,22 +60,26 @@ export const HomeProjectsView: React.FC = () => {
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const today = getLocalDateString();
 
+  const projects = isViewingShared ? (sharedData?.projects ?? []) : localProjects;
+  const isLoading = isViewingShared ? loadingShared && !sharedData : localLoading;
+
   const loadProjects = async () => {
-    setIsLoading(true);
+    if (isViewingShared) return;
+    setLocalLoading(true);
     try {
       const [list, plan] = await Promise.all([getHomeProjects(), getDayPlan(today)]);
-      setProjects(list);
+      setLocalProjects(list);
       setDayPlan(plan);
     } catch (err) {
       console.error('Failed to load home projects:', err);
     } finally {
-      setIsLoading(false);
+      setLocalLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadProjects();
-  }, [today]);
+    if (!isViewingShared) void loadProjects();
+  }, [today, isViewingShared]);
 
   const toggleExpand = (id: string) => {
     setExpandedProjects(prev => ({ ...prev, [id]: !prev[id] }));
@@ -75,12 +94,36 @@ export const HomeProjectsView: React.FC = () => {
   }, [projects, activeTab]);
 
   const handleCompleteNextAction = async (projectId: string, stepId: string) => {
+    if (!canEditProjects) return;
+    if (isViewingShared && sharedData) {
+      const proj = sharedData.projects.find(p => p.id === projectId);
+      if (!proj) return;
+      const nextSteps = (proj.steps || []).map(s =>
+        s.id === stepId
+          ? { ...s, isCompleted: true, completedAt: new Date().toISOString() }
+          : s
+      );
+      const updated = advanceToNextAction({ ...proj, steps: nextSteps });
+      try {
+        await mutateSharedRow(
+          'projects',
+          updated.id,
+          'upsert',
+          updated as unknown as Record<string, unknown>
+        );
+        message.success('تم إنجاز الخطوة بنجاح');
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : 'تعذر حفظ التغيير');
+      }
+      return;
+    }
     await completeProjectStep(projectId, stepId);
     message.success('تم إنجاز الخطوة بنجاح');
     await loadProjects();
   };
 
   const handleToggleStepForToday = async (projectId: string, stepId: string) => {
+    if (isViewingShared) return;
     const refKey = buildProjectStepRefKey(projectId, stepId);
     const selected = isItemSelectedForDay(dayPlan, refKey);
     if (selected) {
@@ -97,9 +140,42 @@ export const HomeProjectsView: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
+    if (!canEditProjects) return;
+    if (isViewingShared && sharedData) {
+      try {
+        await mutateSharedRow('projects', id, 'delete', null);
+        message.success('تم حذف المشروع');
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : 'تعذر حذف المشروع');
+      }
+      return;
+    }
     await deleteProject(id);
     message.success('تم حذف المشروع');
     await loadProjects();
+  };
+
+  const handleSaveSharedProject = async (project: HomeProject) => {
+    await mutateSharedRow(
+      'projects',
+      project.id,
+      'upsert',
+      project as unknown as Record<string, unknown>
+    );
+    message.success('تم حفظ المشروع المشترك');
+  };
+
+  const handleExternalSaveTask = async (task: LifeTask) => {
+    await mutateSharedRow(
+      'life_tasks',
+      task.id,
+      'upsert',
+      task as unknown as Record<string, unknown>
+    );
+  };
+
+  const handleExternalDeleteTask = async (taskId: string) => {
+    await mutateSharedRow('life_tasks', taskId, 'delete', null);
   };
 
   const getStatusBadge = (status: HomeProject['status']) => {
@@ -132,8 +208,11 @@ export const HomeProjectsView: React.FC = () => {
   };
 
   return (
-    <SharedSectionGate section="personal_only" title="مشاريع المنزل">
+    <SharedSectionGate section="home_projects" title="مشاريع المنزل">
     <section className="flex min-w-0 flex-col gap-4.5 text-home-text" dir="rtl">
+      {isViewingShared && !canEditProjects && (
+        <ReadOnlyBanner sectionLabel="مشاريع المنزل" />
+      )}
       {/* ================= 1. SEGMENTED TABS + VIEW TOGGLE + CTA ================= */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -212,28 +291,52 @@ export const HomeProjectsView: React.FC = () => {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEditingProject(null);
-            setIsModalOpen(true);
-          }}
-          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-home-button px-4 text-xs font-extrabold text-home-button-text shadow-xs transition-all hover:bg-home-button-hover active:scale-[0.98]"
-        >
-          <Plus size={16} strokeWidth={2.5} />
-          <span>مشروع جديد</span>
-        </button>
+        {canEditProjects && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditingProject(null);
+              setIsModalOpen(true);
+            }}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-home-button px-4 text-xs font-extrabold text-home-button-text shadow-xs transition-all hover:bg-home-button-hover active:scale-[0.98]"
+          >
+            <Plus size={16} strokeWidth={2.5} />
+            <span>مشروع جديد</span>
+          </button>
+        )}
       </div>
 
       {/* ================= 2. GANTT VIEW OR PROJECTS LIST ================= */}
       {viewMode === 'gantt' ? (
         <ClickUpGantt
-          scopeKey="home:projects"
+          scopeKey={
+            isViewingShared && sharedData
+              ? `home:shared:${sharedData.ownerUserId}:projects`
+              : 'home:projects'
+          }
           spaceId="home"
           defaultGroupBy="project"
+          readOnly={!canEditProjects}
+          externalData={
+            isViewingShared && sharedData
+              ? { tasks: sharedData.tasks, projects: sharedData.projects }
+              : undefined
+          }
+          onExternalSaveTask={
+            isViewingShared && sharedData && canEditProjects
+              ? handleExternalSaveTask
+              : undefined
+          }
+          onExternalDeleteTask={
+            isViewingShared && sharedData && canEditProjects
+              ? handleExternalDeleteTask
+              : undefined
+          }
           refreshKey={ganttRefreshKey}
           onOpenTask={(task) => setActiveHomeTask(task)}
-          onTasksChanged={() => void loadProjects()}
+          onTasksChanged={() => {
+            if (!isViewingShared) void loadProjects();
+          }}
           className="h-[calc(100vh-210px)] min-h-[520px]"
         />
       ) : isLoading ? (
@@ -294,34 +397,38 @@ export const HomeProjectsView: React.FC = () => {
                         <span>{project.targetDate}</span>
                       </span>
                     )}
-                    <Tooltip title="تعديل المشروع">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingProject(project);
-                          setIsModalOpen(true);
-                        }}
-                        className="grid size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-home-raised hover:text-home-text"
-                      >
-                        <Pencil size={15} />
-                      </button>
-                    </Tooltip>
-                    <Popconfirm
-                      title={`حذف مشروع «${project.title}» وجميع خطواته؟`}
-                      okText="حذف"
-                      cancelText="إلغاء"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => void handleDelete(project.id)}
-                    >
-                      <Tooltip title="حذف المشروع">
-                        <button
-                          type="button"
-                          className="grid size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                    {canEditProjects && (
+                      <>
+                        <Tooltip title="تعديل المشروع">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingProject(project);
+                              setIsModalOpen(true);
+                            }}
+                            className="grid size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-home-raised hover:text-home-text"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        </Tooltip>
+                        <Popconfirm
+                          title={`حذف مشروع «${project.title}» وجميع خطواته؟`}
+                          okText="حذف"
+                          cancelText="إلغاء"
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() => void handleDelete(project.id)}
                         >
-                          <Trash2 size={15} />
-                        </button>
-                      </Tooltip>
-                    </Popconfirm>
+                          <Tooltip title="حذف المشروع">
+                            <button
+                              type="button"
+                              className="grid size-8.5 place-items-center rounded-xl text-home-muted transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </Tooltip>
+                        </Popconfirm>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -339,26 +446,30 @@ export const HomeProjectsView: React.FC = () => {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleStepForToday(project.id, project.nextActionId!)}
-                        className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-colors ${
-                          nextActionSelected
-                            ? 'border-home-green-border bg-home-green-bg text-home-green-text'
-                            : 'border-home-border bg-home-panel text-home-text hover:border-home-accent hover:text-home-accent'
-                        }`}
-                      >
-                        {nextActionSelected ? <Check size={12} /> : <CalendarPlus size={12} />}
-                        <span>{nextActionSelected ? 'في يومي' : 'أضف ليومي'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCompleteNextAction(project.id, project.nextActionId!)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-home-button px-3 text-[11px] font-extrabold text-home-button-text shadow-xs transition-all hover:bg-home-button-hover"
-                      >
-                        <Check size={13} strokeWidth={3} />
-                        <span>إنجاز الخطوة</span>
-                      </button>
+                      {!isViewingShared && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleStepForToday(project.id, project.nextActionId!)}
+                          className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-colors ${
+                            nextActionSelected
+                              ? 'border-home-green-border bg-home-green-bg text-home-green-text'
+                              : 'border-home-border bg-home-panel text-home-text hover:border-home-accent hover:text-home-accent'
+                          }`}
+                        >
+                          {nextActionSelected ? <Check size={12} /> : <CalendarPlus size={12} />}
+                          <span>{nextActionSelected ? 'في يومي' : 'أضف ليومي'}</span>
+                        </button>
+                      )}
+                      {canEditProjects && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCompleteNextAction(project.id, project.nextActionId!)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-home-button px-3 text-[11px] font-extrabold text-home-button-text shadow-xs transition-all hover:bg-home-button-hover"
+                        >
+                          <Check size={13} strokeWidth={3} />
+                          <span>إنجاز الخطوة</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -416,9 +527,9 @@ export const HomeProjectsView: React.FC = () => {
                               <Check size={13} strokeWidth={3} />
                               <span>تمت</span>
                             </span>
-                          ) : (
+                          ) : canEditProjects ? (
                             <div className="flex shrink-0 items-center gap-1.5">
-                              {project.status === 'in_progress' && (
+                              {!isViewingShared && project.status === 'in_progress' && (
                                 <button
                                   type="button"
                                   onClick={() => void handleToggleStepForToday(project.id, step.id)}
@@ -439,7 +550,7 @@ export const HomeProjectsView: React.FC = () => {
                                 تعليم كمنجز
                               </button>
                             </div>
-                          )}
+                          ) : null}
                         </div>
                       );
                     })}
@@ -454,8 +565,13 @@ export const HomeProjectsView: React.FC = () => {
       <HomeProjectModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
+        onSaveProjectOverride={
+          isViewingShared && sharedData && canEditProjects
+            ? handleSaveSharedProject
+            : undefined
+        }
         onProjectSaved={() => {
-          void loadProjects();
+          if (!isViewingShared) void loadProjects();
           setGanttRefreshKey((k) => k + 1);
         }}
         initialProject={editingProject}
@@ -463,9 +579,16 @@ export const HomeProjectsView: React.FC = () => {
 
       <HomeTaskDetailHost
         task={activeHomeTask}
+        readOnly={!canEditProjects}
+        externalProjects={isViewingShared ? sharedData?.projects : undefined}
+        onSaveTaskOverride={
+          isViewingShared && sharedData && canEditProjects
+            ? handleExternalSaveTask
+            : undefined
+        }
         onClose={() => setActiveHomeTask(null)}
         onTaskMutated={() => {
-          void loadProjects();
+          if (!isViewingShared) void loadProjects();
           setGanttRefreshKey((k) => k + 1);
         }}
       />

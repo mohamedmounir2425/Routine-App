@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { ChevronDown, ChevronUp, Flag, Palmtree, Pause, Play, Repeat, Wrench } from 'lucide-react';
+import { ChevronDown, ChevronUp, Flag, Palmtree, Pause, Play, Repeat, Users, Wrench } from 'lucide-react';
 import {
   buildWeekSpanLanes,
   expandRecurringTasksForRange,
@@ -55,6 +55,8 @@ interface AllDayBarProps {
   segment: CalendarSpanSegment;
   config: CalendarViewConfig;
   mode: 'space' | 'global';
+  readOnly?: boolean;
+  sharedBadgeLabel?: string;
   isFocused: boolean;
   elapsedSeconds: number;
   onToggleFocus?: (task: LifeTask) => void;
@@ -63,11 +65,24 @@ interface AllDayBarProps {
 }
 
 const AllDayBar = memo<AllDayBarProps>(
-  ({ segment, config, mode, isFocused, elapsedSeconds, onToggleFocus, onOpenTask, onTaskContextMenu }) => {
+  ({
+    segment,
+    config,
+    mode,
+    readOnly = false,
+    sharedBadgeLabel,
+    isFocused,
+    elapsedSeconds,
+    onToggleFocus,
+    onOpenTask,
+    onTaskContextMenu,
+  }) => {
     const { task, startCol, spanCols, continuesBefore, continuesAfter, isPast } = segment;
+    const isTaskReadOnly = readOnly || Boolean(sharedBadgeLabel);
     const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
       id: `task:${task.id}:${segment.startDate}`,
       data: { kind: 'task', task },
+      disabled: isTaskReadOnly,
     });
 
     const accent = getTaskAccentColor(task, config.colorBy);
@@ -101,7 +116,7 @@ const AllDayBar = memo<AllDayBarProps>(
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          onTaskContextMenu(task, e.clientX, e.clientY);
+          if (!isTaskReadOnly) onTaskContextMenu(task, e.clientX, e.clientY);
         }}
         className={`pointer-events-auto min-w-0 px-2 py-0.5 border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer select-none hover:shadow-sm ${
           continuesBefore ? 'rounded-s-none border-s-0' : 'rounded-s border-s-[3.5px]'
@@ -133,7 +148,13 @@ const AllDayBar = memo<AllDayBarProps>(
             روتين
           </span>
         )}
-        {onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
+        {sharedBadgeLabel && (
+          <span className="px-1 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[8.5px] font-bold inline-flex items-center gap-0.5 shrink-0">
+            <Users className="w-2.5 h-2.5" />
+            {sharedBadgeLabel}
+          </span>
+        )}
+        {!isTaskReadOnly && onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
@@ -216,6 +237,8 @@ interface TimedEventCardProps {
   dayStr: string;
   config: CalendarViewConfig;
   mode: 'space' | 'global';
+  readOnly?: boolean;
+  sharedBadgeLabel?: string;
   isResizing: boolean;
   isFocused: boolean;
   elapsedSeconds: number;
@@ -237,6 +260,8 @@ const TimedEventCard = memo<TimedEventCardProps>(
     dayStr,
     config,
     mode,
+    readOnly = false,
+    sharedBadgeLabel,
     isResizing,
     isFocused,
     elapsedSeconds,
@@ -247,11 +272,12 @@ const TimedEventCard = memo<TimedEventCardProps>(
     onStartResize,
   }) => {
     const { task, startMinutes, colIndex, totalCols, isPast } = layout;
+    const isTaskReadOnly = readOnly || Boolean(sharedBadgeLabel);
     const endMinutes = previewEndMinutes ?? layout.endMinutes;
     const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
       id: `timed:${task.id}:${dayStr}`,
       data: { kind: 'task', task },
-      disabled: isResizing,
+      disabled: isResizing || isTaskReadOnly,
     });
 
     const accent = getTaskAccentColor(task, config.colorBy);
@@ -294,7 +320,7 @@ const TimedEventCard = memo<TimedEventCardProps>(
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          onTaskContextMenu(task, e.clientX, e.clientY);
+          if (!isTaskReadOnly) onTaskContextMenu(task, e.clientX, e.clientY);
         }}
         className={`group/event absolute rounded-md border border-[var(--cu-border)] border-s-[3px] px-1.5 py-1 overflow-hidden cursor-pointer select-none z-10 hover:z-20 hover:shadow-md transition-shadow ${
           isPast ? 'opacity-60' : ''
@@ -315,7 +341,7 @@ const TimedEventCard = memo<TimedEventCardProps>(
             >
               {task.title}
             </span>
-            {onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
+            {!isTaskReadOnly && onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
               <button
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -351,6 +377,13 @@ const TimedEventCard = memo<TimedEventCardProps>(
             )}
           </div>
 
+          {sharedBadgeLabel && (
+            <span className="mt-0.5 inline-flex w-fit max-w-full items-center gap-0.5 rounded bg-emerald-500/15 px-1 text-[8.5px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
+              <Users className="w-2.5 h-2.5 shrink-0" />
+              <span className="truncate">{sharedBadgeLabel}</span>
+            </span>
+          )}
+
           {heightPx >= 36 && (
             <span className="text-[9px] font-mono text-[var(--cu-text-secondary)] mt-0.5 truncate">
               {formatTimeMinutes(startMinutes, config.timeFormat)} –{' '}
@@ -360,17 +393,19 @@ const TimedEventCard = memo<TimedEventCardProps>(
         </div>
 
         {/* Bottom resize handle */}
-        <div
-          onPointerDown={(e) => {
-            if (e.pointerType === 'touch') return;
-            e.stopPropagation();
-            e.preventDefault();
-            onStartResize(task, startMinutes, endMinutes, e.clientY);
-          }}
-          onClick={(e) => e.stopPropagation()}
-          title="اسحب لتعديل وقت الانتهاء"
-          className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover/event:opacity-100 hover:bg-[var(--cu-accent)]/40 transition-opacity touch-none"
-        />
+        {!isTaskReadOnly && (
+          <div
+            onPointerDown={(e) => {
+              if (e.pointerType === 'touch') return;
+              e.stopPropagation();
+              e.preventDefault();
+              onStartResize(task, startMinutes, endMinutes, e.clientY);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            title="اسحب لتعديل وقت الانتهاء"
+            className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover/event:opacity-100 hover:bg-[var(--cu-accent)]/40 transition-opacity touch-none"
+          />
+        )}
       </div>
     );
   }
@@ -384,6 +419,8 @@ interface CalendarTimeGridProps {
   config: CalendarViewConfig;
   mode: 'space' | 'global';
   viewMode: 'week' | '4days' | 'day';
+  readOnly?: boolean;
+  sharedBadgeByTaskId?: Map<string, string>;
   isOverlayOpen?: boolean;
   focusedTaskId?: string | null;
   elapsedSeconds?: number;
@@ -409,6 +446,8 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
   config,
   mode,
   viewMode,
+  readOnly = false,
+  sharedBadgeByTaskId,
   isOverlayOpen = false,
   focusedTaskId = null,
   elapsedSeconds = 0,
@@ -507,8 +546,8 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
   const isSlotDragging = Boolean(slotDrag);
 
   const handleColPointerDown = (dateStr: string, e: React.PointerEvent<HTMLDivElement>) => {
-    // Never initiate drag-to-create while an overlay is open or on touch scroll
-    if (isOverlayOpen || e.button !== 0 || e.pointerType === 'touch') return;
+    // Never initiate drag-to-create while read-only, overlay is open, or on touch scroll
+    if (readOnly || isOverlayOpen || e.button !== 0 || e.pointerType === 'touch') return;
     const rect = e.currentTarget.getBoundingClientRect();
     slotDragColRectRef.current = rect;
     const relY = Math.max(0, Math.min(TOTAL_GRID_HEIGHT, e.clientY - rect.top));
@@ -684,7 +723,7 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                           : ''
                       }`}
                     >
-                      {onToggleRestDay && (
+                      {!readOnly && onToggleRestDay && (
                         <button
                           type="button"
                           onClick={() => onToggleRestDay(dateStr)}
@@ -771,6 +810,8 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                             segment={seg}
                             config={config}
                             mode={mode}
+                            readOnly={readOnly}
+                            sharedBadgeLabel={sharedBadgeByTaskId?.get(seg.task.id)}
                             isFocused={focusedTaskId === seg.task.id}
                             elapsedSeconds={focusedTaskId === seg.task.id ? elapsedSeconds : 0}
                             onToggleFocus={onToggleFocus}
@@ -875,7 +916,9 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                   <div
                     key={dateStr}
                     onPointerDown={(e) => handleColPointerDown(dateStr, e)}
-                    className="relative border-e border-[var(--cu-border)] last:border-e-0 cursor-crosshair"
+                    className={`relative border-e border-[var(--cu-border)] last:border-e-0 ${
+                      readOnly ? 'cursor-default' : 'cursor-crosshair'
+                    }`}
                   >
                     {/* Droppable Hour Slots */}
                     {HOURS.map((hour) => (
@@ -960,6 +1003,8 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                         dayStr={dateStr}
                         config={config}
                         mode={mode}
+                        readOnly={readOnly}
+                        sharedBadgeLabel={sharedBadgeByTaskId?.get(layout.task.id)}
                         isResizing={resizeState?.task.id === layout.task.id}
                         isFocused={focusedTaskId === layout.task.id}
                         elapsedSeconds={focusedTaskId === layout.task.id ? elapsedSeconds : 0}

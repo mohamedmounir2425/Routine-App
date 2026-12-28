@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import * as Popover from '@radix-ui/react-popover';
-import { CheckSquare, Flag, Palmtree, Pause, Play, Plus, Repeat, Wrench } from 'lucide-react';
+import { CheckSquare, Flag, Palmtree, Pause, Play, Plus, Repeat, Users, Wrench } from 'lucide-react';
 import {
   addDaysStr,
   buildWeekSpanLanes,
@@ -51,12 +51,13 @@ interface MonthDayCellProps {
   isOverlayOpen: boolean;
   isResizing: boolean;
   isRestDay: boolean;
+  readOnly?: boolean;
   onQuickCreateAt: (dateStr: string, x: number, y: number) => void;
   onToggleRestDay?: (dateStr: string) => void;
 }
 
 const MonthDayCell = memo<MonthDayCellProps>(
-  ({ day, isOverlayOpen, isResizing, isRestDay, onQuickCreateAt, onToggleRestDay }) => {
+  ({ day, isOverlayOpen, isResizing, isRestDay, readOnly = false, onQuickCreateAt, onToggleRestDay }) => {
     const { setNodeRef, isOver } = useDroppable({
       id: `day:${day.dateStr}`,
       data: { kind: 'day', dateStr: day.dateStr },
@@ -89,10 +90,12 @@ const MonthDayCell = memo<MonthDayCellProps>(
         data-cal-date={day.dateStr}
         style={cellStyle}
         onClick={(e) => {
-          if (isOverlayOpen || isResizing) return;
+          if (readOnly || isOverlayOpen || isResizing) return;
           onQuickCreateAt(day.dateStr, e.clientX, e.clientY);
         }}
-        className={`group/cell relative min-w-0 border-e border-[var(--cu-border)] last:border-e-0 p-1.5 flex flex-col justify-between cursor-pointer transition-colors ${
+        className={`group/cell relative min-w-0 border-e border-[var(--cu-border)] last:border-e-0 p-1.5 flex flex-col justify-between ${
+          readOnly ? 'cursor-default' : 'cursor-pointer'
+        } transition-colors ${
           isOver ? 'ring-2 ring-inset ring-[var(--cu-cal-drop-border)] z-[2]' : ''
         }`}
       >
@@ -125,7 +128,7 @@ const MonthDayCell = memo<MonthDayCellProps>(
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
-            {onToggleRestDay && (
+            {!readOnly && onToggleRestDay && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -142,19 +145,21 @@ const MonthDayCell = memo<MonthDayCellProps>(
                 <Palmtree className="w-3 h-3" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (isOverlayOpen || isResizing) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                onQuickCreateAt(day.dateStr, rect.left, rect.bottom + 4);
-              }}
-              title="إضافة مهمة في هذا اليوم"
-              className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-white hover:bg-[var(--cu-accent)] opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition-all cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isOverlayOpen || isResizing) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  onQuickCreateAt(day.dateStr, rect.left, rect.bottom + 4);
+                }}
+                title="إضافة مهمة في هذا اليوم"
+                className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-white hover:bg-[var(--cu-accent)] opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition-all cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -178,6 +183,8 @@ interface SpanBarProps {
   mode: 'space' | 'global';
   projectMap?: Map<string, LifeProject>;
   workstreamMap?: Map<string, Workstream>;
+  readOnly?: boolean;
+  sharedBadgeLabel?: string;
   isResizing: boolean;
   isFocused: boolean;
   elapsedSeconds: number;
@@ -194,6 +201,8 @@ const MonthSpanBar = memo<SpanBarProps>(
     mode,
     projectMap,
     workstreamMap,
+    readOnly = false,
+    sharedBadgeLabel,
     isResizing,
     isFocused,
     elapsedSeconds,
@@ -203,10 +212,11 @@ const MonthSpanBar = memo<SpanBarProps>(
     onStartResize,
   }) => {
     const { task, startCol, spanCols, continuesBefore, continuesAfter, isPast } = segment;
+    const isTaskReadOnly = readOnly || Boolean(sharedBadgeLabel);
     const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
       id: `task:${task.id}:${segment.startDate}`,
       data: { kind: 'task', task },
-      disabled: isResizing,
+      disabled: isResizing || isTaskReadOnly,
     });
 
     const accent = getTaskAccentColor(task, config.colorBy);
@@ -227,9 +237,12 @@ const MonthSpanBar = memo<SpanBarProps>(
       config.visibleFields.subtasks || config.showSubtasks ? getSubtaskProgress(task) : null;
     const tags = config.visibleFields.tags ? (task.tags ?? []).slice(0, 2) : [];
 
-    const showFocusBtn = Boolean(onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused));
+    const showFocusBtn = Boolean(
+      !isTaskReadOnly && onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused)
+    );
     const hasMeta =
       showFocusBtn ||
+      Boolean(sharedBadgeLabel) ||
       isHomeMaint ||
       isRoutine ||
       (task.spaceId === 'work' && config.stackFields && Boolean(linkedWs || linkedProject)) ||
@@ -265,7 +278,7 @@ const MonthSpanBar = memo<SpanBarProps>(
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          onTaskContextMenu(task, e.clientX, e.clientY);
+          if (!isTaskReadOnly) onTaskContextMenu(task, e.clientX, e.clientY);
         }}
         className={`group/bar relative pointer-events-auto min-w-0 px-2 py-1 border text-[11px] cursor-pointer select-none transition-shadow hover:shadow-md hover:z-10 ${
           isMultiDay ? 'shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : ''
@@ -333,6 +346,12 @@ const MonthSpanBar = memo<SpanBarProps>(
                 <span className="px-1 rounded bg-violet-500/18 text-violet-600 dark:text-violet-300 text-[9px] font-bold inline-flex items-center gap-0.5">
                   <Repeat className="w-2.5 h-2.5" />
                   روتين
+                </span>
+              )}
+              {sharedBadgeLabel && (
+                <span className="px-1 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-bold inline-flex items-center gap-0.5">
+                  <Users className="w-2.5 h-2.5" />
+                  {sharedBadgeLabel}
                 </span>
               )}
               {task.spaceId === 'work' && config.stackFields && (linkedWs || linkedProject) && (
@@ -403,7 +422,7 @@ const MonthSpanBar = memo<SpanBarProps>(
         </div>
 
         {/* End-edge Resize Handle */}
-        {!continuesAfter && (
+        {!continuesAfter && !isTaskReadOnly && (
           <div
             onPointerDown={(e) => {
               e.stopPropagation();
@@ -499,6 +518,8 @@ interface MonthWeekRowProps {
   mode: 'space' | 'global';
   projectMap?: Map<string, LifeProject>;
   workstreamMap?: Map<string, Workstream>;
+  readOnly?: boolean;
+  sharedBadgeByTaskId?: Map<string, string>;
   todayStr: string;
   resizingTaskId: string | null;
   isOverlayOpen: boolean;
@@ -521,6 +542,8 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
     mode,
     projectMap,
     workstreamMap,
+    readOnly = false,
+    sharedBadgeByTaskId,
     todayStr,
     resizingTaskId,
     isOverlayOpen,
@@ -627,6 +650,7 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
                 isOverlayOpen={isOverlayOpen}
                 isResizing={Boolean(resizingTaskId)}
                 isRestDay={restDaySet.has(day.dateStr)}
+                readOnly={readOnly}
                 onQuickCreateAt={onQuickCreateAt}
                 onToggleRestDay={onToggleRestDay}
               />
@@ -649,6 +673,8 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
                     mode={mode}
                     projectMap={projectMap}
                     workstreamMap={workstreamMap}
+                    readOnly={readOnly}
+                    sharedBadgeLabel={sharedBadgeByTaskId?.get(seg.task.id)}
                     isResizing={resizingTaskId === seg.task.id}
                     isFocused={focusedTaskId === seg.task.id}
                     elapsedSeconds={focusedTaskId === seg.task.id ? elapsedSeconds : 0}
@@ -754,6 +780,8 @@ interface CalendarMonthGridProps {
   mode: 'space' | 'global';
   projectMap?: Map<string, LifeProject>;
   workstreamMap?: Map<string, Workstream>;
+  readOnly?: boolean;
+  sharedBadgeByTaskId?: Map<string, string>;
   isOverlayOpen?: boolean;
   focusedTaskId?: string | null;
   elapsedSeconds?: number;
@@ -780,6 +808,8 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   mode,
   projectMap,
   workstreamMap,
+  readOnly = false,
+  sharedBadgeByTaskId,
   isOverlayOpen = false,
   focusedTaskId = null,
   elapsedSeconds = 0,
@@ -1035,6 +1065,8 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
               mode={mode}
               projectMap={projectMap}
               workstreamMap={workstreamMap}
+              readOnly={readOnly}
+              sharedBadgeByTaskId={sharedBadgeByTaskId}
               todayStr={todayStr}
               resizingTaskId={resizingTaskId}
               isOverlayOpen={isOverlayOpen}

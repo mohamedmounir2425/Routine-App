@@ -6,6 +6,7 @@ import {
   Check,
   ChefHat,
   Eye,
+  FolderKanban,
   Home,
   ListChecks,
   Lock,
@@ -39,6 +40,7 @@ const CUSTOM_SECTIONS: Array<{ key: SharedSectionKey; label: string; icon: React
   { key: 'kitchen_inventory', label: 'خزين البيت', icon: <Archive size={15} className="text-emerald-500" /> },
   { key: 'recipes', label: 'أكلات البيت', icon: <ChefHat size={15} className="text-orange-500" /> },
   { key: 'home_tasks', label: 'المهام المنزلية', icon: <ListChecks size={15} className="text-sky-500" /> },
+  { key: 'home_projects', label: 'مشاريع المنزل', icon: <FolderKanban size={15} className="text-amber-500" /> },
 ];
 
 export const QuickShareModal: React.FC = () => {
@@ -61,6 +63,7 @@ export const QuickShareModal: React.FC = () => {
     kitchen_inventory: 'edit',
     recipes: 'view',
     home_tasks: 'none',
+    home_projects: 'none',
   });
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
   const [taskPermission, setTaskPermission] = useState<SharePermission>('edit');
@@ -91,6 +94,7 @@ export const QuickShareModal: React.FC = () => {
         kitchen_inventory: preset.preselectedScope === 'kitchen_inventory' ? 'edit' : 'none',
         recipes: preset.preselectedScope === 'recipes' ? 'edit' : 'none',
         home_tasks: preset.preselectedScope === 'home_tasks' ? 'edit' : 'none',
+        home_projects: preset.preselectedScope === 'home_projects' ? 'edit' : 'none',
       });
     } else if (preset?.mode) {
       setMode(preset.mode);
@@ -367,7 +371,7 @@ export const QuickShareModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Conditional Step 2B: Custom 4-Section Matrix */}
+        {/* Conditional Step 2B: Custom 5-Section Matrix */}
         {mode === 'custom' && (
           <div className="flex flex-col divide-y divide-home-border overflow-hidden rounded-xl border border-home-border bg-home-raised/35">
             {CUSTOM_SECTIONS.map(sec => {

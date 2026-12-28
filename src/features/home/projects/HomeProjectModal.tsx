@@ -15,13 +15,14 @@ import {
   useFormFocusSection,
 } from '../components/HomeFormPrimitives';
 import { HomeProject, ProjectStep } from '../../../types';
-import { createHomeProject, updateProject } from '../../../db/projectQueries';
+import { createHomeProject, updateProject, advanceToNextAction } from '../../../db/projectQueries';
 
 interface HomeProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
   onProjectSaved: () => void;
   initialProject?: HomeProject | null;
+  onSaveProjectOverride?: (project: HomeProject, isNew: boolean) => Promise<void>;
 }
 
 export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
@@ -29,6 +30,7 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
   onClose,
   onProjectSaved,
   initialProject,
+  onSaveProjectOverride,
 }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -94,7 +96,33 @@ export const HomeProjectModal: React.FC<HomeProjectModalProps> = ({
       .filter((s) => s.title.trim().length > 0)
       .map((s, idx) => ({ ...s, order: idx + 1 }));
 
-    if (initialProject) {
+    if (onSaveProjectOverride) {
+      if (initialProject) {
+        const updated = advanceToNextAction({
+          ...initialProject,
+          title: title.trim(),
+          description: description.trim() || undefined,
+          status,
+          targetDate: targetDate || undefined,
+          reviewDate: reviewDate || undefined,
+          steps: validSteps,
+        });
+        await onSaveProjectOverride(updated, false);
+      } else {
+        const created = advanceToNextAction({
+          id: `proj_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          spaceId: 'home',
+          title: title.trim(),
+          description: description.trim() || undefined,
+          status,
+          targetDate: targetDate || undefined,
+          reviewDate: reviewDate || undefined,
+          steps: validSteps,
+          createdAt: new Date().toISOString(),
+        });
+        await onSaveProjectOverride(created, true);
+      }
+    } else if (initialProject) {
       await updateProject(initialProject.id, {
         title: title.trim(),
         description: description.trim() || undefined,

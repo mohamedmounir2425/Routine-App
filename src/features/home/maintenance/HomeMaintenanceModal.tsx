@@ -27,6 +27,7 @@ interface HomeMaintenanceModalProps {
   onMaintenanceSaved: () => void;
   initialTask?: LifeTask | null;
   defaultCategory?: MaintenanceCategory;
+  onSaveTaskOverride?: (task: LifeTask) => Promise<void>;
 }
 
 const CATEGORY_LABELS: Record<MaintenanceCategory, { label: string; icon: string }> = {
@@ -44,6 +45,7 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
   onMaintenanceSaved,
   initialTask,
   defaultCategory = 'ac',
+  onSaveTaskOverride,
 }) => {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<MaintenanceCategory>(defaultCategory);
@@ -146,7 +148,8 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
       }
     }
 
-    await saveTask(taskToSave);
+    if (onSaveTaskOverride) await onSaveTaskOverride(taskToSave);
+    else await saveTask(taskToSave);
     onMaintenanceSaved();
     onClose();
   };

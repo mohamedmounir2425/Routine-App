@@ -167,15 +167,15 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const today = getLocalDateString();
 
-  const isCalendarView = viewMode === 'calendar' && !shopping && !isViewingShared;
+  const isCalendarView = viewMode === 'calendar' && !shopping;
 
   useEffect(() => {
-    if (shopping || isViewingShared) {
+    if (shopping) {
       setViewMode('list');
     } else if (searchParams.get('view') === 'calendar') {
       setViewMode('calendar');
     }
-  }, [shopping, isViewingShared, searchParams]);
+  }, [shopping, searchParams]);
 
   const changeViewMode = (next: 'list' | 'calendar') => {
     setViewMode(next);
@@ -518,7 +518,7 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
       <section className="flex min-w-0 flex-col gap-4 text-home-text" dir="rtl">
         {!canEditTasks && <ReadOnlyBanner sectionLabel="مهام البيت" />}
 
-        {!shopping && !isViewingShared && (
+        {!shopping && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1 rounded-xl border border-home-border bg-home-raised p-1">
               <button
@@ -631,6 +631,52 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
             <ClickUpCalendar
               mode="space"
               spaceId="home"
+              scopeKeyOverride={
+                isViewingShared && sharedData
+                  ? `home:shared:${sharedData.ownerUserId}:tasks`
+                  : undefined
+              }
+              readOnly={!canEditTasks}
+              externalData={
+                isViewingShared && sharedData
+                  ? { tasks: sharedData.tasks, projects: sharedData.projects }
+                  : undefined
+              }
+              onExternalSaveTask={
+                isViewingShared && sharedData && canEditTasks
+                  ? async (task) => {
+                      await mutateSharedRow(
+                        'life_tasks',
+                        task.id,
+                        'upsert',
+                        task as unknown as Record<string, unknown>
+                      );
+                      if (user?.id) {
+                        emitHomeCollabEvent(
+                          {
+                            actorUserId: user.id,
+                            actorName,
+                            kind: 'task_toggled',
+                            title: 'مهام البيت',
+                            detail: `حدّث مهمة «${task.title}»`,
+                            entityType: 'task',
+                            entityId: task.id,
+                            targetRoute: '/home/tasks?view=calendar',
+                            itemName: task.title,
+                          },
+                          sharedData.ownerUserId
+                        );
+                      }
+                    }
+                  : undefined
+              }
+              onExternalDeleteTask={
+                isViewingShared && sharedData && canEditTasks
+                  ? async (id) => {
+                      await mutateSharedRow('life_tasks', id, 'delete', null);
+                    }
+                  : undefined
+              }
               excludeRecurring={!showCalendarRoutines && calendarHomeFilter !== 'routine'}
               homeCategoryFilter={calendarHomeFilter}
               defaultHomeKind={
@@ -647,6 +693,9 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
                 }
               }}
               onOpenTask={task => {
+                if (isViewingShared && !canEditTasks) {
+                  return false;
+                }
                 openDetailedEditor(task);
                 return true;
               }}
@@ -1221,18 +1270,42 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
         <HomeTaskModal
           isOpen={taskModalOpen}
           onClose={() => setTaskModalOpen(false)}
+          onSaveTaskOverride={
+            isViewingShared && sharedData && canEditTasks
+              ? async task => {
+                  await mutateSharedRow(
+                    'life_tasks',
+                    task.id,
+                    'upsert',
+                    task as unknown as Record<string, unknown>
+                  );
+                }
+              : undefined
+          }
           onTaskSaved={() => {
             setTaskModalOpen(false);
             setCalendarRefreshKey(k => k + 1);
           }}
           initialTask={editing}
-          homeProjects={projects}
+          homeProjects={isViewingShared ? (sharedData?.projects ?? []) : projects}
           defaultCategory={shopping ? 'shopping' : 'general'}
         />
 
         <HomeMaintenanceModal
           isOpen={maintModalOpen}
           onClose={() => setMaintModalOpen(false)}
+          onSaveTaskOverride={
+            isViewingShared && sharedData && canEditTasks
+              ? async task => {
+                  await mutateSharedRow(
+                    'life_tasks',
+                    task.id,
+                    'upsert',
+                    task as unknown as Record<string, unknown>
+                  );
+                }
+              : undefined
+          }
           onMaintenanceSaved={() => {
             setMaintModalOpen(false);
             setCalendarRefreshKey(k => k + 1);
@@ -1243,6 +1316,18 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
         <HomeRoutineModal
           isOpen={routineModalOpen}
           onClose={() => setRoutineModalOpen(false)}
+          onSaveTaskOverride={
+            isViewingShared && sharedData && canEditTasks
+              ? async task => {
+                  await mutateSharedRow(
+                    'life_tasks',
+                    task.id,
+                    'upsert',
+                    task as unknown as Record<string, unknown>
+                  );
+                }
+              : undefined
+          }
           onRoutineSaved={() => {
             setRoutineModalOpen(false);
             setCalendarRefreshKey(k => k + 1);

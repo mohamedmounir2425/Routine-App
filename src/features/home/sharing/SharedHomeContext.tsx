@@ -12,7 +12,7 @@ import type { HouseholdItem } from '../inventory/householdItemModel';
 import type { InventoryItem } from '../inventory/inventoryModel';
 import type { ShoppingItem } from '../shopping/shoppingModel';
 import type { Recipe } from '../recipes/recipeModel';
-import type { LifeTask } from '../../../types';
+import type { LifeTask, HomeProject } from '../../../types';
 import { getShareScopeLabel, type ShareGrant, type SharePermission, type ShareSectionScope } from './shareModel';
 import { respondToShareInvite } from './shareRepository';
 import {
@@ -40,6 +40,7 @@ export interface SharedHomePermissions {
   shopping: SharedSectionPermission;
   recipes: SharedSectionPermission;
   home_tasks: SharedSectionPermission;
+  home_projects: SharedSectionPermission;
 }
 
 export interface SharedHomeSnapshot {
@@ -51,6 +52,7 @@ export interface SharedHomeSnapshot {
   shoppingItems: ShoppingItem[];
   recipes: Recipe[];
   tasks: LifeTask[];
+  projects: HomeProject[];
 }
 
 export interface SharedWithMeTask {
@@ -111,7 +113,7 @@ interface SharedHomeContextValue {
   respondToInvite: (grant: ShareGrant, decision: 'accepted' | 'declined') => Promise<boolean>;
   toggleSharedTask: (ownerUserId: string, taskId: string, nextCompleted: boolean) => Promise<void>;
   mutateSharedRow: (
-    table: 'household_items' | 'inventory_items' | 'shopping_items' | 'stock_receipts' | 'recipes' | 'life_tasks',
+    table: 'household_items' | 'inventory_items' | 'shopping_items' | 'stock_receipts' | 'recipes' | 'life_tasks' | 'projects',
     id: string,
     action: 'upsert' | 'delete',
     localRow?: Record<string, unknown> | null
@@ -127,9 +129,8 @@ function sectionFromPathname(pathname: string): string {
   if (pathname.startsWith('/home/shopping')) return 'المشتريات';
   if (pathname.startsWith('/home/inventory')) return 'خزين البيت';
   if (pathname.startsWith('/home/recipes')) return 'أكلات البيت';
-  if (pathname.startsWith('/home/tasks')) return 'المهام';
-  if (pathname.startsWith('/home/routines')) return 'الروتين';
-  if (pathname.startsWith('/home/maintenance')) return 'الصيانة';
+  if (pathname.startsWith('/home/tasks') || pathname.startsWith('/home/routines') || pathname.startsWith('/home/maintenance')) return 'المهام';
+  if (pathname.startsWith('/home/projects')) return 'مشاريع المنزل';
   if (pathname.startsWith('/home/sharing')) return 'المشاركة';
   return 'الرئيسية';
 }
@@ -152,6 +153,7 @@ function derivePermissionsFromGrants(grants: ShareGrant[]): SharedHomePermission
     shopping: 'none',
     recipes: 'none',
     home_tasks: 'none',
+    home_projects: 'none',
   };
   for (const g of grants) {
     if (g.status !== 'accepted' || g.userSpaceId !== 'home') continue;
@@ -161,6 +163,7 @@ function derivePermissionsFromGrants(grants: ShareGrant[]): SharedHomePermission
       perms.shopping = mergePerm(perms.shopping, p);
       perms.recipes = mergePerm(perms.recipes, p);
       perms.home_tasks = mergePerm(perms.home_tasks, p);
+      perms.home_projects = mergePerm(perms.home_projects, p);
     } else if (g.sectionScope in perms) {
       const k = g.sectionScope as SharedSectionKey;
       perms[k] = mergePerm(perms[k], p);
@@ -175,6 +178,7 @@ export function getFirstAccessibleRoute(permissions?: SharedHomePermissions): st
   if (permissions.kitchen_inventory !== 'none') return '/home/inventory';
   if (permissions.recipes !== 'none') return '/home/recipes';
   if (permissions.home_tasks !== 'none') return '/home/tasks';
+  if (permissions.home_projects !== 'none') return '/home/projects';
   return '/home';
 }
 
@@ -385,18 +389,25 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const payload = data as {
         ownerUserId: string;
         ownerDisplayName: string;
-        permissions: SharedHomePermissions;
-        tables: Record<string, unknown[]>;
+        permissions?: Partial<SharedHomePermissions>;
+        tables?: Record<string, unknown[]>;
       };
       setSharedData({
         ownerUserId: payload.ownerUserId,
         ownerDisplayName: payload.ownerDisplayName || 'منزل مشترك',
-        permissions: payload.permissions,
+        permissions: {
+          kitchen_inventory: payload.permissions?.kitchen_inventory ?? 'none',
+          shopping: payload.permissions?.shopping ?? 'none',
+          recipes: payload.permissions?.recipes ?? 'none',
+          home_tasks: payload.permissions?.home_tasks ?? 'none',
+          home_projects: payload.permissions?.home_projects ?? 'none',
+        },
         householdItems: mapCloudRows<HouseholdItem>('household_items', payload.tables?.household_items),
         inventoryItems: mapCloudRows<InventoryItem>('inventory_items', payload.tables?.inventory_items),
         shoppingItems: mapCloudRows<ShoppingItem>('shopping_items', payload.tables?.shopping_items),
         recipes: mapCloudRows<Recipe>('recipes', payload.tables?.recipes),
         tasks: mapCloudRows<LifeTask>('life_tasks', payload.tables?.life_tasks),
+        projects: mapCloudRows<HomeProject>('projects', payload.tables?.projects),
       });
     } catch (err) {
       setSharedError(err instanceof Error ? err.message : 'تعذر تحميل المنزل المشترك.');
@@ -561,7 +572,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const mutateSharedRow = useCallback(
     async (
-      table: 'household_items' | 'inventory_items' | 'shopping_items' | 'stock_receipts' | 'recipes' | 'life_tasks',
+      table: 'household_items' | 'inventory_items' | 'shopping_items' | 'stock_receipts' | 'recipes' | 'life_tasks' | 'projects',
       id: string,
       action: 'upsert' | 'delete',
       localRow?: Record<string, unknown> | null
@@ -573,7 +584,41 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         action === 'upsert' && localRow
           ? entity.toCloud(activeSharedOwnerId, localRow)
           : null;
-      const { error } = await supabase.rpc('apply_shared_home_mutation', {
+
+      // Optimistic local state update for Calendar & Gantt tables (0ms perceived latency)
+      const isOptimisticTable = table === 'life_tasks' || table === 'projects';
+      if (isOptimisticTable) {
+        setSharedData(prev => {
+          if (!prev || prev.ownerUserId !== activeSharedOwnerId) return prev;
+          if (table === 'life_tasks') {
+            if (action === 'delete') {
+              return { ...prev, tasks: prev.tasks.filter(t => t.id !== id) };
+            }
+            if (!localRow) return prev;
+            const exists = prev.tasks.some(t => t.id === id);
+            const nextTasks = exists
+              ? prev.tasks.map(t => (t.id === id ? ({ ...t, ...localRow, id } as LifeTask) : t))
+              : [...prev.tasks, { ...localRow, id } as LifeTask];
+            return { ...prev, tasks: nextTasks };
+          }
+          // table === 'projects'
+          if (action === 'delete') {
+            return {
+              ...prev,
+              projects: prev.projects.filter(p => p.id !== id),
+              tasks: prev.tasks.filter(t => t.projectId !== id),
+            };
+          }
+          if (!localRow) return prev;
+          const exists = prev.projects.some(p => p.id === id);
+          const nextProjects = exists
+            ? prev.projects.map(p => (p.id === id ? ({ ...p, ...localRow, id } as HomeProject) : p))
+            : [...prev.projects, { ...localRow, id } as HomeProject];
+          return { ...prev, projects: nextProjects };
+        });
+      }
+
+      const { data, error } = await supabase.rpc('apply_shared_home_mutation', {
         p_owner_id: activeSharedOwnerId,
         p_table: table,
         p_id: id,
@@ -581,8 +626,44 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         p_data: cloudData,
       });
       if (error) {
+        if (isOptimisticTable) {
+          await refreshSharedHome();
+        }
         throw new Error(error.message || 'تعذر حفظ التعديل في المنزل المشترك.');
       }
+
+      if (isOptimisticTable) {
+        const resultRow =
+          data && typeof data === 'object' && 'row' in data
+            ? (data as { row?: Record<string, unknown> | null }).row
+            : null;
+        if (action === 'upsert' && resultRow) {
+          const mapped = entity.fromCloud(resultRow);
+          setSharedData(prev => {
+            if (!prev || prev.ownerUserId !== activeSharedOwnerId) return prev;
+            if (table === 'life_tasks') {
+              const row = mapped as unknown as LifeTask;
+              const exists = prev.tasks.some(t => t.id === row.id);
+              return {
+                ...prev,
+                tasks: exists
+                  ? prev.tasks.map(t => (t.id === row.id ? row : t))
+                  : [...prev.tasks, row],
+              };
+            }
+            const row = mapped as unknown as HomeProject;
+            const exists = prev.projects.some(p => p.id === row.id);
+            return {
+              ...prev,
+              projects: exists
+                ? prev.projects.map(p => (p.id === row.id ? row : p))
+                : [...prev.projects, row],
+            };
+          });
+        }
+        return;
+      }
+
       await refreshSharedHome();
     },
     [activeSharedOwnerId, refreshSharedHome]
@@ -659,7 +740,9 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                     ? '/home/recipes'
                     : grant.sectionScope === 'home_tasks'
                       ? '/home/tasks'
-                      : '/home';
+                      : grant.sectionScope === 'home_projects'
+                        ? '/home/projects'
+                        : '/home';
             navigate(target);
           } else if (grant.taskId) {
             navigate('/home/tasks');
