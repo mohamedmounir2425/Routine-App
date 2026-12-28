@@ -182,6 +182,13 @@ export function ganttViewConfigFromCloud(row: CloudGanttViewConfig): GanttViewCo
   return {
     ...defaults,
     ...raw,
+    timelineDirection:
+      raw.timelineDirection === 'ltr' || raw.timelineDirection === 'rtl'
+        ? raw.timelineDirection
+        : 'ltr',
+    baselines: Array.isArray(raw.baselines) ? raw.baselines : [],
+    activeBaselineId:
+      typeof raw.activeBaselineId === 'string' ? raw.activeBaselineId : null,
     weekendDays: Array.isArray(raw.weekendDays) ? raw.weekendDays : defaults.weekendDays,
     visibleColumns: {
       ...defaults.visibleColumns,

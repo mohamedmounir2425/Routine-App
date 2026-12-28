@@ -25,6 +25,16 @@ function simple(cloud: string, local: string, names: string): SyncEntity {
     fromCloud: value => Object.fromEntries(fields.map(([a, b]) => [a, value[b] ?? undefined])),
   };
 }
+const plansEntity = simple(
+  'plans',
+  'plans',
+  'title:title category:category description:description startDate:start_date targetDate:target_date status:status color:color icon:icon dependsOnPlanIds:depends_on_plan_ids createdAt:created_at updatedAt:updated_at'
+);
+const planMilestonesEntity = simple(
+  'plan_milestones',
+  'planMilestones',
+  'planId:plan_id title:title order:order isCompleted:is_completed startDate:start_date targetDate:target_date completedAt:completed_at dependsOnMilestoneIds:depends_on_milestone_ids'
+);
 export const SYNC_ENTITIES: SyncEntity[] = [
   {
     cloud: 'worship_settings',
@@ -230,8 +240,38 @@ export const SYNC_ENTITIES: SyncEntity[] = [
     toCloud: (uid, value) => ganttViewConfigToCloud(uid, value as unknown as GanttViewConfig),
     fromCloud: row => object(ganttViewConfigFromCloud(row as unknown as CloudGanttViewConfig)),
   },
-  simple('plans', 'plans', 'title:title category:category description:description targetDate:target_date status:status color:color icon:icon createdAt:created_at updatedAt:updated_at'),
-  simple('plan_milestones', 'planMilestones', 'planId:plan_id title:title order:order isCompleted:is_completed targetDate:target_date completedAt:completed_at'),
+  {
+    ...plansEntity,
+    toCloud: (uid, value) => ({
+      ...plansEntity.toCloud(uid, value),
+      depends_on_plan_ids: Array.isArray(value.dependsOnPlanIds) ? value.dependsOnPlanIds : [],
+    }),
+    fromCloud: row => ({
+      ...plansEntity.fromCloud(row),
+      startDate: typeof row.start_date === 'string' ? row.start_date : undefined,
+      dependsOnPlanIds:
+        Array.isArray(row.depends_on_plan_ids) && row.depends_on_plan_ids.length > 0
+          ? row.depends_on_plan_ids
+          : undefined,
+    }),
+  },
+  {
+    ...planMilestonesEntity,
+    toCloud: (uid, value) => ({
+      ...planMilestonesEntity.toCloud(uid, value),
+      depends_on_milestone_ids: Array.isArray(value.dependsOnMilestoneIds)
+        ? value.dependsOnMilestoneIds
+        : [],
+    }),
+    fromCloud: row => ({
+      ...planMilestonesEntity.fromCloud(row),
+      startDate: typeof row.start_date === 'string' ? row.start_date : undefined,
+      dependsOnMilestoneIds:
+        Array.isArray(row.depends_on_milestone_ids) && row.depends_on_milestone_ids.length > 0
+          ? row.depends_on_milestone_ids
+          : undefined,
+    }),
+  },
   simple('workout_schedules', 'workoutSchedules', 'dayOfWeek:day_of_week routineId:routine_id scheduledTime:scheduled_time sessionLabel:session_label durationMinutes:duration_minutes isEnabled:is_enabled'),
   {
     cloud: 'day_plans', local: 'dayPlans', localKey: value => String(value.date),

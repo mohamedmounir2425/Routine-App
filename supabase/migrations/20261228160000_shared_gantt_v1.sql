@@ -166,4 +166,15 @@ begin
   return jsonb_build_object('tables',result,'versions',versions);
 end $$;
 
+-- ============================================================================
+-- 3. EXTEND PLANS & PLAN_MILESTONES (Portfolio Gantt Timeline & Dependencies)
+-- ============================================================================
+alter table public.plans
+  add column if not exists start_date date,
+  add column if not exists depends_on_plan_ids text[] not null default '{}';
+
+alter table public.plan_milestones
+  add column if not exists start_date date,
+  add column if not exists depends_on_milestone_ids text[] not null default '{}';
+
 notify pgrst, 'reload schema';

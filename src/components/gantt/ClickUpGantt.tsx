@@ -6,6 +6,7 @@ import {
   getGanttViewConfig,
   saveGanttViewConfig,
 } from '../../db/ganttConfigQueries';
+import { saveMilestone, updatePlan } from '../../db/goalPlanQueries';
 import { deleteTask, saveTask } from '../../db/taskQueries';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { diffDaysStr, toLocalDateStr } from '../../shared/calendar/calendarMath';
@@ -20,11 +21,14 @@ import {
   computeTimelineWindow,
   createDefaultGanttViewConfig,
   dateToColumnX,
+  getTaskGanttDates,
   routeOrthogonalDependencyPath,
   wouldCreateCycle,
 } from '../../shared/gantt/ganttMath';
 import {
   GANTT_ROW_HEIGHTS,
+  type GanttBaselineItem,
+  type GanttBaselineSnapshot,
   type GanttDependencyEdge,
   type GanttFilterState,
   type GanttGroupBy,
@@ -35,18 +39,31 @@ import {
   type GanttVisibleColumns,
   type GanttZoomScale,
 } from '../../shared/gantt/ganttTypes';
-import type { LifeProject, PlanMilestone, Workstream } from '../../types/lifeOs';
-import type { LifeTask, TaskPriority, TaskStatus } from '../../types/tasks';
+import type {
+  GoalPlan,
+  LifeProject,
+  PlanCategory,
+  PlanMilestone,
+  Workstream,
+} from '../../types/lifeOs';
+import type {
+  LifeTask,
+  TaskPriority,
+  TaskStatus,
+  TaskSubtask,
+} from '../../types/tasks';
 import {
   buildGanttRowsAndGroups,
+  buildGroupDependencyEdges,
   createGanttTask,
   duplicateGanttTask,
   exportGanttAsPng,
   exportGanttAsSvg,
   filterAndSortGanttTasks,
-  getBarColor,
+  getBarHexColor,
   loadGanttData,
   type CreateGanttTaskInput,
+  type GanttDataSource,
   type GanttSpaceId,
 } from './ganttAdapter';
 import { GanttCustomizeDrawer } from './GanttCustomizeDrawer';
@@ -62,6 +79,8 @@ import { GanttTreePane } from './GanttTreePane';
 export interface ClickUpGanttProps {
   scopeKey: string;
   spaceId: GanttSpaceId;
+  dataSource?: GanttDataSource;
+  planCategoryFilter?: 'all' | PlanCategory;
   projectId?: string;
   workstreamId?: string;
   planId?: string;
@@ -70,6 +89,8 @@ export interface ClickUpGanttProps {
   readOnly?: boolean;
   refreshKey?: number;
   onOpenTask?: (task: LifeTask) => void;
+  onOpenGroup?: (group: GanttGroupMeta) => void;
+  onOpenMilestone?: (planId: string, milestone: PlanMilestone) => void;
   onTasksChanged?: () => void;
   className?: string;
 }
@@ -86,6 +107,8 @@ function escapeXml(value: string): string {
 export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   scopeKey,
   spaceId,
+  dataSource = 'tasks',
+  planCategoryFilter = 'all',
   projectId,
   workstreamId,
   planId,
@@ -94,10 +117,13 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   readOnly = false,
   refreshKey = 0,
   onOpenTask,
+  onOpenGroup,
+  onOpenMilestone,
   onTasksChanged,
   className = '',
 }) => {
   const isMobile = useIsMobile();
+  const isPortfolio = dataSource === 'plans-portfolio';
   const todayStr = useMemo(() => toLocalDateStr(new Date()), []);
   const resolvedDefaultGroup: GanttGroupBy =
     defaultGroupBy ?? (spaceId === 'plans' ? 'milestone' : 'project');
@@ -114,11 +140,14 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   const [projects, setProjects] = useState<LifeProject[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
   const [milestones, setMilestones] = useState<PlanMilestone[]>([]);
+  const [plans, setPlans] = useState<GoalPlan[]>([]);
+  const [planProgressMap, setPlanProgressMap] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
 
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set());
   const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(() => new Set());
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [isFullScreen, setIsFullScreen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createDefaults, setCreateDefaults] = useState<{
     projectId?: string;
@@ -135,7 +164,22 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollSyncLockRef = useRef<'tree' | 'timeline' | null>(null);
   const scrollSyncRafRef = useRef<number | null>(null);
+  const configRef = useRef<GanttViewConfig>(config);
+  configRef.current = config;
   const didInitialScrollRef = useRef(false);
+  const prevDirectionRef = useRef(config.timelineDirection);
+
+  // Escape exits full-screen cleanly (unless customize drawer or modal is open)
+  useEffect(() => {
+    if (!isFullScreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !customizeOpen && !createOpen && !contextMenu) {
+        setIsFullScreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullScreen, customizeOpen, createOpen, contextMenu]);
 
   // Load persisted view config
   useEffect(() => {
@@ -149,8 +193,10 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       const mobileAdjusted = isMobile
         ? { ...loaded, sidebarCollapsed: true }
         : loaded;
+      configRef.current = mobileAdjusted;
       setConfig(mobileAdjusted);
       setSavedConfig(mobileAdjusted);
+      prevDirectionRef.current = mobileAdjusted.timelineDirection;
       setConfigLoaded(true);
     });
     return () => {
@@ -158,12 +204,14 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     };
   }, [scopeKey, resolvedDefaultGroup, isMobile]);
 
-  // Live Dexie subscription for tasks, projects, workstreams, milestones
+  // Live Dexie subscription for tasks/projects/workstreams/milestones (or plans+milestones in portfolio mode)
   useEffect(() => {
     let mounted = true;
     const subscription = liveQuery(() =>
       loadGanttData({
         spaceId,
+        dataSource,
+        planCategoryFilter,
         projectId,
         workstreamId,
         planId,
@@ -176,6 +224,8 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         setProjects(data.projects);
         setWorkstreams(data.workstreams);
         setMilestones(data.milestones);
+        setPlans(data.plans);
+        setPlanProgressMap(data.planProgressMap);
         setLoading(false);
       },
       error: (err) => {
@@ -187,7 +237,16 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [spaceId, projectId, workstreamId, planId, unassignedOnly, refreshKey]);
+  }, [
+    spaceId,
+    dataSource,
+    planCategoryFilter,
+    projectId,
+    workstreamId,
+    planId,
+    unassignedOnly,
+    refreshKey,
+  ]);
 
   const isDirty = useMemo(
     () => configLoaded && !areGanttConfigsEqual(config, savedConfig),
@@ -196,91 +255,98 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
   const updateConfig = useCallback(
     (patch: Partial<GanttViewConfig>, forcePersist = false) => {
-      setConfig((prev) => {
-        const next: GanttViewConfig = {
-          ...prev,
-          ...patch,
-          updatedAt: new Date().toISOString(),
-        };
-        if (next.autosave || forcePersist) {
-          setSavedConfig(next);
-          void saveGanttViewConfig(next);
-        }
-        return next;
-      });
+      const next: GanttViewConfig = {
+        ...configRef.current,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      configRef.current = next;
+      setConfig(next);
+      if (next.autosave || forcePersist) {
+        setSavedConfig(next);
+        void saveGanttViewConfig(next);
+      }
     },
     []
   );
 
   const updateToggles = useCallback(
     (patch: Partial<GanttToggles>) => {
-      setConfig((prev) => {
-        const next: GanttViewConfig = {
-          ...prev,
-          toggles: { ...prev.toggles, ...patch },
-          updatedAt: new Date().toISOString(),
-        };
-        if (next.autosave) {
-          setSavedConfig(next);
-          void saveGanttViewConfig(next);
-        }
-        return next;
-      });
+      const prev = configRef.current;
+      const next: GanttViewConfig = {
+        ...prev,
+        toggles: { ...prev.toggles, ...patch },
+        updatedAt: new Date().toISOString(),
+      };
+      configRef.current = next;
+      setConfig(next);
+      if (next.autosave) {
+        setSavedConfig(next);
+        void saveGanttViewConfig(next);
+      }
     },
     []
   );
 
   const updateColumns = useCallback(
     (patch: Partial<GanttVisibleColumns>) => {
-      setConfig((prev) => {
-        const next: GanttViewConfig = {
-          ...prev,
-          visibleColumns: { ...prev.visibleColumns, ...patch },
-          updatedAt: new Date().toISOString(),
-        };
-        if (next.autosave) {
-          setSavedConfig(next);
-          void saveGanttViewConfig(next);
-        }
-        return next;
-      });
+      const prev = configRef.current;
+      const next: GanttViewConfig = {
+        ...prev,
+        visibleColumns: { ...prev.visibleColumns, ...patch },
+        updatedAt: new Date().toISOString(),
+      };
+      configRef.current = next;
+      setConfig(next);
+      if (next.autosave) {
+        setSavedConfig(next);
+        void saveGanttViewConfig(next);
+      }
     },
     []
   );
 
   const handleSaveView = useCallback(() => {
-    const next = { ...config, updatedAt: new Date().toISOString() };
+    const next = { ...configRef.current, updatedAt: new Date().toISOString() };
+    configRef.current = next;
+    setConfig(next);
     setSavedConfig(next);
     void saveGanttViewConfig(next);
     toast.success('تم حفظ إعدادات العرض');
-  }, [config]);
+  }, []);
 
   const handleDiscardView = useCallback(() => {
+    configRef.current = savedConfig;
     setConfig(savedConfig);
     toast.info('تم التراجع عن التغييرات');
   }, [savedConfig]);
 
   const handleResetDefaults = useCallback(() => {
     const fresh = createDefaultGanttViewConfig(scopeKey, resolvedDefaultGroup);
+    configRef.current = fresh;
     setConfig(fresh);
     setSavedConfig(fresh);
     void saveGanttViewConfig(fresh);
     toast.success('تمت استعادة الإعدادات الافتراضية');
   }, [scopeKey, resolvedDefaultGroup]);
 
-  // Derived filtered/sorted tasks, rows, window, dependencies & critical path
+  // Derived filtered/sorted tasks, rows, window, dependencies, critical path, slack, baselines
   const visibleTasks = useMemo(
     () => filterAndSortGanttTasks(tasks, config),
     [tasks, config]
   );
 
-  const { rows, totalHeight, groupExtraDates } = useMemo(
+  const { rows, groups: builtGroups, totalHeight, groupExtraDates } = useMemo(
     () =>
       buildGanttRowsAndGroups({
         tasks: visibleTasks,
         projects,
         workstreams,
         milestones,
+        plans,
+        planProgressMap,
+        dataSource,
+        planCategoryFilter,
         config,
         collapsedGroupKeys,
         expandedTaskIds,
@@ -292,6 +358,10 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       projects,
       workstreams,
       milestones,
+      plans,
+      planProgressMap,
+      dataSource,
+      planCategoryFilter,
       config,
       collapsedGroupKeys,
       expandedTaskIds,
@@ -300,12 +370,32 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     ]
   );
 
+  const activeBaseline = useMemo<GanttBaselineSnapshot | null>(() => {
+    if (!config.activeBaselineId) return null;
+    return (
+      (config.baselines ?? []).find((b) => b.id === config.activeBaselineId) ?? null
+    );
+  }, [config.baselines, config.activeBaselineId]);
+
+  const baselineExtraDates = useMemo(() => {
+    if (!activeBaseline) return [] as string[];
+    const dates: string[] = [];
+    for (const item of Object.values(activeBaseline.items)) {
+      dates.push(item.startDate, item.dueDate);
+    }
+    return dates;
+  }, [activeBaseline]);
+
   const timelineWindow = useMemo(
-    () => computeTimelineWindow(visibleTasks, todayStr, config.zoomScale, groupExtraDates),
-    [visibleTasks, todayStr, config.zoomScale, groupExtraDates]
+    () =>
+      computeTimelineWindow(visibleTasks, todayStr, config.zoomScale, [
+        ...groupExtraDates,
+        ...baselineExtraDates,
+      ]),
+    [visibleTasks, todayStr, config.zoomScale, groupExtraDates, baselineExtraDates]
   );
 
-  const { criticalTaskIds, criticalEdgeKeys } = useMemo(
+  const { criticalTaskIds, criticalEdgeKeys, slackDaysByTaskId } = useMemo(
     () => computeCriticalPath(visibleTasks),
     [visibleTasks]
   );
@@ -328,7 +418,101 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     return edges;
   }, [visibleTasks, criticalEdgeKeys]);
 
-  // Scroll helpers (Today + Auto-fit)
+  const groupDependencyEdges = useMemo<GanttDependencyEdge[]>(() => {
+    if (!isPortfolio) return [];
+    return buildGroupDependencyEdges(builtGroups.map((b) => b.group));
+  }, [isPortfolio, builtGroups]);
+
+  // Baselines handlers (capped at 5 snapshots)
+  const handleSaveBaseline = useCallback(
+    (rawName: string) => {
+      const items: Record<string, GanttBaselineItem> = {};
+      if (isPortfolio) {
+        for (const bucket of builtGroups) {
+          if (bucket.group.startDate && bucket.group.dueDate) {
+            items[bucket.group.key] = {
+              startDate:
+                bucket.group.startDate <= bucket.group.dueDate
+                  ? bucket.group.startDate
+                  : bucket.group.dueDate,
+              dueDate:
+                bucket.group.startDate <= bucket.group.dueDate
+                  ? bucket.group.dueDate
+                  : bucket.group.startDate,
+            };
+          } else {
+            const groupTaskDates = bucket.tasks
+              .map((t) => getTaskGanttDates(t))
+              .filter((d) => d.isScheduled && d.startDate && d.dueDate);
+            if (groupTaskDates.length > 0) {
+              const s = groupTaskDates
+                .map((d) => d.startDate!)
+                .sort()[0];
+              const d = groupTaskDates
+                .map((d) => d.dueDate!)
+                .sort()
+                .slice(-1)[0];
+              items[bucket.group.key] = { startDate: s, dueDate: d };
+            }
+          }
+        }
+      }
+      for (const task of tasks) {
+        const dates = getTaskGanttDates(task);
+        if (dates.isScheduled && dates.startDate && dates.dueDate) {
+          items[task.id] = {
+            startDate: dates.startDate,
+            dueDate: dates.dueDate,
+          };
+        }
+      }
+
+      const count = Object.keys(items).length;
+      if (count === 0) {
+        toast.info('لا توجد عناصر مجدولة لحفظها في خط الأساس');
+        return;
+      }
+
+      const snapshot: GanttBaselineSnapshot = {
+        id: `base_${Date.now()}`,
+        name: rawName.trim() || `لقطة ${(config.baselines?.length ?? 0) + 1}`,
+        createdAt: new Date().toISOString(),
+        items,
+      };
+      const existing = config.baselines ?? [];
+      const nextBaselines = [snapshot, ...existing].slice(0, 5);
+      updateConfig(
+        { baselines: nextBaselines, activeBaselineId: snapshot.id },
+        true
+      );
+      toast.success(`تم حفظ خط الأساس «${snapshot.name}» (${count} عنصر)`);
+    },
+    [isPortfolio, builtGroups, tasks, config.baselines, updateConfig]
+  );
+
+  const handleSelectBaseline = useCallback(
+    (id: string | null) => {
+      updateConfig({ activeBaselineId: id }, true);
+    },
+    [updateConfig]
+  );
+
+  const handleDeleteBaseline = useCallback(
+    (id: string) => {
+      const nextBaselines = (config.baselines ?? []).filter((b) => b.id !== id);
+      const nextActive =
+        config.activeBaselineId === id ? null : config.activeBaselineId;
+      updateConfig(
+        { baselines: nextBaselines, activeBaselineId: nextActive },
+        true
+      );
+      toast.success('تم حذف خط الأساس');
+    },
+    [config.baselines, config.activeBaselineId, updateConfig]
+  );
+
+  // Scroll helpers (Today + Auto-fit) respecting config.timelineDirection
+  const dir = config.timelineDirection;
   const dayWidth = GANTT_ZOOM_SPECS[config.zoomScale].dayWidth;
   const totalWidth = timelineWindow.totalDays * dayWidth;
 
@@ -341,7 +525,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         timelineWindow.startDate,
         timelineWindow.totalDays,
         dayWidth,
-        'rtl'
+        dir
       );
       const targetLeft = x + dayWidth / 2 - el.clientWidth / 2;
       el.scrollTo({
@@ -349,17 +533,26 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         behavior,
       });
     },
-    [timelineWindow.startDate, timelineWindow.totalDays, dayWidth, totalWidth]
+    [timelineWindow.startDate, timelineWindow.totalDays, dayWidth, totalWidth, dir]
   );
 
   useEffect(() => {
-    if (loading || !configLoaded || didInitialScrollRef.current) return;
-    const raf = requestAnimationFrame(() => {
-      scrollToDate(todayStr, 'auto');
-      didInitialScrollRef.current = true;
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [loading, configLoaded, scrollToDate, todayStr]);
+    if (loading || !configLoaded) return;
+    if (!didInitialScrollRef.current) {
+      const raf = requestAnimationFrame(() => {
+        scrollToDate(todayStr, 'auto');
+        didInitialScrollRef.current = true;
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    if (prevDirectionRef.current !== dir) {
+      prevDirectionRef.current = dir;
+      const raf = requestAnimationFrame(() => {
+        scrollToDate(todayStr, 'smooth');
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [loading, configLoaded, scrollToDate, todayStr, dir]);
 
   const handleAutoFit = useCallback(() => {
     const el = timelineScrollRef.current;
@@ -367,25 +560,45 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     const fit = computeAutoFit(visibleTasks, vw, todayStr, groupExtraDates);
     updateConfig({ zoomScale: fit.zoomScale });
     const nextDayWidth = GANTT_ZOOM_SPECS[fit.zoomScale].dayWidth;
-    const nextWin = computeTimelineWindow(visibleTasks, todayStr, fit.zoomScale, groupExtraDates);
+    const nextWin = computeTimelineWindow(
+      visibleTasks,
+      todayStr,
+      fit.zoomScale,
+      groupExtraDates
+    );
     requestAnimationFrame(() => {
       const container = timelineScrollRef.current;
       if (!container) return;
-      const x = dateToColumnX(fit.focusDate, nextWin.startDate, nextWin.totalDays, nextDayWidth, 'rtl');
+      const x = dateToColumnX(
+        fit.focusDate,
+        nextWin.startDate,
+        nextWin.totalDays,
+        nextDayWidth,
+        dir
+      );
       const nextTotalW = nextWin.totalDays * nextDayWidth;
       container.scrollTo({
-        left: Math.max(0, Math.min(nextTotalW - container.clientWidth, x + nextDayWidth / 2 - container.clientWidth / 2)),
+        left: Math.max(
+          0,
+          Math.min(
+            nextTotalW - container.clientWidth,
+            x + nextDayWidth / 2 - container.clientWidth / 2
+          )
+        ),
         behavior: 'smooth',
       });
     });
-  }, [visibleTasks, todayStr, groupExtraDates, updateConfig]);
+  }, [visibleTasks, todayStr, groupExtraDates, updateConfig, dir]);
 
   // rAF-guarded vertical scroll sync between Tree and Timeline panes
   const handleTreeScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     if (scrollSyncLockRef.current === 'timeline') return;
     scrollSyncLockRef.current = 'tree';
     const top = e.currentTarget.scrollTop;
-    if (timelineScrollRef.current && Math.abs(timelineScrollRef.current.scrollTop - top) > 0.5) {
+    if (
+      timelineScrollRef.current &&
+      Math.abs(timelineScrollRef.current.scrollTop - top) > 0.5
+    ) {
       timelineScrollRef.current.scrollTop = top;
     }
     if (scrollSyncRafRef.current) cancelAnimationFrame(scrollSyncRafRef.current);
@@ -398,7 +611,10 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     if (scrollSyncLockRef.current === 'tree') return;
     scrollSyncLockRef.current = 'timeline';
     const top = e.currentTarget.scrollTop;
-    if (treeScrollRef.current && Math.abs(treeScrollRef.current.scrollTop - top) > 0.5) {
+    if (
+      treeScrollRef.current &&
+      Math.abs(treeScrollRef.current.scrollTop - top) > 0.5
+    ) {
       treeScrollRef.current.scrollTop = top;
     }
     if (scrollSyncRafRef.current) cancelAnimationFrame(scrollSyncRafRef.current);
@@ -414,11 +630,59 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   }, []);
 
   // =========================================================================
-  // Task Mutations (optimistic + Dexie + toast feedback)
+  // Task & Portfolio Milestone/Plan Mutations (optimistic + Dexie + toasts)
   // =========================================================================
   const handlePatchTask = useCallback(
     async (task: LifeTask, patch: Partial<LifeTask>) => {
       if (readOnly) return;
+      if (isPortfolio) {
+        const ms = milestones.find((m) => m.id === task.id);
+        if (!ms) return;
+        const nextCompleted =
+          patch.isCompleted !== undefined
+            ? patch.isCompleted
+            : patch.status !== undefined
+            ? patch.status === 'DONE'
+            : ms.isCompleted;
+        const updatedMs: PlanMilestone = {
+          ...ms,
+          title: patch.title !== undefined ? patch.title : ms.title,
+          startDate: 'startDate' in patch ? patch.startDate : ms.startDate,
+          targetDate: 'dueDate' in patch ? patch.dueDate : ms.targetDate,
+          isCompleted: nextCompleted,
+          completedAt: nextCompleted
+            ? ms.completedAt || new Date().toISOString()
+            : undefined,
+          dependsOnMilestoneIds:
+            'dependsOnTaskIds' in patch
+              ? patch.dependsOnTaskIds
+              : ms.dependsOnMilestoneIds,
+        };
+        setMilestones((prev) =>
+          prev.map((m) => (m.id === ms.id ? updatedMs : m))
+        );
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === task.id
+              ? {
+                  ...t,
+                  ...patch,
+                  isCompleted: nextCompleted,
+                  status: nextCompleted ? 'DONE' : 'TODO',
+                }
+              : t
+          )
+        );
+        try {
+          await saveMilestone(updatedMs);
+          onTasksChanged?.();
+        } catch (err) {
+          console.error('Failed to update milestone:', err);
+          toast.error('تعذر تحديث المحطة');
+        }
+        return;
+      }
+
       const updated: LifeTask = {
         ...task,
         ...patch,
@@ -433,7 +697,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         toast.error('تعذر تحديث المهمة');
       }
     },
-    [readOnly, onTasksChanged]
+    [readOnly, isPortfolio, milestones, onTasksChanged]
   );
 
   const handleRescheduleTask = useCallback(
@@ -448,9 +712,47 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       const patches = config.toggles.autoRescheduleDependents
         ? computeAutoReschedulePatches(tasks, taskId, safeStart, safeDue)
         : [];
-
       const patchMap = new Map(patches.map((p) => [p.taskId, p]));
       const now = new Date().toISOString();
+
+      if (isPortfolio) {
+        const ms = milestones.find((m) => m.id === taskId);
+        if (!ms) return;
+        setTasks((prev) =>
+          prev.map((item) => {
+            if (item.id === taskId) {
+              return { ...item, startDate: safeStart, dueDate: safeDue };
+            }
+            const depPatch = patchMap.get(item.id);
+            return depPatch
+              ? { ...item, startDate: depPatch.startDate, dueDate: depPatch.dueDate }
+              : item;
+          })
+        );
+        try {
+          await saveMilestone({ ...ms, startDate: safeStart, targetDate: safeDue });
+          for (const depPatch of patches) {
+            const depMs = milestones.find((m) => m.id === depPatch.taskId);
+            if (depMs) {
+              await saveMilestone({
+                ...depMs,
+                startDate: depPatch.startDate,
+                targetDate: depPatch.dueDate,
+              });
+            }
+          }
+          onTasksChanged?.();
+          if (patches.length > 0) {
+            toast.success(`تمت جدولة المحطة وتحريك ${patches.length} محطة معتمدة`);
+          } else if (wasUnscheduled) {
+            toast.success(`تمت جدولة «${ms.title}» (${safeStart})`);
+          }
+        } catch (err) {
+          console.error('Failed to reschedule milestone:', err);
+          toast.error('تعذر حفظ جدولة المحطة');
+        }
+        return;
+      }
 
       setTasks((prev) =>
         prev.map((item) => {
@@ -495,7 +797,83 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         toast.error('تعذر حفظ الجدولة');
       }
     },
-    [readOnly, tasks, config.toggles.autoRescheduleDependents, onTasksChanged]
+    [readOnly, isPortfolio, tasks, milestones, config.toggles.autoRescheduleDependents, onTasksChanged]
+  );
+
+  const handleAddSubtask = useCallback(
+    async (taskId: string, title: string) => {
+      if (readOnly || isPortfolio) return;
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) return;
+      const existing = task.subtasks ?? [];
+      const newSub: TaskSubtask = {
+        id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: title.trim(),
+        isCompleted: false,
+        order: existing.length,
+      };
+      setExpandedTaskIds((prev) => {
+        const next = new Set(prev);
+        next.add(taskId);
+        return next;
+      });
+      await handlePatchTask(task, { subtasks: [...existing, newSub] });
+      toast.success(`تمت إضافة المهمة الفرعية «${newSub.title}»`);
+    },
+    [readOnly, isPortfolio, tasks, handlePatchTask]
+  );
+
+  const handlePatchSubtask = useCallback(
+    async (
+      taskId: string,
+      subtaskId: string,
+      patch: { startDate?: string; dueDate?: string; isCompleted?: boolean }
+    ) => {
+      if (readOnly || isPortfolio) return;
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task || !task.subtasks) return;
+      const nextSubs = task.subtasks.map((s) =>
+        s.id === subtaskId
+          ? {
+              ...s,
+              ...patch,
+              completedAt:
+                patch.isCompleted !== undefined
+                  ? patch.isCompleted
+                    ? s.completedAt || new Date().toISOString()
+                    : undefined
+                  : s.completedAt,
+            }
+          : s
+      );
+      await handlePatchTask(task, { subtasks: nextSubs });
+    },
+    [readOnly, isPortfolio, tasks, handlePatchTask]
+  );
+
+  const handleRescheduleSubtask = useCallback(
+    async (
+      taskId: string,
+      subtaskId: string,
+      startDate: string,
+      dueDate: string
+    ) => {
+      if (readOnly || isPortfolio) return;
+      const task = tasks.find((t) => t.id === taskId);
+      const sub = task?.subtasks?.find((s) => s.id === subtaskId);
+      if (!task || !sub) return;
+      const safeStart = startDate <= dueDate ? startDate : dueDate;
+      const safeDue = startDate <= dueDate ? dueDate : startDate;
+      const wasUnscheduled = !sub.startDate && !sub.dueDate;
+      await handlePatchSubtask(taskId, subtaskId, {
+        startDate: safeStart,
+        dueDate: safeDue,
+      });
+      if (wasUnscheduled) {
+        toast.success(`تمت جدولة «${sub.title}» (${safeStart})`);
+      }
+    },
+    [readOnly, isPortfolio, tasks, handlePatchSubtask]
   );
 
   const handleAddDependency = useCallback(
@@ -539,6 +917,75 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     [readOnly, tasks, handlePatchTask]
   );
 
+  const handleAddGroupDependency = useCallback(
+    async (predecessorPlanId: string, successorPlanId: string) => {
+      if (readOnly || !isPortfolio || predecessorPlanId === successorPlanId) return;
+      const succPlan = plans.find((p) => p.id === successorPlanId);
+      const predPlan = plans.find((p) => p.id === predecessorPlanId);
+      if (!succPlan || !predPlan) return;
+
+      const existing = succPlan.dependsOnPlanIds ?? [];
+      if (existing.includes(predecessorPlanId)) {
+        toast.info('هذه الاعتمادية بين الخطتين موجودة بالفعل');
+        return;
+      }
+
+      const graphNodes = plans.map((p) => ({
+        id: p.id,
+        dependsOnTaskIds: p.dependsOnPlanIds,
+      }));
+      if (wouldCreateCycle(graphNodes, predecessorPlanId, successorPlanId)) {
+        toast.error('لا يمكن ربط الخطتين لأن ذلك يُكوّن حلقة دائرية (Cycle)');
+        return;
+      }
+
+      const nextDeps = [...existing, predecessorPlanId];
+      setPlans((prev) =>
+        prev.map((p) =>
+          p.id === successorPlanId ? { ...p, dependsOnPlanIds: nextDeps } : p
+        )
+      );
+      try {
+        await updatePlan(successorPlanId, { dependsOnPlanIds: nextDeps });
+        onTasksChanged?.();
+        toast.success(`تم ربط خطة «${predPlan.title}» ← «${succPlan.title}»`);
+      } catch (err) {
+        console.error('Failed to add plan dependency:', err);
+        toast.error('تعذر حفظ الاعتمادية بين الخطتين');
+      }
+    },
+    [readOnly, isPortfolio, plans, onTasksChanged]
+  );
+
+  const handleRemoveGroupDependency = useCallback(
+    async (predecessorPlanId: string, successorPlanId: string) => {
+      if (readOnly || !isPortfolio) return;
+      const succPlan = plans.find((p) => p.id === successorPlanId);
+      if (!succPlan) return;
+      const nextDeps = (succPlan.dependsOnPlanIds ?? []).filter(
+        (id) => id !== predecessorPlanId
+      );
+      setPlans((prev) =>
+        prev.map((p) =>
+          p.id === successorPlanId
+            ? { ...p, dependsOnPlanIds: nextDeps.length > 0 ? nextDeps : undefined }
+            : p
+        )
+      );
+      try {
+        await updatePlan(successorPlanId, {
+          dependsOnPlanIds: nextDeps.length > 0 ? nextDeps : undefined,
+        });
+        onTasksChanged?.();
+        toast.success('تم حذف الاعتمادية بين الخطتين');
+      } catch (err) {
+        console.error('Failed to remove plan dependency:', err);
+        toast.error('تعذر حذف الاعتمادية');
+      }
+    },
+    [readOnly, isPortfolio, plans, onTasksChanged]
+  );
+
   const handleCreateTask = useCallback(
     async (input: CreateGanttTaskInput) => {
       if (readOnly) return;
@@ -559,6 +1006,27 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
   const handleInlineCreate = useCallback(
     async (title: string, group: GanttGroupMeta) => {
+      if (isPortfolio) {
+        const targetPlanId = group.planId ?? group.key;
+        const planMs = milestones.filter((m) => m.planId === targetPlanId);
+        const maxOrder = planMs.reduce((max, m) => Math.max(max, m.order), 0);
+        try {
+          const saved = await saveMilestone({
+            planId: targetPlanId,
+            title: title.trim(),
+            order: maxOrder + 1,
+            isCompleted: false,
+          });
+          setMilestones((prev) => [...prev, saved]);
+          onTasksChanged?.();
+          toast.success(`تمت إضافة المحطة «${saved.title}»`);
+        } catch (err) {
+          console.error('Failed to create milestone:', err);
+          toast.error('تعذر إضافة المحطة');
+        }
+        return;
+      }
+
       const defaults: Partial<CreateGanttTaskInput> = {
         projectId: group.projectId ?? projectId,
         workstreamId: group.workstreamId ?? workstreamId,
@@ -576,7 +1044,17 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         ...defaults,
       });
     },
-    [projectId, workstreamId, planId, config.groupBy, handleCreateTask, spaceId]
+    [
+      isPortfolio,
+      milestones,
+      onTasksChanged,
+      projectId,
+      workstreamId,
+      planId,
+      config.groupBy,
+      handleCreateTask,
+      spaceId,
+    ]
   );
 
   const handleOpenGroupCreate = useCallback(
@@ -595,22 +1073,21 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
   const handleDuplicateTask = useCallback(
     async (task: LifeTask) => {
-      if (readOnly) return;
+      if (readOnly || isPortfolio) return;
       const copy = duplicateGanttTask(task);
       setTasks((prev) => [...prev, copy]);
       await saveTask(copy);
       onTasksChanged?.();
       toast.success('تم تكرار المهمة');
     },
-    [readOnly, onTasksChanged]
+    [readOnly, isPortfolio, onTasksChanged]
   );
 
   const handleDeleteTask = useCallback(
     async (task: LifeTask) => {
-      if (readOnly) return;
+      if (readOnly || isPortfolio) return;
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
       await deleteTask(task.id);
-      // Clean up dangling references in dependent tasks
       const dependents = tasks.filter((t) =>
         (t.dependsOnTaskIds ?? []).includes(task.id)
       );
@@ -624,12 +1101,12 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       onTasksChanged?.();
       toast.success('تم حذف المهمة');
     },
-    [readOnly, tasks, onTasksChanged]
+    [readOnly, isPortfolio, tasks, onTasksChanged]
   );
 
   const handleToggleSubtask = useCallback(
     async (taskId: string, subtaskId: string) => {
-      if (readOnly) return;
+      if (readOnly || isPortfolio) return;
       const task = tasks.find((t) => t.id === taskId);
       if (!task || !task.subtasks) return;
       const nextSubs = task.subtasks.map((s) =>
@@ -643,24 +1120,24 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       );
       await handlePatchTask(task, { subtasks: nextSubs });
     },
-    [readOnly, tasks, handlePatchTask]
+    [readOnly, isPortfolio, tasks, handlePatchTask]
   );
 
   // =========================================================================
-  // Export PNG & Standalone Vector SVG
+  // Export PNG & Standalone Vector SVG (respects timelineDirection + hex colors)
   // =========================================================================
   const handleExportPng = useCallback(async () => {
     const el = splitPaneRef.current;
     if (!el) return;
     const toastId = toast.loading('جاري تجهيز صورة PNG...');
     try {
-      await exportGanttAsPng(el, `gantt-${spaceId}-${todayStr}.png`);
+      await exportGanttAsPng(el, `gantt-${scopeKey.replace(/:/g, '-')}-${todayStr}.png`);
       toast.success('تم تصدير المخطط كصورة PNG', { id: toastId });
     } catch (err) {
       console.error('PNG export failed:', err);
       toast.error('تعذر تصدير PNG', { id: toastId });
     }
-  }, [spaceId, todayStr]);
+  }, [scopeKey, todayStr]);
 
   const handleExportSvg = useCallback(() => {
     try {
@@ -673,8 +1150,9 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       const rowLine = isDark ? 'rgba(255,255,255,0.065)' : 'rgba(15,23,42,0.075)';
       const depColor = isDark ? '#94a3b8' : '#64748b';
       const critColor = '#e53935';
-      const rollupBg = 'rgba(16,185,129,0.22)';
-      const rollupFill = '#059669';
+      const rollupBg = isDark ? 'rgba(42,192,138,0.28)' : 'rgba(34,176,125,0.28)';
+      const rollupFill = isDark ? '#10b981' : '#15803d';
+      const rollupBorder = isDark ? '#34d399' : '#15803d';
 
       const sidebarW = 240;
       const chartW = Math.min(totalWidth, 2400);
@@ -692,7 +1170,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         config.weekStartsOn,
         config.weekendDays,
         todayStr,
-        'rtl'
+        dir
       );
 
       const parts: string[] = [];
@@ -705,7 +1183,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         `<line x1="${chartW}" y1="0" x2="${chartW}" y2="${svgH}" stroke="${gridLine}" stroke-width="1"/>`
       );
       parts.push(
-        `<text x="${svgW - 14}" y="34" font-size="12" font-weight="bold" fill="${textMain}" text-anchor="end">المهام</text>`
+        `<text x="${svgW - 14}" y="34" font-size="12" font-weight="bold" fill="${textMain}" text-anchor="end">${isPortfolio ? 'الخطط والمحطات' : 'المهام'}</text>`
       );
 
       for (const cell of topTier) {
@@ -730,14 +1208,15 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       const todayIdx = diffDaysStr(timelineWindow.startDate, todayStr);
       if (config.toggles.showTodayLine && todayIdx >= 0 && todayIdx < timelineWindow.totalDays) {
         const tx =
-          dateToColumnX(todayStr, timelineWindow.startDate, timelineWindow.totalDays, effDayW, 'rtl') +
+          dateToColumnX(todayStr, timelineWindow.startDate, timelineWindow.totalDays, effDayW, dir) +
           effDayW / 2;
         parts.push(
           `<line x1="${tx}" y1="${GANTT_ROW_HEIGHTS.HEADER}" x2="${tx}" y2="${svgH}" stroke="${critColor}" stroke-width="2"/>`
         );
       }
 
-      const rectMap = new Map<string, ReturnType<typeof barRectForDates>>();
+      const taskRectMap = new Map<string, ReturnType<typeof barRectForDates>>();
+      const groupRectMap = new Map<string, ReturnType<typeof barRectForDates>>();
 
       for (const row of rows) {
         const y = GANTT_ROW_HEIGHTS.HEADER + row.top;
@@ -758,15 +1237,18 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
               effDayW,
               y,
               row.height,
-              'rtl',
-              12
+              dir,
+              14
             );
+            groupRectMap.set(row.group.key, rr);
+            const rw = Math.max(rr.width, 10);
             parts.push(
-              `<rect x="${rr.left}" y="${rr.top}" width="${Math.max(rr.width, 8)}" height="12" rx="3" fill="${rollupBg}" stroke="${rollupFill}" stroke-width="1"/>`
+              `<rect x="${rr.left}" y="${rr.top}" width="${rw}" height="14" rx="3" fill="${rollupBg}" stroke="${rollupBorder}" stroke-width="1"/>`
             );
-            const fw = (Math.max(rr.width, 8) * row.rollup.progressPct) / 100;
+            const fw = (rw * row.rollup.progressPct) / 100;
+            const fx = dir === 'ltr' ? rr.left : rr.left + rw - fw;
             parts.push(
-              `<rect x="${rr.left + Math.max(rr.width, 8) - fw}" y="${rr.top}" width="${fw}" height="12" rx="2" fill="${rollupFill}"/>`
+              `<rect x="${fx}" y="${rr.top}" width="${fw}" height="14" rx="2" fill="${rollupFill}"/>`
             );
           }
         } else if (row.kind === 'task') {
@@ -782,11 +1264,11 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
               effDayW,
               y,
               row.height,
-              'rtl',
+              dir,
               22
             );
-            rectMap.set(row.task.id, rect);
-            const fill = getBarColor(row.task, row.groupColor, config.colorBy);
+            taskRectMap.set(row.task.id, rect);
+            const fill = getBarHexColor(row.task, row.groupColor, config.colorBy, isDark);
             const isCrit = config.toggles.showCriticalPath && criticalTaskIds.has(row.task.id);
             parts.push(
               `<rect x="${rect.left}" y="${rect.top}" width="${Math.max(rect.width, 10)}" height="22" rx="5" fill="${fill}"${
@@ -799,10 +1281,10 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
       if (config.toggles.showDependencies) {
         for (const edge of dependencyEdges) {
-          const pr = rectMap.get(edge.predecessorId);
-          const sr = rectMap.get(edge.successorId);
+          const pr = taskRectMap.get(edge.predecessorId);
+          const sr = taskRectMap.get(edge.successorId);
           if (!pr || !sr) continue;
-          const routed = routeOrthogonalDependencyPath(pr, sr, 'rtl', 5);
+          const routed = routeOrthogonalDependencyPath(pr, sr, dir, 5);
           const color =
             config.toggles.showCriticalPath && edge.isCritical ? critColor : depColor;
           parts.push(
@@ -810,17 +1292,33 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
           );
           parts.push(`<polygon points="${routed.arrowPoints}" fill="${color}"/>`);
         }
+
+        if (isPortfolio) {
+          for (const edge of groupDependencyEdges) {
+            const pr = groupRectMap.get(edge.predecessorId);
+            const sr = groupRectMap.get(edge.successorId);
+            if (!pr || !sr) continue;
+            const routed = routeOrthogonalDependencyPath(pr, sr, dir, 5);
+            parts.push(
+              `<path d="${routed.pathD}" fill="none" stroke="${rollupBorder}" stroke-width="1.8" stroke-dasharray="4 3"/>`
+            );
+            parts.push(`<polygon points="${routed.arrowPoints}" fill="${rollupBorder}"/>`);
+          }
+        }
       }
 
       parts.push('</svg>');
-      exportGanttAsSvg(parts.join(''), `gantt-${spaceId}-${todayStr}.svg`);
+      exportGanttAsSvg(
+        parts.join(''),
+        `gantt-${scopeKey.replace(/:/g, '-')}-${todayStr}.svg`
+      );
       toast.success('تم تصدير المخطط كملف SVG');
     } catch (err) {
       console.error('SVG export failed:', err);
       toast.error('تعذر تصدير SVG');
     }
   }, [
-    spaceId,
+    scopeKey,
     todayStr,
     totalWidth,
     dayWidth,
@@ -829,14 +1327,24 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     config,
     rows,
     dependencyEdges,
+    groupDependencyEdges,
+    isPortfolio,
     criticalTaskIds,
+    dir,
   ]);
 
   const handleOpenTask = useCallback(
     (task: LifeTask) => {
+      if (isPortfolio && onOpenMilestone) {
+        const ms = milestones.find((m) => m.id === task.id);
+        if (ms) {
+          onOpenMilestone(ms.planId, ms);
+          return;
+        }
+      }
       onOpenTask?.(task);
     },
-    [onOpenTask]
+    [isPortfolio, onOpenMilestone, milestones, onOpenTask]
   );
 
   const activeContextHasDeps = useMemo(() => {
@@ -849,13 +1357,22 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   return (
     <div
       dir="rtl"
-      className={`flex flex-col min-w-0 min-h-0 h-full w-full rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-primary)] overflow-hidden font-['Tajawal'] ${className}`}
+      className={`flex flex-col min-w-0 min-h-0 bg-[var(--cu-bg-surface)] text-[var(--cu-text-primary)] overflow-hidden font-['Tajawal'] ${
+        isFullScreen
+          ? 'fixed inset-0 z-[120] rounded-none border-0 h-screen w-screen'
+          : `h-full w-full rounded-xl border border-[var(--cu-border)] ${className}`
+      }`}
     >
       <GanttToolbar
         spaceId={spaceId}
+        dataSource={dataSource}
         config={config}
         isDirty={isDirty}
         readOnly={readOnly}
+        isFullScreen={isFullScreen}
+        activeBaseline={activeBaseline}
+        onToggleFullScreen={() => setIsFullScreen((v) => !v)}
+        onClearBaseline={() => handleSelectBaseline(null)}
         onGoToday={() => scrollToDate(todayStr, 'smooth')}
         onChangeZoom={(zoomScale: GanttZoomScale) => updateConfig({ zoomScale })}
         onAutoFit={handleAutoFit}
@@ -904,6 +1421,8 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             visibleColumns={config.visibleColumns}
             todayStr={todayStr}
             readOnly={readOnly}
+            dataSource={dataSource}
+            showSubtasks={config.toggles.showSubtasks}
             renamingTaskId={renamingTaskId}
             scrollRef={treeScrollRef}
             onScroll={handleTreeScroll}
@@ -918,6 +1437,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
                 return next;
               })
             }
+            onOpenGroup={onOpenGroup}
             onToggleExpandTask={(taskId) =>
               setExpandedTaskIds((prev) => {
                 const next = new Set(prev);
@@ -929,6 +1449,8 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             onOpenTask={handleOpenTask}
             onOpenGroupCreate={handleOpenGroupCreate}
             onInlineCreate={handleInlineCreate}
+            onAddSubtask={(tId, title) => void handleAddSubtask(tId, title)}
+            onPatchSubtask={(tId, sId, patch) => void handlePatchSubtask(tId, sId, patch)}
             onCommitRename={(task, title) => {
               setRenamingTaskId(null);
               if (title !== task.title) void handlePatchTask(task, { title });
@@ -937,6 +1459,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             onPatchTask={(task, patch) => void handlePatchTask(task, patch)}
             onToggleSubtask={(tId, sId) => void handleToggleSubtask(tId, sId)}
             onTaskContextMenu={(e, task) => {
+              if (isPortfolio) return;
               e.preventDefault();
               setContextMenu({ task, x: e.clientX, y: e.clientY });
             }}
@@ -950,17 +1473,27 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
           config={config}
           todayStr={todayStr}
           readOnly={readOnly}
+          dataSource={dataSource}
           dependencyEdges={dependencyEdges}
+          groupDependencyEdges={groupDependencyEdges}
           criticalTaskIds={criticalTaskIds}
+          slackDaysByTaskId={slackDaysByTaskId}
+          activeBaseline={activeBaseline}
           scrollRef={timelineScrollRef}
           onScroll={handleTimelineScroll}
           onOpenTask={handleOpenTask}
           onRescheduleTask={(id, s, d) => void handleRescheduleTask(id, s, d)}
+          onRescheduleSubtask={(tId, sId, s, d) =>
+            void handleRescheduleSubtask(tId, sId, s, d)
+          }
           onAddDependency={(p, s) => void handleAddDependency(p, s)}
           onRemoveDependency={(p, s) => void handleRemoveDependency(p, s)}
+          onAddGroupDependency={(p, s) => void handleAddGroupDependency(p, s)}
+          onRemoveGroupDependency={(p, s) => void handleRemoveGroupDependency(p, s)}
           onChangeZoom={(zoomScale) => updateConfig({ zoomScale })}
           onAutoFit={handleAutoFit}
           onTaskContextMenu={(e, task) => {
+            if (isPortfolio) return;
             e.preventDefault();
             setContextMenu({ task, x: e.clientX, y: e.clientY });
           }}
@@ -977,15 +1510,23 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
                 <CalendarRange className="w-5 h-5" />
               </div>
               <div className="text-xs font-extrabold text-[var(--cu-text-primary)]">
-                {tasks.length === 0 ? 'لا توجد مهام بعد' : 'لا توجد مهام مطابقة للتصفية'}
+                {isPortfolio
+                  ? plans.length === 0
+                    ? 'لا توجد خطط بعد'
+                    : 'لا توجد خطط مطابقة للتصفية'
+                  : tasks.length === 0
+                  ? 'لا توجد مهام بعد'
+                  : 'لا توجد مهام مطابقة للتصفية'}
               </div>
               <p className="text-[11px] text-[var(--cu-text-muted)] m-0 leading-relaxed">
-                {tasks.length === 0
+                {isPortfolio
+                  ? 'أنشئ خطة جديدة لمتابعتها على الخط الزمني'
+                  : tasks.length === 0
                   ? 'أضف مهمة جديدة لبدء تخطيط الجدول الزمني'
                   : 'جرّب تعديل أو مسح عوامل التصفية لعرض المهام'}
               </p>
               <div className="pt-1 flex items-center justify-center gap-2">
-                {tasks.length > 0 && (
+                {(isPortfolio ? plans.length > 0 : tasks.length > 0) && (
                   <button
                     type="button"
                     onClick={() =>
@@ -1005,7 +1546,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
                     <span>مسح التصفية</span>
                   </button>
                 )}
-                {!readOnly && tasks.length === 0 && (
+                {!readOnly && !isPortfolio && tasks.length === 0 && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1029,68 +1570,77 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         open={customizeOpen}
         onOpenChange={setCustomizeOpen}
         config={config}
+        isFullScreen={isFullScreen}
+        onToggleFullScreen={() => setIsFullScreen((v) => !v)}
         onUpdateConfig={(patch) => updateConfig(patch)}
         onUpdateToggles={updateToggles}
         onUpdateColumns={updateColumns}
+        onSaveBaseline={handleSaveBaseline}
+        onSelectBaseline={handleSelectBaseline}
+        onDeleteBaseline={handleDeleteBaseline}
         onResetDefaults={handleResetDefaults}
       />
 
-      <GanttQuickCreateModal
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        spaceId={spaceId}
-        defaultProjectId={createDefaults.projectId ?? projectId}
-        defaultWorkstreamId={createDefaults.workstreamId ?? workstreamId}
-        defaultPlanId={planId}
-        defaultMilestoneId={createDefaults.milestoneId}
-        defaultStatus={createDefaults.status}
-        defaultPriority={createDefaults.priority}
-        projects={projects}
-        workstreams={workstreams}
-        milestones={milestones}
-        onSubmit={handleCreateTask}
-      />
+      {!isPortfolio && (
+        <GanttQuickCreateModal
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+          spaceId={spaceId}
+          defaultProjectId={createDefaults.projectId ?? projectId}
+          defaultWorkstreamId={createDefaults.workstreamId ?? workstreamId}
+          defaultPlanId={planId}
+          defaultMilestoneId={createDefaults.milestoneId}
+          defaultStatus={createDefaults.status}
+          defaultPriority={createDefaults.priority}
+          projects={projects}
+          workstreams={workstreams}
+          milestones={milestones}
+          onSubmit={handleCreateTask}
+        />
+      )}
 
-      <GanttTaskContextMenu
-        menu={contextMenu}
-        readOnly={readOnly}
-        hasDependencies={activeContextHasDeps}
-        onClose={() => setContextMenu(null)}
-        onOpenTask={handleOpenTask}
-        onStartRename={(task) => setRenamingTaskId(task.id)}
-        onChangeStatus={(task, status) =>
-          void handlePatchTask(task, {
-            status,
-            isCompleted: status === 'DONE',
-            completedAt: status === 'DONE' ? new Date().toISOString() : undefined,
-          })
-        }
-        onChangePriority={(task, priority) => void handlePatchTask(task, { priority })}
-        onScheduleToday={(task) =>
-          void handleRescheduleTask(task.id, todayStr, todayStr)
-        }
-        onUnschedule={(task) =>
-          void handlePatchTask(task, { startDate: undefined, dueDate: undefined })
-        }
-        onClearDependencies={async (task) => {
-          if (readOnly) return;
-          if ((task.dependsOnTaskIds ?? []).length > 0) {
-            await handlePatchTask(task, { dependsOnTaskIds: undefined });
+      {!isPortfolio && (
+        <GanttTaskContextMenu
+          menu={contextMenu}
+          readOnly={readOnly}
+          hasDependencies={activeContextHasDeps}
+          onClose={() => setContextMenu(null)}
+          onOpenTask={handleOpenTask}
+          onStartRename={(task) => setRenamingTaskId(task.id)}
+          onChangeStatus={(task, status) =>
+            void handlePatchTask(task, {
+              status,
+              isCompleted: status === 'DONE',
+              completedAt: status === 'DONE' ? new Date().toISOString() : undefined,
+            })
           }
-          const deps = tasks.filter((o) =>
-            (o.dependsOnTaskIds ?? []).includes(task.id)
-          );
-          for (const d of deps) {
-            const next = (d.dependsOnTaskIds ?? []).filter((id) => id !== task.id);
-            await handlePatchTask(d, {
-              dependsOnTaskIds: next.length > 0 ? next : undefined,
-            });
+          onChangePriority={(task, priority) => void handlePatchTask(task, { priority })}
+          onScheduleToday={(task) =>
+            void handleRescheduleTask(task.id, todayStr, todayStr)
           }
-          toast.success('تم مسح جميع الاعتماديات للمهمة');
-        }}
-        onDuplicate={(task) => void handleDuplicateTask(task)}
-        onDelete={(task) => void handleDeleteTask(task)}
-      />
+          onUnschedule={(task) =>
+            void handlePatchTask(task, { startDate: undefined, dueDate: undefined })
+          }
+          onClearDependencies={async (task) => {
+            if (readOnly) return;
+            if ((task.dependsOnTaskIds ?? []).length > 0) {
+              await handlePatchTask(task, { dependsOnTaskIds: undefined });
+            }
+            const deps = tasks.filter((o) =>
+              (o.dependsOnTaskIds ?? []).includes(task.id)
+            );
+            for (const d of deps) {
+              const next = (d.dependsOnTaskIds ?? []).filter((id) => id !== task.id);
+              await handlePatchTask(d, {
+                dependsOnTaskIds: next.length > 0 ? next : undefined,
+              });
+            }
+            toast.success('تم مسح جميع الاعتماديات للمهمة');
+          }}
+          onDuplicate={(task) => void handleDuplicateTask(task)}
+          onDelete={(task) => void handleDeleteTask(task)}
+        />
+      )}
     </div>
   );
 };

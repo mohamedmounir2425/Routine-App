@@ -4,10 +4,14 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ExternalLink,
   PanelRightClose,
   Plus,
 } from 'lucide-react';
-import { formatSmartDueDateAr } from '../../shared/gantt/ganttMath';
+import {
+  formatRollupPct,
+  formatSmartDueDateAr,
+} from '../../shared/gantt/ganttMath';
 import {
   GANTT_ROW_HEIGHTS,
   type GanttGroupMeta,
@@ -24,6 +28,7 @@ import {
   CAL_STATUS_MAP,
   formatEstimateCompact,
   normalizeCalStatus,
+  type GanttDataSource,
 } from './ganttAdapter';
 
 interface GanttTreePaneProps {
@@ -33,6 +38,8 @@ interface GanttTreePaneProps {
   visibleColumns: GanttVisibleColumns;
   todayStr: string;
   readOnly?: boolean;
+  dataSource?: GanttDataSource;
+  showSubtasks?: boolean;
   renamingTaskId: string | null;
   scrollRef: React.RefObject<HTMLDivElement>;
   onScroll: (e: React.UIEvent<HTMLDivElement>) => void;
@@ -40,10 +47,17 @@ interface GanttTreePaneProps {
   onCollapsePane: () => void;
   onToggleColumns: (patch: Partial<GanttVisibleColumns>) => void;
   onToggleGroup: (groupKey: string) => void;
+  onOpenGroup?: (group: GanttGroupMeta) => void;
   onToggleExpandTask: (taskId: string) => void;
   onOpenTask: (task: LifeTask) => void;
   onOpenGroupCreate: (group: GanttGroupMeta) => void;
   onInlineCreate: (title: string, group: GanttGroupMeta) => Promise<void> | void;
+  onAddSubtask?: (taskId: string, title: string) => Promise<void> | void;
+  onPatchSubtask?: (
+    taskId: string,
+    subtaskId: string,
+    patch: { startDate?: string; dueDate?: string; isCompleted?: boolean }
+  ) => void;
   onCommitRename: (task: LifeTask, nextTitle: string) => void;
   onCancelRename: () => void;
   onPatchTask: (task: LifeTask, patch: Partial<LifeTask>) => void;
@@ -58,6 +72,8 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
   visibleColumns,
   todayStr,
   readOnly,
+  dataSource = 'tasks',
+  showSubtasks = true,
   renamingTaskId,
   scrollRef,
   onScroll,
@@ -65,18 +81,24 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
   onCollapsePane,
   onToggleColumns,
   onToggleGroup,
+  onOpenGroup,
   onToggleExpandTask,
   onOpenTask,
   onOpenGroupCreate,
   onInlineCreate,
+  onAddSubtask,
+  onPatchSubtask,
   onCommitRename,
   onCancelRename,
   onPatchTask,
   onToggleSubtask,
   onTaskContextMenu,
 }) => {
+  const isPortfolio = dataSource === 'plans-portfolio';
   const [activeAddGroupKey, setActiveAddGroupKey] = useState<string | null>(null);
   const [inlineDraft, setInlineDraft] = useState('');
+  const [subtaskPopoverTaskId, setSubtaskPopoverTaskId] = useState<string | null>(null);
+  const [subtaskDraft, setSubtaskDraft] = useState('');
   const [renameDraft, setRenameDraft] = useState('');
   const [isResizing, setIsResizing] = useState(false);
   const widthRef = useRef(width);
@@ -130,10 +152,21 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
     await onInlineCreate(clean, group);
   };
 
+  const handleSubtaskSubmit = async (taskId: string) => {
+    const clean = subtaskDraft.trim();
+    if (!clean || !onAddSubtask) {
+      setSubtaskPopoverTaskId(null);
+      return;
+    }
+    setSubtaskDraft('');
+    setSubtaskPopoverTaskId(null);
+    await onAddSubtask(taskId, clean);
+  };
+
   const showDue = visibleColumns.dueDate && width >= 240;
-  const showStatus = visibleColumns.status && width >= 300;
-  const showPriority = visibleColumns.priority && width >= 320;
-  const showDuration = visibleColumns.duration && width >= 300;
+  const showStatus = !isPortfolio && visibleColumns.status && width >= 300;
+  const showPriority = !isPortfolio && visibleColumns.priority && width >= 320;
+  const showDuration = !isPortfolio && visibleColumns.duration && width >= 300;
 
   return (
     <div
@@ -241,22 +274,27 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
           {rows.map((row) => {
             if (row.kind === 'group') {
               const pct = row.rollup?.progressPct ?? 0;
+              const pctLabel = formatRollupPct(pct);
+              const showPct = row.tasks.length > 0 || (isPortfolio && typeof row.group.progressPctOverride === 'number');
               return (
                 <div
                   key={row.rowId}
                   style={{ top: row.top, height: row.height }}
                   className="absolute inset-x-0 flex items-center justify-between gap-1.5 px-2.5 border-b border-[var(--cu-gantt-row-line)] bg-[var(--cu-bg-app)]/70 hover:bg-[var(--cu-bg-surface-hover)] transition-colors group"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onToggleGroup(row.group.key)}
-                    className="flex-1 min-w-0 flex items-center gap-1.5 text-start cursor-pointer"
-                  >
-                    {row.isCollapsed ? (
-                      <ChevronLeft className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" />
-                    )}
+                  <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onToggleGroup(row.group.key)}
+                      aria-label={row.isCollapsed ? 'توسيع المجموعة' : 'طي المجموعة'}
+                      className="w-5 h-5 -ms-1 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface)] cursor-pointer shrink-0"
+                    >
+                      {row.isCollapsed ? (
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                     {row.group.icon ? (
                       <span
                         className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white shrink-0"
@@ -270,25 +308,45 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                         style={{ backgroundColor: row.group.color }}
                       />
                     )}
-                    <span className="text-[11px] font-extrabold text-[var(--cu-text-primary)] truncate">
-                      {row.group.label}
-                    </span>
+                    {onOpenGroup ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenGroup(row.group)}
+                        className="flex-1 min-w-0 flex items-center gap-1 text-start text-[11px] font-extrabold text-[var(--cu-text-primary)] hover:text-[var(--cu-accent)] cursor-pointer transition-colors"
+                        title={`فتح ${row.group.label}`}
+                      >
+                        <span className="truncate">{row.group.label}</span>
+                        <ExternalLink className="w-2.5 h-2.5 opacity-0 group-hover:opacity-80 shrink-0 transition-opacity" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onToggleGroup(row.group.key)}
+                        className="flex-1 min-w-0 text-start text-[11px] font-extrabold text-[var(--cu-text-primary)] truncate cursor-pointer"
+                      >
+                        {row.group.label}
+                      </button>
+                    )}
                     <span className="px-1.5 py-0.2 rounded-full bg-[var(--cu-bg-surface)] border border-[var(--cu-border)] text-[9.5px] font-mono font-bold text-[var(--cu-text-muted)] shrink-0">
                       {row.tasks.length}
                     </span>
-                  </button>
+                  </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {row.tasks.length > 0 && (
+                    {showPct && (
                       <span className="text-[9.5px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                        {pct}%
+                        {pctLabel}
                       </span>
                     )}
                     {!readOnly && (
                       <button
                         type="button"
-                        onClick={() => onOpenGroupCreate(row.group)}
-                        title="إضافة مهمة في هذه المجموعة"
+                        onClick={() =>
+                          isPortfolio
+                            ? setActiveAddGroupKey(row.group.key)
+                            : onOpenGroupCreate(row.group)
+                        }
+                        title={isPortfolio ? 'إضافة محطة في هذه الخطة' : 'إضافة مهمة في هذه المجموعة'}
                         data-gantt-export-ignore="true"
                         className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] opacity-70 group-hover:opacity-100 cursor-pointer transition-opacity"
                       >
@@ -307,13 +365,14 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
               const dueMeta = formatSmartDueDateAr(row.task.dueDate, todayStr);
               const isRenaming = renamingTaskId === row.task.id;
               const durationLabel = formatEstimateCompact(row.task.estimatedMinutes);
+              const canAddSub = !isPortfolio && !readOnly && showSubtasks && Boolean(onAddSubtask);
 
               return (
                 <div
                   key={row.rowId}
                   style={{ top: row.top, height: row.height }}
                   onContextMenu={(e) => onTaskContextMenu(e, row.task)}
-                  className="absolute inset-x-0 flex items-center gap-1.5 px-2.5 border-b border-[var(--cu-gantt-row-line)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] transition-colors"
+                  className="group/taskrow absolute inset-x-0 flex items-center gap-1.5 px-2.5 border-b border-[var(--cu-gantt-row-line)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] transition-colors"
                 >
                   <div className="flex-1 min-w-0 flex items-center gap-1.5 ps-2">
                     {row.hasSubtasks ? (
@@ -374,6 +433,75 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                       >
                         {row.task.title}
                       </button>
+                    )}
+
+                    {canAddSub && (
+                      <Popover.Root
+                        modal={false}
+                        open={subtaskPopoverTaskId === row.task.id}
+                        onOpenChange={(open) => {
+                          setSubtaskPopoverTaskId(open ? row.task.id : null);
+                          if (open) setSubtaskDraft('');
+                        }}
+                      >
+                        <Popover.Trigger asChild>
+                          <button
+                            type="button"
+                            title="إضافة مهمة فرعية"
+                            data-gantt-export-ignore="true"
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-4 h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] opacity-0 group-hover/taskrow:opacity-100 focus:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </Popover.Trigger>
+                        <Popover.Portal>
+                          <Popover.Content
+                            dir="rtl"
+                            align="start"
+                            sideOffset={6}
+                            className="z-[245] w-[240px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-[var(--cu-shadow-popover)] p-2 font-['Tajawal'] space-y-1.5 focus:outline-none"
+                          >
+                            <div className="text-[10px] font-extrabold text-[var(--cu-text-muted)]">
+                              إضافة مهمة فرعية لـ «{row.task.title}»
+                            </div>
+                            <input
+                              type="text"
+                              autoFocus
+                              value={subtaskDraft}
+                              onChange={(e) => setSubtaskDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleSubtaskSubmit(row.task.id);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setSubtaskDraft('');
+                                  setSubtaskPopoverTaskId(null);
+                                }
+                              }}
+                              placeholder="اكتب اسم المهمة الفرعية..."
+                              className="w-full h-7 px-2 rounded-lg border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[11px] font-semibold text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
+                            />
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSubtaskPopoverTaskId(null)}
+                                className="h-6 px-2 rounded-md text-[10px] font-bold text-[var(--cu-text-muted)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+                              >
+                                إلغاء
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleSubtaskSubmit(row.task.id)}
+                                className="h-6 px-2.5 rounded-md bg-[var(--cu-accent)] text-white text-[10px] font-extrabold cursor-pointer"
+                              >
+                                إضافة
+                              </button>
+                            </div>
+                          </Popover.Content>
+                        </Popover.Portal>
+                      </Popover.Root>
                     )}
 
                     {!row.isScheduled && (
@@ -481,11 +609,12 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
             }
 
             if (row.kind === 'subtask') {
+              const subDueMeta = formatSmartDueDateAr(row.dueDate, todayStr);
               return (
                 <div
                   key={row.rowId}
                   style={{ top: row.top, height: row.height }}
-                  className="absolute inset-x-0 flex items-center gap-2 ps-9 pe-2.5 border-b border-[var(--cu-gantt-row-line)] bg-[var(--cu-bg-app)]/40 hover:bg-[var(--cu-bg-surface-hover)] transition-colors"
+                  className="absolute inset-x-0 flex items-center gap-1.5 ps-9 pe-2.5 border-b border-[var(--cu-gantt-row-line)] bg-[var(--cu-bg-app)]/40 hover:bg-[var(--cu-bg-surface-hover)] transition-colors"
                 >
                   <button
                     type="button"
@@ -501,14 +630,60 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                     {row.subtask.isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                   </button>
                   <span
-                    className={`text-[10.5px] font-semibold truncate ${
+                    className={`flex-1 min-w-0 text-[10.5px] font-semibold truncate ${
                       row.subtask.isCompleted
                         ? 'line-through text-[var(--cu-text-muted)]'
                         : 'text-[var(--cu-text-secondary)]'
                     }`}
+                    title={row.subtask.title}
                   >
                     {row.subtask.title}
                   </span>
+                  {!row.isScheduled && (
+                    <span
+                      title="غير مجدولة — اسحب على المخطط للجدولة"
+                      className="w-1.5 h-1.5 rounded-full bg-[var(--cu-gantt-unscheduled-dot)] shrink-0"
+                    />
+                  )}
+                  {showDue && (
+                    <div className="w-[78px] shrink-0 flex justify-center">
+                      {readOnly || !onPatchSubtask ? (
+                        <span
+                          className={`text-[9.5px] font-bold truncate ${
+                            subDueMeta.isOverdue && !row.subtask.isCompleted
+                              ? 'text-rose-500'
+                              : subDueMeta.isToday
+                              ? 'text-[var(--cu-accent)]'
+                              : 'text-[var(--cu-text-muted)]'
+                          }`}
+                        >
+                          {subDueMeta.label || '—'}
+                        </span>
+                      ) : (
+                        <CalendarDatePickerControl
+                          value={row.dueDate || ''}
+                          onChange={(nextDue) => {
+                            const nextStart =
+                              row.startDate && row.startDate <= nextDue
+                                ? row.startDate
+                                : nextDue;
+                            onPatchSubtask(row.parentTaskId, row.subtask.id, {
+                              startDate: nextStart,
+                              dueDate: nextDue,
+                            });
+                          }}
+                          placeholder="—"
+                          className={`!h-5 !px-1 !border-transparent hover:!border-[var(--cu-border)] !bg-transparent !text-[9.5px] w-full justify-center ${
+                            subDueMeta.isOverdue && !row.subtask.isCompleted
+                              ? '!text-rose-500'
+                              : subDueMeta.isToday
+                              ? '!text-[var(--cu-accent)]'
+                              : ''
+                          }`}
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             }
@@ -541,7 +716,11 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                         setActiveAddGroupKey(null);
                       }
                     }}
-                    placeholder="اكتب اسم المهمة واضغط Enter..."
+                    placeholder={
+                      isPortfolio
+                        ? 'اكتب اسم المحطة واضغط Enter...'
+                        : 'اكتب اسم المهمة واضغط Enter...'
+                    }
                     className="w-full h-6 px-2 rounded border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[11px] font-semibold text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
                   />
                 ) : (
@@ -554,7 +733,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                     className="w-full h-6 px-2 rounded flex items-center gap-1.5 text-[10.5px] font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
                   >
                     <Plus className="w-3 h-3" />
-                    <span>إضافة مهمة</span>
+                    <span>{isPortfolio ? 'إضافة محطة' : 'إضافة مهمة'}</span>
                   </button>
                 )}
               </div>

@@ -30,6 +30,13 @@ export async function getGanttViewConfig(
     return {
       ...defaults,
       ...existing,
+      timelineDirection:
+        existing.timelineDirection === 'ltr' || existing.timelineDirection === 'rtl'
+          ? existing.timelineDirection
+          : 'ltr',
+      baselines: Array.isArray(existing.baselines) ? existing.baselines : [],
+      activeBaselineId:
+        typeof existing.activeBaselineId === 'string' ? existing.activeBaselineId : null,
       weekendDays: Array.isArray(existing.weekendDays)
         ? existing.weekendDays
         : defaults.weekendDays,

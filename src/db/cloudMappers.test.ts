@@ -202,18 +202,49 @@ export async function runCloudMapperTests() {
     ...createDefaultGanttViewConfig('work', 'milestone'),
     zoomScale: 'month' as const,
     colorBy: 'group' as const,
+    timelineDirection: 'rtl' as const,
+    baselines: [
+      {
+        id: 'bl_1',
+        name: 'Baseline Q4',
+        createdAt: stamp,
+        items: {
+          t1: { startDate: '2026-12-01', dueDate: '2026-12-10' },
+        },
+      },
+    ],
+    activeBaselineId: 'bl_1',
     weekendDays: [0, 6],
     visibleColumns: { dueDate: true, status: true, priority: false, duration: true, assignee: false },
     toggles: {
       ...createDefaultGanttViewConfig('work', 'milestone').toggles,
       showCriticalPath: true,
       autoRescheduleDependents: true,
+      showSlackTime: true,
+      showProgressOnBars: false,
     },
     updatedAt: stamp,
   };
+  const roundTrippedGantt = ganttViewConfigFromCloud(ganttViewConfigToCloud('account-a', ganttCfg));
+  const legacyGantt = ganttViewConfigFromCloud({
+    id: 'gantt_cfg_legacy',
+    scope_key: 'plans',
+    config: { zoomScale: 'week' },
+    updated_at: stamp,
+  });
   check(
     'GanttViewConfig round trips cleanly through cloud mappers',
-    canonical(ganttViewConfigFromCloud(ganttViewConfigToCloud('account-a', ganttCfg))) === canonical(ganttCfg)
+    canonical(roundTrippedGantt) === canonical(ganttCfg) &&
+      roundTrippedGantt.timelineDirection === 'rtl' &&
+      roundTrippedGantt.baselines.length === 1 &&
+      roundTrippedGantt.activeBaselineId === 'bl_1' &&
+      roundTrippedGantt.toggles.showSlackTime === true &&
+      roundTrippedGantt.toggles.showProgressOnBars === false &&
+      legacyGantt.timelineDirection === 'ltr' &&
+      legacyGantt.baselines.length === 0 &&
+      legacyGantt.activeBaselineId === null &&
+      legacyGantt.toggles.showSlackTime === false &&
+      legacyGantt.toggles.showProgressOnBars === true
   );
   return results;
 }

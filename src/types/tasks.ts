@@ -12,6 +12,8 @@ export interface TaskSubtask {
   isCompleted: boolean;
   order: number;
   completedAt?: string;
+  startDate?: string; // YYYY-MM-DD
+  dueDate?: string; // YYYY-MM-DD
 }
 
 export interface TaskFocusSession {

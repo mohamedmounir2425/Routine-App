@@ -101,6 +101,8 @@ export function createDefaultGanttViewConfig(
       showRollupBars: true,
       autoRescheduleDependents: false,
       showTodayLine: true,
+      showSlackTime: false,
+      showProgressOnBars: true,
     },
     filters: {
       priorities: [],
@@ -108,6 +110,9 @@ export function createDefaultGanttViewConfig(
       assigneeMode: 'all',
       searchQuery: '',
     },
+    timelineDirection: 'ltr',
+    baselines: [],
+    activeBaselineId: null,
     autosave: true,
     updatedAt: new Date().toISOString(),
   };
@@ -350,7 +355,8 @@ export function deltaPxToDays(
 export function computeRollupBar(
   tasks: LifeTask[],
   fallbackStart?: string,
-  fallbackEnd?: string
+  fallbackEnd?: string,
+  progressPctOverride?: number
 ): GanttRollupBar | null {
   let minStart: string | null = null;
   let maxDue: string | null = null;
@@ -369,6 +375,15 @@ export function computeRollupBar(
     const dates = getTaskGanttDates(task);
     extend(dates.startDate);
     extend(dates.dueDate);
+    if (task.subtasks && task.subtasks.length > 0) {
+      for (const sub of task.subtasks) {
+        const subDates = getTaskGanttDates(sub);
+        if (subDates.isScheduled) {
+          extend(subDates.startDate);
+          extend(subDates.dueDate);
+        }
+      }
+    }
   }
 
   extend(fallbackStart);
@@ -379,7 +394,12 @@ export function computeRollupBar(
   }
 
   const totalCount = tasks.length;
-  const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+  const progressPct =
+    typeof progressPctOverride === 'number' && Number.isFinite(progressPctOverride)
+      ? Math.max(0, Math.min(100, Number(progressPctOverride.toFixed(2))))
+      : totalCount > 0
+      ? Number(((completedCount / totalCount) * 100).toFixed(2))
+      : 0;
 
   return {
     startDate: minStart,
@@ -388,6 +408,21 @@ export function computeRollupBar(
     completedCount,
     progressPct,
   };
+}
+
+export function formatRollupPct(pct: number): string {
+  if (!Number.isFinite(pct)) return '0%';
+  const clamped = Math.max(0, Math.min(100, pct));
+  const formatted = clamped.toFixed(2).replace(/\.?0+$/, '');
+  return `${formatted}%`;
+}
+
+export function computeBaselineDeltaDays(
+  currentDueDate: string,
+  baselineDueDate: string
+): number {
+  const diff = diffDaysStr(baselineDueDate, currentDueDate);
+  return diff === 0 ? 0 : diff;
 }
 
 function groupHeaderCells(
@@ -554,7 +589,7 @@ export function buildHeaderTiers(
  * (edge `predecessorId -> successorId`) would introduce a cycle.
  */
 export function wouldCreateCycle(
-  tasks: Array<Pick<LifeTask, 'id' | 'dependsOnTaskIds'>>,
+  tasks: Array<{ id: string; dependsOnTaskIds?: string[] }>,
   predecessorId: string,
   successorId: string
 ): boolean {
@@ -590,9 +625,11 @@ export function wouldCreateCycle(
 export function computeCriticalPath(tasks: LifeTask[]): {
   criticalTaskIds: Set<string>;
   criticalEdgeKeys: Set<string>;
+  slackDaysByTaskId: Map<string, number>;
 } {
   const criticalTaskIds = new Set<string>();
   const criticalEdgeKeys = new Set<string>();
+  const slackDaysByTaskId = new Map<string, number>();
 
   const durationById = new Map<string, number>();
   const taskById = new Map<string, LifeTask>();
@@ -605,7 +642,7 @@ export function computeCriticalPath(tasks: LifeTask[]): {
   }
 
   if (taskById.size === 0) {
-    return { criticalTaskIds, criticalEdgeKeys };
+    return { criticalTaskIds, criticalEdgeKeys, slackDaysByTaskId };
   }
 
   // Build an acyclic DAG safely (skipping any cycle-causing edges in legacy data).
@@ -703,7 +740,9 @@ export function computeCriticalPath(tasks: LifeTask[]): {
     lf.set(u, latestFinish);
     ls.set(u, latestStart);
 
-    if (latestStart - (es.get(u) ?? 0) === 0) {
+    const slack = Math.max(0, latestStart - (es.get(u) ?? 0));
+    slackDaysByTaskId.set(u, slack);
+    if (slack === 0) {
       criticalTaskIds.add(u);
     }
   }
@@ -718,7 +757,7 @@ export function computeCriticalPath(tasks: LifeTask[]): {
     }
   }
 
-  return { criticalTaskIds, criticalEdgeKeys };
+  return { criticalTaskIds, criticalEdgeKeys, slackDaysByTaskId };
 }
 
 export function computeAutoReschedulePatches(

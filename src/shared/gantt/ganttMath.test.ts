@@ -6,12 +6,14 @@ import {
   buildHeaderTiers,
   computeAutoFit,
   computeAutoReschedulePatches,
+  computeBaselineDeltaDays,
   computeCriticalPath,
   computeRollupBar,
   computeTimelineWindow,
   createDefaultGanttViewConfig,
   dateToColumnX,
   deltaPxToDays,
+  formatRollupPct,
   formatSmartDueDateAr,
   getOffscreenIndicator,
   getTaskGanttDates,
@@ -60,8 +62,14 @@ export function runGanttMathTests(): Array<{ name: string; passed: boolean; erro
       a.weekStartsOn === 6 &&
       a.weekendDays.join(',') === '5,6' &&
       a.sidebarWidth === 320 &&
+      a.timelineDirection === 'ltr' &&
+      Array.isArray(a.baselines) &&
+      a.baselines.length === 0 &&
+      a.activeBaselineId === null &&
       a.toggles.showDependencies &&
       !a.toggles.showCriticalPath &&
+      !a.toggles.showSlackTime &&
+      a.toggles.showProgressOnBars &&
       areGanttConfigsEqual(a, b) &&
       !areGanttConfigsEqual(a, c) &&
       !areGanttConfigsEqual(a, d) &&
@@ -221,12 +229,64 @@ export function runGanttMathTests(): Array<{ name: string; passed: boolean; erro
       r1.dueDate === '2026-12-15' &&
       r1.totalCount === 3 &&
       r1.completedCount === 2 &&
-      r1.progressPct === 67 &&
+      r1.progressPct === 66.67 &&
       r2 !== null &&
       r2.startDate === '2026-12-01' &&
       r2.dueDate === '2026-12-20' &&
       r2.progressPct === 0 &&
       r3 === null
+    );
+  });
+
+  // 9b. Rollup bar 2-decimal precision, subtask date expansion, override & formatting
+  check('computeRollupBar supports 2-decimal precision, subtask date expansion, progressPctOverride, and formatRollupPct', () => {
+    const eighteenTasks = Array.from({ length: 18 }, (_, i) =>
+      makeTask({
+        id: `t_${i}`,
+        startDate: i === 0 ? '2026-12-10' : undefined,
+        dueDate: i === 0 ? '2026-12-12' : undefined,
+        status: i === 0 ? 'DONE' : 'TODO',
+        isCompleted: i === 0,
+        subtasks:
+          i === 1
+            ? [
+                {
+                  id: 's_early',
+                  title: 'Early sub',
+                  isCompleted: false,
+                  order: 0,
+                  startDate: '2026-12-02',
+                  dueDate: '2026-12-03',
+                },
+                {
+                  id: 's_late',
+                  title: 'Late sub',
+                  isCompleted: false,
+                  order: 1,
+                  startDate: '2026-12-18',
+                  dueDate: '2026-12-25',
+                },
+              ]
+            : undefined,
+      })
+    );
+    const precisionRollup = computeRollupBar(eighteenTasks);
+    const overrideRollup = computeRollupBar(eighteenTasks, undefined, undefined, 42.349);
+    const overrideClamped = computeRollupBar(eighteenTasks, undefined, undefined, 150);
+    return (
+      precisionRollup !== null &&
+      precisionRollup.startDate === '2026-12-02' &&
+      precisionRollup.dueDate === '2026-12-25' &&
+      precisionRollup.totalCount === 18 &&
+      precisionRollup.completedCount === 1 &&
+      precisionRollup.progressPct === 5.56 &&
+      overrideRollup?.progressPct === 42.35 &&
+      overrideClamped?.progressPct === 100 &&
+      formatRollupPct(5.56) === '5.56%' &&
+      formatRollupPct(50) === '50%' &&
+      formatRollupPct(0) === '0%' &&
+      formatRollupPct(10) === '10%' &&
+      formatRollupPct(66.5) === '66.5%'
     );
   });
 
@@ -283,15 +343,27 @@ export function runGanttMathTests(): Array<{ name: string; passed: boolean; erro
       makeTask({ id: 'E', startDate: '2026-12-02', dueDate: '2026-12-02', dependsOnTaskIds: ['D'] }), // legacy cycle
       makeTask({ id: 'U' }), // unscheduled
     ];
-    const { criticalTaskIds, criticalEdgeKeys } = computeCriticalPath(tasks);
+    const { criticalTaskIds, criticalEdgeKeys, slackDaysByTaskId } = computeCriticalPath(tasks);
     return (
       criticalTaskIds.has('A') &&
       criticalTaskIds.has('B') &&
       !criticalTaskIds.has('C') &&
       !criticalTaskIds.has('U') &&
       criticalEdgeKeys.has('A->B') &&
-      !criticalEdgeKeys.has('C->B')
+      !criticalEdgeKeys.has('C->B') &&
+      slackDaysByTaskId.get('A') === 0 &&
+      slackDaysByTaskId.get('B') === 0 &&
+      slackDaysByTaskId.get('C') === 3 &&
+      !slackDaysByTaskId.has('U')
     );
+  });
+
+  // 12b. Baseline delta days
+  check('computeBaselineDeltaDays returns positive for late, negative for early, and 0 for on-time', () => {
+    const late = computeBaselineDeltaDays('2026-12-13', '2026-12-10');
+    const early = computeBaselineDeltaDays('2026-12-08', '2026-12-10');
+    const onTime = computeBaselineDeltaDays('2026-12-10', '2026-12-10');
+    return late === 3 && early === -2 && Object.is(onTime, 0);
   });
 
   // 13. Auto-reschedule cascade

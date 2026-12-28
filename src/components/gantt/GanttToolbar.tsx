@@ -15,10 +15,12 @@ import {
   Image as ImageIcon,
   Layers,
   Maximize2,
+  Minimize2,
   PanelRightOpen,
   Plus,
   RotateCcw,
   Save,
+  Scan,
   Search,
   SlidersHorizontal,
   Undo2,
@@ -27,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  GanttBaselineSnapshot,
   GanttFilterState,
   GanttGroupBy,
   GanttSortBy,
@@ -37,6 +40,7 @@ import type { TaskPriority, TaskStatus } from '../../types/tasks';
 import {
   CAL_PRIORITY_LIST,
   CAL_STATUS_LIST,
+  type GanttDataSource,
   type GanttSpaceId,
 } from './ganttAdapter';
 
@@ -72,9 +76,14 @@ const ASSIGNEE_LABELS: Record<GanttFilterState['assigneeMode'], string> = {
 
 interface GanttToolbarProps {
   spaceId: GanttSpaceId;
+  dataSource?: GanttDataSource;
   config: GanttViewConfig;
   isDirty: boolean;
   readOnly?: boolean;
+  isFullScreen?: boolean;
+  activeBaseline?: GanttBaselineSnapshot | null;
+  onToggleFullScreen?: () => void;
+  onClearBaseline?: () => void;
   onGoToday: () => void;
   onChangeZoom: (zoom: GanttZoomScale) => void;
   onAutoFit: () => void;
@@ -96,9 +105,14 @@ interface GanttToolbarProps {
 
 export const GanttToolbar: React.FC<GanttToolbarProps> = ({
   spaceId,
+  dataSource = 'tasks',
   config,
   isDirty,
   readOnly,
+  isFullScreen = false,
+  activeBaseline = null,
+  onToggleFullScreen,
+  onClearBaseline,
   onGoToday,
   onChangeZoom,
   onAutoFit,
@@ -117,6 +131,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
   onOpenCreate,
   onExpandSidebar,
 }) => {
+  const isPortfolio = dataSource === 'plans-portfolio';
   const [searchOpen, setSearchOpen] = useState(Boolean(config.filters.searchQuery));
 
   const groupOptions: GanttGroupBy[] = (() => {
@@ -216,7 +231,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
           title="ملاءمة كل المهام داخل الشاشة"
           className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer transition-colors"
         >
-          <Maximize2 className="w-3 h-3" />
+          <Scan className="w-3 h-3" />
           <span className="hidden md:inline">ملاءمة تلقائية</span>
         </button>
 
@@ -272,44 +287,46 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
 
         <span className="hidden xl:block w-px h-4 bg-[var(--cu-border)] mx-0.5" />
 
-        {/* Group By Dropdown */}
-        <DropdownMenu.Root modal={false} dir="rtl">
-          <DropdownMenu.Trigger asChild>
-            <button
-              type="button"
-              className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer"
-            >
-              <Layers className="w-3 h-3 text-[var(--cu-accent)]" />
-              <span className="hidden md:inline text-[var(--cu-text-muted)]">تجميع:</span>
-              <span className="text-[var(--cu-text-primary)]">
-                {GROUP_LABELS[config.groupBy]}
-              </span>
-              <ChevronDown className="w-3 h-3 text-[var(--cu-text-muted)]" />
-            </button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              align="start"
-              sideOffset={6}
-              className="z-[230] min-w-[144px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
-            >
-              {groupOptions.map((opt) => (
-                <DropdownMenu.Item
-                  key={opt}
-                  onSelect={() => onChangeGroupBy(opt)}
-                  className={`h-7 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-between cursor-pointer outline-none ${
-                    config.groupBy === opt
-                      ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                      : 'hover:bg-[var(--cu-bg-surface-hover)]'
-                  }`}
-                >
-                  <span>{GROUP_LABELS[opt]}</span>
-                  {config.groupBy === opt && <Check className="w-3 h-3" />}
-                </DropdownMenu.Item>
-              ))}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+        {/* Group By Dropdown (hidden in portfolio mode where plans are always groups) */}
+        {!isPortfolio && (
+          <DropdownMenu.Root modal={false} dir="rtl">
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer"
+              >
+                <Layers className="w-3 h-3 text-[var(--cu-accent)]" />
+                <span className="hidden md:inline text-[var(--cu-text-muted)]">تجميع:</span>
+                <span className="text-[var(--cu-text-primary)]">
+                  {GROUP_LABELS[config.groupBy]}
+                </span>
+                <ChevronDown className="w-3 h-3 text-[var(--cu-text-muted)]" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                align="start"
+                sideOffset={6}
+                className="z-[230] min-w-[144px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+              >
+                {groupOptions.map((opt) => (
+                  <DropdownMenu.Item
+                    key={opt}
+                    onSelect={() => onChangeGroupBy(opt)}
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-between cursor-pointer outline-none ${
+                      config.groupBy === opt
+                        ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                        : 'hover:bg-[var(--cu-bg-surface-hover)]'
+                    }`}
+                  >
+                    <span>{GROUP_LABELS[opt]}</span>
+                    {config.groupBy === opt && <Check className="w-3 h-3" />}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        )}
 
         {/* Sort Dropdown */}
         <DropdownMenu.Root modal={false} dir="rtl">
@@ -361,117 +378,119 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
 
-        {/* Filter Popover */}
-        <Popover.Root modal={false}>
-          <Popover.Trigger asChild>
-            <button
-              type="button"
-              className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                activeFilterCount > 0
-                  ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
-              }`}
-            >
-              <Filter className="w-3 h-3" />
-              <span className="hidden sm:inline">تصفية</span>
-              {activeFilterCount > 0 && (
-                <span className="min-w-[16px] h-4 px-1 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-mono font-extrabold flex items-center justify-center">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              dir="rtl"
-              align="start"
-              sideOffset={6}
-              collisionPadding={12}
-              className="z-[235] w-[260px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 space-y-3 font-['Tajawal'] focus:outline-none"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold">تصفية المهام</span>
+        {/* Filter Popover (hidden in portfolio mode where category pills handle filtering) */}
+        {!isPortfolio && (
+          <Popover.Root modal={false}>
+            <Popover.Trigger asChild>
+              <button
+                type="button"
+                className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                  activeFilterCount > 0
+                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+                }`}
+              >
+                <Filter className="w-3 h-3" />
+                <span className="hidden sm:inline">تصفية</span>
                 {activeFilterCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={onResetFilters}
-                    className="text-[10px] font-bold text-[var(--cu-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-2.5 h-2.5" />
-                    مسح الكل
-                  </button>
+                  <span className="min-w-[16px] h-4 px-1 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-mono font-extrabold flex items-center justify-center">
+                    {activeFilterCount}
+                  </span>
                 )}
-              </div>
+              </button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                dir="rtl"
+                align="start"
+                sideOffset={6}
+                collisionPadding={12}
+                className="z-[235] w-[260px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 space-y-3 font-['Tajawal'] focus:outline-none"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold">تصفية المهام</span>
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onResetFilters}
+                      className="text-[10px] font-bold text-[var(--cu-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" />
+                      مسح الكل
+                    </button>
+                  )}
+                </div>
 
-              <div className="space-y-1.5">
-                <div className="text-[10px] font-bold text-[var(--cu-text-muted)]">
-                  الأولوية
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold text-[var(--cu-text-muted)]">
+                    الأولوية
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CAL_PRIORITY_LIST.map((pr) => {
+                      const active = config.filters.priorities.includes(pr.key);
+                      return (
+                        <button
+                          key={pr.key}
+                          type="button"
+                          onClick={() => togglePriority(pr.key)}
+                          className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            active
+                              ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-text-primary)]'
+                              : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)]'
+                          }`}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: pr.color }}
+                          />
+                          <span>{pr.labelAr}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {CAL_PRIORITY_LIST.map((pr) => {
-                    const active = config.filters.priorities.includes(pr.key);
-                    return (
-                      <button
-                        key={pr.key}
-                        type="button"
-                        onClick={() => togglePriority(pr.key)}
-                        className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                          active
-                            ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-text-primary)]'
-                            : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)]'
-                        }`}
-                      >
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: pr.color }}
-                        />
-                        <span>{pr.labelAr}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
 
-              <div className="space-y-1.5">
-                <div className="text-[10px] font-bold text-[var(--cu-text-muted)]">
-                  الحالة
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold text-[var(--cu-text-muted)]">
+                    الحالة
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CAL_STATUS_LIST.map((st) => {
+                      const active = config.filters.statuses.includes(st.key);
+                      return (
+                        <button
+                          key={st.key}
+                          type="button"
+                          onClick={() => toggleStatus(st.key)}
+                          className={`h-7 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            active
+                              ? 'ring-1 ring-[var(--cu-accent)]'
+                              : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)]'
+                          }`}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: st.softBg,
+                                  borderColor: st.color,
+                                  color: st.color,
+                                }
+                              : undefined
+                          }
+                        >
+                          <span
+                            className="w-2 h-2 rounded-[2px]"
+                            style={{ backgroundColor: st.color }}
+                          />
+                          <span>{st.labelAr}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {CAL_STATUS_LIST.map((st) => {
-                    const active = config.filters.statuses.includes(st.key);
-                    return (
-                      <button
-                        key={st.key}
-                        type="button"
-                        onClick={() => toggleStatus(st.key)}
-                        className={`h-7 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                          active
-                            ? 'ring-1 ring-[var(--cu-accent)]'
-                            : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)]'
-                        }`}
-                        style={
-                          active
-                            ? {
-                                backgroundColor: st.softBg,
-                                borderColor: st.color,
-                                color: st.color,
-                              }
-                            : undefined
-                        }
-                      >
-                        <span
-                          className="w-2 h-2 rounded-[2px]"
-                          style={{ backgroundColor: st.color }}
-                        />
-                        <span>{st.labelAr}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        )}
 
         {/* Closed toggle */}
         <button
@@ -484,61 +503,80 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
           }`}
         >
           <CheckCircle2 className="w-3 h-3" />
-          <span className="hidden sm:inline">المغلقة</span>
+          <span className="hidden sm:inline">{isPortfolio ? 'المكتملة' : 'المغلقة'}</span>
         </button>
 
-        {/* Assignee popover */}
-        <Popover.Root modal={false}>
-          <Popover.Trigger asChild>
-            <button
-              type="button"
-              className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                config.filters.assigneeMode !== 'all'
-                  ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
-              }`}
-            >
-              {config.filters.assigneeMode === 'all' ? (
-                <Users className="w-3 h-3" />
-              ) : (
-                <User className="w-3 h-3" />
-              )}
-              <span className="hidden lg:inline">
-                {config.filters.assigneeMode === 'all'
-                  ? 'المسؤول'
-                  : ASSIGNEE_LABELS[config.filters.assigneeMode]}
-              </span>
-            </button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              dir="rtl"
-              align="start"
-              sideOffset={6}
-              className="z-[235] w-[164px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal'] focus:outline-none"
-            >
-              {(['all', 'me', 'unassigned'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() =>
-                    onChangeFilters({ ...config.filters, assigneeMode: mode })
-                  }
-                  className={`w-full h-8 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-between cursor-pointer ${
-                    config.filters.assigneeMode === mode
-                      ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                      : 'hover:bg-[var(--cu-bg-surface-hover)]'
-                  }`}
-                >
-                  <span>{ASSIGNEE_LABELS[mode]}</span>
-                  {config.filters.assigneeMode === mode && (
-                    <Check className="w-3 h-3" />
-                  )}
-                </button>
-              ))}
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
+        {/* Assignee popover (hidden in portfolio mode) */}
+        {!isPortfolio && (
+          <Popover.Root modal={false}>
+            <Popover.Trigger asChild>
+              <button
+                type="button"
+                className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                  config.filters.assigneeMode !== 'all'
+                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+                }`}
+              >
+                {config.filters.assigneeMode === 'all' ? (
+                  <Users className="w-3 h-3" />
+                ) : (
+                  <User className="w-3 h-3" />
+                )}
+                <span className="hidden lg:inline">
+                  {config.filters.assigneeMode === 'all'
+                    ? 'المسؤول'
+                    : ASSIGNEE_LABELS[config.filters.assigneeMode]}
+                </span>
+              </button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                dir="rtl"
+                align="start"
+                sideOffset={6}
+                className="z-[235] w-[164px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal'] focus:outline-none"
+              >
+                {(['all', 'me', 'unassigned'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() =>
+                      onChangeFilters({ ...config.filters, assigneeMode: mode })
+                    }
+                    className={`w-full h-8 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-between cursor-pointer ${
+                      config.filters.assigneeMode === mode
+                        ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                        : 'hover:bg-[var(--cu-bg-surface-hover)]'
+                    }`}
+                  >
+                    <span>{ASSIGNEE_LABELS[mode]}</span>
+                    {config.filters.assigneeMode === mode && (
+                      <Check className="w-3 h-3" />
+                    )}
+                  </button>
+                ))}
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        )}
+
+        {/* Active Baseline pill */}
+        {activeBaseline && (
+          <div className="h-7 ps-2 pe-1 rounded-md border border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10.5px] font-extrabold flex items-center gap-1 max-w-[170px]">
+            <span className="truncate">الأساس: {activeBaseline.name}</span>
+            {onClearBaseline && (
+              <button
+                type="button"
+                aria-label="إخفاء خط الأساس"
+                onClick={onClearBaseline}
+                className="w-4 h-4 rounded hover:bg-[var(--cu-accent)]/20 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* End cluster: Search, Save dirty banner, Customize, + Task CTA */}
@@ -600,6 +638,26 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
           </div>
         )}
 
+        {onToggleFullScreen && (
+          <button
+            type="button"
+            onClick={onToggleFullScreen}
+            title={isFullScreen ? 'إغلاق ملء الشاشة' : 'ملء الشاشة'}
+            aria-label={isFullScreen ? 'إغلاق ملء الشاشة' : 'ملء الشاشة'}
+            className={`h-7 w-7 rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
+              isFullScreen
+                ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+            }`}
+          >
+            {isFullScreen ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onOpenCustomize}
@@ -609,7 +667,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
           <span className="hidden sm:inline">تخصيص</span>
         </button>
 
-        {!readOnly && (
+        {!readOnly && !isPortfolio && (
           <button
             type="button"
             onClick={onOpenCreate}

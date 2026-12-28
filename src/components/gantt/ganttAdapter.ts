@@ -1,5 +1,6 @@
 import { toPng } from 'html-to-image';
 import { db } from '../../db/database';
+import { calculatePlanProgress } from '../../db/goalPlanQueries';
 import { getProjects } from '../../db/projectQueries';
 import { getTasksBySpace } from '../../db/taskQueries';
 import { getWorkstreams } from '../../db/workstreamQueries';
@@ -11,11 +12,18 @@ import {
 import {
   GANTT_ROW_HEIGHTS,
   type GanttColorBy,
+  type GanttDependencyEdge,
   type GanttGroupMeta,
   type GanttRow,
   type GanttViewConfig,
 } from '../../shared/gantt/ganttTypes';
-import type { LifeProject, PlanMilestone, Workstream } from '../../types/lifeOs';
+import type {
+  GoalPlan,
+  LifeProject,
+  PlanCategory,
+  PlanMilestone,
+  Workstream,
+} from '../../types/lifeOs';
 import type { LifeTask, TaskPriority, TaskStatus } from '../../types/tasks';
 import {
   CAL_PRIORITY_LIST,
@@ -38,16 +46,29 @@ export {
 };
 
 export type GanttSpaceId = 'work' | 'plans' | 'home';
+export type GanttDataSource = 'tasks' | 'plans-portfolio';
+
+export const PLAN_CATEGORY_HEX: Record<PlanCategory, string> = {
+  faith: '#10b981',
+  career: '#3b82f6',
+  finance: '#f59e0b',
+  health: '#06b6d4',
+  personal: '#8b5cf6',
+};
 
 export interface GanttLoadedData {
   tasks: LifeTask[];
   projects: LifeProject[];
   workstreams: Workstream[];
   milestones: PlanMilestone[];
+  plans: GoalPlan[];
+  planProgressMap: Record<string, number>;
 }
 
 export interface LoadGanttDataParams {
   spaceId: GanttSpaceId;
+  dataSource?: GanttDataSource;
+  planCategoryFilter?: 'all' | PlanCategory;
   projectId?: string;
   workstreamId?: string;
   planId?: string;
@@ -57,6 +78,63 @@ export interface LoadGanttDataParams {
 export async function loadGanttData(
   params: LoadGanttDataParams
 ): Promise<GanttLoadedData> {
+  if (params.dataSource === 'plans-portfolio') {
+    const [allPlans, allMilestones] = await Promise.all([
+      db.plans.toArray().catch(() => [] as GoalPlan[]),
+      db.planMilestones.toArray().catch(() => [] as PlanMilestone[]),
+    ]);
+
+    const filteredPlans = allPlans
+      .filter(
+        (p) =>
+          !params.planCategoryFilter ||
+          params.planCategoryFilter === 'all' ||
+          p.category === params.planCategoryFilter
+      )
+      .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+
+    const planMap = new Map(filteredPlans.map((p) => [p.id, p]));
+    const planProgressMap: Record<string, number> = {};
+    await Promise.all(
+      filteredPlans.map(async (p) => {
+        planProgressMap[p.id] = await calculatePlanProgress(p.id);
+      })
+    );
+
+    const milestones = allMilestones
+      .filter((m) => planMap.has(m.planId))
+      .sort((a, b) => a.order - b.order);
+
+    const tasks: LifeTask[] = milestones.map((ms) => {
+      const plan = planMap.get(ms.planId);
+      return {
+        id: ms.id,
+        spaceId: 'plans',
+        title: ms.title,
+        priority: 'medium',
+        status: ms.isCompleted ? 'DONE' : 'TODO',
+        isCompleted: ms.isCompleted,
+        completedAt: ms.completedAt,
+        startDate: ms.startDate,
+        dueDate: ms.targetDate,
+        planId: ms.planId,
+        milestoneId: ms.id,
+        dependsOnTaskIds: ms.dependsOnMilestoneIds,
+        boardOrder: ms.order * 1000,
+        createdAt: plan?.createdAt ?? '',
+      };
+    });
+
+    return {
+      tasks,
+      projects: [],
+      workstreams: [],
+      milestones,
+      plans: filteredPlans,
+      planProgressMap,
+    };
+  }
+
   const [rawTasks, allProjects, allWorkstreams, allMilestones] = await Promise.all([
     getTasksBySpace(params.spaceId),
     getProjects(),
@@ -123,7 +201,14 @@ export async function loadGanttData(
     return true;
   });
 
-  return { tasks, projects, workstreams, milestones };
+  return {
+    tasks,
+    projects,
+    workstreams,
+    milestones,
+    plans: [],
+    planProgressMap: {},
+  };
 }
 
 const PRIORITY_RANK: Record<TaskPriority, number> = {
@@ -223,6 +308,10 @@ export interface BuildGanttRowsParams {
   projects: LifeProject[];
   workstreams: Workstream[];
   milestones: PlanMilestone[];
+  plans?: GoalPlan[];
+  planProgressMap?: Record<string, number>;
+  dataSource?: GanttDataSource;
+  planCategoryFilter?: 'all' | PlanCategory;
   config: GanttViewConfig;
   collapsedGroupKeys: Set<string>;
   expandedTaskIds: Set<string>;
@@ -247,6 +336,10 @@ export function buildGanttRowsAndGroups(params: BuildGanttRowsParams): {
     projects,
     workstreams,
     milestones,
+    plans = [],
+    planProgressMap = {},
+    dataSource = 'tasks',
+    planCategoryFilter = 'all',
     config,
     collapsedGroupKeys,
     expandedTaskIds,
@@ -270,7 +363,46 @@ export function buildGanttRowsAndGroups(params: BuildGanttRowsParams): {
     return bucket;
   };
 
-  if (config.groupBy === 'project') {
+  if (dataSource === 'plans-portfolio') {
+    const query = config.filters.searchQuery.trim().toLowerCase();
+    const visiblePlans = plans.filter((plan) => {
+      if (planCategoryFilter !== 'all' && plan.category !== planCategoryFilter) {
+        return false;
+      }
+      if (!config.toggles.showClosed && plan.status === 'completed') {
+        return false;
+      }
+      if (query) {
+        const matchPlan = plan.title.toLowerCase().includes(query);
+        const matchMs = tasks.some(
+          (t) => t.planId === plan.id && t.title.toLowerCase().includes(query)
+        );
+        if (!matchPlan && !matchMs) return false;
+      }
+      return true;
+    });
+
+    for (const plan of visiblePlans) {
+      ensureBucket({
+        key: plan.id,
+        planId: plan.id,
+        label: plan.title,
+        color: plan.color || PLAN_CATEGORY_HEX[plan.category] || spaceColor,
+        icon: plan.icon,
+        startDate: plan.startDate,
+        dueDate: plan.targetDate,
+        dependsOnGroupIds: plan.dependsOnPlanIds,
+        progressPctOverride: planProgressMap[plan.id] ?? 0,
+        isCompleted: plan.status === 'completed',
+      });
+    }
+
+    for (const task of tasks) {
+      if (task.planId && groupBuckets.has(task.planId)) {
+        groupBuckets.get(task.planId)!.tasks.push(task);
+      }
+    }
+  } else if (config.groupBy === 'project') {
     for (const proj of projects) {
       const wsColor = proj.workstreamId
         ? workstreamMap.get(proj.workstreamId)?.color
@@ -408,9 +540,16 @@ export function buildGanttRowsAndGroups(params: BuildGanttRowsParams): {
     config.filters.searchQuery.trim().length > 0 ||
     config.filters.assigneeMode !== 'all';
 
+  const isPortfolio = dataSource === 'plans-portfolio';
+  const effectiveGroupBy = isPortfolio ? 'project' : config.groupBy;
+
   const groups: BuiltGanttGroupBucket[] = [];
   for (const key of orderedKeys) {
     const bucket = groupBuckets.get(key)!;
+    if (isPortfolio) {
+      groups.push(bucket);
+      continue;
+    }
     const isUnassignedKey =
       key === '__no_project__' ||
       key === '__no_workstream__' ||
@@ -420,8 +559,8 @@ export function buildGanttRowsAndGroups(params: BuildGanttRowsParams): {
 
     if (bucket.tasks.length === 0) {
       if (isUnassignedKey) continue;
-      if (hasFilters && config.groupBy !== 'none') continue;
-      if (!isMetaGroup && config.groupBy !== 'none') continue;
+      if (hasFilters && effectiveGroupBy !== 'none') continue;
+      if (!isMetaGroup && effectiveGroupBy !== 'none') continue;
     }
     groups.push(bucket);
   }
@@ -436,13 +575,14 @@ export function buildGanttRowsAndGroups(params: BuildGanttRowsParams): {
     const rollup = computeRollupBar(
       bucket.tasks,
       bucket.group.startDate,
-      bucket.group.dueDate
+      bucket.group.dueDate,
+      bucket.group.progressPctOverride
     );
     if (rollup) {
       groupExtraDates.push(rollup.startDate, rollup.dueDate);
     }
 
-    if (config.groupBy !== 'none') {
+    if (effectiveGroupBy !== 'none') {
       const groupRow: GanttRow = {
         kind: 'group',
         rowId: `grp:${bucket.group.key}`,
@@ -457,7 +597,7 @@ export function buildGanttRowsAndGroups(params: BuildGanttRowsParams): {
       cursorY += GANTT_ROW_HEIGHTS.GROUP;
     }
 
-    if (config.groupBy !== 'none' && isCollapsed) {
+    if (effectiveGroupBy !== 'none' && isCollapsed) {
       continue;
     }
 
@@ -487,13 +627,19 @@ export function buildGanttRowsAndGroups(params: BuildGanttRowsParams): {
 
       if (isExpanded) {
         const sortedSubs = [...subtasks].sort((a, b) => a.order - b.order);
+        const parentBarColor = getBarColor(task, bucket.group.color, config.colorBy);
         for (const sub of sortedSubs) {
+          const subDates = getTaskGanttDates(sub);
           rows.push({
             kind: 'subtask',
             rowId: `sub:${task.id}:${sub.id}`,
             groupKey: bucket.group.key,
             parentTaskId: task.id,
             subtask: sub,
+            startDate: subDates.startDate,
+            dueDate: subDates.dueDate,
+            isScheduled: subDates.isScheduled,
+            parentBarColor,
             top: cursorY,
             height: GANTT_ROW_HEIGHTS.SUBTASK,
           });
@@ -522,6 +668,30 @@ export function buildGanttRowsAndGroups(params: BuildGanttRowsParams): {
   };
 }
 
+const STATUS_BAR_CSS_VAR: Record<TaskStatus, string> = {
+  TODO: 'var(--cu-gantt-bar-todo)',
+  IN_PROGRESS: 'var(--cu-gantt-bar-in-progress)',
+  IN_REVIEW: 'var(--cu-gantt-bar-in-review)',
+  WAITING: 'var(--cu-gantt-bar-waiting)',
+  DONE: 'var(--cu-gantt-bar-done)',
+};
+
+const STATUS_BAR_HEX_LIGHT: Record<TaskStatus, string> = {
+  TODO: '#5b6ef5',
+  IN_PROGRESS: '#2b8af0',
+  IN_REVIEW: '#8b5cf6',
+  WAITING: '#e5921a',
+  DONE: '#22b07d',
+};
+
+const STATUS_BAR_HEX_DARK: Record<TaskStatus, string> = {
+  TODO: '#6374f7',
+  IN_PROGRESS: '#3b96f6',
+  IN_REVIEW: '#9b72fa',
+  WAITING: '#eca334',
+  DONE: '#2ac08a',
+};
+
 export function getBarColor(
   task: LifeTask,
   groupColor: string,
@@ -534,7 +704,43 @@ export function getBarColor(
     return CAL_PRIORITY_MAP[task.priority]?.color ?? '#f59e0b';
   }
   const status = normalizeCalStatus(task);
-  return CAL_STATUS_MAP[status]?.color ?? '#87909e';
+  return STATUS_BAR_CSS_VAR[status] ?? 'var(--cu-gantt-bar-todo)';
+}
+
+export function getBarHexColor(
+  task: LifeTask,
+  groupColor: string,
+  colorBy: GanttColorBy,
+  isDark = false
+): string {
+  if (colorBy === 'group') {
+    return groupColor || SPACE_META[task.spaceId]?.color || '#7b68ee';
+  }
+  if (colorBy === 'priority') {
+    return CAL_PRIORITY_MAP[task.priority]?.color ?? '#f59e0b';
+  }
+  const status = normalizeCalStatus(task);
+  const map = isDark ? STATUS_BAR_HEX_DARK : STATUS_BAR_HEX_LIGHT;
+  return map[status] ?? map.TODO;
+}
+
+export function buildGroupDependencyEdges(
+  groups: GanttGroupMeta[]
+): GanttDependencyEdge[] {
+  const visibleIds = new Set(groups.map((g) => g.key));
+  const edges: GanttDependencyEdge[] = [];
+  for (const group of groups) {
+    for (const predId of group.dependsOnGroupIds ?? []) {
+      if (!visibleIds.has(predId) || predId === group.key) continue;
+      edges.push({
+        key: `grp:${predId}->${group.key}`,
+        predecessorId: predId,
+        successorId: group.key,
+        isCritical: false,
+      });
+    }
+  }
+  return edges;
 }
 
 export interface CreateGanttTaskInput {

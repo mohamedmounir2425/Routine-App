@@ -27,6 +27,18 @@ export interface GanttVisibleColumns {
   assignee: boolean;
 }
 
+export interface GanttBaselineItem {
+  startDate: string;
+  dueDate: string;
+}
+
+export interface GanttBaselineSnapshot {
+  id: string;
+  name: string;
+  createdAt: string;
+  items: Record<string, GanttBaselineItem>;
+}
+
 export interface GanttToggles {
   showCriticalPath: boolean;
   showDependencies: boolean;
@@ -36,6 +48,8 @@ export interface GanttToggles {
   showRollupBars: boolean;
   autoRescheduleDependents: boolean;
   showTodayLine: boolean;
+  showSlackTime: boolean;
+  showProgressOnBars: boolean;
 }
 
 export interface GanttFilterState {
@@ -60,6 +74,9 @@ export interface GanttViewConfig {
   visibleColumns: GanttVisibleColumns;
   toggles: GanttToggles;
   filters: GanttFilterState;
+  timelineDirection: GanttDirection;
+  baselines: GanttBaselineSnapshot[];
+  activeBaselineId: string | null;
   autosave: boolean;
   updatedAt: string;
 }
@@ -90,7 +107,10 @@ export interface GanttGroupMeta {
   isMilestone?: boolean;
   milestoneId?: string;
   projectId?: string;
+  planId?: string;
   workstreamId?: string;
+  dependsOnGroupIds?: string[];
+  progressPctOverride?: number;
   isCompleted?: boolean;
 }
 
@@ -125,6 +145,10 @@ export type GanttRow =
       groupKey: string;
       parentTaskId: string;
       subtask: TaskSubtask;
+      startDate: string | null;
+      dueDate: string | null;
+      isScheduled: boolean;
+      parentBarColor: string;
       top: number;
       height: number;
     }

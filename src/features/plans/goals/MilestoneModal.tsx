@@ -54,9 +54,11 @@ export const MilestoneModal: React.FC<MilestoneModalProps> = ({
       planId,
       title: title.trim(),
       order,
+      startDate: initialMilestone?.startDate,
       targetDate: targetDate || undefined,
       isCompleted,
       completedAt: isCompleted ? (initialMilestone?.completedAt || new Date().toISOString()) : undefined,
+      dependsOnMilestoneIds: initialMilestone?.dependsOnMilestoneIds,
     });
 
     onMilestoneSaved();

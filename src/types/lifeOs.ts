@@ -74,10 +74,12 @@ export interface GoalPlan {
   title: string;
   category: PlanCategory;
   description?: string;
+  startDate?: string; // YYYY-MM-DD
   targetDate?: string; // YYYY-MM-DD
   status: 'active' | 'paused' | 'completed';
   color?: string;
   icon?: string;
+  dependsOnPlanIds?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -88,8 +90,10 @@ export interface PlanMilestone {
   title: string;
   order: number;
   isCompleted: boolean;
+  startDate?: string; // YYYY-MM-DD
   targetDate?: string; // YYYY-MM-DD
   completedAt?: string;
+  dependsOnMilestoneIds?: string[];
 }
 
 export interface WorkoutScheduleEntry {

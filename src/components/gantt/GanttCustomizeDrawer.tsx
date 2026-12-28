@@ -1,7 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { RotateCcw, X } from 'lucide-react';
+import { Check, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   Drawer,
@@ -12,6 +12,7 @@ import {
 } from '../ui/drawer';
 import type {
   GanttColorBy,
+  GanttDirection,
   GanttToggles,
   GanttViewConfig,
   GanttVisibleColumns,
@@ -23,9 +24,14 @@ interface GanttCustomizeDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: GanttViewConfig;
+  isFullScreen?: boolean;
+  onToggleFullScreen?: () => void;
   onUpdateConfig: (patch: Partial<GanttViewConfig>) => void;
   onUpdateToggles: (patch: Partial<GanttToggles>) => void;
   onUpdateColumns: (patch: Partial<GanttVisibleColumns>) => void;
+  onSaveBaseline?: (name: string) => void;
+  onSelectBaseline?: (id: string | null) => void;
+  onDeleteBaseline?: (id: string) => void;
   onResetDefaults: () => void;
 }
 
@@ -88,12 +94,18 @@ export const GanttCustomizeDrawer: React.FC<GanttCustomizeDrawerProps> = ({
   open,
   onOpenChange,
   config,
+  isFullScreen = false,
+  onToggleFullScreen,
   onUpdateConfig,
   onUpdateToggles,
   onUpdateColumns,
+  onSaveBaseline,
+  onSelectBaseline,
+  onDeleteBaseline,
   onResetDefaults,
 }) => {
   const isMobile = useIsMobile();
+  const [baselineDraft, setBaselineDraft] = useState('');
 
   useEffect(() => {
     if (!open || isMobile) return;
@@ -104,16 +116,61 @@ export const GanttCustomizeDrawer: React.FC<GanttCustomizeDrawerProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, isMobile, onOpenChange]);
 
+  const handleCreateBaseline = () => {
+    if (!onSaveBaseline) return;
+    const fallbackName = `لقطة ${(config.baselines?.length ?? 0) + 1}`;
+    onSaveBaseline(baselineDraft.trim() || fallbackName);
+    setBaselineDraft('');
+  };
+
+  const baselines = config.baselines ?? [];
+
   const bodyContent = (
     <div className="overflow-y-auto px-4 sm:px-5 py-3 space-y-4 flex-1">
-      {/* Autosave */}
-      <section className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-3 py-2">
+      {/* Autosave & Full Screen */}
+      <section className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-3 py-2 space-y-1">
         <SwitchRow
           label="حفظ تلقائي للعرض"
           description="حفظ التغييرات فوراً بدون الحاجة للضغط على حفظ العرض"
           checked={config.autosave}
           onChange={(autosave) => onUpdateConfig({ autosave })}
         />
+        {onToggleFullScreen && (
+          <SwitchRow
+            label="وضع ملء الشاشة"
+            description="توسيع مخطط Gantt ليملأ الشاشة بالكامل"
+            checked={isFullScreen}
+            onChange={() => onToggleFullScreen()}
+          />
+        )}
+      </section>
+
+      {/* Timeline Direction */}
+      <section>
+        <h4 className="text-[11px] font-extrabold text-[var(--cu-text-secondary)] mb-2">
+          اتجاه الخط الزمني
+        </h4>
+        <div className="grid grid-cols-2 gap-1.5">
+          {(
+            [
+              { value: 'ltr' as GanttDirection, label: 'من اليسار لليمين (LTR)' },
+              { value: 'rtl' as GanttDirection, label: 'من اليمين لليسار (RTL)' },
+            ]
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => onUpdateConfig({ timelineDirection: opt.value })}
+              className={`h-8 px-2 rounded-lg border text-[10px] font-bold cursor-pointer transition-colors ${
+                config.timelineDirection === opt.value
+                  ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* Zoom scale */}
@@ -290,11 +347,110 @@ export const GanttCustomizeDrawer: React.FC<GanttCustomizeDrawerProps> = ({
           onChange={(showWeekends) => onUpdateToggles({ showWeekends })}
         />
         <SwitchRow
+          label="إظهار وقت السماح (Slack)"
+          description="عرض الهامش الزمني المتاح قبل التأثير على الموعد النهائي"
+          checked={config.toggles.showSlackTime}
+          onChange={(showSlackTime) => onUpdateToggles({ showSlackTime })}
+        />
+        <SwitchRow
+          label="إظهار التقدم داخل الأشرطة"
+          description="تظليل نسبة إنجاز المهام الفرعية داخل الشريط الرئيسي"
+          checked={config.toggles.showProgressOnBars}
+          onChange={(showProgressOnBars) => onUpdateToggles({ showProgressOnBars })}
+        />
+        <SwitchRow
           label="خط اليوم"
           checked={config.toggles.showTodayLine}
           onChange={(showTodayLine) => onUpdateToggles({ showTodayLine })}
         />
       </section>
+
+      {/* Baselines */}
+      {onSaveBaseline && onSelectBaseline && onDeleteBaseline && (
+        <section className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] p-3 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h4 className="text-[11px] font-extrabold text-[var(--cu-text-secondary)]">
+              خطوط الأساس (Baselines)
+            </h4>
+            <span className="text-[9.5px] font-mono font-bold text-[var(--cu-text-muted)]">
+              {baselines.length}/5
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={baselineDraft}
+              onChange={(e) => setBaselineDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleCreateBaseline();
+                }
+              }}
+              placeholder="اسم اللقطة (مثال: الخطة المبدئية)"
+              className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-semibold text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
+            />
+            <button
+              type="button"
+              onClick={handleCreateBaseline}
+              className="h-8 px-2.5 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+            >
+              <Plus className="w-3 h-3" />
+              <span>حفظ لقطة</span>
+            </button>
+          </div>
+
+          {baselines.length === 0 ? (
+            <div className="text-[10px] text-[var(--cu-text-muted)] py-1 text-center">
+              لا توجد خطوط أساس محفوظة بعد
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {baselines.map((snap) => {
+                const active = config.activeBaselineId === snap.id;
+                const itemCount = Object.keys(snap.items ?? {}).length;
+                const dateLabel = (snap.createdAt || '').slice(0, 10);
+                return (
+                  <div
+                    key={snap.id}
+                    className={`rounded-lg border p-2 flex items-center justify-between gap-2 transition-colors ${
+                      active
+                        ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
+                        : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)]/60'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectBaseline(active ? null : snap.id)}
+                      className="flex-1 min-w-0 text-start cursor-pointer"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {active && (
+                          <Check className="w-3 h-3 text-[var(--cu-accent)] shrink-0" />
+                        )}
+                        <span className="text-[11px] font-bold text-[var(--cu-text-primary)] truncate">
+                          {snap.name}
+                        </span>
+                      </div>
+                      <div className="text-[9.5px] font-mono text-[var(--cu-text-muted)] mt-0.5">
+                        {dateLabel} • {itemCount} عنصر
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`حذف ${snap.name}`}
+                      onClick={() => onDeleteBaseline(snap.id)}
+                      className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 

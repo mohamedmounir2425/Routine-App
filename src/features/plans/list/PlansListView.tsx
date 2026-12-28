@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   ChevronDown,
   Edit3,
+  GanttChartSquare,
+  LayoutGrid,
   MoreHorizontal,
   PauseCircle,
   PlayCircle,
@@ -17,7 +19,8 @@ import {
 import { toast } from 'sonner';
 import { db } from '../../../db/database';
 import { SpaceShell } from '../../../components/layout/SpaceShell';
-import type { GoalPlan, PlanCategory } from '../../../types';
+import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
+import type { GoalPlan, PlanCategory, PlanMilestone } from '../../../types';
 import {
   calculatePlanProgress,
   deletePlan,
@@ -44,7 +47,10 @@ import {
 import { CATEGORY_LABELS_AR } from '../planCockpitEngine';
 import { PLAN_CATEGORY_THEME } from '../planCategoryTheme';
 import { PlanCategoryIcon } from '../components/PlanCategoryIcon';
+import { MilestoneModal } from '../goals/MilestoneModal';
 import { PlanModal } from './PlanModal';
+
+const PLANS_VIEW_MODE_KEY = 'routine_plans_list_view_mode_v1';
 
 const FILTER_OPTIONS: Array<{ key: 'all' | PlanCategory; label: string }> = [
   { key: 'all', label: 'الكل' },
@@ -81,6 +87,28 @@ export const PlansListView: React.FC = () => {
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<GoalPlan | null>(null);
   const [deletePlanTarget, setDeletePlanTarget] = useState<GoalPlan | null>(null);
+  const [viewMode, setViewMode] = useState<'cards' | 'gantt'>(() => {
+    try {
+      return localStorage.getItem(PLANS_VIEW_MODE_KEY) === 'gantt'
+        ? 'gantt'
+        : 'cards';
+    } catch {
+      return 'cards';
+    }
+  });
+  const [editingMilestone, setEditingMilestone] = useState<{
+    plan: GoalPlan;
+    milestone: PlanMilestone;
+  } | null>(null);
+
+  const handleSetViewMode = (mode: 'cards' | 'gantt') => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem(PLANS_VIEW_MODE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const loadAll = useCallback(async () => {
     const [allPlans, allGrants] = await Promise.all([
@@ -372,145 +400,202 @@ export const PlansListView: React.FC = () => {
       }
     >
       <div className="space-y-6 pb-20 text-right font-['Tajawal']">
-        {/* Clean Category Filter Strip (No emojis) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
-          {FILTER_OPTIONS.map((opt) => {
-            const active = categoryFilter === opt.key;
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setCategoryFilter(opt.key)}
-                className={cn(
-                  'snap-start shrink-0 min-h-10 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
-                  active
-                    ? 'bg-space-soft border-space-border text-space-text'
-                    : 'bg-bg-surface border-border-default text-text-muted hover:text-text-primary'
-                )}
-              >
-                {opt.key !== 'all' && (
-                  <PlanCategoryIcon category={opt.key} className="size-3.5 shrink-0" />
-                )}
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
+        {/* Top Control Row: Category Filter Strip + Cards/Gantt Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5 min-w-0">
+            {FILTER_OPTIONS.map((opt) => {
+              const active = categoryFilter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setCategoryFilter(opt.key)}
+                  className={cn(
+                    'snap-start shrink-0 min-h-10 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
+                    active
+                      ? 'bg-space-soft border-space-border text-space-text'
+                      : 'bg-bg-surface border-border-default text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  {opt.key !== 'all' && (
+                    <PlanCategoryIcon category={opt.key} className="size-3.5 shrink-0" />
+                  )}
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="طريقة عرض الخطط"
+            className="inline-flex items-center p-1 rounded-xl border border-border-default bg-bg-surface shrink-0"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'cards'}
+              onClick={() => handleSetViewMode('cards')}
+              className={cn(
+                'h-8 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
+                viewMode === 'cards'
+                  ? 'bg-space-soft text-space-text border border-space-border'
+                  : 'text-text-muted hover:text-text-primary border border-transparent'
+              )}
+            >
+              <LayoutGrid className="size-3.5" strokeWidth={2} />
+              <span>البطاقات</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'gantt'}
+              onClick={() => handleSetViewMode('gantt')}
+              className={cn(
+                'h-8 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
+                viewMode === 'gantt'
+                  ? 'bg-space-soft text-space-text border border-space-border'
+                  : 'text-text-muted hover:text-text-primary border border-transparent'
+              )}
+            >
+              <GanttChartSquare className="size-3.5" strokeWidth={2} />
+              <span>الجدول الزمني</span>
+            </button>
+          </div>
         </div>
 
-        {/* Quiet WIP Banner */}
-        <AnimatePresence>
-          {totalActiveCount > 3 && !wipSnoozed && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              className="rounded-2xl border border-border-default bg-bg-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-            >
-              <span className="text-xs text-text-secondary">
-                لديك{' '}
-                <span className="font-mono tabular-nums font-bold text-text-primary">
-                  {totalActiveCount}
-                </span>{' '}
-                خطط نشطة. يفضّل نقل الزيادة لقائمة الانتظار للتركيز الهادئ.
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  snoozeWipBanner('plans', 48);
-                  setWipSnoozed(true);
-                }}
-                className="min-h-9 px-3 rounded-xl text-[11px] font-bold text-text-muted hover:text-text-primary shrink-0 cursor-pointer"
-              >
-                تجاهل مؤقتاً
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="h-36 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
-            <div className="h-36 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
-          </div>
+        {viewMode === 'gantt' ? (
+          <ClickUpGantt
+            scopeKey="plans:portfolio"
+            spaceId="plans"
+            dataSource="plans-portfolio"
+            planCategoryFilter={categoryFilter}
+            refreshKey={metaVersion}
+            onOpenGroup={(grp) => navigate(`/plans/roadmap/${grp.key}`)}
+            onOpenMilestone={(planId, ms) => {
+              const p = plans.find((x) => x.id === planId);
+              if (p) setEditingMilestone({ plan: p, milestone: ms });
+            }}
+            className="h-[calc(100vh-220px)] min-h-[540px]"
+          />
         ) : (
           <>
-            {/* 1. ACTIVE FOCUS GROUP (2-column grid) */}
-            <section className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Target className="size-4.5 text-space-text" weight="duotone" />
-                <h2 className="text-sm sm:text-base font-black text-text-primary">نشط الآن</h2>
-                <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
-                  ({activePlans.length}/3)
-                </span>
-              </div>
-
-              {activePlans.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border-strong bg-bg-surface p-6 text-center text-xs text-text-muted">
-                  لا توجد خطط نشطة حالياً — فعّل خطة من قائمة الانتظار أو أضف خطة جديدة.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <AnimatePresence initial={false}>
-                    {activePlans.map(renderPlanCard)}
-                  </AnimatePresence>
-                </div>
-              )}
-            </section>
-
-            {/* 2. QUEUE GROUP (2-column grid) */}
-            <section className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Clock className="size-4.5 text-text-muted" weight="duotone" />
-                <h2 className="text-sm sm:text-base font-black text-text-secondary">
-                  في الانتظار
-                </h2>
-                <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
-                  ({queuedPlans.length})
-                </span>
-              </div>
-
-              {queuedPlans.length === 0 ? (
-                <div className="rounded-2xl border border-border-default bg-bg-surface p-5 text-center text-xs text-text-muted">
-                  قائمة الانتظار فارغة.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <AnimatePresence initial={false}>
-                    {queuedPlans.map(renderPlanCard)}
-                  </AnimatePresence>
-                </div>
-              )}
-            </section>
-
-            {/* 3. COMPLETED GROUP */}
-            {completedPlans.length > 0 && (
-              <section className="space-y-3">
-                <button
-                  type="button"
-                  onClick={() => setShowCompleted((v) => !v)}
-                  className="min-h-10 inline-flex items-center gap-2 text-xs font-bold text-text-muted hover:text-text-primary cursor-pointer"
+            {/* Quiet WIP Banner */}
+            <AnimatePresence>
+              {totalActiveCount > 3 && !wipSnoozed && (
+                <motion.div
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  className="rounded-2xl border border-border-default bg-bg-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
-                  <CheckCircle className="size-4 text-success-text" weight="duotone" />
-                  <span>المكتملة ({completedPlans.length})</span>
-                  <ChevronDown
-                    className={cn('size-3.5 transition-transform', showCompleted && 'rotate-180')}
-                  />
-                </button>
-                <AnimatePresence initial={false}>
-                  {showCompleted && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                        {completedPlans.map(renderPlanCard)}
-                      </div>
-                    </motion.div>
+                  <span className="text-xs text-text-secondary">
+                    لديك{' '}
+                    <span className="font-mono tabular-nums font-bold text-text-primary">
+                      {totalActiveCount}
+                    </span>{' '}
+                    خطط نشطة. يفضّل نقل الزيادة لقائمة الانتظار للتركيز الهادئ.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      snoozeWipBanner('plans', 48);
+                      setWipSnoozed(true);
+                    }}
+                    className="min-h-9 px-3 rounded-xl text-[11px] font-bold text-text-muted hover:text-text-primary shrink-0 cursor-pointer"
+                  >
+                    تجاهل مؤقتاً
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {loading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="h-36 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
+                <div className="h-36 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
+              </div>
+            ) : (
+              <>
+                {/* 1. ACTIVE FOCUS GROUP (2-column grid) */}
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Target className="size-4.5 text-space-text" weight="duotone" />
+                    <h2 className="text-sm sm:text-base font-black text-text-primary">نشط الآن</h2>
+                    <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
+                      ({activePlans.length}/3)
+                    </span>
+                  </div>
+
+                  {activePlans.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-border-strong bg-bg-surface p-6 text-center text-xs text-text-muted">
+                      لا توجد خطط نشطة حالياً — فعّل خطة من قائمة الانتظار أو أضف خطة جديدة.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <AnimatePresence initial={false}>
+                        {activePlans.map(renderPlanCard)}
+                      </AnimatePresence>
+                    </div>
                   )}
-                </AnimatePresence>
-              </section>
+                </section>
+
+                {/* 2. QUEUE GROUP (2-column grid) */}
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Clock className="size-4.5 text-text-muted" weight="duotone" />
+                    <h2 className="text-sm sm:text-base font-black text-text-secondary">
+                      في الانتظار
+                    </h2>
+                    <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
+                      ({queuedPlans.length})
+                    </span>
+                  </div>
+
+                  {queuedPlans.length === 0 ? (
+                    <div className="rounded-2xl border border-border-default bg-bg-surface p-5 text-center text-xs text-text-muted">
+                      قائمة الانتظار فارغة.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <AnimatePresence initial={false}>
+                        {queuedPlans.map(renderPlanCard)}
+                      </AnimatePresence>
+                    </div>
+                  )}
+                </section>
+
+                {/* 3. COMPLETED GROUP */}
+                {completedPlans.length > 0 && (
+                  <section className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowCompleted((v) => !v)}
+                      className="min-h-10 inline-flex items-center gap-2 text-xs font-bold text-text-muted hover:text-text-primary cursor-pointer"
+                    >
+                      <CheckCircle className="size-4 text-success-text" weight="duotone" />
+                      <span>المكتملة ({completedPlans.length})</span>
+                      <ChevronDown
+                        className={cn('size-3.5 transition-transform', showCompleted && 'rotate-180')}
+                      />
+                    </button>
+                    <AnimatePresence initial={false}>
+                      {showCompleted && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          className="overflow-hidden"
+                        >
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                            {completedPlans.map(renderPlanCard)}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </section>
+                )}
+              </>
             )}
           </>
         )}
@@ -520,6 +605,15 @@ export const PlansListView: React.FC = () => {
           onClose={() => setPlanModalOpen(false)}
           onPlanSaved={() => setMetaVersion((v) => v + 1)}
           initialPlan={editingPlan}
+        />
+
+        <MilestoneModal
+          isOpen={Boolean(editingMilestone)}
+          onClose={() => setEditingMilestone(null)}
+          onMilestoneSaved={() => setMetaVersion((v) => v + 1)}
+          plans={plans}
+          defaultPlanId={editingMilestone?.plan.id}
+          initialMilestone={editingMilestone?.milestone ?? null}
         />
 
         <ConfirmOverlay
