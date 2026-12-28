@@ -6,6 +6,7 @@ import {
   Kanban,
   Layers,
   List,
+  ListOrdered,
   PanelRightOpen,
   Pause,
   Plus,
@@ -48,6 +49,9 @@ interface WorkWorkspaceHeaderProps {
   elapsedSeconds: number;
   onPauseFocus: () => void;
   onOpenFocusedTask: () => void;
+  showExecutionQueue?: boolean;
+  onToggleExecutionQueue?: () => void;
+  executionQueueCount?: { ready: number; blocked: number; hasDeps: boolean };
 }
 
 export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
@@ -72,6 +76,9 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   elapsedSeconds,
   onPauseFocus,
   onOpenFocusedTask,
+  showExecutionQueue = false,
+  onToggleExecutionQueue,
+  executionQueueCount,
 }) => {
   const activeProject =
     scope.type === 'project' ? projects.find((p) => p.id === scope.projectId) : undefined;
@@ -350,6 +357,35 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             <CheckCircle2 className="w-3 h-3" />
             <span>المنجزة</span>
           </button>
+
+          {/* Toggle Execution Queue */}
+          {onToggleExecutionQueue && (
+            <button
+              type="button"
+              aria-pressed={showExecutionQueue}
+              onClick={onToggleExecutionQueue}
+              className={`h-7 px-2 rounded-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                showExecutionQueue
+                  ? 'border-[var(--cu-accent)]/50 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
+              }`}
+            >
+              <ListOrdered className="w-3.5 h-3.5 shrink-0" />
+              <span>ترتيب التنفيذ</span>
+              {executionQueueCount?.hasDeps && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-black tabular-nums">
+                  <span className="rounded bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-300">
+                    {executionQueueCount.ready}
+                  </span>
+                  {executionQueueCount.blocked > 0 && (
+                    <span className="rounded bg-amber-500/15 px-1 text-amber-700 dark:text-amber-300">
+                      {executionQueueCount.blocked}
+                    </span>
+                  )}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Live Focus Timer Indicator */}

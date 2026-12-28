@@ -63,6 +63,8 @@ try {
   extraResults.push(...calendarAdapter.runCalendarAdapterTests());
   const ganttMath = await server.ssrLoadModule('/src/shared/gantt/ganttMath.test.ts');
   extraResults.push(...ganttMath.runGanttMathTests());
+  const executionQueue = await server.ssrLoadModule('/src/shared/tasks/executionQueue.test.ts');
+  extraResults.push(...executionQueue.runExecutionQueueTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);

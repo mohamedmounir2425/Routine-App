@@ -13,6 +13,8 @@ import { TodaySectionList } from './components/TodaySectionList';
 import { TodayDecisionPanel } from './components/TodayDecisionPanel';
 import { DayPlanningDialog } from './components/DayPlanningDialog';
 import { TodaySpacePickerModal } from './components/TodaySpacePickerModal';
+import { ExecutionQueuePanel } from '../../components/tasks/ExecutionQueuePanel';
+import { saveTask } from '../../db/taskQueries';
 import { loadTodayInsights, TodayInsights } from './todayInsights';
 import { decideToday } from './todayDecisionEngine';
 import {
@@ -278,6 +280,15 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     agendaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const suggestions = (data?.suggestions || []).filter(item => selectedSpace === 'all' || item.space === selectedSpace);
+  const scopedQueueTasks = useMemo(
+    () =>
+      (insights?.tasks ?? []).filter(
+        (task) =>
+          (!insights || insights.enabledSpaces.includes(task.spaceId)) &&
+          (selectedSpace === 'all' || task.spaceId === selectedSpace)
+      ),
+    [insights, selectedSpace]
+  );
   const decision = decideToday(data?.items || [], insights?.tasks || [], insights?.dayPlan, new Date(), sessionMinutes);
   const remainingMinutes = (data?.items || []).filter(item => !item.isCompleted).reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0);
   const spaceNames = { worship: ar ? 'العبادة' : 'Worship', health: ar ? 'الصحة' : 'Health', work: ar ? 'العمل' : 'Work', home: ar ? 'المنزل' : 'Home', plans: ar ? 'الخطط' : 'Plans' };
@@ -302,6 +313,41 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
           await loadFeed();
         } finally { actionLock.current = false; setBusy(false); }
       }} />}
+    <ExecutionQueuePanel
+      tasks={scopedQueueTasks}
+      title={ar ? 'ترتيب التنفيذ (حسب الاعتماديات)' : 'Execution Queue (Dependencies)'}
+      collapsible
+      defaultCollapsed={false}
+      maxItemsPerTab={5}
+      hideWhenNoDependencies
+      showSpaceBadge
+      onStartTask={async (task) => {
+        if (actionLock.current) throw new Error(ar ? 'يتم حفظ إجراء آخر الآن' : 'Another action is in progress');
+        actionLock.current = true; setBusy(true); setError('');
+        try {
+          await saveTask({
+            ...task,
+            status: 'IN_PROGRESS',
+            isCompleted: false,
+            updatedAt: new Date().toISOString(),
+          });
+          await loadFeed();
+        } finally { actionLock.current = false; setBusy(false); }
+      }}
+      onCompleteTask={async (task) => {
+        if (actionLock.current) throw new Error(ar ? 'يتم حفظ إجراء آخر الآن' : 'Another action is in progress');
+        actionLock.current = true; setBusy(true); setError('');
+        try {
+          const result = await completeTaskWithFocus(task.id);
+          if (!result) throw new Error(ar ? 'المهمة لم تعد موجودة' : 'Task no longer exists');
+          await loadFeed();
+        } finally { actionLock.current = false; setBusy(false); }
+      }}
+      onOpenTask={(task) => {
+        setEditingTask(task);
+        setIsQuickAddOpen(true);
+      }}
+    />
     <section aria-label={ar ? 'مساحات حياتك' : 'Your spaces'}>
       <div className="today-section-heading"><h2>{ar ? 'مساحات حياتك' : 'Your life spaces'}</h2><div className="flex gap-2 flex-wrap"><button className="today-secondary" onClick={() => setIsSpacePickerOpen(true)}><CalendarPlus size={14} />{ar ? 'اختيار من المساحات' : 'Pick from spaces'}</button><button className="today-secondary" onClick={() => setIsSpaceManagementOpen(true)}>{ar ? 'إدارة المساحات' : 'Manage spaces'}</button><button className="today-secondary" onClick={() => setSelectedSpace('all')} aria-pressed={selectedSpace === 'all'}>{ar ? 'كل المساحات' : 'All spaces'}</button></div></div>
       <div className="today-space-grid">{LIFE_SPACES_CONFIG.filter(space => !insights || insights.enabledSpaces.includes(space.id)).map(space => {

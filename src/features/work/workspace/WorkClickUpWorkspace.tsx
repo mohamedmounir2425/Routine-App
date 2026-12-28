@@ -33,6 +33,8 @@ import { WorkListView } from './WorkListView';
 import { WorkKanbanView } from './WorkKanbanView';
 import { ClickUpCalendar } from '../../../components/calendar/ClickUpCalendar';
 import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
+import { ExecutionQueuePanel } from '../../../components/tasks/ExecutionQueuePanel';
+import { computeExecutionQueue } from '../../../shared/tasks/executionQueue';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { WaitingContextPopover } from './WaitingContextPopover';
 import { WorkstreamModal } from './WorkstreamModal';
@@ -52,6 +54,7 @@ import {
 
 const VIEW_MODE_KEY = 'work_clickup_view_mode';
 const SIDEBAR_OPEN_KEY = 'work_clickup_sidebar_open';
+const EXECUTION_QUEUE_KEY = 'work_show_execution_queue';
 
 interface WorkClickUpWorkspaceProps {
   initialViewMode?: WorkViewMode;
@@ -83,6 +86,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       // ignore
     }
     return true;
+  });
+  const [showExecutionQueue, setShowExecutionQueue] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(EXECUTION_QUEUE_KEY) === 'true';
+    } catch {
+      return false;
+    }
   });
   const [filters, setFilters] = useState<WorkFilterState>({
     searchQuery: '',
@@ -173,6 +183,18 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     });
   };
 
+  const handleToggleExecutionQueue = () => {
+    setShowExecutionQueue((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(EXECUTION_QUEUE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
   const filteredTasks = useMemo(
     () => filterWorkTasks(tasks, projects, scope, filters),
     [tasks, projects, scope, filters]
@@ -184,6 +206,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         excludeCalendarOnlyTypes: true,
       }),
     [tasks, projects, scope, filters]
+  );
+
+  const executionQueueSummary = useMemo(
+    () => computeExecutionQueue(boardTasks),
+    [boardTasks]
   );
 
   const listGroups = useMemo(
@@ -539,7 +566,36 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           onOpenFocusedTask={() => {
             if (focusedTask) setSelectedTaskId(focusedTask.id);
           }}
+          showExecutionQueue={showExecutionQueue}
+          onToggleExecutionQueue={handleToggleExecutionQueue}
+          executionQueueCount={{
+            ready: executionQueueSummary.ready.length,
+            blocked: executionQueueSummary.blocked.length,
+            hasDeps: executionQueueSummary.hasAnyDependencies,
+          }}
         />
+
+        {showExecutionQueue && (viewMode === 'list' || viewMode === 'board') && (
+          <ExecutionQueuePanel
+            tasks={boardTasks}
+            projects={projects}
+            title="ترتيب التنفيذ"
+            collapsible
+            defaultCollapsed={false}
+            maxItemsPerTab={6}
+            showProjectBadge
+            onStartTask={(t) => handlePatchTask(t.id, { status: 'IN_PROGRESS', isCompleted: false })}
+            onCompleteTask={(t) =>
+              handlePatchTask(t.id, {
+                status: 'DONE',
+                isCompleted: true,
+                completedAt: new Date().toISOString(),
+              })
+            }
+            onOpenTask={(t) => setSelectedTaskId(t.id)}
+            className="mx-3 mt-2 shrink-0"
+          />
+        )}
 
         {viewMode === 'list' ? (
           <WorkListView

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { App, Popconfirm, Tooltip } from 'antd';
+import { liveQuery } from 'dexie';
 import {
   Plus,
   FolderKanban,
@@ -13,8 +14,11 @@ import {
   ArrowLeft,
   GanttChartSquare,
   LayoutGrid,
+  ListOrdered,
 } from 'lucide-react';
 import { DayPlan, HomeProject, LifeTask } from '../../../types';
+import { db } from '../../../db/database';
+import { saveTask } from '../../../db/taskQueries';
 import {
   getHomeProjects,
   deleteProject,
@@ -29,30 +33,55 @@ import {
   buildProjectStepRefKey,
 } from '../../../db/dayPlanQueries';
 import { getLocalDateString } from '../../../utils/dateUtils';
+import { useAuth } from '../../../context/AuthContext';
 import { HomeProjectModal } from './HomeProjectModal';
 import { useSharedHome } from '../sharing/SharedHomeContext';
 import { SharedSectionGate, ReadOnlyBanner } from '../sharing/SharedSectionGate';
+import { emitHomeCollabEvent } from '../sharing/homeRealtimeService';
+import { isShoppingTask } from '../homeTasks';
 import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
+import { ExecutionQueuePanel } from '../../../components/tasks/ExecutionQueuePanel';
 import { HomeTaskDetailHost } from '../tasks/HomeTaskDetailHost';
 
 type StatusFilter = 'all' | 'in_progress' | 'backlog' | 'completed';
+type HomeProjectsViewMode = 'cards' | 'queue' | 'gantt';
+const HOME_PROJECTS_VIEW_MODE_KEY = 'home_projects_view_mode';
 
 export const HomeProjectsView: React.FC = () => {
   const { message } = App.useApp();
+  const { user } = useAuth();
   const {
     isViewingShared,
     sharedData,
     loadingShared,
     sectionPermission,
     mutateSharedRow,
+    currentActorName,
   } = useSharedHome();
   const canEditProjects = !isViewingShared || sectionPermission('home_projects') === 'edit';
 
   const [localProjects, setLocalProjects] = useState<HomeProject[]>([]);
+  const [localHomeTasks, setLocalHomeTasks] = useState<LifeTask[]>([]);
   const [dayPlan, setDayPlan] = useState<DayPlan | undefined>(undefined);
   const [localLoading, setLocalLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<StatusFilter>('all');
-  const [viewMode, setViewMode] = useState<'cards' | 'gantt'>('cards');
+  const [viewMode, setViewModeState] = useState<HomeProjectsViewMode>(() => {
+    try {
+      const saved = localStorage.getItem(HOME_PROJECTS_VIEW_MODE_KEY);
+      if (saved === 'cards' || saved === 'queue' || saved === 'gantt') return saved;
+    } catch {
+      // ignore
+    }
+    return 'cards';
+  });
+  const setViewMode = (mode: HomeProjectsViewMode) => {
+    setViewModeState(mode);
+    try {
+      localStorage.setItem(HOME_PROJECTS_VIEW_MODE_KEY, mode);
+    } catch {
+      // ignore
+    }
+  };
   const [ganttRefreshKey, setGanttRefreshKey] = useState(0);
   const [activeHomeTask, setActiveHomeTask] = useState<LifeTask | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -60,8 +89,40 @@ export const HomeProjectsView: React.FC = () => {
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const today = getLocalDateString();
 
-  const projects = isViewingShared ? (sharedData?.projects ?? []) : localProjects;
+  const sharedProjects = sharedData?.projects;
+  const projects = useMemo(
+    () => (isViewingShared ? sharedProjects ?? [] : localProjects),
+    [isViewingShared, sharedProjects, localProjects]
+  );
   const isLoading = isViewingShared ? loadingShared && !sharedData : localLoading;
+
+  useEffect(() => {
+    if (isViewingShared) return;
+    const sub = liveQuery(() => db.tasks.where('spaceId').equals('home').toArray()).subscribe({
+      next: (rows) => setLocalHomeTasks(rows),
+      error: (err) => console.error('Failed to observe home tasks:', err),
+    });
+    return () => sub.unsubscribe();
+  }, [isViewingShared]);
+
+  const homeProjectTasks = useMemo(() => {
+    const source = isViewingShared ? (sharedData?.tasks ?? []) : localHomeTasks;
+    const projectIds = new Set(projects.map((p) => p.id));
+    const nonShopping = source.filter((t) => !t.isArchived && !isShoppingTask(t));
+    const linked = nonShopping.filter((t) => t.projectId && projectIds.has(t.projectId));
+    const linkedIds = new Set(linked.map((t) => t.id));
+    const depIds = new Set<string>();
+    for (const task of linked) {
+      for (const depId of task.dependsOnTaskIds ?? []) {
+        if (!linkedIds.has(depId)) depIds.add(depId);
+      }
+    }
+    if (depIds.size === 0) return linked;
+    return [
+      ...linked,
+      ...nonShopping.filter((t) => depIds.has(t.id)),
+    ];
+  }, [isViewingShared, sharedData?.tasks, localHomeTasks, projects]);
 
   const loadProjects = async () => {
     if (isViewingShared) return;
@@ -178,6 +239,67 @@ export const HomeProjectsView: React.FC = () => {
     await mutateSharedRow('life_tasks', taskId, 'delete', null);
   };
 
+  const persistQueueTaskUpdate = async (
+    updated: LifeTask,
+    detail: string
+  ) => {
+    if (!canEditProjects) return;
+    if (isViewingShared && sharedData) {
+      await mutateSharedRow(
+        'life_tasks',
+        updated.id,
+        'upsert',
+        updated as unknown as Record<string, unknown>
+      );
+      if (user) {
+        emitHomeCollabEvent(
+          {
+            actorUserId: user.id,
+            actorName: currentActorName,
+            kind: 'task_toggled',
+            title: 'مشاريع المنزل',
+            detail,
+            entityType: 'task',
+            entityId: updated.id,
+            targetRoute: '/home/projects',
+          },
+          sharedData.ownerUserId
+        );
+      }
+      setGanttRefreshKey((k) => k + 1);
+      return;
+    }
+
+    setLocalHomeTasks((prev) =>
+      prev.map((t) => (t.id === updated.id ? updated : t))
+    );
+    await saveTask(updated);
+    setGanttRefreshKey((k) => k + 1);
+  };
+
+  const handleQueueStartTask = async (task: LifeTask) => {
+    const now = new Date().toISOString();
+    const updated: LifeTask = {
+      ...task,
+      status: 'IN_PROGRESS',
+      isCompleted: false,
+      updatedAt: now,
+    };
+    await persistQueueTaskUpdate(updated, `بدأ تنفيذ «${task.title}»`);
+  };
+
+  const handleQueueCompleteTask = async (task: LifeTask) => {
+    const now = new Date().toISOString();
+    const updated: LifeTask = {
+      ...task,
+      status: 'DONE',
+      isCompleted: true,
+      completedAt: now,
+      updatedAt: now,
+    };
+    await persistQueueTaskUpdate(updated, `أنجز المهمة «${task.title}» ✓`);
+  };
+
   const getStatusBadge = (status: HomeProject['status']) => {
     switch (status) {
       case 'in_progress':
@@ -234,6 +356,20 @@ export const HomeProjectsView: React.FC = () => {
             >
               <LayoutGrid size={13} />
               <span>البطاقات</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'queue'}
+              onClick={() => setViewMode('queue')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                viewMode === 'queue'
+                  ? 'bg-home-panel text-home-text shadow-xs'
+                  : 'text-home-muted hover:text-home-text'
+              }`}
+            >
+              <ListOrdered size={13} />
+              <span>ترتيب التنفيذ</span>
             </button>
             <button
               type="button"
@@ -306,8 +442,21 @@ export const HomeProjectsView: React.FC = () => {
         )}
       </div>
 
-      {/* ================= 2. GANTT VIEW OR PROJECTS LIST ================= */}
-      {viewMode === 'gantt' ? (
+      {/* ================= 2. GANTT / QUEUE VIEW OR PROJECTS LIST ================= */}
+      {viewMode === 'queue' ? (
+        <ExecutionQueuePanel
+          tasks={homeProjectTasks}
+          projects={projects}
+          title="ترتيب تنفيذ مشاريع المنزل"
+          subtitle="مرتّبة تلقائياً حسب الاعتماديات والأولوية وتاريخ الاستحقاق"
+          readOnly={!canEditProjects}
+          showProjectFilter
+          showProjectBadge
+          onStartTask={handleQueueStartTask}
+          onCompleteTask={handleQueueCompleteTask}
+          onOpenTask={(t) => setActiveHomeTask(t)}
+        />
+      ) : viewMode === 'gantt' ? (
         <ClickUpGantt
           scopeKey={
             isViewingShared && sharedData
