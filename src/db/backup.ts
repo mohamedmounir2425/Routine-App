@@ -22,7 +22,7 @@ export const BACKUP_TABLES = {
   worshipSeasons: 'worshipSeasons', wirdTargets: 'wirdTargets',
   wirdLogs: 'wirdLogs', quranHifzTracker: 'quranHifzTracker',
   quranLogs: 'quranLogs', learningItems: 'learningItems',
-  learningLogs: 'learningLogs',
+  learningLogs: 'learningLogs', workstreams: 'workstreams',
 } as const;
 
 export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme))$/.test(key);
@@ -90,11 +90,15 @@ function validateRecord(key: string, record: unknown): asserts record is Record<
     if (record.isSomeday !== undefined && typeof record.isSomeday !== 'boolean') throw new Error('Invalid task isSomeday');
     if (record.taskCategory !== undefined && !['general', 'maintenance'].includes(String(record.taskCategory))) throw new Error('Invalid taskCategory');
     if (record.visibility !== undefined && !['private', 'household'].includes(String(record.visibility))) throw new Error('Invalid task visibility');
+    if (record.startDate !== undefined && (typeof record.startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.startDate))) throw new Error('Invalid task startDate');
+    if (record.subtasks !== undefined && !Array.isArray(record.subtasks)) throw new Error('Invalid task subtasks');
   }
+  if (key === 'workstreams') requireString('name');
   if (key === 'projects' || key === 'plans' || key === 'planMilestones') requireString('title');
   if (key === 'projects') {
     if (!Array.isArray(record.steps)) throw new Error('Invalid project steps');
     if (record.reviewDate !== undefined && (typeof record.reviewDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.reviewDate))) throw new Error('Invalid project reviewDate');
+    if (record.startDate !== undefined && (typeof record.startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.startDate))) throw new Error('Invalid project startDate');
     if (record.visibility !== undefined && !['private', 'household'].includes(String(record.visibility))) throw new Error('Invalid project visibility');
   }
   if (key === 'logs') { requireString('completedAt'); requireString('routineId'); }

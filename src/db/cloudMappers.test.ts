@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { db } from './database';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import type { DayPlan, HomeProject, LifeTask, Routine } from '../types';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
+import type { DayPlan, HomeProject, LifeTask, Routine, Workstream } from '../types';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
 import { pullUserDataFromCloud, pushLocalDataToCloud, syncSingleTask, syncSingleProject, syncSingleDayPlan, syncSingleSettings } from './syncEngine';
 
 function canonical(value: unknown): string {
@@ -85,5 +85,42 @@ export async function runCloudMapperTests() {
   await db.settings.update('current_settings', { todayPreferences: { ...settings.todayPreferences, showWork: true } });
   const refreshed = await pullUserDataFromCloud('account-a', client);
   check('Synced Today preferences replace stale local preferences without being shadowed by the local spread', refreshed.success && (await db.settings.get('current_settings'))?.todayPreferences?.showWork === false);
+
+  // Work OS v3 (ClickUp) round-trip and backward compatibility tests
+  const ws: Workstream = {
+    id: 'ws_full_time',
+    name: 'الشركة الأساسية',
+    engagementType: 'full_time',
+    color: '#3b82f6',
+    icon: '🏢',
+    hourlyRate: 250,
+    currency: 'EGP',
+    weeklyTargetHours: 40,
+    sortOrder: 1000,
+    isArchived: false,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  check('Workstream round trip preserves engagement type, billing rate, and sortOrder', canonical(workstreamFromCloud(workstreamToCloud('account-a', ws))) === canonical(ws));
+  const v3Project: HomeProject = {
+    ...project,
+    workstreamId: ws.id,
+    startDate: '2026-11-01',
+    color: '#7b68ee',
+    hourlyRate: 300,
+  };
+  check('Work project v3 round trip preserves workstreamId, startDate, color, and hourlyRate', canonical(projectFromCloud(projectToCloud('account-a', v3Project))) === canonical(v3Project));
+  const v3Task: LifeTask = {
+    ...task,
+    status: 'IN_REVIEW',
+    workstreamId: ws.id,
+    startDate: '2026-11-01',
+    boardOrder: 2000,
+    subtasks: [{ id: 'st_1', title: 'Write unit tests', isCompleted: false, order: 1 }],
+  };
+  const v3TaskRow = taskToCloud('account-a', v3Task);
+  check('Task v3 round trip preserves IN_REVIEW, workstreamId, startDate, boardOrder, and subtasks', v3TaskRow.client_data_version === 3 && canonical(taskFromCloud(v3TaskRow)) === canonical({ ...v3Task, actualMinutes: 6 }));
+  const v2Row = taskFromCloud({ ...v3TaskRow, client_data_version: 2, workstream_id: null, start_date: null, board_order: null, subtasks: [] }, v3Task);
+  check('Version 2 cloud rows preserve local Work OS v3 fields until client_data_version 3 is written', v2Row.workstreamId === ws.id && v2Row.startDate === '2026-11-01' && v2Row.boardOrder === 2000 && v2Row.subtasks?.length === 1);
   return results;
 }

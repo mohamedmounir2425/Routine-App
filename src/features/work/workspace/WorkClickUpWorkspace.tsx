@@ -1,0 +1,610 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type {
+  LifeProject,
+  LifeTask,
+  TaskPriority,
+  TaskStatus,
+  TaskWaitingContext,
+  Workstream,
+  WorkstreamEngagementType,
+} from '../../../types';
+import { deleteTask, getTasksBySpace, saveTask } from '../../../db/taskQueries';
+import { getWorkProjects } from '../../../db/projectQueries';
+import {
+  createWorkstream,
+  deleteWorkstream,
+  getWorkstreams,
+  saveWorkstream,
+} from '../../../db/workstreamQueries';
+import {
+  completeTaskWithFocus,
+  getPersistedActiveFocusState,
+  pauseActiveFocus,
+  setTaskWaitingState,
+  startTaskFocus,
+  type ActiveFocusState,
+} from '../focus/focusEngine';
+import { sounds } from '../../../utils/audio';
+import { WorkProjectModal } from '../projects/WorkProjectModal';
+import { WorkTaskModal } from '../tasks/WorkTaskModal';
+import { WorkHierarchySidebar } from './WorkHierarchySidebar';
+import { WorkWorkspaceHeader } from './WorkWorkspaceHeader';
+import { WorkListView } from './WorkListView';
+import { WorkKanbanView } from './WorkKanbanView';
+import { TaskDetailDrawer } from './TaskDetailDrawer';
+import { WaitingContextPopover } from './WaitingContextPopover';
+import { WorkstreamModal } from './WorkstreamModal';
+import {
+  addSubtask,
+  computeKanbanDropPatch,
+  deleteSubtask,
+  filterWorkTasks,
+  groupTasks,
+  toggleSubtask,
+  type WorkBoardGroupBy,
+  type WorkFilterState,
+  type WorkListGroupBy,
+  type WorkScope,
+  type WorkViewMode,
+} from './workWorkspaceEngine';
+
+const VIEW_MODE_KEY = 'work_clickup_view_mode';
+const SIDEBAR_OPEN_KEY = 'work_clickup_sidebar_open';
+
+interface WorkClickUpWorkspaceProps {
+  initialViewMode?: WorkViewMode;
+}
+
+export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ initialViewMode }) => {
+  const [tasks, setTasks] = useState<LifeTask[]>([]);
+  const [projects, setProjects] = useState<LifeProject[]>([]);
+  const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [activeFocus, setActiveFocus] = useState<ActiveFocusState>(getPersistedActiveFocusState());
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  const [scope, setScope] = useState<WorkScope>({ type: 'all' });
+  const [viewMode, setViewMode] = useState<WorkViewMode>(() => {
+    if (initialViewMode) return initialViewMode;
+    try {
+      const saved = localStorage.getItem(VIEW_MODE_KEY);
+      if (saved === 'board' || saved === 'list') return saved;
+    } catch {
+      // ignore
+    }
+    return 'list';
+  });
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(SIDEBAR_OPEN_KEY);
+      if (saved === 'false') return false;
+    } catch {
+      // ignore
+    }
+    return true;
+  });
+  const [filters, setFilters] = useState<WorkFilterState>({
+    searchQuery: '',
+    priority: 'all',
+    showCompleted: true,
+  });
+  const [listGroupBy, setListGroupBy] = useState<WorkListGroupBy>('status');
+  const [boardGroupBy, setBoardGroupBy] = useState<WorkBoardGroupBy>('status');
+
+  // Overlays & Modals
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [waitingPromptTaskId, setWaitingPromptTaskId] = useState<string | null>(null);
+  const [newTaskModalOpen, setNewTaskModalOpen] = useState(false);
+
+  const [workstreamModalOpen, setWorkstreamModalOpen] = useState(false);
+  const [editingWorkstream, setEditingWorkstream] = useState<Workstream | null>(null);
+
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<LifeProject | null>(null);
+  const [defaultProjectWorkstreamId, setDefaultProjectWorkstreamId] = useState<string | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    if (initialViewMode) setViewMode(initialViewMode);
+  }, [initialViewMode]);
+
+  const loadData = useCallback(async () => {
+    const [taskList, projectList, wsList] = await Promise.all([
+      getTasksBySpace('work'),
+      getWorkProjects(),
+      getWorkstreams(),
+    ]);
+    setTasks(taskList);
+    setProjects(projectList);
+    setWorkstreams(wsList);
+    setActiveFocus(getPersistedActiveFocusState());
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+    const handleFocusChanged = (e: Event) => {
+      const customEvt = e as CustomEvent<ActiveFocusState>;
+      setActiveFocus(customEvt.detail ?? getPersistedActiveFocusState());
+    };
+    window.addEventListener('work_focus_state_changed', handleFocusChanged);
+    return () => window.removeEventListener('work_focus_state_changed', handleFocusChanged);
+  }, [loadData]);
+
+  // 1s live timer tick for focused task
+  useEffect(() => {
+    if (!activeFocus.focusedTaskId || !activeFocus.activeSession?.startedAt) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const tick = () => {
+      const startMs = new Date(activeFocus.activeSession!.startedAt).getTime();
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [activeFocus]);
+
+  const handleChangeViewMode = (mode: WorkViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, mode);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleSidebar = () => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_OPEN_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const filteredTasks = useMemo(
+    () => filterWorkTasks(tasks, projects, scope, filters),
+    [tasks, projects, scope, filters]
+  );
+
+  const listGroups = useMemo(
+    () => groupTasks(filteredTasks, projects, workstreams, listGroupBy, { includeEmptyGroups: true }),
+    [filteredTasks, projects, workstreams, listGroupBy]
+  );
+
+  const boardGroups = useMemo(
+    () => groupTasks(filteredTasks, projects, workstreams, boardGroupBy, { includeEmptyGroups: true }),
+    [filteredTasks, projects, workstreams, boardGroupBy]
+  );
+
+  const activeGroups = viewMode === 'list' ? listGroups : boardGroups;
+  const scopeTrackedMinutes = useMemo(
+    () => activeGroups.reduce((sum, g) => sum + g.totalTrackedMinutes, 0),
+    [activeGroups]
+  );
+  const scopeBillableAmount = useMemo(
+    () => activeGroups.reduce((sum, g) => sum + g.totalBillableAmount, 0),
+    [activeGroups]
+  );
+  const scopeCurrency = useMemo(
+    () => activeGroups.find((g) => g.totalBillableAmount > 0)?.currency || 'EGP',
+    [activeGroups]
+  );
+
+  const focusedTask = useMemo(
+    () => (activeFocus.focusedTaskId ? tasks.find((t) => t.id === activeFocus.focusedTaskId) ?? null : null),
+    [activeFocus.focusedTaskId, tasks]
+  );
+
+  const selectedTask = useMemo(
+    () => (selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null),
+    [selectedTaskId, tasks]
+  );
+
+  const waitingPromptTask = useMemo(
+    () => (waitingPromptTaskId ? tasks.find((t) => t.id === waitingPromptTaskId) ?? null : null),
+    [waitingPromptTaskId, tasks]
+  );
+
+  // ============================================================================
+  // TASK MUTATIONS
+  // ============================================================================
+  const handlePatchTask = async (
+    taskId: string,
+    patch: Partial<LifeTask>,
+    promptWaiting = false
+  ) => {
+    const existing = tasks.find((t) => t.id === taskId);
+    if (!existing) return;
+
+    if (patch.status === 'DONE' && activeFocus.focusedTaskId === taskId) {
+      const done = await completeTaskWithFocus(taskId);
+      if (done) {
+        setTasks((prev) => prev.map((t) => (t.id === taskId ? done : t)));
+      }
+      sounds.playGoChime();
+      await loadData();
+      return;
+    }
+
+    const updated: LifeTask = {
+      ...existing,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+    await saveTask(updated);
+
+    if (promptWaiting) {
+      setWaitingPromptTaskId(taskId);
+    }
+  };
+
+  const handleMoveTask = async (
+    taskId: string,
+    targetColumnKey: string,
+    targetIndex: number
+  ) => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const targetCol = boardGroups.find((g) => g.key === targetColumnKey);
+    const colTasks = targetCol?.tasks ?? [];
+
+    const { patch, shouldPromptWaiting, reorderedSiblings } = computeKanbanDropPatch(
+      task,
+      targetColumnKey,
+      targetIndex,
+      colTasks,
+      boardGroupBy
+    );
+
+    const siblingOrderMap = new Map(reorderedSiblings.map((s) => [s.id, s.boardOrder]));
+
+    // Optimistic update
+    setTasks((prev) =>
+      prev.map((item) => {
+        if (item.id === taskId) {
+          return { ...item, ...patch };
+        }
+        const newOrder = siblingOrderMap.get(item.id);
+        if (typeof newOrder === 'number' && newOrder !== item.boardOrder) {
+          return { ...item, boardOrder: newOrder };
+        }
+        return item;
+      })
+    );
+
+    if (boardGroupBy === 'status' && targetColumnKey === 'DONE' && activeFocus.focusedTaskId === taskId) {
+      await completeTaskWithFocus(taskId);
+      sounds.playGoChime();
+    } else if (boardGroupBy === 'status' && targetColumnKey === 'DONE') {
+      await saveTask({ ...task, ...patch });
+      sounds.playGoChime();
+    } else {
+      await saveTask({ ...task, ...patch });
+    }
+
+    // Persist sibling order changes
+    for (const sib of reorderedSiblings) {
+      if (sib.id === taskId) continue;
+      const existingSib = tasks.find((t) => t.id === sib.id);
+      if (existingSib && existingSib.boardOrder !== sib.boardOrder) {
+        await saveTask({ ...existingSib, boardOrder: sib.boardOrder });
+      }
+    }
+
+    if (shouldPromptWaiting) {
+      setWaitingPromptTaskId(taskId);
+    }
+
+    await loadData();
+  };
+
+  const handleQuickAdd = async (title: string, groupKey: string) => {
+    const activeGroupBy = viewMode === 'list' ? listGroupBy : boardGroupBy;
+    const now = new Date().toISOString();
+
+    let status: TaskStatus = 'TODO';
+    let priority: TaskPriority = 'medium';
+    let projectId: string | undefined = scope.type === 'project' ? scope.projectId : undefined;
+    let workstreamId: string | undefined =
+      scope.type === 'workstream'
+        ? scope.workstreamId
+        : scope.type === 'project'
+        ? projects.find((p) => p.id === scope.projectId)?.workstreamId
+        : undefined;
+
+    if (activeGroupBy === 'status') {
+      status = groupKey as TaskStatus;
+    } else if (activeGroupBy === 'priority') {
+      priority = groupKey as TaskPriority;
+    } else if (activeGroupBy === 'workstream') {
+      workstreamId = groupKey === '__none__' ? undefined : groupKey;
+    } else if (activeGroupBy === 'project') {
+      projectId = groupKey === '__none__' ? undefined : groupKey;
+      if (projectId) {
+        workstreamId = projects.find((p) => p.id === projectId)?.workstreamId;
+      }
+    }
+
+    const groupTasksList = activeGroups.find((g) => g.key === groupKey)?.tasks ?? [];
+    const maxOrder = groupTasksList.reduce(
+      (max, t) => Math.max(max, typeof t.boardOrder === 'number' ? t.boardOrder : 0),
+      0
+    );
+
+    const newTask: LifeTask = {
+      id: `task_work_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      spaceId: 'work',
+      title,
+      priority,
+      status,
+      isCompleted: status === 'DONE',
+      completedAt: status === 'DONE' ? now : undefined,
+      projectId,
+      workstreamId,
+      sourceType: projectId ? 'project' : 'manual',
+      boardOrder: maxOrder + 1000,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setTasks((prev) => [...prev, newTask]);
+    await saveTask(newTask);
+    if (status === 'WAITING') {
+      setWaitingPromptTaskId(newTask.id);
+    }
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    await deleteTask(taskId);
+    if (selectedTaskId === taskId) setSelectedTaskId(null);
+  };
+
+  const handleToggleFocus = async (taskId: string) => {
+    if (activeFocus.focusedTaskId === taskId) {
+      await pauseActiveFocus();
+    } else {
+      await startTaskFocus(taskId);
+    }
+    await loadData();
+  };
+
+  const handleSaveWaitingContext = async (taskId: string, context: TaskWaitingContext) => {
+    await setTaskWaitingState(taskId, context);
+    setWaitingPromptTaskId(null);
+    await loadData();
+  };
+
+  // Subtask handlers
+  const handleAddSubtask = async (taskId: string, title: string) => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const updated = addSubtask(task, title);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+    await saveTask(updated);
+  };
+
+  const handleToggleSubtask = async (taskId: string, subtaskId: string) => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const updated = toggleSubtask(task, subtaskId);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+    await saveTask(updated);
+  };
+
+  const handleDeleteSubtask = async (taskId: string, subtaskId: string) => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const updated = deleteSubtask(task, subtaskId);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+    await saveTask(updated);
+  };
+
+  // Workstream handlers
+  const handleCreateWorkstream = async (preset?: {
+    name: string;
+    engagementType: WorkstreamEngagementType;
+    color: string;
+    icon: string;
+  }) => {
+    if (preset) {
+      const created = await createWorkstream(preset);
+      await loadData();
+      setScope({ type: 'workstream', workstreamId: created.id });
+      return;
+    }
+    setEditingWorkstream(null);
+    setWorkstreamModalOpen(true);
+  };
+
+  const handleSaveWorkstream = async (data: {
+    id?: string;
+    name: string;
+    engagementType: WorkstreamEngagementType;
+    color: string;
+    icon?: string;
+    hourlyRate?: number;
+    currency?: string;
+    weeklyTargetHours?: number;
+  }) => {
+    if (data.id) {
+      const existing = workstreams.find((w) => w.id === data.id);
+      if (existing) {
+        await saveWorkstream({ ...existing, ...data });
+      }
+    } else {
+      const created = await createWorkstream(data);
+      setScope({ type: 'workstream', workstreamId: created.id });
+    }
+    await loadData();
+  };
+
+  const handleDeleteWorkstream = async (id: string) => {
+    await deleteWorkstream(id);
+    if (scope.type === 'workstream' && scope.workstreamId === id) {
+      setScope({ type: 'all' });
+    }
+    await loadData();
+  };
+
+  return (
+    <div
+      dir="rtl"
+      className="flex h-[calc(100vh-124px)] min-h-[560px] w-full rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden shadow-sm"
+    >
+      {/* Hierarchy Sidebar */}
+      <WorkHierarchySidebar
+        isOpen={sidebarOpen}
+        onCloseMobile={() => setSidebarOpen(false)}
+        onCollapseDesktop={handleToggleSidebar}
+        workstreams={workstreams}
+        projects={projects}
+        tasks={tasks}
+        scope={scope}
+        onSelectScope={setScope}
+        onCreateWorkstream={handleCreateWorkstream}
+        onEditWorkstream={(ws) => {
+          setEditingWorkstream(ws);
+          setWorkstreamModalOpen(true);
+        }}
+        onCreateProject={(wsId) => {
+          setEditingProject(null);
+          setDefaultProjectWorkstreamId(wsId);
+          setProjectModalOpen(true);
+        }}
+        onEditProject={(project) => {
+          setEditingProject(project);
+          setDefaultProjectWorkstreamId(project.workstreamId);
+          setProjectModalOpen(true);
+        }}
+      />
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        <WorkWorkspaceHeader
+          scope={scope}
+          workstreams={workstreams}
+          projects={projects}
+          viewMode={viewMode}
+          onChangeViewMode={handleChangeViewMode}
+          filters={filters}
+          onChangeFilters={(next) => setFilters((prev) => ({ ...prev, ...next }))}
+          listGroupBy={listGroupBy}
+          onChangeListGroupBy={setListGroupBy}
+          boardGroupBy={boardGroupBy}
+          onChangeBoardGroupBy={setBoardGroupBy}
+          sidebarOpen={sidebarOpen}
+          onToggleSidebar={handleToggleSidebar}
+          onOpenNewTask={() => setNewTaskModalOpen(true)}
+          scopeTrackedMinutes={scopeTrackedMinutes}
+          scopeBillableAmount={scopeBillableAmount}
+          scopeCurrency={scopeCurrency}
+          focusedTask={focusedTask}
+          elapsedSeconds={elapsedSeconds}
+          onPauseFocus={() => {
+            void pauseActiveFocus().then(loadData);
+          }}
+          onOpenFocusedTask={() => {
+            if (focusedTask) setSelectedTaskId(focusedTask.id);
+          }}
+        />
+
+        {viewMode === 'list' ? (
+          <WorkListView
+            groups={listGroups}
+            groupBy={listGroupBy}
+            projects={projects}
+            workstreams={workstreams}
+            focusedTaskId={activeFocus.focusedTaskId}
+            elapsedSeconds={elapsedSeconds}
+            onSelectTask={setSelectedTaskId}
+            onPatchTask={handlePatchTask}
+            onQuickAdd={handleQuickAdd}
+            onToggleFocus={handleToggleFocus}
+            onAddSubtask={handleAddSubtask}
+            onToggleSubtask={handleToggleSubtask}
+            onDeleteSubtask={handleDeleteSubtask}
+          />
+        ) : (
+          <WorkKanbanView
+            groups={boardGroups}
+            groupBy={boardGroupBy}
+            projects={projects}
+            workstreams={workstreams}
+            focusedTaskId={activeFocus.focusedTaskId}
+            elapsedSeconds={elapsedSeconds}
+            onSelectTask={setSelectedTaskId}
+            onMoveTask={handleMoveTask}
+            onQuickAdd={handleQuickAdd}
+            onToggleFocus={handleToggleFocus}
+          />
+        )}
+      </div>
+
+      {/* Task Detail Side Drawer */}
+      <TaskDetailDrawer
+        task={selectedTask}
+        allTasks={tasks}
+        projects={projects}
+        workstreams={workstreams}
+        focusedTaskId={activeFocus.focusedTaskId}
+        elapsedSeconds={elapsedSeconds}
+        onClose={() => setSelectedTaskId(null)}
+        onPatchTask={handlePatchTask}
+        onDeleteTask={handleDeleteTask}
+        onToggleFocus={handleToggleFocus}
+        onAddSubtask={handleAddSubtask}
+        onToggleSubtask={handleToggleSubtask}
+        onDeleteSubtask={handleDeleteSubtask}
+      />
+
+      {/* Waiting Context Quick Popover */}
+      <WaitingContextPopover
+        isOpen={Boolean(waitingPromptTask)}
+        task={waitingPromptTask}
+        onSave={handleSaveWaitingContext}
+        onSkip={() => setWaitingPromptTaskId(null)}
+      />
+
+      {/* Workstream Modal */}
+      <WorkstreamModal
+        isOpen={workstreamModalOpen}
+        initialWorkstream={editingWorkstream}
+        onClose={() => {
+          setWorkstreamModalOpen(false);
+          setEditingWorkstream(null);
+        }}
+        onSave={handleSaveWorkstream}
+        onDelete={handleDeleteWorkstream}
+      />
+
+      {/* Project Modal */}
+      <WorkProjectModal
+        isOpen={projectModalOpen}
+        onClose={() => {
+          setProjectModalOpen(false);
+          setEditingProject(null);
+          setDefaultProjectWorkstreamId(undefined);
+        }}
+        onProjectSaved={loadData}
+        initialProject={editingProject}
+        workstreams={workstreams}
+        defaultWorkstreamId={defaultProjectWorkstreamId}
+      />
+
+      {/* New Task Modal */}
+      <WorkTaskModal
+        isOpen={newTaskModalOpen}
+        onClose={() => setNewTaskModalOpen(false)}
+        onTaskSaved={loadData}
+        workProjects={projects}
+      />
+    </div>
+  );
+};

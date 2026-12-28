@@ -1,0 +1,414 @@
+import type { LifeProject, LifeTask, TaskPriority, TaskStatus, TaskSubtask, Workstream } from '../../../types';
+import {
+  CLICKUP_PRIORITIES,
+  CLICKUP_STATUSES,
+  computeBillableAmount,
+  getEffectiveHourlyRate,
+} from '../design/clickupTokens';
+import { deriveActualMinutesFromSessions, normalizeTaskStatus } from '../focus/focusEngine';
+
+export type WorkScope =
+  | { type: 'all' }
+  | { type: 'unassigned' }
+  | { type: 'workstream'; workstreamId: string }
+  | { type: 'project'; projectId: string };
+
+export type WorkViewMode = 'list' | 'board';
+
+export type WorkListGroupBy = 'status' | 'priority' | 'workstream' | 'project';
+export type WorkBoardGroupBy = 'status' | 'priority' | 'workstream';
+
+export interface WorkFilterState {
+  searchQuery: string;
+  priority: TaskPriority | 'all';
+  showCompleted: boolean;
+}
+
+export interface WorkTaskGroup {
+  key: string;
+  label: string;
+  color: string;
+  softBg: string;
+  tasks: LifeTask[];
+  totalEstimatedMinutes: number;
+  totalTrackedMinutes: number;
+  totalBillableAmount: number;
+  currency: string;
+  isStatusBadge?: boolean;
+}
+
+export function buildProjectMap(projects: LifeProject[]): Map<string, LifeProject> {
+  return new Map(projects.map((p) => [p.id, p]));
+}
+
+export function buildWorkstreamMap(workstreams: Workstream[]): Map<string, Workstream> {
+  return new Map(workstreams.map((w) => [w.id, w]));
+}
+
+export function resolveTaskWorkstreamId(
+  task: LifeTask,
+  projectMap: Map<string, LifeProject>
+): string | undefined {
+  if (task.workstreamId) return task.workstreamId;
+  if (task.projectId) return projectMap.get(task.projectId)?.workstreamId;
+  return undefined;
+}
+
+export function getTaskTrackedMinutes(task: LifeTask): number {
+  if (Array.isArray(task.focusSessions) && task.focusSessions.length > 0) {
+    return deriveActualMinutesFromSessions(task.focusSessions);
+  }
+  return typeof task.actualMinutes === 'number' && Number.isFinite(task.actualMinutes)
+    ? task.actualMinutes
+    : 0;
+}
+
+export function filterWorkTasks(
+  tasks: LifeTask[],
+  projects: LifeProject[],
+  scope: WorkScope,
+  filters: WorkFilterState
+): LifeTask[] {
+  const projectMap = buildProjectMap(projects);
+  const query = filters.searchQuery.trim().toLowerCase();
+
+  return tasks.filter((task) => {
+    const status = normalizeTaskStatus(task);
+    if (!filters.showCompleted && status === 'DONE') return false;
+
+    if (filters.priority !== 'all' && task.priority !== filters.priority) return false;
+
+    // Scope filtering
+    if (scope.type === 'project') {
+      if (task.projectId !== scope.projectId) return false;
+    } else if (scope.type === 'workstream') {
+      const wsId = resolveTaskWorkstreamId(task, projectMap);
+      if (wsId !== scope.workstreamId) return false;
+    } else if (scope.type === 'unassigned') {
+      const wsId = resolveTaskWorkstreamId(task, projectMap);
+      if (task.projectId || wsId) return false;
+    }
+
+    // Search query across title, description, subtasks
+    if (query) {
+      const inTitle = task.title.toLowerCase().includes(query);
+      const inDesc = task.description?.toLowerCase().includes(query) ?? false;
+      const inSubtasks = (task.subtasks ?? []).some((st) => st.title.toLowerCase().includes(query));
+      if (!inTitle && !inDesc && !inSubtasks) return false;
+    }
+
+    return true;
+  });
+}
+
+export function sortTasksForColumn(tasks: LifeTask[]): LifeTask[] {
+  return [...tasks].sort((a, b) => {
+    const orderA = typeof a.boardOrder === 'number' ? a.boardOrder : Number.MAX_SAFE_INTEGER;
+    const orderB = typeof b.boardOrder === 'number' ? b.boardOrder : Number.MAX_SAFE_INTEGER;
+    if (orderA !== orderB) return orderA - orderB;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+}
+
+function summarizeGroupTasks(
+  tasks: LifeTask[],
+  projectMap: Map<string, LifeProject>,
+  workstreamMap: Map<string, Workstream>
+): {
+  totalEstimatedMinutes: number;
+  totalTrackedMinutes: number;
+  totalBillableAmount: number;
+  currency: string;
+} {
+  let totalEstimatedMinutes = 0;
+  let totalTrackedMinutes = 0;
+  let totalBillableAmount = 0;
+  let currency = 'EGP';
+
+  for (const task of tasks) {
+    totalEstimatedMinutes += task.estimatedMinutes ?? 0;
+    const tracked = getTaskTrackedMinutes(task);
+    totalTrackedMinutes += tracked;
+    const rateInfo = getEffectiveHourlyRate(task, projectMap, workstreamMap);
+    if (rateInfo && tracked > 0) {
+      totalBillableAmount += computeBillableAmount(tracked, rateInfo.rate);
+      currency = rateInfo.currency;
+    }
+  }
+
+  return {
+    totalEstimatedMinutes,
+    totalTrackedMinutes,
+    totalBillableAmount,
+    currency,
+  };
+}
+
+export function groupTasks(
+  tasks: LifeTask[],
+  projects: LifeProject[],
+  workstreams: Workstream[],
+  groupBy: WorkListGroupBy | WorkBoardGroupBy,
+  options?: { includeEmptyGroups?: boolean }
+): WorkTaskGroup[] {
+  const projectMap = buildProjectMap(projects);
+  const workstreamMap = buildWorkstreamMap(workstreams);
+  const includeEmpty = options?.includeEmptyGroups ?? true;
+
+  if (groupBy === 'status') {
+    const buckets = new Map<TaskStatus, LifeTask[]>();
+    for (const s of CLICKUP_STATUSES) buckets.set(s.key, []);
+    for (const task of tasks) {
+      const status = normalizeTaskStatus(task);
+      buckets.get(status)?.push(task);
+    }
+    return CLICKUP_STATUSES.map((meta) => {
+      const sorted = sortTasksForColumn(buckets.get(meta.key) ?? []);
+      return {
+        key: meta.key,
+        label: meta.labelAr,
+        color: meta.color,
+        softBg: meta.softBg,
+        tasks: sorted,
+        isStatusBadge: true,
+        ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+      };
+    }).filter((g) => includeEmpty || g.tasks.length > 0);
+  }
+
+  if (groupBy === 'priority') {
+    const buckets = new Map<TaskPriority, LifeTask[]>();
+    for (const p of CLICKUP_PRIORITIES) buckets.set(p.key, []);
+    for (const task of tasks) {
+      const p: TaskPriority = task.priority || 'medium';
+      buckets.get(p)?.push(task);
+    }
+    return CLICKUP_PRIORITIES.map((meta) => {
+      const sorted = sortTasksForColumn(buckets.get(meta.key) ?? []);
+      return {
+        key: meta.key,
+        label: meta.labelAr,
+        color: meta.color,
+        softBg: meta.softBg,
+        tasks: sorted,
+        isStatusBadge: false,
+        ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+      };
+    }).filter((g) => includeEmpty || g.tasks.length > 0);
+  }
+
+  if (groupBy === 'workstream') {
+    const buckets = new Map<string, LifeTask[]>();
+    for (const ws of workstreams) buckets.set(ws.id, []);
+    buckets.set('__none__', []);
+
+    for (const task of tasks) {
+      const wsId = resolveTaskWorkstreamId(task, projectMap);
+      const key = wsId && workstreamMap.has(wsId) ? wsId : '__none__';
+      const arr = buckets.get(key) ?? [];
+      arr.push(task);
+      buckets.set(key, arr);
+    }
+
+    const groups: WorkTaskGroup[] = workstreams.map((ws) => {
+      const sorted = sortTasksForColumn(buckets.get(ws.id) ?? []);
+      return {
+        key: ws.id,
+        label: ws.icon ? `${ws.icon} ${ws.name}` : ws.name,
+        color: ws.color,
+        softBg: 'rgba(123, 104, 238, 0.12)',
+        tasks: sorted,
+        ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+      };
+    });
+
+    const unassigned = sortTasksForColumn(buckets.get('__none__') ?? []);
+    if (includeEmpty || unassigned.length > 0) {
+      groups.push({
+        key: '__none__',
+        label: 'بدون جهة عمل',
+        color: '#87909e',
+        softBg: 'var(--cu-status-todo-soft)',
+        tasks: unassigned,
+        ...summarizeGroupTasks(unassigned, projectMap, workstreamMap),
+      });
+    }
+
+    return groups.filter((g) => includeEmpty || g.tasks.length > 0);
+  }
+
+  // groupBy === 'project'
+  const buckets = new Map<string, LifeTask[]>();
+  for (const p of projects) buckets.set(p.id, []);
+  buckets.set('__none__', []);
+
+  for (const task of tasks) {
+    const key = task.projectId && projectMap.has(task.projectId) ? task.projectId : '__none__';
+    const arr = buckets.get(key) ?? [];
+    arr.push(task);
+    buckets.set(key, arr);
+  }
+
+  const groups: WorkTaskGroup[] = projects.map((project) => {
+    const ws = project.workstreamId ? workstreamMap.get(project.workstreamId) : undefined;
+    const sorted = sortTasksForColumn(buckets.get(project.id) ?? []);
+    return {
+      key: project.id,
+      label: project.title,
+      color: project.color || ws?.color || '#3b82f6',
+      softBg: 'rgba(59, 130, 246, 0.12)',
+      tasks: sorted,
+      ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+    };
+  });
+
+  const unassigned = sortTasksForColumn(buckets.get('__none__') ?? []);
+  if (includeEmpty || unassigned.length > 0) {
+    groups.push({
+      key: '__none__',
+      label: 'مهام عامة بدون مشروع',
+      color: '#87909e',
+      softBg: 'var(--cu-status-todo-soft)',
+      tasks: unassigned,
+      ...summarizeGroupTasks(unassigned, projectMap, workstreamMap),
+    });
+  }
+
+  return groups.filter((g) => includeEmpty || g.tasks.length > 0);
+}
+
+export interface KanbanDropResult {
+  patch: Partial<LifeTask>;
+  shouldPromptWaiting: boolean;
+  reorderedSiblings: Array<{ id: string; boardOrder: number }>;
+}
+
+/**
+ * Computes deterministic boardOrder values (multiples of 1000) and field updates
+ * when dragging a task inside or across Kanban columns.
+ */
+export function computeKanbanDropPatch(
+  task: LifeTask,
+  targetColumnKey: string,
+  targetIndex: number,
+  targetColumnTasks: LifeTask[],
+  groupBy: WorkBoardGroupBy,
+  now: Date = new Date()
+): KanbanDropResult {
+  const withoutMoved = targetColumnTasks.filter((t) => t.id !== task.id);
+  const clampedIndex = Math.max(0, Math.min(targetIndex, withoutMoved.length));
+  const nextOrderList = [...withoutMoved];
+  nextOrderList.splice(clampedIndex, 0, task);
+
+  const reorderedSiblings = nextOrderList.map((item, idx) => ({
+    id: item.id,
+    boardOrder: (idx + 1) * 1000,
+  }));
+
+  const movedOrder = (clampedIndex + 1) * 1000;
+  const isoNow = now.toISOString();
+  const patch: Partial<LifeTask> = {
+    boardOrder: movedOrder,
+    updatedAt: isoNow,
+  };
+  let shouldPromptWaiting = false;
+
+  if (groupBy === 'status') {
+    const targetStatus = targetColumnKey as TaskStatus;
+    const prevStatus = normalizeTaskStatus(task);
+    patch.status = targetStatus;
+    if (targetStatus === 'DONE') {
+      patch.isCompleted = true;
+      patch.completedAt = task.completedAt || isoNow;
+    } else {
+      patch.isCompleted = false;
+      patch.completedAt = undefined;
+    }
+    if (targetStatus === 'WAITING' && prevStatus !== 'WAITING') {
+      shouldPromptWaiting = true;
+    }
+  } else if (groupBy === 'priority') {
+    patch.priority = targetColumnKey as TaskPriority;
+  } else if (groupBy === 'workstream') {
+    patch.workstreamId = targetColumnKey === '__none__' ? undefined : targetColumnKey;
+  }
+
+  return {
+    patch,
+    shouldPromptWaiting,
+    reorderedSiblings,
+  };
+}
+
+// ============================================================================
+// SUBTASK PURE HELPERS
+// ============================================================================
+
+export function getSubtaskStats(task: LifeTask): { completed: number; total: number; percent: number } {
+  const list = task.subtasks ?? [];
+  const total = list.length;
+  const completed = list.filter((s) => s.isCompleted).length;
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+  return { completed, total, percent };
+}
+
+export function addSubtask(task: LifeTask, title: string, now: Date = new Date()): LifeTask {
+  const trimmed = title.trim();
+  if (!trimmed) return task;
+  const current = task.subtasks ?? [];
+  const nextOrder = current.reduce((max, st) => Math.max(max, st.order ?? 0), 0) + 1;
+  const newSubtask: TaskSubtask = {
+    id: `sub_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    title: trimmed,
+    isCompleted: false,
+    order: nextOrder,
+  };
+  return {
+    ...task,
+    subtasks: [...current, newSubtask],
+    updatedAt: now.toISOString(),
+  };
+}
+
+export function toggleSubtask(task: LifeTask, subtaskId: string, now: Date = new Date()): LifeTask {
+  const isoNow = now.toISOString();
+  const updated = (task.subtasks ?? []).map((st) => {
+    if (st.id !== subtaskId) return st;
+    const isCompleted = !st.isCompleted;
+    return {
+      ...st,
+      isCompleted,
+      completedAt: isCompleted ? isoNow : undefined,
+    };
+  });
+  return {
+    ...task,
+    subtasks: updated,
+    updatedAt: isoNow,
+  };
+}
+
+export function updateSubtaskTitle(
+  task: LifeTask,
+  subtaskId: string,
+  title: string,
+  now: Date = new Date()
+): LifeTask {
+  const trimmed = title.trim();
+  if (!trimmed) return task;
+  const updated = (task.subtasks ?? []).map((st) => (st.id === subtaskId ? { ...st, title: trimmed } : st));
+  return {
+    ...task,
+    subtasks: updated,
+    updatedAt: now.toISOString(),
+  };
+}
+
+export function deleteSubtask(task: LifeTask, subtaskId: string, now: Date = new Date()): LifeTask {
+  const updated = (task.subtasks ?? []).filter((st) => st.id !== subtaskId);
+  return {
+    ...task,
+    subtasks: updated.length > 0 ? updated : undefined,
+    updatedAt: now.toISOString(),
+  };
+}

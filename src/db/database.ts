@@ -19,6 +19,7 @@ import {
   UserSettings, 
   LifeTask,
   HomeProject,
+  Workstream,
   GoalPlan,
   PlanMilestone,
   WorkoutScheduleEntry 
@@ -72,7 +73,8 @@ export interface PendingSyncItem {
     | 'quran_hifz_tracker'
     | 'quran_logs'
     | 'learning_items'
-    | 'learning_logs';
+    | 'learning_logs'
+    | 'workstreams';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
@@ -141,6 +143,7 @@ export class RoutineDatabase extends Dexie {
   quranLogs!: Table<QuranLog, string>;
   learningItems!: Table<LearningItem, string>;
   learningLogs!: Table<LearningLog, string>;
+  workstreams!: Table<Workstream, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -303,6 +306,11 @@ export class RoutineDatabase extends Dexie {
           });
         }
       }
+    });
+    this.version(15).stores({
+      workstreams: 'id, engagementType, sortOrder, isArchived, updatedAt',
+      tasks: 'id, spaceId, isCompleted, status, dueDate, priority, sourceType, projectId, planId, workstreamId',
+      projects: 'id, status, workstreamId, createdAt',
     });
   }
 }

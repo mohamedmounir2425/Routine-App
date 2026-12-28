@@ -2,7 +2,15 @@ import { LifeSpaceId } from './spaces';
 
 export type TaskPriority = 'high' | 'medium' | 'low';
 
-export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'WAITING' | 'DONE';
+export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'WAITING' | 'IN_REVIEW' | 'DONE';
+
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  isCompleted: boolean;
+  order: number;
+  completedAt?: string;
+}
 
 export interface TaskFocusSession {
   id: string;               // Unique session identifier e.g. "sess_1710400000_abc"
@@ -82,6 +90,12 @@ export interface LifeTask {
   visibility?: 'private' | 'household';
   assignedUserId?: string;
   completedByUserId?: string;
+
+  // Work OS / ClickUp workspace attributes (v3)
+  workstreamId?: string;
+  startDate?: string; // YYYY-MM-DD
+  boardOrder?: number;
+  subtasks?: TaskSubtask[];
 }
 
 export type DayPlanSourceType = 'task' | 'project_step' | 'routine_occurrence';

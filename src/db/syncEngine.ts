@@ -6,7 +6,7 @@ import { workspaceGuard } from './workspaceScope';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { db } from './database';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud } from './cloudMappers';
 import { fetchCloudSnapshot, syncErrorMessage } from './cloudSyncChecks';
 import { queueMutation, pendingMutationCount, retryFailedMutations } from './syncQueue';
 export { retryFailedMutations };
@@ -18,6 +18,7 @@ import {
   WeeklyScheduleItem, 
   LifeTask,
   HomeProject,
+  Workstream,
   GoalPlan,
   PlanMilestone,
   WorkoutScheduleEntry
@@ -515,6 +516,15 @@ export async function syncSingleProject(userId: string, project: HomeProject): P
 
 export async function syncSingleProjectDelete(userId: string, projectId: string): Promise<void> {
   await submitMutation(userId, 'projects', projectId, 'delete', null);
+}
+
+export async function syncSingleWorkstream(userId: string, workstream: Workstream): Promise<void> {
+  const payload = workstreamToCloud(userId, workstream);
+  await submitMutation(userId, 'workstreams', workstream.id, 'upsert', payload);
+}
+
+export async function syncSingleWorkstreamDelete(userId: string, workstreamId: string): Promise<void> {
+  await submitMutation(userId, 'workstreams', workstreamId, 'delete', null);
 }
 
 export async function syncSinglePlan(userId: string, plan: GoalPlan): Promise<void> {

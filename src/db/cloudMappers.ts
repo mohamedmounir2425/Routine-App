@@ -1,4 +1,4 @@
-import type { DayPlan, LifeTask, HomeProject, Routine, UserSettings } from '../types';
+import type { DayPlan, LifeTask, HomeProject, Workstream, Routine, UserSettings } from '../types';
 
 /** Explicit nulls clear removed values; omitted JSON keys would leave old cloud values. */
 export function taskToCloud(userId: string, task: LifeTask) {
@@ -22,7 +22,11 @@ export function taskToCloud(userId: string, task: LifeTask) {
     household_id: task.householdId ?? null, visibility: task.visibility ?? 'private',
     assigned_user_id: task.assignedUserId ?? null,
     completed_by_user_id: task.completedByUserId ?? null,
-    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 2,
+    workstream_id: task.workstreamId ?? null,
+    start_date: task.startDate ?? null,
+    board_order: typeof task.boardOrder === 'number' ? task.boardOrder : null,
+    subtasks: task.subtasks ?? [],
+    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 3,
   };
 }
 
@@ -66,7 +70,7 @@ export function taskFromCloud(row: CloudTask, local?: LifeTask): LifeTask {
   if (version < 2) {
     return v1;
   }
-  return {
+  const v2: LifeTask = {
     ...v1,
     availableFrom: row.available_from ?? undefined,
     isSomeday: row.is_someday ? true : undefined,
@@ -76,6 +80,63 @@ export function taskFromCloud(row: CloudTask, local?: LifeTask): LifeTask {
     visibility: row.visibility && row.visibility !== 'private' ? row.visibility : local?.visibility ? row.visibility ?? undefined : undefined,
     assignedUserId: row.assigned_user_id ?? undefined,
     completedByUserId: row.completed_by_user_id ?? undefined,
+  };
+  if (version < 3) {
+    return v2;
+  }
+  return {
+    ...v2,
+    workstreamId: row.workstream_id ?? undefined,
+    startDate: row.start_date ?? undefined,
+    boardOrder: typeof row.board_order === 'number' ? row.board_order : undefined,
+    subtasks: Array.isArray(row.subtasks) && row.subtasks.length > 0 ? row.subtasks : undefined,
+  };
+}
+
+export function workstreamToCloud(userId: string, workstream: Workstream) {
+  return {
+    id: workstream.id,
+    user_id: userId,
+    name: workstream.name,
+    engagement_type: workstream.engagementType,
+    color: workstream.color,
+    icon: workstream.icon ?? null,
+    hourly_rate: typeof workstream.hourlyRate === 'number' ? workstream.hourlyRate : null,
+    currency: workstream.currency ?? null,
+    weekly_target_hours: typeof workstream.weeklyTargetHours === 'number' ? workstream.weeklyTargetHours : null,
+    sort_order: workstream.sortOrder ?? 0,
+    is_archived: workstream.isArchived ?? false,
+    created_at: workstream.createdAt,
+    updated_at: workstream.updatedAt,
+  };
+}
+
+export function workstreamFromCloud(
+  row: Partial<ReturnType<typeof workstreamToCloud>> & {
+    id: string;
+    name: string;
+    engagement_type: Workstream['engagementType'];
+    color: string;
+    created_at: string;
+    updated_at: string;
+  }
+): Workstream {
+  return {
+    id: row.id,
+    name: row.name,
+    engagementType: row.engagement_type,
+    color: row.color,
+    icon: row.icon ?? undefined,
+    hourlyRate: row.hourly_rate !== null && row.hourly_rate !== undefined ? Number(row.hourly_rate) : undefined,
+    currency: row.currency ?? undefined,
+    weeklyTargetHours:
+      row.weekly_target_hours !== null && row.weekly_target_hours !== undefined
+        ? Number(row.weekly_target_hours)
+        : undefined,
+    sortOrder: typeof row.sort_order === 'number' ? row.sort_order : Number(row.sort_order ?? 0),
+    isArchived: row.is_archived ?? false,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -90,6 +151,10 @@ export function projectToCloud(userId: string, project: HomeProject) {
     repository_url: project.repositoryUrl ?? null, dev_url: project.devUrl ?? null, api_url: project.apiUrl ?? null,
     branch: project.branch ?? null, run_command: project.runCommand ?? null,
     requires_vpn: project.requiresVpn ?? false, setup_notes: project.setupNotes ?? null,
+    workstream_id: project.workstreamId ?? null,
+    start_date: project.startDate ?? null,
+    color: project.color ?? null,
+    hourly_rate: typeof project.hourlyRate === 'number' ? project.hourlyRate : null,
   };
 }
 
@@ -104,6 +169,10 @@ export function projectFromCloud(row: Partial<ReturnType<typeof projectToCloud>>
     repositoryUrl: row.repository_url ?? undefined, devUrl: row.dev_url ?? undefined, apiUrl: row.api_url ?? undefined,
     branch: row.branch ?? undefined, runCommand: row.run_command ?? undefined,
     requiresVpn: row.requires_vpn ?? false, setupNotes: row.setup_notes ?? undefined,
+    workstreamId: row.workstream_id ?? undefined,
+    startDate: row.start_date ?? undefined,
+    color: row.color ?? undefined,
+    hourlyRate: row.hourly_rate !== null && row.hourly_rate !== undefined ? Number(row.hourly_rate) : undefined,
   };
 }
 

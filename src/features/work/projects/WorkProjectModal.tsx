@@ -2,14 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Plus, Trash2, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { HomeProject, ProjectStep } from '../../../types';
+import { HomeProject, ProjectStep, Workstream } from '../../../types';
 import { createWorkProject, updateProject } from '../../../db/projectQueries';
+import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
 
 interface WorkProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
   onProjectSaved: () => void;
   initialProject?: HomeProject | null;
+  workstreams?: Workstream[];
+  defaultWorkstreamId?: string;
 }
 
 export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
@@ -17,11 +20,17 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
   onClose,
   onProjectSaved,
   initialProject,
+  workstreams = [],
+  defaultWorkstreamId,
 }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<'backlog' | 'in_progress' | 'waiting' | 'completed'>('in_progress');
+  const [startDate, setStartDate] = useState('');
   const [targetDate, setTargetDate] = useState('');
+  const [workstreamId, setWorkstreamId] = useState<string>('');
+  const [color, setColor] = useState<string>('');
+  const [hourlyRate, setHourlyRate] = useState<string>('');
   const [steps, setSteps] = useState<Array<{ id: string; title: string; isCompleted: boolean; order: number }>>([]);
   const [newStepText, setNewStepText] = useState('');
 
@@ -43,7 +52,13 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       setTitle(initialProject.title);
       setDescription(initialProject.description || '');
       setStatus(initialProject.status);
+      setStartDate(initialProject.startDate || '');
       setTargetDate(initialProject.targetDate || '');
+      setWorkstreamId(initialProject.workstreamId || '');
+      setColor(initialProject.color || '');
+      setHourlyRate(
+        typeof initialProject.hourlyRate === 'number' ? String(initialProject.hourlyRate) : ''
+      );
       setSteps(initialProject.steps || []);
       setRepositoryUrl(initialProject.repositoryUrl || '');
       setDevUrl(initialProject.devUrl || '');
@@ -56,7 +71,11 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       setTitle('');
       setDescription('');
       setStatus('in_progress');
+      setStartDate('');
       setTargetDate('');
+      setWorkstreamId(defaultWorkstreamId || '');
+      setColor('');
+      setHourlyRate('');
       setSteps([
         { id: `step_${Date.now()}_1`, title: '', isCompleted: false, order: 1 },
       ]);
@@ -68,7 +87,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       setRequiresVpn(false);
       setSetupNotes('');
     }
-  }, [initialProject, isOpen]);
+  }, [initialProject, isOpen, defaultWorkstreamId]);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -118,6 +137,17 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       setupNotes: setupNotes.trim() || undefined,
     };
 
+    const parsedRate = hourlyRate.trim() ? Number(hourlyRate.trim()) : undefined;
+    const hierarchyMeta = {
+      workstreamId: workstreamId || undefined,
+      startDate: startDate || undefined,
+      color: color || undefined,
+      hourlyRate:
+        parsedRate !== undefined && Number.isFinite(parsedRate) && parsedRate >= 0
+          ? parsedRate
+          : undefined,
+    };
+
     if (initialProject) {
       await updateProject(initialProject.id, {
         title: title.trim(),
@@ -125,6 +155,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
         status,
         targetDate: targetDate || undefined,
         steps: validSteps,
+        ...hierarchyMeta,
         ...devContext,
       });
     } else {
@@ -134,6 +165,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
         status,
         targetDate: targetDate || undefined,
         steps: validSteps,
+        ...hierarchyMeta,
         ...devContext,
       });
     }
@@ -195,6 +227,75 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               placeholder="مثال: إطلاق النسخة التجريبية للمنصة"
               className="w-full min-h-11 px-4 py-2.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-space-primary"
             />
+          </div>
+
+          {/* ClickUp Hierarchy & Billing (compact row) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {workstreams.length > 0 && (
+              <div>
+                <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                  جهة العمل (Workstream)
+                </label>
+                <select
+                  value={workstreamId}
+                  onChange={(e) => setWorkstreamId(e.target.value)}
+                  className="w-full min-h-10 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
+                >
+                  <option value="">بدون جهة عمل</option>
+                  {workstreams.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.icon ? `${ws.icon} ` : ''}
+                      {ws.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                سعر الساعة للمشروع (اختياري)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={hourlyRate}
+                onChange={(e) => setHourlyRate(e.target.value)}
+                placeholder="يتبع سعر جهة العمل إن تركته فارغاً"
+                className="w-full min-h-10 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-space-primary"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                تاريخ البداية (للـ Gantt)
+              </label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full min-h-10 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs font-mono text-text-primary focus:outline-none focus:border-space-primary"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                لون المشروع
+              </label>
+              <div className="flex items-center gap-1.5 flex-wrap pt-1.5">
+                {WORKSTREAM_SWATCHES.map((swatch) => (
+                  <button
+                    key={swatch}
+                    type="button"
+                    onClick={() => setColor(color === swatch ? '' : swatch)}
+                    className={cn(
+                      'w-5 h-5 rounded-md cursor-pointer transition-transform',
+                      color === swatch && 'ring-2 ring-offset-2 ring-offset-bg-surface-elevated ring-text-primary scale-105'
+                    )}
+                    style={{ backgroundColor: swatch }}
+                    aria-label={swatch}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Project Steps / Sequential Actions */}
@@ -305,7 +406,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                     </label>
                     <select
                       value={status}
-                      onChange={(e) => setStatus(e.target.value as any)}
+                      onChange={(e) => setStatus(e.target.value as 'backlog' | 'in_progress' | 'waiting' | 'completed')}
                       className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-surface border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary"
                     >
                       <option value="in_progress">قيد التنفيذ 🚀</option>

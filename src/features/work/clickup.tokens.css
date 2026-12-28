@@ -1,0 +1,90 @@
+/* ClickUp 3.0 Design Tokens — CSS custom properties ONLY (enforced by check-boundaries.mjs).
+   Shared across Work List, Kanban Board, Task Detail Drawer, and future Calendar/Gantt views. */
+
+:root,
+html.light {
+  --cu-bg-app: #f7f8fa;
+  --cu-bg-sidebar: #f1f2f5;
+  --cu-bg-surface: #ffffff;
+  --cu-bg-surface-hover: #f5f6f8;
+  --cu-bg-column: #f3f4f7;
+  --cu-bg-elevated: #ffffff;
+  --cu-bg-input: #ffffff;
+  --cu-border: #e4e6ec;
+  --cu-border-strong: #cdd1dc;
+  --cu-text-primary: #1f2329;
+  --cu-text-secondary: #545b6a;
+  --cu-text-muted: #7c8496;
+  --cu-accent: #7b68ee;
+  --cu-accent-hover: #6451e0;
+  --cu-accent-soft: rgba(123, 104, 238, 0.12);
+  --cu-accent-border: rgba(123, 104, 238, 0.32);
+
+  /* ClickUp 5-Status Colors */
+  --cu-status-todo: #87909e;
+  --cu-status-todo-soft: rgba(135, 144, 158, 0.12);
+  --cu-status-in-progress: #3b82f6;
+  --cu-status-in-progress-soft: rgba(59, 130, 246, 0.12);
+  --cu-status-waiting: #f59e0b;
+  --cu-status-waiting-soft: rgba(245, 158, 11, 0.14);
+  --cu-status-in-review: #a855f7;
+  --cu-status-in-review-soft: rgba(168, 85, 247, 0.12);
+  --cu-status-done: #10b981;
+  --cu-status-done-soft: rgba(16, 185, 129, 0.12);
+
+  /* ClickUp Priority Flag Colors */
+  --cu-priority-high: #e53935;
+  --cu-priority-medium: #f59e0b;
+  --cu-priority-low: #38bdf8;
+
+  /* ClickUp Density & Layout Dimensions */
+  --cu-row-height: 36px;
+  --cu-header-height: 44px;
+  --cu-sidebar-width: 248px;
+  --cu-drawer-width: 560px;
+  --cu-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --cu-shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.1);
+  --cu-shadow-popover: 0 10px 28px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+html.dark,
+.dark {
+  --cu-bg-app: #111318;
+  --cu-bg-sidebar: #16181f;
+  --cu-bg-surface: #1b1e27;
+  --cu-bg-surface-hover: #222633;
+  --cu-bg-column: #161820;
+  --cu-bg-elevated: #232734;
+  --cu-bg-input: #14171f;
+  --cu-border: rgba(255, 255, 255, 0.08);
+  --cu-border-strong: rgba(255, 255, 255, 0.15);
+  --cu-text-primary: #eceef4;
+  --cu-text-secondary: #a1a7b8;
+  --cu-text-muted: #6e7588;
+  --cu-accent: #7b68ee;
+  --cu-accent-hover: #8b7af2;
+  --cu-accent-soft: rgba(123, 104, 238, 0.18);
+  --cu-accent-border: rgba(123, 104, 238, 0.4);
+
+  /* ClickUp 5-Status Colors (Dark tuned) */
+  --cu-status-todo: #87909e;
+  --cu-status-todo-soft: rgba(135, 144, 158, 0.18);
+  --cu-status-in-progress: #3b82f6;
+  --cu-status-in-progress-soft: rgba(59, 130, 246, 0.18);
+  --cu-status-waiting: #f59e0b;
+  --cu-status-waiting-soft: rgba(245, 158, 11, 0.18);
+  --cu-status-in-review: #a855f7;
+  --cu-status-in-review-soft: rgba(168, 85, 247, 0.18);
+  --cu-status-done: #10b981;
+  --cu-status-done-soft: rgba(16, 185, 129, 0.18);
+
+  /* ClickUp Priority Flag Colors */
+  --cu-priority-high: #f87171;
+  --cu-priority-medium: #fbbf24;
+  --cu-priority-low: #38bdf8;
+
+  /* ClickUp Elevation Shadows (Dark) */
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --cu-shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.42);
+  --cu-shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.35);
+}

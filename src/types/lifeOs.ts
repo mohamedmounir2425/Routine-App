@@ -14,6 +14,23 @@ export interface ProjectStep {
   order: number;
 }
 
+export type WorkstreamEngagementType = 'full_time' | 'part_time' | 'freelance' | 'personal';
+
+export interface Workstream {
+  id: string;
+  name: string;
+  engagementType: WorkstreamEngagementType;
+  color: string; // Hex e.g. '#3b82f6'
+  icon?: string; // Emoji or short glyph e.g. '🏢'
+  hourlyRate?: number;
+  currency?: string; // e.g. 'EGP' | 'USD' | 'SAR'
+  weeklyTargetHours?: number;
+  sortOrder: number;
+  isArchived?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LifeProject {
   id: string;
   spaceId?: 'home' | 'work'; // Optional for backward compatibility: undefined or 'home' = home project
@@ -29,6 +46,12 @@ export interface LifeProject {
   visibility?: 'private' | 'household';
   createdAt: string;
   completedAt?: string;
+
+  // Work OS / ClickUp hierarchy & billing (v3)
+  workstreamId?: string;
+  startDate?: string; // YYYY-MM-DD
+  color?: string;
+  hourlyRate?: number;
 
   // Work Project Hub Dev Context (Phase 2 - No secrets/tokens)
   repositoryUrl?: string;

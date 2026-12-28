@@ -710,6 +710,11 @@ export const WorkOverview: React.FC = () => {
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="truncate text-text-primary font-medium">{task.title}</span>
+                              {task.status === 'IN_REVIEW' && (
+                                <span className="px-1.5 py-0.5 rounded bg-[var(--cu-status-in-review-soft)] border border-[var(--cu-status-in-review)]/40 text-[var(--cu-status-in-review)] text-[9px] font-bold">
+                                  قيد المراجعة
+                                </span>
+                              )}
                               {task.priority === 'high' && (
                                 <span className="px-1.5 py-0.5 rounded bg-danger-soft border border-danger-border text-danger-text text-[9px] font-bold">
                                   عالية

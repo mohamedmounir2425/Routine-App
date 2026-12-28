@@ -5,6 +5,7 @@ import { WorkTasksView } from './tasks/WorkTasksView';
 import { WorkProjectsView } from './projects/WorkProjectsView';
 import { WorkFocusView } from './focus/WorkFocusView';
 import { WorkProgressView } from './progress/WorkProgressView';
+import { WorkClickUpWorkspace } from './workspace/WorkClickUpWorkspace';
 
 export const WorkSpace: React.FC = () => {
   return (
@@ -12,6 +13,7 @@ export const WorkSpace: React.FC = () => {
       <Routes>
         <Route index element={<WorkOverview />} />
         <Route path="tasks" element={<WorkTasksView />} />
+        <Route path="board" element={<WorkClickUpWorkspace initialViewMode="board" />} />
         <Route path="projects" element={<WorkProjectsView />} />
         <Route path="focus" element={<WorkFocusView />} />
         <Route path="progress" element={<WorkProgressView />} />

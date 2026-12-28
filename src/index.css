@@ -4,6 +4,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @import "./features/home/home.tokens.css";
 @import "./features/worship/worship.tokens.css";
+@import "./features/work/clickup.tokens.css";
 
 @theme inline {
   --font-tajawal: 'Tajawal', sans-serif;
