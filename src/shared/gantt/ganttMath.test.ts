@@ -1,4 +1,5 @@
 import type { LifeTask } from '../../types/tasks';
+import { addDaysStr } from '../calendar/calendarMath';
 import {
   GANTT_ZOOM_SPECS,
   areGanttConfigsEqual,
@@ -8,6 +9,7 @@ import {
   computeAutoReschedulePatches,
   computeBaselineDeltaDays,
   computeCriticalPath,
+  computeDateRangePresets,
   computeRollupBar,
   computeTimelineWindow,
   createDefaultGanttViewConfig,
@@ -333,16 +335,17 @@ export function runGanttMathTests(): Array<{ name: string; passed: boolean; erro
     );
   });
 
-  // 12. Critical path
-  check('computeCriticalPath finds longest chain and handles legacy cycles safely', () => {
+  // 12. Critical path (calendar-anchored ClickUp slack)
+  check('computeCriticalPath uses calendar-anchored slack, identifies critical chain, and handles legacy cycles safely', () => {
     const tasks = [
-      makeTask({ id: 'A', startDate: '2026-12-01', dueDate: '2026-12-03' }), // dur 3
-      makeTask({ id: 'B', startDate: '2026-12-04', dueDate: '2026-12-05', dependsOnTaskIds: ['A'] }), // dur 2 (total 5)
-      makeTask({ id: 'C', startDate: '2026-12-01', dueDate: '2026-12-02' }), // dur 2 (slack 3)
+      makeTask({ id: 'A', startDate: '2026-12-01', dueDate: '2026-12-03' }),
+      makeTask({ id: 'B', startDate: '2026-12-04', dueDate: '2026-12-05', dependsOnTaskIds: ['A'] }),
+      makeTask({ id: 'C', startDate: '2026-12-01', dueDate: '2026-12-02' }), // independent leaf, ends 3d before projectEndDate
       makeTask({ id: 'D', startDate: '2026-12-01', dueDate: '2026-12-01', dependsOnTaskIds: ['E'] }), // legacy cycle
       makeTask({ id: 'E', startDate: '2026-12-02', dueDate: '2026-12-02', dependsOnTaskIds: ['D'] }), // legacy cycle
       makeTask({ id: 'U' }), // unscheduled
     ];
+    const projectEndDate = '2026-12-05';
     const { criticalTaskIds, criticalEdgeKeys, slackDaysByTaskId } = computeCriticalPath(tasks);
     return (
       criticalTaskIds.has('A') &&
@@ -354,7 +357,107 @@ export function runGanttMathTests(): Array<{ name: string; passed: boolean; erro
       slackDaysByTaskId.get('A') === 0 &&
       slackDaysByTaskId.get('B') === 0 &&
       slackDaysByTaskId.get('C') === 3 &&
+      addDaysStr('2026-12-02', slackDaysByTaskId.get('C') ?? -1) === projectEndDate &&
       !slackDaysByTaskId.has('U')
+    );
+  });
+
+  // 12a. Critical path invariants: dependent LS anchor, staggered chains, overlapping dependent
+  check('computeCriticalPath anchors dependent slack to successor LS-1 and never overshoots projectEndDate', () => {
+    const tasks = [
+      // Critical anchor chain ending on 2026-12-20
+      makeTask({ id: 'M1', startDate: '2026-12-01', dueDate: '2026-12-10' }),
+      makeTask({ id: 'M2', startDate: '2026-12-11', dueDate: '2026-12-20', dependsOnTaskIds: ['M1'] }),
+      // Dependent chain ending early: V ends 2026-12-15 (slack 5 -> LS = 2026-12-18)
+      makeTask({ id: 'P', startDate: '2026-12-05', dueDate: '2026-12-08' }),
+      makeTask({ id: 'V', startDate: '2026-12-13', dueDate: '2026-12-15', dependsOnTaskIds: ['P'] }),
+      // Late-starting independent leaf (starts near project end)
+      makeTask({ id: 'LATE', startDate: '2026-12-16', dueDate: '2026-12-18' }),
+      // Overlapping dependent pair: O2 starts before O1 ends
+      makeTask({ id: 'O1', startDate: '2026-12-12', dueDate: '2026-12-17' }),
+      makeTask({ id: 'O2', startDate: '2026-12-15', dueDate: '2026-12-20', dependsOnTaskIds: ['O1'] }),
+      // Unscheduled
+      makeTask({ id: 'U' }),
+    ];
+    const projectEndDate = '2026-12-20';
+    const { criticalTaskIds, criticalEdgeKeys, slackDaysByTaskId } = computeCriticalPath(tasks);
+
+    // Every scheduled task must satisfy dueDate + slack <= projectEndDate
+    const allWithinProjectEnd = tasks.every((t) => {
+      if (!t.dueDate) return true;
+      const slack = slackDaysByTaskId.get(t.id);
+      return slack !== undefined && slack >= 0 && addDaysStr(t.dueDate, slack) <= projectEndDate;
+    });
+
+    // V (2026-12-13..2026-12-15, span 2) is a leaf -> LF = 2026-12-20, LS = 2026-12-18, slack = 5
+    const vSlack = slackDaysByTaskId.get('V') ?? -1;
+    const vLatestStart = addDaysStr('2026-12-13', vSlack);
+    // P (2026-12-05..2026-12-08) has dependent V -> P's slack must end at V's LS - 1 (2026-12-17)
+    const pSlack = slackDaysByTaskId.get('P') ?? -1;
+    const lateSlack = slackDaysByTaskId.get('LATE') ?? -1;
+
+    return (
+      allWithinProjectEnd &&
+      slackDaysByTaskId.get('M2') === 0 &&
+      slackDaysByTaskId.get('M1') === 0 &&
+      criticalTaskIds.has('M1') &&
+      criticalTaskIds.has('M2') &&
+      criticalEdgeKeys.has('M1->M2') &&
+      vSlack === 5 &&
+      addDaysStr('2026-12-15', vSlack) === projectEndDate &&
+      vLatestStart === '2026-12-18' &&
+      pSlack === 9 &&
+      addDaysStr('2026-12-08', pSlack) === addDaysStr(vLatestStart, -1) &&
+      lateSlack === 2 &&
+      addDaysStr('2026-12-18', lateSlack) === projectEndDate &&
+      // Overlapping dependent O2 starts 2026-12-15 <= O1.dueDate 2026-12-17 -> O1 slack clamped to 0
+      slackDaysByTaskId.get('O2') === 0 &&
+      slackDaysByTaskId.get('O1') === 0 &&
+      criticalTaskIds.has('O1') &&
+      criticalTaskIds.has('O2') &&
+      criticalEdgeKeys.has('O1->O2')
+    );
+  });
+
+  // 12c. Date range presets
+  check('computeDateRangePresets returns 7 Arabic presets for Saturday and Sunday week starts', () => {
+    // 2026-12-28 is Monday
+    const satPresets = computeDateRangePresets('2026-12-28', 6);
+    const sunPresets = computeDateRangePresets('2026-12-28', 0);
+    // 2027-01-01 is Friday (end of Saturday-start week)
+    const onEndDay = computeDateRangePresets('2027-01-01', 6);
+
+    const satMap = new Map(satPresets.map((p) => [p.key, p]));
+    const sunMap = new Map(sunPresets.map((p) => [p.key, p]));
+    const endDayMap = new Map(onEndDay.map((p) => [p.key, p]));
+
+    return (
+      satPresets.length === 7 &&
+      satPresets.map((p) => p.key).join(',') ===
+        'today,tomorrow,this_week_end,next_week,next_week_end,two_weeks,four_weeks' &&
+      satMap.get('today')?.dateStr === '2026-12-28' &&
+      satMap.get('today')?.label === 'اليوم' &&
+      satMap.get('today')?.shortDateAr === '28 ديسمبر' &&
+      satMap.get('tomorrow')?.dateStr === '2026-12-29' &&
+      satMap.get('tomorrow')?.label === 'غداً' &&
+      satMap.get('this_week_end')?.dateStr === '2027-01-01' &&
+      satMap.get('this_week_end')?.label === 'نهاية هذا الأسبوع' &&
+      satMap.get('this_week_end')?.shortDateAr === '1 يناير' &&
+      satMap.get('next_week')?.dateStr === '2027-01-02' &&
+      satMap.get('next_week')?.label === 'الأسبوع القادم' &&
+      satMap.get('next_week_end')?.dateStr === '2027-01-08' &&
+      satMap.get('next_week_end')?.label === 'نهاية الأسبوع القادم' &&
+      satMap.get('two_weeks')?.dateStr === '2027-01-11' &&
+      satMap.get('two_weeks')?.label === 'بعد أسبوعين' &&
+      satMap.get('four_weeks')?.dateStr === '2027-01-25' &&
+      satMap.get('four_weeks')?.label === 'بعد 4 أسابيع' &&
+      sunPresets.length === 7 &&
+      sunMap.get('this_week_end')?.dateStr === '2027-01-02' &&
+      sunMap.get('next_week')?.dateStr === '2027-01-03' &&
+      sunMap.get('next_week_end')?.dateStr === '2027-01-09' &&
+      endDayMap.get('this_week_end')?.dateStr === '2027-01-01' &&
+      endDayMap.get('next_week')?.dateStr === '2027-01-02' &&
+      endDayMap.get('next_week_end')?.dateStr === '2027-01-08'
     );
   });
 

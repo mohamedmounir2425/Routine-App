@@ -631,18 +631,36 @@ export function computeCriticalPath(tasks: LifeTask[]): {
   const criticalEdgeKeys = new Set<string>();
   const slackDaysByTaskId = new Map<string, number>();
 
-  const durationById = new Map<string, number>();
   const taskById = new Map<string, LifeTask>();
+  const datesById = new Map<string, { startDate: string; dueDate: string }>();
+  let minStartDate: string | null = null;
 
   for (const task of tasks) {
     const dates = getTaskGanttDates(task);
     if (!dates.isScheduled || !dates.startDate || !dates.dueDate) continue;
     taskById.set(task.id, task);
-    durationById.set(task.id, Math.max(1, diffDaysStr(dates.startDate, dates.dueDate) + 1));
+    datesById.set(task.id, { startDate: dates.startDate, dueDate: dates.dueDate });
+    if (minStartDate === null || dates.startDate < minStartDate) {
+      minStartDate = dates.startDate;
+    }
   }
 
-  if (taskById.size === 0) {
+  if (taskById.size === 0 || minStartDate === null) {
     return { criticalTaskIds, criticalEdgeKeys, slackDaysByTaskId };
+  }
+
+  const actualStart = new Map<string, number>();
+  const actualEnd = new Map<string, number>();
+  const spanOffset = new Map<string, number>();
+  let projectEndDay = 0;
+
+  for (const [id, dates] of datesById) {
+    const s = diffDaysStr(minStartDate, dates.startDate);
+    const e = diffDaysStr(minStartDate, dates.dueDate);
+    actualStart.set(id, s);
+    actualEnd.set(id, e);
+    spanOffset.set(id, Math.max(0, e - s));
+    if (e > projectEndDay) projectEndDay = e;
   }
 
   // Build an acyclic DAG safely (skipping any cycle-causing edges in legacy data).
@@ -704,54 +722,34 @@ export function computeCriticalPath(tasks: LifeTask[]): {
     }
   }
 
-  // Forward pass: ES / EF
-  const es = new Map<string, number>();
-  const ef = new Map<string, number>();
-  let projectEnd = 0;
-
-  for (const u of topo) {
-    let earliestStart = 0;
-    for (const pred of predsById.get(u) ?? []) {
-      const predFinish = ef.get(pred) ?? 0;
-      if (predFinish > earliestStart) earliestStart = predFinish;
-    }
-    const finish = earliestStart + (durationById.get(u) ?? 1);
-    es.set(u, earliestStart);
-    ef.set(u, finish);
-    if (finish > projectEnd) projectEnd = finish;
-  }
-
-  // Backward pass: LS / LF
+  // Backward pass: calendar-anchored LF / LS
   const ls = new Map<string, number>();
   const lf = new Map<string, number>();
 
   for (let i = topo.length - 1; i >= 0; i -= 1) {
     const u = topo[i];
     const succs = succsById.get(u) ?? [];
-    let latestFinish = projectEnd;
-    if (succs.length > 0) {
-      latestFinish = Infinity;
-      for (const v of succs) {
-        const succLatestStart = ls.get(v) ?? projectEnd;
-        if (succLatestStart < latestFinish) latestFinish = succLatestStart;
-      }
-    }
-    const latestStart = latestFinish - (durationById.get(u) ?? 1);
+    const latestFinish =
+      succs.length === 0
+        ? projectEndDay
+        : Math.min(...succs.map((v) => ls.get(v) ?? projectEndDay)) - 1;
+    const latestStart = latestFinish - (spanOffset.get(u) ?? 0);
     lf.set(u, latestFinish);
     ls.set(u, latestStart);
 
-    const slack = Math.max(0, latestStart - (es.get(u) ?? 0));
+    const slack = Math.max(0, latestFinish - (actualEnd.get(u) ?? 0));
     slackDaysByTaskId.set(u, slack);
     if (slack === 0) {
       criticalTaskIds.add(u);
     }
   }
 
+  // Critical edges: both endpoints critical and u ends at or after v's latestStart - 1
   for (const u of topo) {
     if (!criticalTaskIds.has(u)) continue;
-    const uFinish = ef.get(u) ?? 0;
+    const uEnd = actualEnd.get(u) ?? 0;
     for (const v of succsById.get(u) ?? []) {
-      if (criticalTaskIds.has(v) && uFinish === (es.get(v) ?? -1)) {
+      if (criticalTaskIds.has(v) && uEnd >= (ls.get(v) ?? Infinity) - 1) {
         criticalEdgeKeys.add(`${u}->${v}`);
       }
     }
@@ -983,4 +981,43 @@ export function formatSmartDueDateAr(
     isOverdue: diff < 0,
     isToday: false,
   };
+}
+
+export interface GanttDatePreset {
+  key: string;
+  label: string;
+  dateStr: string;
+  shortDateAr: string;
+}
+
+function formatShortDateAr(dateStr: string): string {
+  const dt = parseLocalDateStr(dateStr);
+  return `${dt.getDate()} ${AR_GANTT_MONTHS[dt.getMonth()]}`;
+}
+
+export function computeDateRangePresets(
+  todayStr: string,
+  weekStartsOn: GanttWeekStart = 6
+): GanttDatePreset[] {
+  const dow = parseLocalDateStr(todayStr).getDay();
+  const endDay = (weekStartsOn + 6) % 7;
+  const daysUntilEnd = (endDay - dow + 7) % 7;
+  const thisWeekEnd = addDaysStr(todayStr, daysUntilEnd);
+  const nextWeekStart = addDaysStr(thisWeekEnd, 1);
+  const nextWeekEnd = addDaysStr(nextWeekStart, 6);
+
+  const items: Array<{ key: string; label: string; dateStr: string }> = [
+    { key: 'today', label: 'اليوم', dateStr: todayStr },
+    { key: 'tomorrow', label: 'غداً', dateStr: addDaysStr(todayStr, 1) },
+    { key: 'this_week_end', label: 'نهاية هذا الأسبوع', dateStr: thisWeekEnd },
+    { key: 'next_week', label: 'الأسبوع القادم', dateStr: nextWeekStart },
+    { key: 'next_week_end', label: 'نهاية الأسبوع القادم', dateStr: nextWeekEnd },
+    { key: 'two_weeks', label: 'بعد أسبوعين', dateStr: addDaysStr(todayStr, 14) },
+    { key: 'four_weeks', label: 'بعد 4 أسابيع', dateStr: addDaysStr(todayStr, 28) },
+  ];
+
+  return items.map((item) => ({
+    ...item,
+    shortDateAr: formatShortDateAr(item.dateStr),
+  }));
 }

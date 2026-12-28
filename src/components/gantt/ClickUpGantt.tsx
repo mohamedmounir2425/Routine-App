@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { liveQuery } from 'dexie';
 import { CalendarRange, Plus, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -169,16 +170,23 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   const didInitialScrollRef = useRef(false);
   const prevDirectionRef = useRef(config.timelineDirection);
 
-  // Escape exits full-screen cleanly (unless customize drawer or modal is open)
+  // Escape exits full-screen cleanly (unless customize drawer, modal, context menu, or popover is open)
   useEffect(() => {
     if (!isFullScreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !customizeOpen && !createOpen && !contextMenu) {
-        setIsFullScreen(false);
-      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (customizeOpen || createOpen || contextMenu) return;
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
+      setIsFullScreen(false);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [isFullScreen, customizeOpen, createOpen, contextMenu]);
 
   // Load persisted view config
@@ -422,6 +430,31 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     if (!isPortfolio) return [];
     return buildGroupDependencyEdges(builtGroups.map((b) => b.group));
   }, [isPortfolio, builtGroups]);
+
+  const subtaskDependencyEdges = useMemo<GanttDependencyEdge[]>(() => {
+    if (isPortfolio) return [];
+    const visibleSubIds = new Set<string>();
+    for (const task of visibleTasks) {
+      for (const sub of task.subtasks ?? []) {
+        visibleSubIds.add(sub.id);
+      }
+    }
+    const edges: GanttDependencyEdge[] = [];
+    for (const task of visibleTasks) {
+      for (const sub of task.subtasks ?? []) {
+        for (const predId of sub.dependsOnIds ?? []) {
+          if (!visibleSubIds.has(predId) || predId === sub.id) continue;
+          edges.push({
+            key: `sub:${predId}->${sub.id}`,
+            predecessorId: predId,
+            successorId: sub.id,
+            isCritical: false,
+          });
+        }
+      }
+    }
+    return edges;
+  }, [isPortfolio, visibleTasks]);
 
   // Baselines handlers (capped at 5 snapshots)
   const handleSaveBaseline = useCallback(
@@ -876,6 +909,123 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     [readOnly, isPortfolio, tasks, handlePatchSubtask]
   );
 
+  const handleRescheduleRange = useCallback(
+    async (
+      task: LifeTask,
+      startDate: string | null,
+      dueDate: string | null
+    ) => {
+      if (readOnly) return;
+      if (!startDate && !dueDate) {
+        await handlePatchTask(task, { startDate: undefined, dueDate: undefined });
+        return;
+      }
+      if (startDate && dueDate) {
+        const safeStart = startDate <= dueDate ? startDate : dueDate;
+        const safeDue = startDate <= dueDate ? dueDate : startDate;
+        const dueIncreased = !task.dueDate || safeDue > task.dueDate;
+        if (config.toggles.autoRescheduleDependents && dueIncreased) {
+          await handleRescheduleTask(task.id, safeStart, safeDue);
+          return;
+        }
+        await handlePatchTask(task, { startDate: safeStart, dueDate: safeDue });
+        return;
+      }
+      await handlePatchTask(task, {
+        startDate: startDate ?? undefined,
+        dueDate: dueDate ?? undefined,
+      });
+    },
+    [readOnly, config.toggles.autoRescheduleDependents, handlePatchTask, handleRescheduleTask]
+  );
+
+  const handleRescheduleSubtaskRange = useCallback(
+    async (
+      taskId: string,
+      subtaskId: string,
+      startDate: string | null,
+      dueDate: string | null
+    ) => {
+      if (readOnly || isPortfolio) return;
+      const safeStart =
+        startDate && dueDate && startDate > dueDate ? dueDate : startDate;
+      const safeDue =
+        startDate && dueDate && startDate > dueDate ? startDate : dueDate;
+      await handlePatchSubtask(taskId, subtaskId, {
+        startDate: safeStart ?? undefined,
+        dueDate: safeDue ?? undefined,
+      });
+    },
+    [readOnly, isPortfolio, handlePatchSubtask]
+  );
+
+  const handleAddSubtaskDependency = useCallback(
+    async (predecessorSubId: string, successorSubId: string) => {
+      if (readOnly || isPortfolio || predecessorSubId === successorSubId) return;
+      let predSub: TaskSubtask | undefined;
+      let succSub: TaskSubtask | undefined;
+      let succOwnerTask: LifeTask | undefined;
+      const allSubNodes: Array<{ id: string; dependsOnTaskIds?: string[] }> = [];
+
+      for (const t of tasks) {
+        for (const s of t.subtasks ?? []) {
+          allSubNodes.push({ id: s.id, dependsOnTaskIds: s.dependsOnIds });
+          if (s.id === predecessorSubId) predSub = s;
+          if (s.id === successorSubId) {
+            succSub = s;
+            succOwnerTask = t;
+          }
+        }
+      }
+
+      if (!predSub || !succSub || !succOwnerTask || !succOwnerTask.subtasks) return;
+      const existing = succSub.dependsOnIds ?? [];
+      if (existing.includes(predecessorSubId)) {
+        toast.info('هذه الاعتمادية بين المهمتين الفرعيتين موجودة بالفعل');
+        return;
+      }
+
+      if (wouldCreateCycle(allSubNodes, predecessorSubId, successorSubId)) {
+        toast.error(
+          'لا يمكن إنشاء هذه الاعتمادية لأنها تُكوّن حلقة دائرية (Cycle)'
+        );
+        return;
+      }
+
+      const nextSubs = succOwnerTask.subtasks.map((s) =>
+        s.id === successorSubId
+          ? { ...s, dependsOnIds: [...existing, predecessorSubId] }
+          : s
+      );
+      await handlePatchTask(succOwnerTask, { subtasks: nextSubs });
+      toast.success(`تم ربط «${predSub.title}» ← «${succSub.title}»`);
+    },
+    [readOnly, isPortfolio, tasks, handlePatchTask]
+  );
+
+  const handleRemoveSubtaskDependency = useCallback(
+    async (predecessorSubId: string, successorSubId: string) => {
+      if (readOnly || isPortfolio) return;
+      const ownerTask = tasks.find((t) =>
+        (t.subtasks ?? []).some((s) => s.id === successorSubId)
+      );
+      if (!ownerTask || !ownerTask.subtasks) return;
+      const nextSubs = ownerTask.subtasks.map((s) => {
+        if (s.id !== successorSubId) return s;
+        const cleaned = (s.dependsOnIds ?? []).filter(
+          (id) => id !== predecessorSubId
+        );
+        return {
+          ...s,
+          dependsOnIds: cleaned.length > 0 ? cleaned : undefined,
+        };
+      });
+      await handlePatchTask(ownerTask, { subtasks: nextSubs });
+      toast.success('تم حذف اعتمادية المهمة الفرعية');
+    },
+    [readOnly, isPortfolio, tasks, handlePatchTask]
+  );
+
   const handleAddDependency = useCallback(
     async (predecessorId: string, successorId: string) => {
       if (readOnly || predecessorId === successorId) return;
@@ -1217,6 +1367,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
       const taskRectMap = new Map<string, ReturnType<typeof barRectForDates>>();
       const groupRectMap = new Map<string, ReturnType<typeof barRectForDates>>();
+      const subtaskRectMap = new Map<string, ReturnType<typeof barRectForDates>>();
 
       for (const row of rows) {
         const y = GANTT_ROW_HEIGHTS.HEADER + row.top;
@@ -1243,12 +1394,12 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             groupRectMap.set(row.group.key, rr);
             const rw = Math.max(rr.width, 10);
             parts.push(
-              `<rect x="${rr.left}" y="${rr.top}" width="${rw}" height="14" rx="3" fill="${rollupBg}" stroke="${rollupBorder}" stroke-width="1"/>`
+              `<rect x="${rr.left}" y="${rr.top}" width="${rw}" height="14" rx="4" fill="${rollupBg}" stroke="${rollupBorder}" stroke-width="1"/>`
             );
             const fw = (rw * row.rollup.progressPct) / 100;
             const fx = dir === 'ltr' ? rr.left : rr.left + rw - fw;
             parts.push(
-              `<rect x="${fx}" y="${rr.top}" width="${fw}" height="14" rx="2" fill="${rollupFill}"/>`
+              `<rect x="${fx}" y="${rr.top}" width="${fw}" height="14" rx="3" fill="${rollupFill}"/>`
             );
           }
         } else if (row.kind === 'task') {
@@ -1276,6 +1427,27 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
               }/>`
             );
           }
+        } else if (row.kind === 'subtask') {
+          parts.push(
+            `<text x="${svgW - 34}" y="${y + row.height / 2 + 3.5}" font-size="9.5" fill="${textMuted}" text-anchor="end">${escapeXml(row.subtask.title.slice(0, 30))}</text>`
+          );
+          if (row.isScheduled && row.startDate && row.dueDate) {
+            const rect = barRectForDates(
+              row.startDate,
+              row.dueDate,
+              timelineWindow.startDate,
+              timelineWindow.totalDays,
+              effDayW,
+              y,
+              row.height,
+              dir,
+              18
+            );
+            subtaskRectMap.set(row.subtask.id, rect);
+            parts.push(
+              `<rect x="${rect.left}" y="${rect.top}" width="${Math.max(rect.width, 10)}" height="18" rx="4" fill="${row.parentBarColor}" fill-opacity="${row.subtask.isCompleted ? '0.58' : '0.84'}"/>`
+            );
+          }
         }
       }
 
@@ -1291,6 +1463,17 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             `<path d="${routed.pathD}" fill="none" stroke="${color}" stroke-width="1.5"/>`
           );
           parts.push(`<polygon points="${routed.arrowPoints}" fill="${color}"/>`);
+        }
+
+        for (const edge of subtaskDependencyEdges) {
+          const pr = subtaskRectMap.get(edge.predecessorId);
+          const sr = subtaskRectMap.get(edge.successorId);
+          if (!pr || !sr) continue;
+          const routed = routeOrthogonalDependencyPath(pr, sr, dir, 5);
+          parts.push(
+            `<path d="${routed.pathD}" fill="none" stroke="${depColor}" stroke-width="1.3"/>`
+          );
+          parts.push(`<polygon points="${routed.arrowPoints}" fill="${depColor}"/>`);
         }
 
         if (isPortfolio) {
@@ -1327,6 +1510,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     config,
     rows,
     dependencyEdges,
+    subtaskDependencyEdges,
     groupDependencyEdges,
     isPortfolio,
     criticalTaskIds,
@@ -1354,13 +1538,13 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     return tasks.some((other) => (other.dependsOnTaskIds ?? []).includes(t.id));
   }, [contextMenu, tasks]);
 
-  return (
+  const ganttNode = (
     <div
       dir="rtl"
-      className={`flex flex-col min-w-0 min-h-0 bg-[var(--cu-bg-surface)] text-[var(--cu-text-primary)] overflow-hidden font-['Tajawal'] ${
+      className={`flex flex-col min-w-0 min-h-0 text-[var(--cu-text-primary)] overflow-hidden font-['Tajawal'] ${
         isFullScreen
-          ? 'fixed inset-0 z-[120] rounded-none border-0 h-screen w-screen'
-          : `h-full w-full rounded-xl border border-[var(--cu-border)] ${className}`
+          ? 'fixed inset-0 z-[180] w-screen h-screen rounded-none border-0 shadow-none bg-[var(--cu-bg-app)]'
+          : `h-full w-full rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] ${className}`
       }`}
     >
       <GanttToolbar
@@ -1370,6 +1554,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         isDirty={isDirty}
         readOnly={readOnly}
         isFullScreen={isFullScreen}
+        timelineDirection={config.timelineDirection}
         activeBaseline={activeBaseline}
         onToggleFullScreen={() => setIsFullScreen((v) => !v)}
         onClearBaseline={() => handleSelectBaseline(null)}
@@ -1407,10 +1592,10 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         onExpandSidebar={() => updateConfig({ sidebarCollapsed: false })}
       />
 
-      {/* Split Pane: Task Tree (Right/Start) + Timeline Canvas (Left/End) */}
+      {/* Split Pane: follows timelineDirection ('ltr' = Tree LEFT, 'rtl' = Tree RIGHT) */}
       <div
         ref={splitPaneRef}
-        dir="rtl"
+        dir={config.timelineDirection}
         className="flex flex-1 min-h-0 min-w-0 relative overflow-hidden bg-[var(--cu-bg-app)]"
       >
         {!config.sidebarCollapsed && (
@@ -1420,6 +1605,8 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             totalHeight={totalHeight}
             visibleColumns={config.visibleColumns}
             todayStr={todayStr}
+            timelineDirection={config.timelineDirection}
+            weekStartsOn={config.weekStartsOn}
             readOnly={readOnly}
             dataSource={dataSource}
             showSubtasks={config.toggles.showSubtasks}
@@ -1450,7 +1637,10 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             onOpenGroupCreate={handleOpenGroupCreate}
             onInlineCreate={handleInlineCreate}
             onAddSubtask={(tId, title) => void handleAddSubtask(tId, title)}
-            onPatchSubtask={(tId, sId, patch) => void handlePatchSubtask(tId, sId, patch)}
+            onRescheduleRange={(task, s, d) => void handleRescheduleRange(task, s, d)}
+            onRescheduleSubtaskRange={(tId, sId, s, d) =>
+              void handleRescheduleSubtaskRange(tId, sId, s, d)
+            }
             onCommitRename={(task, title) => {
               setRenamingTaskId(null);
               if (title !== task.title) void handlePatchTask(task, { title });
@@ -1476,6 +1666,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
           dataSource={dataSource}
           dependencyEdges={dependencyEdges}
           groupDependencyEdges={groupDependencyEdges}
+          subtaskDependencyEdges={subtaskDependencyEdges}
           criticalTaskIds={criticalTaskIds}
           slackDaysByTaskId={slackDaysByTaskId}
           activeBaseline={activeBaseline}
@@ -1490,6 +1681,10 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
           onRemoveDependency={(p, s) => void handleRemoveDependency(p, s)}
           onAddGroupDependency={(p, s) => void handleAddGroupDependency(p, s)}
           onRemoveGroupDependency={(p, s) => void handleRemoveGroupDependency(p, s)}
+          onAddSubtaskDependency={(p, s) => void handleAddSubtaskDependency(p, s)}
+          onRemoveSubtaskDependency={(p, s) =>
+            void handleRemoveSubtaskDependency(p, s)
+          }
           onChangeZoom={(zoomScale) => updateConfig({ zoomScale })}
           onAutoFit={handleAutoFit}
           onTaskContextMenu={(e, task) => {
@@ -1643,4 +1838,8 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       )}
     </div>
   );
+
+  return isFullScreen && typeof document !== 'undefined'
+    ? createPortal(ganttNode, document.body)
+    : ganttNode;
 };

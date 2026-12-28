@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ExternalLink,
+  PanelLeftClose,
   PanelRightClose,
   Plus,
 } from 'lucide-react';
@@ -14,16 +15,18 @@ import {
 } from '../../shared/gantt/ganttMath';
 import {
   GANTT_ROW_HEIGHTS,
+  type GanttDirection,
   type GanttGroupMeta,
   type GanttRow,
   type GanttVisibleColumns,
+  type GanttWeekStart,
 } from '../../shared/gantt/ganttTypes';
 import type { LifeTask, TaskPriority, TaskStatus } from '../../types/tasks';
 import {
-  CalendarDatePickerControl,
   CalendarPriorityDropdown,
   CalendarStatusDropdown,
 } from '../calendar/CalendarFormControls';
+import { GanttDateRangePicker } from './GanttDateRangePicker';
 import {
   CAL_STATUS_MAP,
   formatEstimateCompact,
@@ -37,6 +40,8 @@ interface GanttTreePaneProps {
   totalHeight: number;
   visibleColumns: GanttVisibleColumns;
   todayStr: string;
+  timelineDirection?: GanttDirection;
+  weekStartsOn?: GanttWeekStart;
   readOnly?: boolean;
   dataSource?: GanttDataSource;
   showSubtasks?: boolean;
@@ -53,10 +58,16 @@ interface GanttTreePaneProps {
   onOpenGroupCreate: (group: GanttGroupMeta) => void;
   onInlineCreate: (title: string, group: GanttGroupMeta) => Promise<void> | void;
   onAddSubtask?: (taskId: string, title: string) => Promise<void> | void;
-  onPatchSubtask?: (
+  onRescheduleRange: (
+    task: LifeTask,
+    startDate: string | null,
+    dueDate: string | null
+  ) => void;
+  onRescheduleSubtaskRange?: (
     taskId: string,
     subtaskId: string,
-    patch: { startDate?: string; dueDate?: string; isCompleted?: boolean }
+    startDate: string | null,
+    dueDate: string | null
   ) => void;
   onCommitRename: (task: LifeTask, nextTitle: string) => void;
   onCancelRename: () => void;
@@ -71,6 +82,8 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
   totalHeight,
   visibleColumns,
   todayStr,
+  timelineDirection = 'ltr',
+  weekStartsOn = 6,
   readOnly,
   dataSource = 'tasks',
   showSubtasks = true,
@@ -87,7 +100,8 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
   onOpenGroupCreate,
   onInlineCreate,
   onAddSubtask,
-  onPatchSubtask,
+  onRescheduleRange,
+  onRescheduleSubtaskRange,
   onCommitRename,
   onCancelRename,
   onPatchTask,
@@ -95,6 +109,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
   onTaskContextMenu,
 }) => {
   const isPortfolio = dataSource === 'plans-portfolio';
+  const isLtr = timelineDirection === 'ltr';
   const [activeAddGroupKey, setActiveAddGroupKey] = useState<string | null>(null);
   const [inlineDraft, setInlineDraft] = useState('');
   const [subtaskPopoverTaskId, setSubtaskPopoverTaskId] = useState<string | null>(null);
@@ -123,8 +138,9 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
     setIsResizing(true);
 
     const onMove = (ev: PointerEvent) => {
-      // In RTL, the tree pane sits on the right; dragging LEFT (ev.clientX < startX) widens it.
-      const delta = startX - ev.clientX;
+      // LTR: tree sits on physical LEFT -> dragging RIGHT widens it.
+      // RTL: tree sits on physical RIGHT -> dragging LEFT widens it.
+      const delta = isLtr ? ev.clientX - startX : startX - ev.clientX;
       const next = Math.max(200, Math.min(560, Math.round(startWidth + delta)));
       onResizeWidth(next);
     };
@@ -170,8 +186,11 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
 
   return (
     <div
+      dir="rtl"
       style={{ width }}
-      className="relative flex flex-col shrink-0 min-h-0 h-full bg-[var(--cu-bg-surface)] border-e border-[var(--cu-border)] select-none"
+      className={`relative flex flex-col shrink-0 min-h-0 h-full bg-[var(--cu-bg-surface)] ${
+        isLtr ? 'border-r' : 'border-l'
+      } border-[var(--cu-border)] select-none`}
     >
       {/* Sticky Header (exact 56px to match Timeline 2-tier header) */}
       <div
@@ -187,7 +206,11 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
               data-gantt-export-ignore="true"
               className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer shrink-0"
             >
-              <PanelRightClose className="w-3.5 h-3.5" />
+              {isLtr ? (
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              ) : (
+                <PanelRightClose className="w-3.5 h-3.5" />
+              )}
             </button>
             <span className="text-[11px] font-extrabold text-[var(--cu-text-secondary)] truncate">
               الاسم
@@ -580,26 +603,16 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                           {dueMeta.label || '—'}
                         </span>
                       ) : (
-                        <CalendarDatePickerControl
-                          value={row.task.dueDate || ''}
-                          onChange={(nextDue) => {
-                            const nextStart =
-                              row.task.startDate && row.task.startDate <= nextDue
-                                ? row.task.startDate
-                                : nextDue;
-                            onPatchTask(row.task, {
-                              startDate: nextStart,
-                              dueDate: nextDue,
-                            });
-                          }}
-                          placeholder="—"
-                          className={`!h-6 !px-1.5 !border-transparent hover:!border-[var(--cu-border)] !bg-transparent !text-[10px] w-full justify-center ${
-                            dueMeta.isOverdue && !isDone
-                              ? '!text-rose-500'
-                              : dueMeta.isToday
-                              ? '!text-[var(--cu-accent)]'
-                              : ''
-                          }`}
+                        <GanttDateRangePicker
+                          startDate={row.task.startDate}
+                          dueDate={row.task.dueDate}
+                          todayStr={todayStr}
+                          weekStartsOn={weekStartsOn}
+                          isDone={isDone}
+                          onChangeRange={(nextStart, nextDue) =>
+                            onRescheduleRange(row.task, nextStart, nextDue)
+                          }
+                          className="w-full"
                         />
                       )}
                     </div>
@@ -647,7 +660,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                   )}
                   {showDue && (
                     <div className="w-[78px] shrink-0 flex justify-center">
-                      {readOnly || !onPatchSubtask ? (
+                      {readOnly || !onRescheduleSubtaskRange ? (
                         <span
                           className={`text-[9.5px] font-bold truncate ${
                             subDueMeta.isOverdue && !row.subtask.isCompleted
@@ -660,26 +673,22 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                           {subDueMeta.label || '—'}
                         </span>
                       ) : (
-                        <CalendarDatePickerControl
-                          value={row.dueDate || ''}
-                          onChange={(nextDue) => {
-                            const nextStart =
-                              row.startDate && row.startDate <= nextDue
-                                ? row.startDate
-                                : nextDue;
-                            onPatchSubtask(row.parentTaskId, row.subtask.id, {
-                              startDate: nextStart,
-                              dueDate: nextDue,
-                            });
-                          }}
-                          placeholder="—"
-                          className={`!h-5 !px-1 !border-transparent hover:!border-[var(--cu-border)] !bg-transparent !text-[9.5px] w-full justify-center ${
-                            subDueMeta.isOverdue && !row.subtask.isCompleted
-                              ? '!text-rose-500'
-                              : subDueMeta.isToday
-                              ? '!text-[var(--cu-accent)]'
-                              : ''
-                          }`}
+                        <GanttDateRangePicker
+                          startDate={row.startDate}
+                          dueDate={row.dueDate}
+                          todayStr={todayStr}
+                          weekStartsOn={weekStartsOn}
+                          isDone={row.subtask.isCompleted}
+                          compact
+                          onChangeRange={(nextStart, nextDue) =>
+                            onRescheduleSubtaskRange(
+                              row.parentTaskId,
+                              row.subtask.id,
+                              nextStart,
+                              nextDue
+                            )
+                          }
+                          className="w-full"
                         />
                       )}
                     </div>
@@ -742,14 +751,16 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
         </div>
       </div>
 
-      {/* RTL Resizable Splitter Handle (placed on physical LEFT / end edge) */}
+      {/* Resizable Splitter Handle matching tree side */}
       <div
         role="separator"
         aria-orientation="vertical"
         aria-label="تغيير عرض قائمة المهام"
         data-gantt-export-ignore="true"
         onPointerDown={handleResizePointerDown}
-        className={`absolute top-0 bottom-0 -end-[3px] w-[6px] z-30 cursor-col-resize transition-colors ${
+        className={`absolute top-0 bottom-0 ${
+          isLtr ? '-right-[3px]' : '-left-[3px]'
+        } w-[6px] z-30 cursor-col-resize transition-colors ${
           isResizing
             ? 'bg-[var(--cu-accent)]'
             : 'hover:bg-[var(--cu-accent)]/50'

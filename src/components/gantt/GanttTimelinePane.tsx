@@ -60,7 +60,7 @@ interface ActiveBarDrag {
 }
 
 interface ActiveDepLink {
-  targetKind: 'task' | 'group';
+  targetKind: 'task' | 'group' | 'subtask';
   sourceId: string;
   sourceSide: 'finish' | 'start';
   startX: number;
@@ -81,10 +81,20 @@ interface ActiveGhostDrag {
 }
 
 interface SelectedEdgePopover {
-  edgeKind: 'task' | 'group';
+  edgeKind: 'task' | 'group' | 'subtask';
   edge: GanttDependencyEdge;
   predTitle: string;
   succTitle: string;
+  x: number;
+  y: number;
+}
+
+interface HoveredBaselineTooltip {
+  title: string;
+  baselineName: string;
+  startDate: string;
+  dueDate: string;
+  deltaDays: number;
   x: number;
   y: number;
 }
@@ -99,6 +109,7 @@ interface GanttTimelinePaneProps {
   dataSource?: GanttDataSource;
   dependencyEdges: GanttDependencyEdge[];
   groupDependencyEdges?: GanttDependencyEdge[];
+  subtaskDependencyEdges?: GanttDependencyEdge[];
   criticalTaskIds: Set<string>;
   slackDaysByTaskId?: Map<string, number>;
   activeBaseline?: GanttBaselineSnapshot | null;
@@ -117,24 +128,11 @@ interface GanttTimelinePaneProps {
   onRemoveDependency: (predecessorId: string, successorId: string) => void;
   onAddGroupDependency?: (predecessorId: string, successorId: string) => void;
   onRemoveGroupDependency?: (predecessorId: string, successorId: string) => void;
+  onAddSubtaskDependency?: (predecessorId: string, successorId: string) => void;
+  onRemoveSubtaskDependency?: (predecessorId: string, successorId: string) => void;
   onChangeZoom: (zoom: GanttZoomScale) => void;
   onAutoFit: () => void;
   onTaskContextMenu: (e: React.MouseEvent, task: LifeTask) => void;
-}
-
-function formatBaselineTooltip(
-  label: string,
-  baseStart: string,
-  baseDue: string,
-  deltaDays: number
-): string {
-  const deltaText =
-    deltaDays > 0
-      ? `تأخر +${deltaDays} يوم`
-      : deltaDays < 0
-      ? `مبكر ${Math.abs(deltaDays)} يوم`
-      : 'في الموعد';
-  return `${label} (${baseStart} → ${baseDue}) • ${deltaText}`;
 }
 
 export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
@@ -147,6 +145,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
   dataSource = 'tasks',
   dependencyEdges,
   groupDependencyEdges = [],
+  subtaskDependencyEdges = [],
   criticalTaskIds,
   slackDaysByTaskId,
   activeBaseline = null,
@@ -160,6 +159,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
   onRemoveDependency,
   onAddGroupDependency,
   onRemoveGroupDependency,
+  onAddSubtaskDependency,
+  onRemoveSubtaskDependency,
   onChangeZoom,
   onAutoFit,
   onTaskContextMenu,
@@ -175,6 +176,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
     scrollLeft: 0,
     scrollTop: 0,
     viewportWidth: 800,
+    viewportHeight: 500,
   });
   const [barDrag, setBarDrag] = useState<ActiveBarDrag | null>(null);
   const [depLink, setDepLink] = useState<ActiveDepLink | null>(null);
@@ -185,6 +187,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
   const [ghostDrag, setGhostDrag] = useState<ActiveGhostDrag | null>(null);
   const [hoveredEdgeKey, setHoveredEdgeKey] = useState<string | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<SelectedEdgePopover | null>(null);
+  const [hoveredBaseline, setHoveredBaseline] =
+    useState<HoveredBaselineTooltip | null>(null);
   const [hoveredRollup, setHoveredRollup] = useState<{
     rowId: string;
     label: string;
@@ -242,6 +246,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
         scrollLeft: el.scrollLeft,
         scrollTop: el.scrollTop,
         viewportWidth: el.clientWidth || 800,
+        viewportHeight: el.clientHeight || 500,
       };
       setScrollMetrics(next);
       onHorizontalScrollChange?.(next.scrollLeft, next.viewportWidth);
@@ -259,9 +264,11 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
       scrollLeft: el.scrollLeft,
       scrollTop: el.scrollTop,
       viewportWidth: el.clientWidth || 800,
+      viewportHeight: el.clientHeight || 500,
     });
     onHorizontalScrollChange?.(el.scrollLeft, el.clientWidth || 800);
     if (selectedEdge) setSelectedEdge(null);
+    if (hoveredBaseline) setHoveredBaseline(null);
   };
 
   // Today line x coordinate
@@ -332,6 +339,36 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
     return map;
   }, [rows, timelineWindow, dayWidth, dir]);
 
+  // Compute subtask bar rects (including live drag preview, used for dependency arrows)
+  const subtaskRects = useMemo(() => {
+    const map = new Map<
+      string,
+      { rect: GanttBarRect; row: Extract<GanttRow, { kind: 'subtask' }> }
+    >();
+    for (const row of rows) {
+      if (row.kind !== 'subtask' || !row.isScheduled || !row.startDate || !row.dueDate) continue;
+      const isDragging =
+        barDrag?.targetKind === 'subtask' &&
+        barDrag.taskId === row.parentTaskId &&
+        barDrag.subtaskId === row.subtask.id;
+      const s = isDragging ? barDrag.previewStartDate : row.startDate;
+      const d = isDragging ? barDrag.previewDueDate : row.dueDate;
+      const rect = barRectForDates(
+        s,
+        d,
+        timelineWindow.startDate,
+        timelineWindow.totalDays,
+        dayWidth,
+        row.top,
+        row.height,
+        dir,
+        20
+      );
+      map.set(row.subtask.id, { rect, row });
+    }
+    return map;
+  }, [rows, barDrag, timelineWindow, dayWidth, dir]);
+
   // Title lookups for dependency edge popovers
   const taskTitleMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -345,6 +382,14 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
     const m = new Map<string, string>();
     for (const row of rows) {
       if (row.kind === 'group') m.set(row.group.key, row.group.label);
+    }
+    return m;
+  }, [rows]);
+
+  const subtaskTitleMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const row of rows) {
+      if (row.kind === 'subtask') m.set(row.subtask.id, row.subtask.title);
     }
     return m;
   }, [rows]);
@@ -446,6 +491,12 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
         if (candidateId && candidateId !== active.sourceId) {
           hoverTargetId = candidateId;
         }
+      } else if (active.targetKind === 'subtask') {
+        const subEl = elAtPoint?.closest<HTMLElement>('[data-gantt-subtask-id]');
+        const candidateId = subEl?.dataset.ganttSubtaskId;
+        if (candidateId && candidateId !== active.sourceId) {
+          hoverTargetId = candidateId;
+        }
       } else {
         const barEl = elAtPoint?.closest<HTMLElement>('[data-gantt-task-id]');
         const candidateId = barEl?.dataset.ganttTaskId;
@@ -476,6 +527,16 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
             onAddGroupDependency(targetId, current.sourceId);
           }
         }
+      } else if (current.targetKind === 'subtask') {
+        const subEl = elAtPoint?.closest<HTMLElement>('[data-gantt-subtask-id]');
+        const targetId = subEl?.dataset.ganttSubtaskId;
+        if (targetId && targetId !== current.sourceId && onAddSubtaskDependency) {
+          if (current.sourceSide === 'finish') {
+            onAddSubtaskDependency(current.sourceId, targetId);
+          } else {
+            onAddSubtaskDependency(targetId, current.sourceId);
+          }
+        }
       } else {
         const barEl = elAtPoint?.closest<HTMLElement>('[data-gantt-task-id]');
         const targetId = barEl?.dataset.ganttTaskId;
@@ -502,7 +563,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
     };
-  }, [isDepLinking, onAddDependency, onAddGroupDependency]);
+  }, [isDepLinking, onAddDependency, onAddGroupDependency, onAddSubtaskDependency]);
 
   // Ghost drag (unscheduled task or subtask -> click or drag to schedule)
   useEffect(() => {
@@ -585,20 +646,24 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
 
   const canZoomIn = config.zoomScale !== 'day';
   const canZoomOut = config.zoomScale !== 'quarter';
-  const effectiveBodyHeight = Math.max(totalHeight, 120);
+  const effectiveBodyHeight = Math.max(
+    totalHeight,
+    Math.max(120, scrollMetrics.viewportHeight - GANTT_ROW_HEIGHTS.HEADER)
+  );
 
   // Physical side classes matching dir
   const startHandlePosClass = isLtr
-    ? '-left-0.5 rounded-l-md'
-    : '-right-0.5 rounded-r-md';
+    ? '-left-0.5 rounded-l-[5px]'
+    : '-right-0.5 rounded-r-[5px]';
   const dueHandlePosClass = isLtr
-    ? '-right-0.5 rounded-r-md'
-    : '-left-0.5 rounded-l-md';
+    ? '-right-0.5 rounded-r-[5px]'
+    : '-left-0.5 rounded-l-[5px]';
 
   const startDotPosClass = isLtr ? '-left-[14px]' : '-right-[14px]';
   const finishDotPosClass = isLtr ? '-right-[14px]' : '-left-[14px]';
 
-  const startFillAnchorClass = isLtr ? 'left-0 rounded-l-[3px]' : 'right-0 rounded-r-[3px]';
+  const taskFillAnchorClass = isLtr ? 'left-0 rounded-l-[4px]' : 'right-0 rounded-r-[4px]';
+  const rollupFillAnchorClass = isLtr ? 'left-0 rounded-l-[3px]' : 'right-0 rounded-r-[3px]';
 
   const externalLabelStyle = (rect: GanttBarRect): React.CSSProperties =>
     isLtr
@@ -774,13 +839,24 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                               ? 'var(--cu-gantt-baseline-early)'
                               : 'var(--cu-gantt-baseline-bg)',
                         }}
-                        title={formatBaselineTooltip(
-                          activeBaseline?.name || 'الأساس',
-                          baselineItem.startDate,
-                          baselineItem.dueDate,
-                          baselineDelta
-                        )}
-                        className="absolute rounded-full z-[11] pointer-events-auto cursor-default"
+                        onMouseEnter={(e) =>
+                          setHoveredBaseline({
+                            title: row.group.label,
+                            baselineName: activeBaseline?.name || 'الأساس',
+                            startDate: baselineItem.startDate,
+                            dueDate: baselineItem.dueDate,
+                            deltaDays: baselineDelta,
+                            x: e.clientX,
+                            y: e.clientY,
+                          })
+                        }
+                        onMouseMove={(e) =>
+                          setHoveredBaseline((prev) =>
+                            prev ? { ...prev, x: e.clientX, y: e.clientY } : null
+                          )
+                        }
+                        onMouseLeave={() => setHoveredBaseline(null)}
+                        className="absolute rounded-[2px] z-[11] pointer-events-auto cursor-default"
                       />
                     )}
 
@@ -820,7 +896,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         {/* Progress Fill anchored to timeline start edge */}
                         <div
                           style={{ width: `${row.rollup.progressPct}%` }}
-                          className={`absolute top-0 bottom-0 bg-[var(--cu-gantt-rollup-fill)] transition-[width] duration-300 ${startFillAnchorClass}`}
+                          className={`absolute top-0 bottom-0 bg-[var(--cu-gantt-rollup-fill)] transition-[width] duration-300 ${rollupFillAnchorClass}`}
                         />
                         {/* Crisp end brackets */}
                         <span className="absolute -bottom-[5px] left-0 w-[3px] h-[6px] bg-[var(--cu-gantt-rollup-border)] rounded-b-[1px]" />
@@ -1027,7 +1103,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           top: (row.height - 24) / 2,
                           height: 24,
                         }}
-                        className="absolute rounded-md border border-dashed border-[var(--cu-gantt-ghost-border)] bg-[var(--cu-gantt-ghost-bg)] pointer-events-none z-[14] flex items-center"
+                        className="absolute rounded-[5px] border border-dashed border-[var(--cu-gantt-ghost-border)] bg-[var(--cu-gantt-ghost-bg)] pointer-events-none z-[14] flex items-center"
                       >
                         <div
                           dir="rtl"
@@ -1058,7 +1134,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         }}
                         title={`وقت سماح: ${slackDays} يوم`}
                         className={`absolute z-[13] border border-dashed pointer-events-auto cursor-default ${
-                          isLtr ? 'rounded-r-md border-l-0' : 'rounded-l-md border-r-0'
+                          isLtr ? 'rounded-r-[4px] border-l-0' : 'rounded-l-[4px] border-r-0'
                         }`}
                       />
                     )}
@@ -1078,13 +1154,24 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                               ? 'var(--cu-gantt-baseline-early)'
                               : 'var(--cu-gantt-baseline-bg)',
                         }}
-                        title={formatBaselineTooltip(
-                          activeBaseline?.name || 'الأساس',
-                          baselineItem.startDate,
-                          baselineItem.dueDate,
-                          baselineDelta
-                        )}
-                        className="absolute rounded-full z-[14] pointer-events-auto cursor-default"
+                        onMouseEnter={(e) =>
+                          setHoveredBaseline({
+                            title: row.task.title,
+                            baselineName: activeBaseline?.name || 'الأساس',
+                            startDate: baselineItem.startDate,
+                            dueDate: baselineItem.dueDate,
+                            deltaDays: baselineDelta,
+                            x: e.clientX,
+                            y: e.clientY,
+                          })
+                        }
+                        onMouseMove={(e) =>
+                          setHoveredBaseline((prev) =>
+                            prev ? { ...prev, x: e.clientX, y: e.clientY } : null
+                          )
+                        }
+                        onMouseLeave={() => setHoveredBaseline(null)}
+                        className="absolute rounded-[2px] z-[14] pointer-events-auto cursor-default"
                       />
                     )}
 
@@ -1130,7 +1217,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           if (barDragMovedRef.current) return;
                           onOpenTask(row.task);
                         }}
-                        className={`group/bar absolute rounded-md z-[20] flex items-center text-white transition-shadow ${
+                        className={`group/bar absolute rounded-[5px] z-[20] flex items-center text-white transition-shadow ${
                           isDraggingThis
                             ? 'opacity-92 ring-2 ring-white/80 cursor-grabbing z-[28]'
                             : readOnly
@@ -1142,7 +1229,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         {config.toggles.showProgressOnBars && subs.length > 0 && (
                           <div
                             style={{ width: `${progressPct}%` }}
-                            className={`absolute top-0 bottom-0 bg-black/18 pointer-events-none transition-[width] duration-300 ${startFillAnchorClass}`}
+                            className={`absolute top-0 bottom-0 bg-black/18 pointer-events-none transition-[width] duration-300 ${taskFillAnchorClass}`}
                           />
                         )}
 
@@ -1306,20 +1393,16 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                 const isResizingSub =
                   isDraggingSub &&
                   (barDrag.mode === 'resize-start' || barDrag.mode === 'resize-due');
-                const subRect =
-                  row.isScheduled && row.startDate && row.dueDate
-                    ? barRectForDates(
-                        isDraggingSub ? barDrag.previewStartDate : row.startDate,
-                        isDraggingSub ? barDrag.previewDueDate : row.dueDate,
-                        timelineWindow.startDate,
-                        timelineWindow.totalDays,
-                        dayWidth,
-                        0,
-                        row.height,
-                        dir,
-                        20
-                      )
-                    : null;
+                const subRectEntry = subtaskRects.get(row.subtask.id);
+                const subRect = subRectEntry
+                  ? {
+                      ...subRectEntry.rect,
+                      top: (row.height - 20) / 2,
+                    }
+                  : null;
+                const isSubLinkTarget =
+                  depLink?.targetKind === 'subtask' &&
+                  depLink.hoverTargetId === row.subtask.id;
                 const isShortSub = subRect ? subRect.width < 76 : false;
 
                 const isSubGhostDragging =
@@ -1411,7 +1494,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           top: (row.height - 20) / 2,
                           height: 20,
                         }}
-                        className="absolute rounded-md border border-dashed border-[var(--cu-gantt-ghost-border)] bg-[var(--cu-gantt-ghost-bg)] pointer-events-none z-[14] flex items-center"
+                        className="absolute rounded-[4px] border border-dashed border-[var(--cu-gantt-ghost-border)] bg-[var(--cu-gantt-ghost-bg)] pointer-events-none z-[14] flex items-center"
                       >
                         <div
                           dir="rtl"
@@ -1428,8 +1511,9 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                     )}
 
                     {/* Scheduled interactive subtask bar */}
-                    {subRect && (
+                    {subRect && subRectEntry && (
                       <div
+                        data-gantt-subtask-id={row.subtask.id}
                         style={{
                           left: subRect.left,
                           width: Math.max(subRect.width, 14),
@@ -1437,6 +1521,9 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           height: 20,
                           backgroundColor: row.parentBarColor,
                           opacity: row.subtask.isCompleted ? 0.58 : 0.84,
+                          boxShadow: isSubLinkTarget
+                            ? '0 0 0 2px var(--cu-gantt-dep-hover)'
+                            : undefined,
                         }}
                         onPointerDown={(e) => {
                           if (e.button !== 0 || readOnly || !onRescheduleSubtask) return;
@@ -1456,7 +1543,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                             pointerClientY: e.clientY,
                           });
                         }}
-                        className={`group/bar absolute rounded-[5px] border border-white/30 z-[19] flex items-center text-white transition-shadow ${
+                        className={`group/bar absolute rounded-[4px] border border-white/30 z-[19] flex items-center text-white transition-shadow ${
                           isDraggingSub
                             ? 'ring-2 ring-white/80 cursor-grabbing z-[28] !opacity-95'
                             : readOnly
@@ -1548,6 +1635,58 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                             </div>
                           </>
                         )}
+
+                        {/* Subtask Dependency Connector Dots */}
+                        {!readOnly && onAddSubtaskDependency && subRectEntry && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label="ربط مهمة فرعية لاحقة"
+                              data-gantt-export-ignore="true"
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                const canvasRect =
+                                  canvasRef.current?.getBoundingClientRect();
+                                if (!canvasRect) return;
+                                setDepLink({
+                                  targetKind: 'subtask',
+                                  sourceId: row.subtask.id,
+                                  sourceSide: 'finish',
+                                  startX: subRectEntry.rect.finishX,
+                                  startY: subRectEntry.rect.centerY,
+                                  currentX: e.clientX - canvasRect.left,
+                                  currentY: e.clientY - canvasRect.top,
+                                  hoverTargetId: null,
+                                });
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className={`w-2.5 h-2.5 rounded-full bg-[var(--cu-bg-elevated)] border-2 border-[var(--cu-accent)] absolute ${finishDotPosClass} top-1/2 -translate-y-1/2 opacity-0 group-hover/bar:opacity-100 hover:scale-125 transition-all cursor-crosshair z-[25]`}
+                            />
+                            <button
+                              type="button"
+                              aria-label="ربط مهمة فرعية سابقة"
+                              data-gantt-export-ignore="true"
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                const canvasRect =
+                                  canvasRef.current?.getBoundingClientRect();
+                                if (!canvasRect) return;
+                                setDepLink({
+                                  targetKind: 'subtask',
+                                  sourceId: row.subtask.id,
+                                  sourceSide: 'start',
+                                  startX: subRectEntry.rect.startX,
+                                  startY: subRectEntry.rect.centerY,
+                                  currentX: e.clientX - canvasRect.left,
+                                  currentY: e.clientY - canvasRect.top,
+                                  hoverTargetId: null,
+                                });
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className={`w-2.5 h-2.5 rounded-full bg-[var(--cu-bg-elevated)] border-2 border-[var(--cu-accent)] absolute ${startDotPosClass} top-1/2 -translate-y-1/2 opacity-0 group-hover/bar:opacity-100 hover:scale-125 transition-all cursor-crosshair z-[25]`}
+                            />
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1620,6 +1759,59 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                             succTitle:
                               taskTitleMap.get(edge.successorId) ||
                               (isPortfolio ? 'محطة' : 'مهمة'),
+                            x: e.clientX,
+                            y: e.clientY,
+                          });
+                        }}
+                      />
+                    </g>
+                  );
+                })}
+
+                {/* Subtask Dependency Arrows */}
+                {subtaskDependencyEdges.map((edge) => {
+                  const pred = subtaskRects.get(edge.predecessorId);
+                  const succ = subtaskRects.get(edge.successorId);
+                  if (!pred || !succ) return null;
+                  const routed = routeOrthogonalDependencyPath(
+                    pred.rect,
+                    succ.rect,
+                    dir,
+                    6
+                  );
+                  const isHovered = hoveredEdgeKey === edge.key;
+                  const strokeColor = isHovered
+                    ? 'var(--cu-gantt-dep-hover)'
+                    : 'var(--cu-gantt-dep-stroke)';
+
+                  return (
+                    <g key={`sub-edge-${edge.key}`}>
+                      <path
+                        d={routed.pathD}
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeWidth={isHovered ? 2.2 : 1.3}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
+                      <polygon points={routed.arrowPoints} fill={strokeColor} />
+                      <path
+                        d={routed.pathD}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth={12}
+                        className="pointer-events-auto cursor-pointer"
+                        onMouseEnter={() => setHoveredEdgeKey(edge.key)}
+                        onMouseLeave={() => setHoveredEdgeKey(null)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedEdge({
+                            edgeKind: 'subtask',
+                            edge,
+                            predTitle:
+                              subtaskTitleMap.get(edge.predecessorId) || 'مهمة فرعية',
+                            succTitle:
+                              subtaskTitleMap.get(edge.successorId) || 'مهمة فرعية',
                             x: e.clientX,
                             y: e.clientY,
                           });
@@ -1828,6 +2020,51 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
         </div>
       )}
 
+      {/* Baseline Strip Hover Tooltip */}
+      {hoveredBaseline && activeBaseline && (
+        <div
+          dir="rtl"
+          style={{
+            left: Math.max(8, Math.min(hoveredBaseline.x + 12, window.innerWidth - 250)),
+            top:
+              hoveredBaseline.y > 116
+                ? hoveredBaseline.y - 104
+                : Math.min(window.innerHeight - 110, hoveredBaseline.y + 14),
+          }}
+          className="fixed z-[265] pointer-events-none rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg px-3 py-2 font-['Tajawal'] space-y-1 max-w-[240px]"
+        >
+          <div className="text-[10px] font-bold text-[var(--cu-text-muted)] truncate">
+            {hoveredBaseline.baselineName}
+          </div>
+          <div className="text-[11px] font-extrabold text-[var(--cu-text-primary)] truncate">
+            {hoveredBaseline.title}
+          </div>
+          <div
+            dir="ltr"
+            className="text-[10px] font-mono text-[var(--cu-text-secondary)] text-right"
+          >
+            {hoveredBaseline.startDate} → {hoveredBaseline.dueDate}
+          </div>
+          <div>
+            {hoveredBaseline.deltaDays > 0 ? (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-extrabold">
+                تأخر +{hoveredBaseline.deltaDays}{' '}
+                {hoveredBaseline.deltaDays === 1 ? 'يوم' : 'أيام'}
+              </span>
+            ) : hoveredBaseline.deltaDays < 0 ? (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-extrabold">
+                مبكر {Math.abs(hoveredBaseline.deltaDays)}{' '}
+                {Math.abs(hoveredBaseline.deltaDays) === 1 ? 'يوم' : 'أيام'}
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-muted)] text-[10px] font-bold">
+                في الموعد
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Selected Dependency Edge Floating Popover */}
       <AnimatePresence>
         {selectedEdge && (
@@ -1846,6 +2083,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
               <span className="text-[11px] font-extrabold">
                 {selectedEdge.edgeKind === 'group'
                   ? 'اعتمادية خطة ← خطة'
+                  : selectedEdge.edgeKind === 'subtask'
+                  ? 'اعتمادية مهمة فرعية'
                   : 'اعتمادية إنهاء ← بدء'}
               </span>
               <button
@@ -1876,6 +2115,11 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                 onClick={() => {
                   if (selectedEdge.edgeKind === 'group') {
                     onRemoveGroupDependency?.(
+                      selectedEdge.edge.predecessorId,
+                      selectedEdge.edge.successorId
+                    );
+                  } else if (selectedEdge.edgeKind === 'subtask') {
+                    onRemoveSubtaskDependency?.(
                       selectedEdge.edge.predecessorId,
                       selectedEdge.edge.successorId
                     );

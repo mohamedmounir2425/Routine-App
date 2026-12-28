@@ -14,6 +14,7 @@ export interface TaskSubtask {
   completedAt?: string;
   startDate?: string; // YYYY-MM-DD
   dueDate?: string; // YYYY-MM-DD
+  dependsOnIds?: string[];
 }
 
 export interface TaskFocusSession {

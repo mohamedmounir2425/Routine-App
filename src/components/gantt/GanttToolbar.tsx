@@ -16,6 +16,7 @@ import {
   Layers,
   Maximize2,
   Minimize2,
+  PanelLeftOpen,
   PanelRightOpen,
   Plus,
   RotateCcw,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 import type {
   GanttBaselineSnapshot,
+  GanttDirection,
   GanttFilterState,
   GanttGroupBy,
   GanttSortBy,
@@ -81,6 +83,7 @@ interface GanttToolbarProps {
   isDirty: boolean;
   readOnly?: boolean;
   isFullScreen?: boolean;
+  timelineDirection?: GanttDirection;
   activeBaseline?: GanttBaselineSnapshot | null;
   onToggleFullScreen?: () => void;
   onClearBaseline?: () => void;
@@ -110,6 +113,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
   isDirty,
   readOnly,
   isFullScreen = false,
+  timelineDirection,
   activeBaseline = null,
   onToggleFullScreen,
   onClearBaseline,
@@ -132,6 +136,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
   onExpandSidebar,
 }) => {
   const isPortfolio = dataSource === 'plans-portfolio';
+  const effectiveDirection = timelineDirection ?? config.timelineDirection;
   const [searchOpen, setSearchOpen] = useState(Boolean(config.filters.searchQuery));
 
   const groupOptions: GanttGroupBy[] = (() => {
@@ -177,7 +182,11 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
             title="إظهار قائمة المهام"
             className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer transition-colors"
           >
-            <PanelRightOpen className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+            {effectiveDirection === 'ltr' ? (
+              <PanelLeftOpen className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+            ) : (
+              <PanelRightOpen className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+            )}
             <span className="hidden sm:inline">المهام</span>
           </button>
         )}
