@@ -83,8 +83,8 @@ const DEFAULT_HOME_ROUTINES = [
 ];
 
 function getTaskUnifiedType(task: LifeTask): 'general' | 'maintenance' | 'routine' {
-  if (task.isRecurring) return 'routine';
   if (isMaintenanceTask(task)) return 'maintenance';
+  if (task.isRecurring) return 'routine';
   return 'general';
 }
 
@@ -163,6 +163,7 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
     !shopping && searchParams.get('view') === 'calendar' ? 'calendar' : 'list'
   );
   const [showCalendarRoutines, setShowCalendarRoutines] = useState(false);
+  const [calendarHomeFilter, setCalendarHomeFilter] = useState<UnifiedTypeFilter>('all');
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const today = getLocalDateString();
 
@@ -548,20 +549,73 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
               </button>
             </div>
 
-            {isCalendarView && counts.routine > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowCalendarRoutines(v => !v)}
-                className={cn(
-                  'inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors cursor-pointer',
-                  showCalendarRoutines
-                    ? 'border-home-accent/50 bg-home-selection text-home-selection-text'
-                    : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
-                )}
-              >
-                <Repeat size={13} />
-                <span>إظهار الروتين ({counts.routine})</span>
-              </button>
+            {isCalendarView && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex items-center gap-1 rounded-xl border border-home-border bg-home-raised p-1">
+                  {(
+                    [
+                      {
+                        key: 'all' as const,
+                        label: 'الكل',
+                        count:
+                          counts.general +
+                          counts.maintenance +
+                          (showCalendarRoutines ? counts.routine : 0),
+                      },
+                      { key: 'general' as const, label: 'عادية', count: counts.general },
+                      { key: 'maintenance' as const, label: 'صيانة', count: counts.maintenance },
+                      { key: 'routine' as const, label: 'روتين', count: counts.routine },
+                    ]
+                  ).map(tab => {
+                    const active = calendarHomeFilter === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => {
+                          setCalendarHomeFilter(tab.key);
+                          if (tab.key === 'routine') setShowCalendarRoutines(true);
+                        }}
+                        className={cn(
+                          'inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold transition-colors cursor-pointer',
+                          active
+                            ? 'bg-home-panel text-home-text shadow-xs'
+                            : 'text-home-muted hover:text-home-text'
+                        )}
+                      >
+                        <span>{tab.label}</span>
+                        <span className="font-mono text-[10px] opacity-70">{tab.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCalendarRoutines(v => {
+                      const next = !v;
+                      if (!next && calendarHomeFilter === 'routine') {
+                        setCalendarHomeFilter('all');
+                      }
+                      return next;
+                    });
+                  }}
+                  className={cn(
+                    'inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors cursor-pointer',
+                    showCalendarRoutines
+                      ? 'border-home-accent/50 bg-home-selection text-home-selection-text'
+                      : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
+                  )}
+                >
+                  <Repeat size={13} />
+                  <span>
+                    {showCalendarRoutines
+                      ? `الروتين ظاهر (${counts.routine})`
+                      : `إظهار الروتين (${counts.routine})`}
+                  </span>
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -577,8 +631,21 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
             <ClickUpCalendar
               mode="space"
               spaceId="home"
-              excludeRecurring={!showCalendarRoutines}
+              excludeRecurring={!showCalendarRoutines && calendarHomeFilter !== 'routine'}
+              homeCategoryFilter={calendarHomeFilter}
+              defaultHomeKind={
+                calendarHomeFilter === 'maintenance'
+                  ? 'maintenance'
+                  : calendarHomeFilter === 'routine'
+                  ? 'routine'
+                  : 'general'
+              }
               refreshKey={calendarRefreshKey}
+              onTaskCreated={created => {
+                if (created.isRecurring && !isMaintenanceTask(created)) {
+                  setShowCalendarRoutines(true);
+                }
+              }}
               onOpenTask={task => {
                 openDetailedEditor(task);
                 return true;

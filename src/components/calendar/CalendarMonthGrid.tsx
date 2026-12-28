@@ -9,10 +9,11 @@ import React, {
 } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import * as Popover from '@radix-ui/react-popover';
-import { CheckSquare, Flag, Palmtree, Pause, Play, Plus } from 'lucide-react';
+import { CheckSquare, Flag, Palmtree, Pause, Play, Plus, Repeat, Wrench } from 'lucide-react';
 import {
   addDaysStr,
   buildWeekSpanLanes,
+  expandRecurringTasksForRange,
   getContinuousMonthWeeks,
   getTaskDateRange,
   getWeekStartDateStr,
@@ -24,6 +25,7 @@ import type {
   CalendarSpanSegment,
   CalendarViewConfig,
 } from '../../shared/calendar/calendarTypes';
+import type { LifeProject, Workstream } from '../../types/lifeOs';
 import type { LifeTask } from '../../types/tasks';
 import {
   AR_MONTHS,
@@ -33,6 +35,8 @@ import {
   formatFocusTimer,
   getSubtaskProgress,
   getTaskAccentColor,
+  isHomeMaintenanceTask,
+  isHomeRoutineTask,
   normalizeCalStatus,
 } from './calendarAdapter';
 import {
@@ -172,6 +176,8 @@ interface SpanBarProps {
   segment: CalendarSpanSegment;
   config: CalendarViewConfig;
   mode: 'space' | 'global';
+  projectMap?: Map<string, LifeProject>;
+  workstreamMap?: Map<string, Workstream>;
   isResizing: boolean;
   isFocused: boolean;
   elapsedSeconds: number;
@@ -186,6 +192,8 @@ const MonthSpanBar = memo<SpanBarProps>(
     segment,
     config,
     mode,
+    projectMap,
+    workstreamMap,
     isResizing,
     isFocused,
     elapsedSeconds,
@@ -196,7 +204,7 @@ const MonthSpanBar = memo<SpanBarProps>(
   }) => {
     const { task, startCol, spanCols, continuesBefore, continuesAfter, isPast } = segment;
     const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-      id: `task:${task.id}`,
+      id: `task:${task.id}:${segment.startDate}`,
       data: { kind: 'task', task },
       disabled: isResizing,
     });
@@ -210,6 +218,11 @@ const MonthSpanBar = memo<SpanBarProps>(
       ? formatSmartEstimateDisplay(task.estimatedMinutes) || null
       : null;
     const showSpaceBadge = mode === 'global' || config.visibleFields.spaceBadge;
+    const isHomeMaint = task.spaceId === 'home' && isHomeMaintenanceTask(task);
+    const isRoutine = isHomeRoutineTask(task);
+    const linkedProject = task.projectId ? projectMap?.get(task.projectId) : undefined;
+    const resolvedWsId = task.workstreamId ?? linkedProject?.workstreamId;
+    const linkedWs = resolvedWsId ? workstreamMap?.get(resolvedWsId) : undefined;
     const subtaskProg =
       config.visibleFields.subtasks || config.showSubtasks ? getSubtaskProgress(task) : null;
     const tags = config.visibleFields.tags ? (task.tags ?? []).slice(0, 2) : [];
@@ -217,6 +230,9 @@ const MonthSpanBar = memo<SpanBarProps>(
     const showFocusBtn = Boolean(onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused));
     const hasMeta =
       showFocusBtn ||
+      isHomeMaint ||
+      isRoutine ||
+      (task.spaceId === 'work' && config.stackFields && Boolean(linkedWs || linkedProject)) ||
       (showSpaceBadge && mode === 'global' && config.stackFields) ||
       config.visibleFields.priority ||
       Boolean(durationLabel) ||
@@ -269,11 +285,31 @@ const MonthSpanBar = memo<SpanBarProps>(
           } min-w-0`}
         >
           {/* Title with solid accent dot */}
-          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <div
+            className="flex items-center gap-1.5 min-w-0 flex-1"
+            title={
+              linkedWs || linkedProject
+                ? `${task.title}${linkedWs ? ` • ${linkedWs.name}` : ''}${linkedProject ? ` / ${linkedProject.title}` : ''}`
+                : task.title
+            }
+          >
             <span
               className="w-2 h-2 rounded-full shrink-0"
-              style={{ backgroundColor: showSpaceBadge && spaceMeta ? spaceMeta.color : accent }}
-              title={showSpaceBadge && spaceMeta ? spaceMeta.labelAr : undefined}
+              style={{
+                backgroundColor:
+                  linkedWs && task.spaceId === 'work' && !showSpaceBadge
+                    ? linkedWs.color
+                    : showSpaceBadge && spaceMeta
+                    ? spaceMeta.color
+                    : accent,
+              }}
+              title={
+                linkedWs && task.spaceId === 'work'
+                  ? linkedWs.name
+                  : showSpaceBadge && spaceMeta
+                  ? spaceMeta.labelAr
+                  : undefined
+              }
             />
             <span
               className={`font-bold text-[var(--cu-text-primary)] leading-tight line-clamp-2 break-words text-start ${
@@ -287,6 +323,23 @@ const MonthSpanBar = memo<SpanBarProps>(
           {/* Optional Meta Badges */}
           {hasMeta && (
             <div className="flex items-center flex-wrap gap-1 shrink-0 max-w-full">
+              {isHomeMaint && (
+                <span className="px-1 rounded bg-amber-500/18 text-amber-600 dark:text-amber-300 text-[9px] font-bold inline-flex items-center gap-0.5">
+                  <Wrench className="w-2.5 h-2.5" />
+                  صيانة
+                </span>
+              )}
+              {isRoutine && (
+                <span className="px-1 rounded bg-violet-500/18 text-violet-600 dark:text-violet-300 text-[9px] font-bold inline-flex items-center gap-0.5">
+                  <Repeat className="w-2.5 h-2.5" />
+                  روتين
+                </span>
+              )}
+              {task.spaceId === 'work' && config.stackFields && (linkedWs || linkedProject) && (
+                <span className="px-1 rounded bg-[var(--cu-bg-surface)]/85 text-[9px] font-bold text-[var(--cu-text-secondary)] border border-[var(--cu-border)] truncate max-w-[110px]">
+                  {linkedProject?.title || linkedWs?.name}
+                </span>
+              )}
               {showFocusBtn && onToggleFocus && (
                 <button
                   type="button"
@@ -444,6 +497,8 @@ interface MonthWeekRowProps {
   tasks: LifeTask[];
   config: CalendarViewConfig;
   mode: 'space' | 'global';
+  projectMap?: Map<string, LifeProject>;
+  workstreamMap?: Map<string, Workstream>;
   todayStr: string;
   resizingTaskId: string | null;
   isOverlayOpen: boolean;
@@ -464,6 +519,8 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
     tasks,
     config,
     mode,
+    projectMap,
+    workstreamMap,
     todayStr,
     resizingTaskId,
     isOverlayOpen,
@@ -586,10 +643,12 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
               >
                 {rowSegments.map((seg) => (
                   <MonthSpanBar
-                    key={`${seg.task.id}-${seg.startDate}`}
+                    key={`${seg.task.id}_${seg.startDate}_${seg.lane}`}
                     segment={seg}
                     config={config}
                     mode={mode}
+                    projectMap={projectMap}
+                    workstreamMap={workstreamMap}
                     isResizing={resizingTaskId === seg.task.id}
                     isFocused={focusedTaskId === seg.task.id}
                     elapsedSeconds={focusedTaskId === seg.task.id ? elapsedSeconds : 0}
@@ -693,6 +752,8 @@ interface CalendarMonthGridProps {
   tasks: LifeTask[];
   config: CalendarViewConfig;
   mode: 'space' | 'global';
+  projectMap?: Map<string, LifeProject>;
+  workstreamMap?: Map<string, Workstream>;
   isOverlayOpen?: boolean;
   focusedTaskId?: string | null;
   elapsedSeconds?: number;
@@ -717,6 +778,8 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   tasks,
   config,
   mode,
+  projectMap,
+  workstreamMap,
   isOverlayOpen = false,
   focusedTaskId = null,
   elapsedSeconds = 0,
@@ -812,6 +875,23 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
       config.weekendDays,
       todayStr,
     ]
+  );
+
+  const allVisibleDates = useMemo(
+    () => weeks.flatMap((w) => w.days.map((d) => d.dateStr)),
+    [weeks]
+  );
+
+  const displayTasks = useMemo(
+    () =>
+      expandRecurringTasksForRange(
+        tasks,
+        allVisibleDates,
+        todayStr,
+        config.weekendDays,
+        'month'
+      ),
+    [tasks, allVisibleDates, todayStr, config.weekendDays]
   );
 
   const handleScroll = useCallback(() => {
@@ -950,9 +1030,11 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
             <MonthWeekRow
               key={week.weekKey}
               week={week}
-              tasks={tasks}
+              tasks={displayTasks}
               config={config}
               mode={mode}
+              projectMap={projectMap}
+              workstreamMap={workstreamMap}
               todayStr={todayStr}
               resizingTaskId={resizingTaskId}
               isOverlayOpen={isOverlayOpen}

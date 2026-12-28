@@ -16,9 +16,12 @@ import {
 } from '@dnd-kit/core';
 import { getEventCoordinates } from '@dnd-kit/utilities';
 import * as Dialog from '@radix-ui/react-dialog';
+import { liveQuery } from 'dexie';
 import { ExternalLink, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { db } from '../../db/database';
 import { deleteTask, saveTask } from '../../db/taskQueries';
+import { isShoppingTask } from '../../features/home/public';
 import {
   getCalendarViewConfig,
   saveCalendarViewConfig,
@@ -99,9 +102,11 @@ import {
   extractAllTags,
   formatPeriodTitle,
   getTaskAccentColor,
+  isHomeRoutineTask,
   loadCalendarData,
   normalizeCalStatus,
   type CreateCalendarTaskInput,
+  type HomeCalendarCategoryFilter,
 } from './calendarAdapter';
 import {
   CalendarDatePickerControl,
@@ -129,9 +134,13 @@ export interface ClickUpCalendarProps {
   spaceId?: LifeSpaceId;
   projectId?: string;
   workstreamId?: string;
+  unassignedOnly?: boolean;
   excludeRecurring?: boolean;
+  homeCategoryFilter?: HomeCalendarCategoryFilter;
+  defaultHomeKind?: 'general' | 'maintenance' | 'routine';
   refreshKey?: number;
   onOpenTask?: (task: LifeTask) => boolean | void;
+  onTaskCreated?: (task: LifeTask) => void;
   onTasksChanged?: () => void;
   className?: string;
 }
@@ -456,9 +465,13 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   spaceId,
   projectId,
   workstreamId,
+  unassignedOnly = false,
   excludeRecurring = false,
+  homeCategoryFilter = 'all',
+  defaultHomeKind = 'general',
   refreshKey,
   onOpenTask,
+  onTaskCreated,
   onTasksChanged,
   className = '',
 }) => {
@@ -619,6 +632,37 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     };
   }, [refreshKey, mode, spaceId]);
 
+  // Live metadata sync so Workstreams, Projects, Plans, and Milestones update instantaneously
+  useEffect(() => {
+    const sub = liveQuery(async () => {
+      const [projList, wsList, planList, msList] = await Promise.all([
+        db.projects.orderBy('createdAt').reverse().toArray(),
+        db.workstreams.toArray(),
+        db.plans.toArray().catch(() => [] as GoalPlan[]),
+        db.planMilestones.toArray().catch(() => [] as PlanMilestone[]),
+      ]);
+      const sortedWs = wsList
+        .filter((ws) => !ws.isArchived)
+        .sort((a, b) =>
+          a.sortOrder !== b.sortOrder
+            ? a.sortOrder - b.sortOrder
+            : a.createdAt.localeCompare(b.createdAt)
+        );
+      return { projList, sortedWs, planList, msList };
+    }).subscribe({
+      next: ({ projList, sortedWs, planList, msList }) => {
+        setProjects(projList);
+        setWorkstreams(sortedWs);
+        setPlans(planList);
+        setMilestones(msList);
+      },
+      error: () => {
+        // non-fatal live metadata subscription error
+      },
+    });
+    return () => sub.unsubscribe();
+  }, []);
+
   const isDirty = useMemo(
     () => !areCalendarConfigsEqual(savedConfig, draftConfig),
     [savedConfig, draftConfig]
@@ -675,11 +719,18 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     [projects]
   );
 
+  const workstreamMap = useMemo(
+    () => new Map(workstreams.map((w) => [w.id, w])),
+    [workstreams]
+  );
+
   const filteredTasks = useMemo(
     () =>
       applyCalendarFilters(tasks, draftConfig.filters, draftConfig.showClosed, {
         projectId,
         workstreamId,
+        unassignedOnly,
+        homeCategoryFilter,
         projectMap,
         excludeRecurring,
         excludeLegacyShopping,
@@ -690,6 +741,8 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       draftConfig.showClosed,
       projectId,
       workstreamId,
+      unassignedOnly,
+      homeCategoryFilter,
       projectMap,
       excludeRecurring,
       excludeLegacyShopping,
@@ -712,12 +765,8 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   const unscheduledCount = useMemo(
     () =>
       tasks.filter((t) => {
-        if (excludeRecurring && t.isRecurring) return false;
-        if (
-          excludeLegacyShopping &&
-          t.spaceId === 'home' &&
-          (t.title.startsWith('🛒') || (t.description ?? '').includes('مشتريات'))
-        ) {
+        if (excludeRecurring && isHomeRoutineTask(t)) return false;
+        if (excludeLegacyShopping && t.spaceId === 'home' && isShoppingTask(t)) {
           return false;
         }
         return !t.isArchived && normalizeCalStatus(t) !== 'DONE' && !getTaskDateRange(t);
@@ -781,17 +830,24 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     (input: CreateCalendarTaskInput) => {
       const created = createCalendarTask(input);
       setTasks((prev) => [...prev, created]);
+      onTaskCreated?.(created);
+      const willAutoRevealRoutine =
+        mode === 'space' && spaceId === 'home' && excludeRecurring && isHomeRoutineTask(created);
       void saveTask(created)
         .then(() => {
           onTasksChanged?.();
-          toast.success('تمت الإضافة إلى التقويم');
+          toast.success(
+            willAutoRevealRoutine
+              ? 'تمت إضافة الروتين وإظهار الروتين في التقويم'
+              : 'تمت الإضافة إلى التقويم'
+          );
         })
         .catch(() => {
           setTasks((prev) => prev.filter((t) => t.id !== created.id));
           toast.error('تعذر إنشاء المهمة');
         });
     },
-    [onTasksChanged]
+    [onTasksChanged, onTaskCreated, mode, spaceId, excludeRecurring]
   );
 
   const handleDuplicateTask = useCallback(
@@ -999,11 +1055,16 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     const activeId = String(active.id);
     const overId = String(over.id);
 
-    const taskId = activeId.startsWith('backlog:')
-      ? activeId.slice('backlog:'.length)
-      : activeId.startsWith('task:')
-      ? activeId.slice('task:'.length)
-      : null;
+    const draggedTask = active.data.current?.task as LifeTask | undefined;
+    const taskId =
+      draggedTask?.id ??
+      (activeId.startsWith('backlog:')
+        ? activeId.slice('backlog:'.length)
+        : activeId.startsWith('task:')
+        ? activeId.slice('task:'.length).split(':')[0]
+        : activeId.startsWith('timed:')
+        ? activeId.slice('timed:'.length).split(':')[0]
+        : null);
 
     if (!taskId) return;
     const task = tasks.find((t) => t.id === taskId);
@@ -1167,6 +1228,8 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               tasks={filteredTasks}
               config={draftConfig}
               mode={mode}
+              projectMap={projectMap}
+              workstreamMap={workstreamMap}
               isOverlayOpen={isOverlayOpen}
               focusedTaskId={activeFocus.focusedTaskId}
               elapsedSeconds={elapsedSeconds}
@@ -1208,6 +1271,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
             todayStr={todayStr}
             excludeRecurring={excludeRecurring}
             excludeLegacyShopping={excludeLegacyShopping}
+            homeCategoryFilter={homeCategoryFilter}
             onOpenTask={handleOpenTaskInternal}
             onTaskContextMenu={handleContextMenuInternal}
           />
@@ -1248,6 +1312,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         anchor={quickCreateAnchor}
         mode={mode}
         defaultSpaceId={defaultSpaceId}
+        defaultHomeKind={defaultHomeKind}
         defaultProjectId={projectId}
         defaultWorkstreamId={workstreamId}
         projects={projects}
@@ -1278,6 +1343,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         initialDate={anchorDateStr}
         mode={mode}
         defaultSpaceId={defaultSpaceId}
+        defaultHomeKind={defaultHomeKind}
         defaultProjectId={projectId}
         defaultWorkstreamId={workstreamId}
         projects={projects}

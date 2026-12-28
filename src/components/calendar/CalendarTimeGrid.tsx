@@ -1,8 +1,9 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { ChevronDown, ChevronUp, Flag, Palmtree, Pause, Play } from 'lucide-react';
+import { ChevronDown, ChevronUp, Flag, Palmtree, Pause, Play, Repeat, Wrench } from 'lucide-react';
 import {
   buildWeekSpanLanes,
+  expandRecurringTasksForRange,
   formatTimeMinutes,
   getLocalGmtLabel,
   getRangeDates,
@@ -23,6 +24,8 @@ import {
   SPACE_META,
   formatFocusTimer,
   getTaskAccentColor,
+  isHomeMaintenanceTask,
+  isHomeRoutineTask,
   normalizeCalStatus,
 } from './calendarAdapter';
 import {
@@ -63,13 +66,15 @@ const AllDayBar = memo<AllDayBarProps>(
   ({ segment, config, mode, isFocused, elapsedSeconds, onToggleFocus, onOpenTask, onTaskContextMenu }) => {
     const { task, startCol, spanCols, continuesBefore, continuesAfter, isPast } = segment;
     const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-      id: `task:${task.id}`,
+      id: `task:${task.id}:${segment.startDate}`,
       data: { kind: 'task', task },
     });
 
     const accent = getTaskAccentColor(task, config.colorBy);
     const isMultiDay = spanCols > 1 || continuesBefore || continuesAfter;
     const isDone = normalizeCalStatus(task) === 'DONE';
+    const isHomeMaint = task.spaceId === 'home' && isHomeMaintenanceTask(task);
+    const isRoutine = isHomeRoutineTask(task);
     const spaceMeta = SPACE_META[task.spaceId];
     const bgMix = isMultiDay
       ? `color-mix(in srgb, ${accent} 24%, var(--cu-bg-surface))`
@@ -116,6 +121,18 @@ const AllDayBar = memo<AllDayBarProps>(
         <span className={`truncate flex-1 ${isDone ? 'line-through opacity-75' : ''}`}>
           {task.title}
         </span>
+        {isHomeMaint && (
+          <span className="px-1 rounded bg-amber-500/18 text-amber-600 dark:text-amber-300 text-[8.5px] font-bold inline-flex items-center gap-0.5 shrink-0">
+            <Wrench className="w-2.5 h-2.5" />
+            صيانة
+          </span>
+        )}
+        {isRoutine && (
+          <span className="px-1 rounded bg-violet-500/18 text-violet-600 dark:text-violet-300 text-[8.5px] font-bold inline-flex items-center gap-0.5 shrink-0">
+            <Repeat className="w-2.5 h-2.5" />
+            روتين
+          </span>
+        )}
         {onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
           <button
             type="button"
@@ -196,6 +213,7 @@ DroppableHourSlot.displayName = 'DroppableHourSlot';
 
 interface TimedEventCardProps {
   layout: TimedEventLayout;
+  dayStr: string;
   config: CalendarViewConfig;
   mode: 'space' | 'global';
   isResizing: boolean;
@@ -216,6 +234,7 @@ interface TimedEventCardProps {
 const TimedEventCard = memo<TimedEventCardProps>(
   ({
     layout,
+    dayStr,
     config,
     mode,
     isResizing,
@@ -230,7 +249,7 @@ const TimedEventCard = memo<TimedEventCardProps>(
     const { task, startMinutes, colIndex, totalCols, isPast } = layout;
     const endMinutes = previewEndMinutes ?? layout.endMinutes;
     const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-      id: `task:${task.id}`,
+      id: `timed:${task.id}:${dayStr}`,
       data: { kind: 'task', task },
       disabled: isResizing,
     });
@@ -239,6 +258,8 @@ const TimedEventCard = memo<TimedEventCardProps>(
     const bgMix = `color-mix(in srgb, ${accent} 22%, var(--cu-bg-surface))`;
     const borderMix = `color-mix(in srgb, ${accent} 52%, transparent)`;
     const isDone = normalizeCalStatus(task) === 'DONE';
+    const isHomeMaint = task.spaceId === 'home' && isHomeMaintenanceTask(task);
+    const isRoutine = isHomeRoutineTask(task);
     const spaceMeta = SPACE_META[task.spaceId];
     const priorityMeta = CAL_PRIORITY_MAP[task.priority];
 
@@ -318,6 +339,12 @@ const TimedEventCard = memo<TimedEventCardProps>(
                   <Play className="w-2.5 h-2.5 fill-current" />
                 )}
               </button>
+            )}
+            {isHomeMaint && (
+              <Wrench className="w-2.5 h-2.5 mt-0.5 shrink-0 text-amber-500" aria-label="صيانة" />
+            )}
+            {isRoutine && (
+              <Repeat className="w-2.5 h-2.5 mt-0.5 shrink-0 text-violet-500" aria-label="روتين" />
             )}
             {config.visibleFields.priority && (
               <Flag className="w-2.5 h-2.5 mt-0.5 shrink-0" style={{ color: priorityMeta.color }} />
@@ -431,7 +458,19 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
 
   const gmtLabel = useMemo(() => getLocalGmtLabel(), []);
 
-  const allDayTasks = useMemo(() => tasks.filter((t) => isTaskAllDay(t)), [tasks]);
+  const displayTasks = useMemo(
+    () =>
+      expandRecurringTasksForRange(
+        tasks,
+        dates,
+        todayStr,
+        config.weekendDays,
+        'timegrid'
+      ),
+    [tasks, dates, todayStr, config.weekendDays]
+  );
+
+  const allDayTasks = useMemo(() => displayTasks.filter((t) => isTaskAllDay(t)), [displayTasks]);
   const allDaySegments = useMemo(
     () => buildWeekSpanLanes(dates, allDayTasks, todayStr),
     [dates, allDayTasks, todayStr]
@@ -447,10 +486,10 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
   const timedByDay = useMemo(() => {
     const map = new Map<string, TimedEventLayout[]>();
     for (const d of dates) {
-      map.set(d, layoutTimedEventsForDay(d, tasks, todayStr));
+      map.set(d, layoutTimedEventsForDay(d, displayTasks, todayStr));
     }
     return map;
-  }, [dates, tasks, todayStr]);
+  }, [dates, displayTasks, todayStr]);
 
   // Time-slot drag selection state (ref mirrors state so window listeners bind only once per drag)
   const [slotDrag, setSlotDrag] = useState<{
@@ -721,7 +760,7 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                       >
                         {rowSegs.map((seg) => (
                           <AllDayBar
-                            key={`${seg.task.id}-${seg.startDate}`}
+                            key={`${seg.task.id}_${seg.startDate}_${seg.lane}`}
                             segment={seg}
                             config={config}
                             mode={mode}
@@ -909,8 +948,9 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                     {/* Timed Event Cards */}
                     {dayLayouts.map((layout) => (
                       <TimedEventCard
-                        key={`${layout.task.id}-${dateStr}`}
+                        key={`${layout.task.id}_${dateStr}`}
                         layout={layout}
+                        dayStr={dateStr}
                         config={config}
                         mode={mode}
                         isResizing={resizeState?.task.id === layout.task.id}

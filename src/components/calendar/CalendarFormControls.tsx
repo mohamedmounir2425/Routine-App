@@ -574,6 +574,7 @@ export interface CalendarSelectDropdownProps<T extends string> {
   options: CalendarSelectOption<T>[];
   onChange: (value: T) => void;
   placeholder?: string;
+  emptyHint?: string;
   className?: string;
 }
 
@@ -582,9 +583,11 @@ export function CalendarSelectDropdown<T extends string>({
   options,
   onChange,
   placeholder = 'اختر...',
+  emptyHint,
   className = '',
 }: CalendarSelectDropdownProps<T>) {
   const activeOption = options.find((o) => o.value === value);
+  const hasRealOptions = options.some((o) => o.value !== '');
 
   return (
     <DropdownMenu.Root modal={false} dir="rtl">
@@ -640,6 +643,11 @@ export function CalendarSelectDropdown<T extends string>({
               </DropdownMenu.Item>
             );
           })}
+          {emptyHint && !hasRealOptions && (
+            <div className="px-2.5 py-1.5 mt-1 border-t border-[var(--cu-border)] text-[10px] text-[var(--cu-text-muted)] leading-snug">
+              {emptyHint}
+            </div>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

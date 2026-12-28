@@ -46,6 +46,7 @@ interface CalendarQuickCreatePopoverProps {
   anchor: QuickCreateAnchor | null;
   mode: 'space' | 'global';
   defaultSpaceId: LifeSpaceId;
+  defaultHomeKind?: 'general' | 'maintenance' | 'routine';
   defaultProjectId?: string;
   defaultWorkstreamId?: string;
   projects: LifeProject[];
@@ -88,6 +89,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
   anchor,
   mode,
   defaultSpaceId,
+  defaultHomeKind = 'general',
   defaultProjectId,
   defaultWorkstreamId,
   projects,
@@ -126,7 +128,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     if (!anchor) return;
     setItemType(anchor.itemType ?? 'task');
     setSpaceId(defaultSpaceId);
-    setHomeKind('general');
+    setHomeKind(defaultHomeKind);
     setRecurrenceRule('daily');
     setProjectId(defaultProjectId ?? '');
     setWorkstreamId(defaultWorkstreamId ?? '');
@@ -153,7 +155,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     setTags([]);
     setDescription('');
     setShowDesc(false);
-  }, [anchor, defaultSpaceId, defaultProjectId, defaultWorkstreamId]);
+  }, [anchor, defaultSpaceId, defaultHomeKind, defaultProjectId, defaultWorkstreamId]);
 
   const homeProjects = useMemo(
     () => projects.filter((p) => (!p.spaceId || p.spaceId === 'home') && p.status !== 'completed'),
@@ -485,7 +487,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
                         options={RECURRENCE_OPTIONS}
                         className="flex-1 h-7 text-[10px]"
                       />
-                    ) : homeProjects.length > 0 ? (
+                    ) : (
                       <CalendarSelectDropdown<string>
                         value={projectId}
                         onChange={setProjectId}
@@ -494,59 +496,58 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
                           ...homeProjects.map((p) => ({ value: p.id, label: p.title })),
                         ]}
                         placeholder="مشروع منزلي"
+                        emptyHint="لا توجد مشاريع منزلية بعد — يمكنك إضافتها من صفحة مشاريع المنزل."
                         className="flex-1 h-7 text-[10px]"
                       />
-                    ) : null}
+                    )}
                   </div>
                 )}
 
-                {spaceId === 'work' && (activeWorkstreams.length > 0 || allWorkProjects.length > 0) && (
+                {spaceId === 'work' && (
                   <div className="grid grid-cols-2 gap-1.5">
-                    {activeWorkstreams.length > 0 && (
-                      <CalendarSelectDropdown<string>
-                        value={workstreamId}
-                        onChange={(nextWs) => {
-                          setWorkstreamId(nextWs);
-                          if (nextWs && projectId) {
-                            const proj = allWorkProjects.find((p) => p.id === projectId);
-                            if (proj && proj.workstreamId !== nextWs) setProjectId('');
-                          }
-                        }}
-                        options={[
-                          { value: '', label: 'بدون مسار' },
-                          ...activeWorkstreams.map((w) => ({
-                            value: w.id,
-                            label: w.name,
-                            emoji: w.icon,
-                            dotColor: w.color,
-                          })),
-                        ]}
-                        placeholder="المسار"
-                        className={`w-full h-7 text-[10px] ${allWorkProjects.length === 0 ? 'col-span-2' : ''}`}
-                      />
-                    )}
-                    {allWorkProjects.length > 0 && (
-                      <CalendarSelectDropdown<string>
-                        value={projectId}
-                        onChange={(nextProjId) => {
-                          setProjectId(nextProjId);
-                          if (nextProjId) {
-                            const proj = allWorkProjects.find((p) => p.id === nextProjId);
-                            if (proj?.workstreamId) setWorkstreamId(proj.workstreamId);
-                          }
-                        }}
-                        options={[
-                          { value: '', label: 'بدون مشروع' },
-                          ...filteredWorkProjects.map((p) => ({ value: p.id, label: p.title })),
-                        ]}
-                        placeholder="المشروع"
-                        className={`w-full h-7 text-[10px] ${activeWorkstreams.length === 0 ? 'col-span-2' : ''}`}
-                      />
-                    )}
+                    <CalendarSelectDropdown<string>
+                      value={workstreamId}
+                      onChange={(nextWs) => {
+                        setWorkstreamId(nextWs);
+                        if (nextWs && projectId) {
+                          const proj = allWorkProjects.find((p) => p.id === projectId);
+                          if (proj && proj.workstreamId !== nextWs) setProjectId('');
+                        }
+                      }}
+                      options={[
+                        { value: '', label: 'بدون مسار' },
+                        ...activeWorkstreams.map((w) => ({
+                          value: w.id,
+                          label: w.name,
+                          emoji: w.icon,
+                          dotColor: w.color,
+                        })),
+                      ]}
+                      placeholder="المسار"
+                      emptyHint="لا توجد جهات عمل بعد — اضغط (+ الشركة الأساسية / + جهة) في القائمة الجانبية لإضافتها."
+                      className="w-full h-7 text-[10px]"
+                    />
+                    <CalendarSelectDropdown<string>
+                      value={projectId}
+                      onChange={(nextProjId) => {
+                        setProjectId(nextProjId);
+                        if (nextProjId) {
+                          const proj = allWorkProjects.find((p) => p.id === nextProjId);
+                          if (proj?.workstreamId) setWorkstreamId(proj.workstreamId);
+                        }
+                      }}
+                      options={[
+                        { value: '', label: 'بدون مشروع' },
+                        ...filteredWorkProjects.map((p) => ({ value: p.id, label: p.title })),
+                      ]}
+                      placeholder="المشروع"
+                      emptyHint="لا توجد مشاريع عمل بعد — أضف مشروعاً من القائمة الجانبية أو صفحة المشاريع."
+                      className="w-full h-7 text-[10px]"
+                    />
                   </div>
                 )}
 
-                {spaceId === 'plans' && activePlans.length > 0 && (
+                {spaceId === 'plans' && (
                   <div className={`grid gap-1.5 ${planId && selectedPlanMilestones.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     <CalendarSelectDropdown<string>
                       value={planId}
@@ -564,6 +565,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
                         })),
                       ]}
                       placeholder="الخطة"
+                      emptyHint="لا توجد خطط نشطة بعد — أضف خطة من مساحة الخطط."
                       className="w-full h-7 text-[10px]"
                     />
                     {planId && selectedPlanMilestones.length > 0 && (

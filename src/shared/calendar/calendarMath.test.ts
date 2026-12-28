@@ -7,6 +7,7 @@ import {
   buildWeekSpanLanes,
   createDefaultCalendarViewConfig,
   diffDaysStr,
+  expandRecurringTasksForRange,
   formatTimeMinutes,
   getContinuousMonthWeeks,
   getIsoWeekNumber,
@@ -343,6 +344,63 @@ export function runCalendarMathTests(): Array<{ name: string; passed: boolean }>
       colonFmt[0]?.minutes === 105 &&
       arHours[0]?.minutes === 180 &&
       arMins[0]?.minutes === 45
+  );
+
+  // 17. expandRecurringTasksForRange projects undated/recurring tasks cleanly
+  const weekDays = ['2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']; // Sat..Fri
+  const undatedDaily = makeTask({
+    id: 'r_daily',
+    spaceId: 'home',
+    isRecurring: true,
+    recurrenceRule: 'daily',
+  });
+  const undatedWeekdaysTimed = makeTask({
+    id: 'r_wd',
+    spaceId: 'home',
+    isRecurring: true,
+    recurrenceRule: 'weekdays',
+    scheduledTime: '08:30',
+    estimatedMinutes: 30,
+  });
+  const datedWeeklyMon = makeTask({
+    id: 'r_wk',
+    spaceId: 'home',
+    isRecurring: true,
+    recurrenceRule: 'weekly',
+    startDate: '2026-12-28', // Monday
+    dueDate: '2026-12-28',
+  });
+  const monthProj = expandRecurringTasksForRange(
+    [undatedDaily, datedWeeklyMon],
+    weekDays,
+    '2026-12-28',
+    [5, 6],
+    'month'
+  );
+  const wdProj = expandRecurringTasksForRange(
+    [undatedWeekdaysTimed],
+    weekDays,
+    '2026-12-28',
+    [5, 6],
+    'timegrid'
+  );
+  const wkProj = expandRecurringTasksForRange(
+    [datedWeeklyMon],
+    [...weekDays, '2027-01-04'], // includes next Monday
+    '2026-12-28',
+    [5, 6],
+    'timegrid'
+  );
+  check(
+    'expandRecurringTasksForRange projects undated routines on today in month and matching days in timegrid',
+    monthProj.length === 2 &&
+      monthProj[0].startDate === '2026-12-28' &&
+      monthProj[1].startDate === '2026-12-28' &&
+      wdProj.length === 5 &&
+      wdProj.every((t) => t.isAllDay === false && t.scheduledTime === '08:30') &&
+      wkProj.length === 2 &&
+      wkProj[0].startDate === '2026-12-28' &&
+      wkProj[1].startDate === '2027-01-04'
   );
 
   return results;

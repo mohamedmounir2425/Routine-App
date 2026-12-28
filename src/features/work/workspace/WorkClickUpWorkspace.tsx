@@ -438,6 +438,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     if (preset) {
       const created = await createWorkstream(preset);
       await loadData();
+      bumpCalendarRefresh();
       setScope({ type: 'workstream', workstreamId: created.id });
       return;
     }
@@ -465,6 +466,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       setScope({ type: 'workstream', workstreamId: created.id });
     }
     await loadData();
+    bumpCalendarRefresh();
   };
 
   const handleDeleteWorkstream = async (id: string) => {
@@ -473,6 +475,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       setScope({ type: 'all' });
     }
     await loadData();
+    bumpCalendarRefresh();
   };
 
   return (
@@ -560,6 +563,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
               spaceId="work"
               projectId={scope.type === 'project' ? scope.projectId : undefined}
               workstreamId={scope.type === 'workstream' ? scope.workstreamId : undefined}
+              unassignedOnly={scope.type === 'unassigned'}
               refreshKey={calendarRefreshKey}
               onOpenTask={(task) => setSelectedTaskId(task.id)}
               onTasksChanged={loadData}

@@ -36,6 +36,7 @@ interface CalendarFullCreateModalProps {
   initialDate?: string;
   mode: 'space' | 'global';
   defaultSpaceId: LifeSpaceId;
+  defaultHomeKind?: 'general' | 'maintenance' | 'routine';
   defaultProjectId?: string;
   defaultWorkstreamId?: string;
   projects: LifeProject[];
@@ -75,6 +76,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
   initialDate,
   mode,
   defaultSpaceId,
+  defaultHomeKind = 'general',
   defaultProjectId,
   defaultWorkstreamId,
   projects,
@@ -112,7 +114,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
     if (!open) return;
     setItemType(initialItemType);
     setSpaceId(defaultSpaceId);
-    setHomeKind('general');
+    setHomeKind(defaultHomeKind);
     setRecurrenceRule('daily');
     setWorkstreamId(defaultWorkstreamId ?? '');
     setProjectId(defaultProjectId ?? '');
@@ -133,7 +135,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
     setTags([]);
     setSubtaskDraft('');
     setSubtasks([]);
-  }, [open, initialItemType, initialDate, defaultSpaceId, defaultProjectId, defaultWorkstreamId, today]);
+  }, [open, initialItemType, initialDate, defaultSpaceId, defaultHomeKind, defaultProjectId, defaultWorkstreamId, today]);
 
   const homeProjects = useMemo(
     () => projects.filter((p) => (!p.spaceId || p.spaceId === 'home') && p.status !== 'completed'),
@@ -376,7 +378,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
                           className="w-full"
                         />
                       </div>
-                    ) : homeProjects.length > 0 ? (
+                    ) : (
                       <div className="space-y-1">
                         <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المشروع المنزلي</span>
                         <CalendarSelectDropdown<string>
@@ -386,64 +388,65 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
                             { value: '', label: 'بدون مشروع' },
                             ...homeProjects.map((p) => ({ value: p.id, label: p.title })),
                           ]}
+                          emptyHint="لا توجد مشاريع منزلية بعد — يمكنك إضافتها من صفحة مشاريع المنزل."
                           className="w-full"
                         />
                       </div>
-                    ) : null}
+                    )}
                   </div>
                 )}
 
-                {spaceId === 'work' && (activeWorkstreams.length > 0 || allWorkProjects.length > 0) && (
+                {spaceId === 'work' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {activeWorkstreams.length > 0 && (
-                      <div className="space-y-1">
-                        <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المسار (Workstream)</span>
-                        <CalendarSelectDropdown<string>
-                          value={workstreamId}
-                          onChange={(nextWs) => {
-                            setWorkstreamId(nextWs);
-                            if (nextWs && projectId) {
-                              const proj = allWorkProjects.find((p) => p.id === projectId);
-                              if (proj && proj.workstreamId !== nextWs) setProjectId('');
-                            }
-                          }}
-                          options={[
-                            { value: '', label: 'بدون مسار' },
-                            ...activeWorkstreams.map((w) => ({
-                              value: w.id,
-                              label: w.name,
-                              emoji: w.icon,
-                              dotColor: w.color,
-                            })),
-                          ]}
-                          className="w-full"
-                        />
-                      </div>
-                    )}
-                    {allWorkProjects.length > 0 && (
-                      <div className="space-y-1">
-                        <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">مشروع العمل</span>
-                        <CalendarSelectDropdown<string>
-                          value={projectId}
-                          onChange={(nextProjId) => {
-                            setProjectId(nextProjId);
-                            if (nextProjId) {
-                              const proj = allWorkProjects.find((p) => p.id === nextProjId);
-                              if (proj?.workstreamId) setWorkstreamId(proj.workstreamId);
-                            }
-                          }}
-                          options={[
-                            { value: '', label: 'بدون مشروع' },
-                            ...filteredWorkProjects.map((p) => ({ value: p.id, label: p.title })),
-                          ]}
-                          className="w-full"
-                        />
-                      </div>
-                    )}
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المسار (Workstream)</span>
+                      <CalendarSelectDropdown<string>
+                        value={workstreamId}
+                        onChange={(nextWs) => {
+                          setWorkstreamId(nextWs);
+                          if (nextWs && projectId) {
+                            const proj = allWorkProjects.find((p) => p.id === projectId);
+                            if (proj && proj.workstreamId !== nextWs) setProjectId('');
+                          }
+                        }}
+                        options={[
+                          { value: '', label: 'بدون مسار' },
+                          ...activeWorkstreams.map((w) => ({
+                            value: w.id,
+                            label: w.name,
+                            emoji: w.icon,
+                            dotColor: w.color,
+                          })),
+                        ]}
+                        placeholder="المسار"
+                        emptyHint="لا توجد جهات عمل بعد — اضغط (+ الشركة الأساسية / + جهة) في القائمة الجانبية لإضافتها."
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">مشروع العمل</span>
+                      <CalendarSelectDropdown<string>
+                        value={projectId}
+                        onChange={(nextProjId) => {
+                          setProjectId(nextProjId);
+                          if (nextProjId) {
+                            const proj = allWorkProjects.find((p) => p.id === nextProjId);
+                            if (proj?.workstreamId) setWorkstreamId(proj.workstreamId);
+                          }
+                        }}
+                        options={[
+                          { value: '', label: 'بدون مشروع' },
+                          ...filteredWorkProjects.map((p) => ({ value: p.id, label: p.title })),
+                        ]}
+                        placeholder="المشروع"
+                        emptyHint="لا توجد مشاريع عمل بعد — أضف مشروعاً من القائمة الجانبية أو صفحة المشاريع."
+                        className="w-full"
+                      />
+                    </div>
                   </div>
                 )}
 
-                {spaceId === 'plans' && activePlans.length > 0 && (
+                {spaceId === 'plans' && (
                   <div className={`grid grid-cols-1 gap-2.5 ${planId && selectedPlanMilestones.length > 0 ? 'sm:grid-cols-2' : ''}`}>
                     <div className="space-y-1">
                       <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">الخطة</span>
@@ -462,6 +465,8 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
                             emoji: p.icon,
                           })),
                         ]}
+                        placeholder="الخطة"
+                        emptyHint="لا توجد خطط نشطة بعد — أضف خطة من مساحة الخطط."
                         className="w-full"
                       />
                     </div>

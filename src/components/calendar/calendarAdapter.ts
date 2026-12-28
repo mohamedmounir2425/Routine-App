@@ -16,6 +16,7 @@ import { db } from '../../db/database';
 import { getAllTasks, getTasksBySpace } from '../../db/taskQueries';
 import { getProjects } from '../../db/projectQueries';
 import { getWorkstreams } from '../../db/workstreamQueries';
+import { isMaintenanceTask, isShoppingTask } from '../../features/home/public';
 import { getTaskDateRange, isTaskAllDay, toLocalDateStr } from '../../shared/calendar/calendarMath';
 import type {
   CalendarColorBy,
@@ -273,11 +274,24 @@ export async function loadCalendarData(opts: {
   return { tasks, projects, workstreams, plans, milestones };
 }
 
-function isLegacyShoppingTask(task: LifeTask): boolean {
-  return (
-    task.spaceId === 'home' &&
-    (task.title.startsWith('🛒') || (task.description ?? '').includes('مشتريات'))
-  );
+export type HomeCalendarCategoryFilter = 'all' | 'general' | 'maintenance' | 'routine';
+
+export const isHomeMaintenanceTask = isMaintenanceTask;
+
+export function isHomeRoutineTask(task: LifeTask): boolean {
+  return Boolean(task.isRecurring) && !(task.spaceId === 'home' && isMaintenanceTask(task));
+}
+
+function matchesHomeCategoryFilter(
+  task: LifeTask,
+  filter?: HomeCalendarCategoryFilter
+): boolean {
+  if (!filter || filter === 'all') return true;
+  const isMaint = task.spaceId === 'home' && isMaintenanceTask(task);
+  const isRoutine = isHomeRoutineTask(task);
+  if (filter === 'maintenance') return isMaint;
+  if (filter === 'routine') return isRoutine;
+  return !isMaint && !isRoutine;
 }
 
 export function applyCalendarFilters(
@@ -287,6 +301,8 @@ export function applyCalendarFilters(
   opts?: {
     projectId?: string;
     workstreamId?: string;
+    unassignedOnly?: boolean;
+    homeCategoryFilter?: HomeCalendarCategoryFilter;
     projectMap?: Map<string, LifeProject>;
     excludeRecurring?: boolean;
     excludeLegacyShopping?: boolean;
@@ -296,8 +312,18 @@ export function applyCalendarFilters(
   const projectMap = opts?.projectMap;
 
   return tasks.filter((task) => {
-    if (opts?.excludeRecurring && task.isRecurring) return false;
-    if (opts?.excludeLegacyShopping && isLegacyShoppingTask(task)) return false;
+    if (opts?.excludeRecurring && isHomeRoutineTask(task)) return false;
+    if (opts?.excludeLegacyShopping && task.spaceId === 'home' && isShoppingTask(task)) {
+      return false;
+    }
+    if (!matchesHomeCategoryFilter(task, opts?.homeCategoryFilter)) return false;
+
+    if (opts?.unassignedOnly) {
+      const wsId =
+        task.workstreamId ??
+        (task.projectId && projectMap ? projectMap.get(task.projectId)?.workstreamId : undefined);
+      if (task.projectId || wsId) return false;
+    }
 
     if (opts?.projectId && task.projectId !== opts.projectId) return false;
 
@@ -363,14 +389,18 @@ export function getBacklogTasks(
   opts?: {
     excludeRecurring?: boolean;
     excludeLegacyShopping?: boolean;
+    homeCategoryFilter?: HomeCalendarCategoryFilter;
   }
 ): LifeTask[] {
   const q = searchQuery.trim().toLowerCase();
 
   return tasks
     .filter((task) => {
-      if (opts?.excludeRecurring && task.isRecurring) return false;
-      if (opts?.excludeLegacyShopping && isLegacyShoppingTask(task)) return false;
+      if (opts?.excludeRecurring && isHomeRoutineTask(task)) return false;
+      if (opts?.excludeLegacyShopping && task.spaceId === 'home' && isShoppingTask(task)) {
+        return false;
+      }
+      if (!matchesHomeCategoryFilter(task, opts?.homeCategoryFilter)) return false;
       if (task.isArchived) return false;
       const status = normalizeCalStatus(task);
       if (status === 'DONE') return false;

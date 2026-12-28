@@ -5,7 +5,9 @@ import {
   Calendar,
   Flag,
   GripVertical,
+  Repeat,
   Search,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { LifeTask } from '../../types/tasks';
@@ -15,8 +17,11 @@ import {
   SPACE_META,
   formatEstimateCompact,
   getBacklogTasks,
+  isHomeMaintenanceTask,
+  isHomeRoutineTask,
   normalizeCalStatus,
   type BacklogFilterMode,
+  type HomeCalendarCategoryFilter,
 } from './calendarAdapter';
 import { CalendarSelectDropdown } from './CalendarFormControls';
 
@@ -81,6 +86,18 @@ const BacklogTaskItem = memo<BacklogTaskItemProps>(
                 {spaceMeta.labelAr}
               </span>
             )}
+            {task.spaceId === 'home' && isHomeMaintenanceTask(task) && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[9px] font-bold inline-flex items-center gap-0.5">
+                <Wrench className="w-2.5 h-2.5" />
+                صيانة
+              </span>
+            )}
+            {isHomeRoutineTask(task) && (
+              <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300 text-[9px] font-bold inline-flex items-center gap-0.5">
+                <Repeat className="w-2.5 h-2.5" />
+                روتين
+              </span>
+            )}
             <Flag
               className="w-3 h-3 shrink-0"
               style={{ color: priorityMeta.color, fill: priorityMeta.color }}
@@ -107,6 +124,7 @@ interface CalendarBacklogSidebarProps {
   todayStr: string;
   excludeRecurring?: boolean;
   excludeLegacyShopping?: boolean;
+  homeCategoryFilter?: HomeCalendarCategoryFilter;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
 }
@@ -125,6 +143,7 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
   todayStr,
   excludeRecurring = false,
   excludeLegacyShopping = false,
+  homeCategoryFilter = 'all',
   onOpenTask,
   onTaskContextMenu,
 }) => {
@@ -136,8 +155,9 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
       getBacklogTasks(tasks, filterMode, todayStr, searchQuery, {
         excludeRecurring,
         excludeLegacyShopping,
+        homeCategoryFilter,
       }),
-    [tasks, filterMode, todayStr, searchQuery, excludeRecurring, excludeLegacyShopping]
+    [tasks, filterMode, todayStr, searchQuery, excludeRecurring, excludeLegacyShopping, homeCategoryFilter]
   );
 
   const panelBody = (

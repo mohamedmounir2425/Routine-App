@@ -830,3 +830,91 @@ export function areCalendarConfigsEqual(
   void _bUpdated;
   return canonicalSerialize(restA) === canonicalSerialize(restB);
 }
+
+/**
+ * Projects recurring tasks (e.g., Home routines or periodic maintenance) into visible
+ * calendar dates without mutating the source task records or cluttering Month view.
+ */
+export function expandRecurringTasksForRange(
+  tasks: LifeTask[],
+  visibleDates: string[],
+  todayStr: string,
+  weekendDays: number[],
+  viewKind: 'month' | 'timegrid'
+): LifeTask[] {
+  if (visibleDates.length === 0 || tasks.length === 0) return tasks;
+
+  const visibleSet = new Set(visibleDates);
+  const result: LifeTask[] = [];
+
+  for (const task of tasks) {
+    if (!task.isRecurring) {
+      result.push(task);
+      continue;
+    }
+
+    const baseRange = getTaskDateRange(task);
+
+    if (viewKind === 'month') {
+      if (baseRange) {
+        result.push(task);
+      } else if (visibleSet.has(todayStr)) {
+        result.push({
+          ...task,
+          startDate: todayStr,
+          dueDate: todayStr,
+          isAllDay: true,
+        });
+      }
+      continue;
+    }
+
+    // timegrid mode (1..7 days)
+    const rule = task.recurrenceRule ?? 'daily';
+    const createdDateCandidate =
+      typeof task.createdAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(task.createdAt)
+        ? task.createdAt.slice(0, 10)
+        : undefined;
+    const weeklyAnchor = baseRange?.startDate ?? createdDateCandidate ?? todayStr;
+    const weeklyDow = getDayOfWeek(weeklyAnchor);
+    const parsedTime = parseScheduledTimeMinutes(task.scheduledTime);
+
+    const matchedDays = visibleDates.filter((dayStr) => {
+      if (baseRange && dayStr < baseRange.startDate) return false;
+      if (rule === 'weekdays') return !weekendDays.includes(getDayOfWeek(dayStr));
+      if (rule === 'weekly') return getDayOfWeek(dayStr) === weeklyDow;
+      return true;
+    });
+
+    if (matchedDays.length === 0) {
+      continue;
+    }
+
+    for (const dayStr of matchedDays) {
+      if (parsedTime !== null && task.isAllDay !== true) {
+        const dur =
+          task.estimatedMinutes && task.estimatedMinutes > 0
+            ? task.estimatedMinutes
+            : 30;
+        const patch = buildTimedSlotPatch(
+          dayStr,
+          parsedTime,
+          Math.min(MINUTES_PER_DAY, parsedTime + dur)
+        );
+        result.push({ ...task, ...patch });
+      } else if (task.isAllDay === false && task.startAt && task.endAt) {
+        const delta = diffDaysStr(baseRange?.startDate ?? todayStr, dayStr);
+        result.push({ ...task, ...shiftTaskByDays(task, delta) });
+      } else {
+        result.push({
+          ...task,
+          startDate: dayStr,
+          dueDate: dayStr,
+          isAllDay: true,
+        });
+      }
+    }
+  }
+
+  return result;
+}
