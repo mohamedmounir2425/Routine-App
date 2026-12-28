@@ -83,18 +83,20 @@ export const HomeRoutineModal: React.FC<HomeRoutineModalProps> = ({
     if (!title.trim()) return;
 
     const routineToSave: LifeTask = {
+      ...(initialRoutine ?? {}),
       id: initialRoutine?.id || `routine_home_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       spaceId: 'home',
       title: title.trim(),
       description: description.trim() || undefined,
-      priority: 'medium',
+      priority: initialRoutine?.priority ?? 'medium',
       scheduledTime: scheduledTime || undefined,
-      isCompleted: false,
+      isCompleted: initialRoutine ? initialRoutine.isCompleted : false,
       isRecurring: true,
       recurrenceRule,
       sourceType: 'routine',
       recurringCompletionDates: initialRoutine?.recurringCompletionDates || [],
       createdAt: initialRoutine?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
 
     await saveTask(routineToSave);

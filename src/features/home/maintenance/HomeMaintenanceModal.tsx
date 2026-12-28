@@ -109,21 +109,42 @@ export const HomeMaintenanceModal: React.FC<HomeMaintenanceModalProps> = ({
     const catInfo = CATEGORY_LABELS[category];
     const formattedTitle = `[${catInfo.label}] ${title.trim()}`;
 
+    const nextDue = dueDate || undefined;
+    const prevDue = initialTask?.dueDate;
+    const dueChanged = prevDue !== nextDue;
+
     const taskToSave: LifeTask = {
+      ...(initialTask ?? {}),
       id: initialTask?.id || `task_maint_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       spaceId: 'home',
       title: formattedTitle,
       description: description.trim() || undefined,
       priority,
-      dueDate: dueDate || undefined,
+      dueDate: nextDue,
       isRecurring,
       recurrenceRule: isRecurring ? recurrenceRule : undefined,
-      sourceType: 'manual',
+      taskCategory: 'maintenance',
+      sourceType: initialTask?.sourceType ?? 'manual',
       isCompleted: initialTask ? initialTask.isCompleted : false,
       completedAt: initialTask?.completedAt,
       recurringCompletionDates: initialTask?.recurringCompletionDates,
       createdAt: initialTask?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
+
+    if (dueChanged) {
+      if (!initialTask?.startDate || initialTask.startDate === prevDue) {
+        taskToSave.startDate = nextDue;
+      } else if (nextDue && initialTask.startDate > nextDue) {
+        taskToSave.startDate = nextDue;
+      }
+      if (initialTask && initialTask.isAllDay === false) {
+        taskToSave.isAllDay = true;
+        taskToSave.startAt = undefined;
+        taskToSave.endAt = undefined;
+        taskToSave.scheduledTime = undefined;
+      }
+    }
 
     await saveTask(taskToSave);
     onMaintenanceSaved();

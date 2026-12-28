@@ -113,6 +113,10 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
       finalTitle = `🛒 ${cleanTitle}${qtyPart}`;
     }
 
+    const nextDue = isSomeday ? undefined : (dueDate || undefined);
+    const prevDue = initialTask?.dueDate;
+    const dueChanged = prevDue !== nextDue;
+
     const taskToSave: LifeTask = {
       ...(initialTask ?? {}),
       id: initialTask?.id || `task_home_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -120,7 +124,7 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
       title: finalTitle,
       description: description.trim() || undefined,
       priority,
-      dueDate: isSomeday ? undefined : (dueDate || undefined),
+      dueDate: nextDue,
       scheduledTime: isSomeday ? undefined : (scheduledTime || undefined),
       estimatedMinutes: typeof estimatedMinutes === 'number' && estimatedMinutes > 0 ? estimatedMinutes : undefined,
       projectId: projectId || undefined,
@@ -134,7 +138,27 @@ export const HomeTaskModal: React.FC<HomeTaskModalProps> = ({
       completedAt: initialTask?.completedAt,
       recurringCompletionDates: initialTask?.recurringCompletionDates,
       createdAt: initialTask?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
+
+    if (isSomeday) {
+      taskToSave.startDate = undefined;
+      taskToSave.dueDate = undefined;
+      taskToSave.startAt = undefined;
+      taskToSave.endAt = undefined;
+    } else if (dueChanged) {
+      if (!initialTask?.startDate || initialTask.startDate === prevDue) {
+        taskToSave.startDate = nextDue;
+      } else if (nextDue && initialTask.startDate > nextDue) {
+        taskToSave.startDate = nextDue;
+      }
+      if (initialTask && initialTask.isAllDay === false) {
+        taskToSave.isAllDay = true;
+        taskToSave.startAt = undefined;
+        taskToSave.endAt = undefined;
+        taskToSave.scheduledTime = undefined;
+      }
+    }
 
     setSaving(true); setError('');
     try { await saveTask(taskToSave); onTaskSaved(); onClose(); }

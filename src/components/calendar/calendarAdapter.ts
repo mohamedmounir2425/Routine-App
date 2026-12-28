@@ -12,6 +12,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
+import { db } from '../../db/database';
 import { getAllTasks, getTasksBySpace } from '../../db/taskQueries';
 import { getProjects } from '../../db/projectQueries';
 import { getWorkstreams } from '../../db/workstreamQueries';
@@ -20,7 +21,7 @@ import type {
   CalendarColorBy,
   CalendarFilterState,
 } from '../../shared/calendar/calendarTypes';
-import type { LifeProject, Workstream } from '../../types/lifeOs';
+import type { GoalPlan, LifeProject, PlanMilestone, Workstream } from '../../types/lifeOs';
 import type { LifeSpaceId } from '../../types/spaces';
 import type {
   CalendarItemType,
@@ -252,20 +253,31 @@ export interface CalendarLoadedData {
   tasks: LifeTask[];
   projects: LifeProject[];
   workstreams: Workstream[];
+  plans: GoalPlan[];
+  milestones: PlanMilestone[];
 }
 
 export async function loadCalendarData(opts: {
   mode: 'space' | 'global';
   spaceId?: LifeSpaceId;
 }): Promise<CalendarLoadedData> {
-  const [tasks, projects, workstreams] = await Promise.all([
+  const [tasks, projects, workstreams, plans, milestones] = await Promise.all([
     opts.mode === 'global' || !opts.spaceId
       ? getAllTasks()
       : getTasksBySpace(opts.spaceId),
     getProjects(),
     getWorkstreams(),
+    db.plans.toArray().catch(() => [] as GoalPlan[]),
+    db.planMilestones.toArray().catch(() => [] as PlanMilestone[]),
   ]);
-  return { tasks, projects, workstreams };
+  return { tasks, projects, workstreams, plans, milestones };
+}
+
+function isLegacyShoppingTask(task: LifeTask): boolean {
+  return (
+    task.spaceId === 'home' &&
+    (task.title.startsWith('🛒') || (task.description ?? '').includes('مشتريات'))
+  );
 }
 
 export function applyCalendarFilters(
@@ -276,12 +288,17 @@ export function applyCalendarFilters(
     projectId?: string;
     workstreamId?: string;
     projectMap?: Map<string, LifeProject>;
+    excludeRecurring?: boolean;
+    excludeLegacyShopping?: boolean;
   }
 ): LifeTask[] {
   const query = filters.searchQuery.trim().toLowerCase();
   const projectMap = opts?.projectMap;
 
   return tasks.filter((task) => {
+    if (opts?.excludeRecurring && task.isRecurring) return false;
+    if (opts?.excludeLegacyShopping && isLegacyShoppingTask(task)) return false;
+
     if (opts?.projectId && task.projectId !== opts.projectId) return false;
 
     if (opts?.workstreamId) {
@@ -342,12 +359,18 @@ export function getBacklogTasks(
   tasks: LifeTask[],
   filter: BacklogFilterMode,
   todayStr: string,
-  searchQuery: string
+  searchQuery: string,
+  opts?: {
+    excludeRecurring?: boolean;
+    excludeLegacyShopping?: boolean;
+  }
 ): LifeTask[] {
   const q = searchQuery.trim().toLowerCase();
 
   return tasks
     .filter((task) => {
+      if (opts?.excludeRecurring && task.isRecurring) return false;
+      if (opts?.excludeLegacyShopping && isLegacyShoppingTask(task)) return false;
       if (task.isArchived) return false;
       const status = normalizeCalStatus(task);
       if (status === 'DONE') return false;
@@ -392,6 +415,11 @@ export interface CreateCalendarTaskInput {
   estimatedMinutes?: number;
   projectId?: string;
   workstreamId?: string;
+  taskCategory?: 'general' | 'maintenance';
+  isRecurring?: boolean;
+  recurrenceRule?: 'daily' | 'weekdays' | 'weekly';
+  planId?: string;
+  milestoneId?: string;
   tags?: string[];
   subtasks?: Array<{ title: string }>;
 }
@@ -402,6 +430,7 @@ export function createCalendarTask(input: CreateCalendarTaskInput): LifeTask {
   const startDate = input.startDate ?? input.dueDate ?? toLocalDateStr(new Date());
   const dueDate =
     input.dueDate && input.dueDate >= startDate ? input.dueDate : startDate;
+  const isRecurring = Boolean(input.isRecurring);
   const tags = (input.tags ?? []).map((t) => t.trim()).filter(Boolean);
   const subtasks = (input.subtasks ?? [])
     .map((s) => s.title.trim())
@@ -412,6 +441,14 @@ export function createCalendarTask(input: CreateCalendarTaskInput): LifeTask {
       isCompleted: false,
       order: idx + 1,
     }));
+
+  const sourceType: LifeTask['sourceType'] = isRecurring
+    ? 'routine'
+    : input.planId
+    ? 'plan'
+    : input.projectId
+    ? 'project'
+    : 'manual';
 
   return {
     id: `task_${input.spaceId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -435,7 +472,16 @@ export function createCalendarTask(input: CreateCalendarTaskInput): LifeTask {
         : undefined,
     projectId: input.projectId || undefined,
     workstreamId: input.workstreamId || undefined,
-    sourceType: input.projectId ? 'project' : 'manual',
+    planId: input.planId || undefined,
+    milestoneId: input.planId && input.milestoneId ? input.milestoneId : undefined,
+    taskCategory:
+      input.spaceId === 'home' && !isRecurring
+        ? input.taskCategory ?? 'general'
+        : undefined,
+    isRecurring: isRecurring || undefined,
+    recurrenceRule: isRecurring ? input.recurrenceRule ?? 'daily' : undefined,
+    recurringCompletionDates: isRecurring ? [] : undefined,
+    sourceType,
     tags: tags.length > 0 ? tags : undefined,
     subtasks: subtasks.length > 0 ? subtasks : undefined,
     createdAt: now,

@@ -7,7 +7,7 @@ import {
   buildTimedSlotPatch,
   toLocalDateStr,
 } from '../../shared/calendar/calendarMath';
-import type { LifeProject } from '../../types/lifeOs';
+import type { GoalPlan, LifeProject, PlanMilestone, Workstream } from '../../types/lifeOs';
 import type { LifeSpaceId } from '../../types/spaces';
 import type {
   CalendarItemType,
@@ -39,11 +39,26 @@ interface CalendarFullCreateModalProps {
   defaultProjectId?: string;
   defaultWorkstreamId?: string;
   projects: LifeProject[];
+  workstreams?: Workstream[];
+  plans?: GoalPlan[];
+  milestones?: PlanMilestone[];
   onClose: () => void;
   onCreate: (input: CreateCalendarTaskInput) => void;
 }
 
 const MODAL_TABS: CalendarItemType[] = ['task', 'focus_time', 'event', 'reminder'];
+
+const HOME_KIND_OPTIONS: Array<{ key: 'general' | 'maintenance' | 'routine'; label: string }> = [
+  { key: 'general', label: 'عامة' },
+  { key: 'maintenance', label: 'صيانة' },
+  { key: 'routine', label: 'روتين' },
+];
+
+const RECURRENCE_OPTIONS: Array<{ value: 'daily' | 'weekdays' | 'weekly'; label: string }> = [
+  { value: 'daily', label: 'يومياً' },
+  { value: 'weekdays', label: 'أيام العمل' },
+  { value: 'weekly', label: 'أسبوعياً' },
+];
 
 function timeToMinutes(val: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(val.trim());
@@ -63,13 +78,21 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
   defaultProjectId,
   defaultWorkstreamId,
   projects,
+  workstreams = [],
+  plans = [],
+  milestones = [],
   onClose,
   onCreate,
 }) => {
   const today = useMemo(() => toLocalDateStr(new Date()), []);
   const [itemType, setItemType] = useState<CalendarItemType>(initialItemType);
   const [spaceId, setSpaceId] = useState<LifeSpaceId>(defaultSpaceId);
+  const [homeKind, setHomeKind] = useState<'general' | 'maintenance' | 'routine'>('general');
+  const [recurrenceRule, setRecurrenceRule] = useState<'daily' | 'weekdays' | 'weekly'>('daily');
+  const [workstreamId, setWorkstreamId] = useState<string>(defaultWorkstreamId ?? '');
   const [projectId, setProjectId] = useState<string>(defaultProjectId ?? '');
+  const [planId, setPlanId] = useState<string>('');
+  const [milestoneId, setMilestoneId] = useState<string>('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<TaskStatus>('TODO');
@@ -89,7 +112,12 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
     if (!open) return;
     setItemType(initialItemType);
     setSpaceId(defaultSpaceId);
+    setHomeKind('general');
+    setRecurrenceRule('daily');
+    setWorkstreamId(defaultWorkstreamId ?? '');
     setProjectId(defaultProjectId ?? '');
+    setPlanId('');
+    setMilestoneId('');
     setTitle('');
     setDescription('');
     setStatus('TODO');
@@ -105,15 +133,39 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
     setTags([]);
     setSubtaskDraft('');
     setSubtasks([]);
-  }, [open, initialItemType, initialDate, defaultSpaceId, defaultProjectId, today]);
+  }, [open, initialItemType, initialDate, defaultSpaceId, defaultProjectId, defaultWorkstreamId, today]);
 
-  const filteredProjects = useMemo(
+  const homeProjects = useMemo(
+    () => projects.filter((p) => (!p.spaceId || p.spaceId === 'home') && p.status !== 'completed'),
+    [projects]
+  );
+
+  const activeWorkstreams = useMemo(
+    () => workstreams.filter((w) => !w.isArchived),
+    [workstreams]
+  );
+
+  const allWorkProjects = useMemo(
+    () => projects.filter((p) => p.spaceId === 'work' && p.status !== 'completed'),
+    [projects]
+  );
+
+  const filteredWorkProjects = useMemo(
+    () => allWorkProjects.filter((p) => !workstreamId || p.workstreamId === workstreamId),
+    [allWorkProjects, workstreamId]
+  );
+
+  const activePlans = useMemo(
+    () => plans.filter((p) => p.status !== 'completed'),
+    [plans]
+  );
+
+  const selectedPlanMilestones = useMemo(
     () =>
-      projects.filter((p) => {
-        const pSpace = p.spaceId ?? 'home';
-        return pSpace === spaceId && p.status !== 'completed';
-      }),
-    [projects, spaceId]
+      planId
+        ? milestones.filter((m) => m.planId === planId).sort((a, b) => a.order - b.order)
+        : [],
+    [milestones, planId]
   );
 
   const computedDuration = useMemo(() => {
@@ -168,6 +220,26 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
       };
     }
 
+    const spaceFields: Partial<CreateCalendarTaskInput> =
+      spaceId === 'home'
+        ? {
+            taskCategory: homeKind === 'maintenance' ? 'maintenance' : 'general',
+            isRecurring: homeKind === 'routine',
+            recurrenceRule: homeKind === 'routine' ? recurrenceRule : undefined,
+            projectId: homeKind === 'routine' ? undefined : projectId || undefined,
+          }
+        : spaceId === 'work'
+        ? {
+            workstreamId: workstreamId || selectedProj?.workstreamId || undefined,
+            projectId: projectId || undefined,
+          }
+        : spaceId === 'plans'
+        ? {
+            planId: planId || undefined,
+            milestoneId: planId && milestoneId ? milestoneId : undefined,
+          }
+        : {};
+
     onCreate({
       title: trimmed,
       spaceId,
@@ -175,10 +247,9 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
       status,
       priority,
       description: description.trim() || undefined,
-      projectId: projectId || undefined,
-      workstreamId: selectedProj?.workstreamId ?? defaultWorkstreamId,
       tags,
       subtasks: subtasks.map((s) => ({ title: s })),
+      ...spaceFields,
       ...dateFields,
     });
     onClose();
@@ -244,8 +315,8 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
                 </Tabs.List>
               </Tabs.Root>
 
-              {/* Space & Project */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Space & Dynamic Space Fields */}
+              <div className="space-y-2.5">
                 {mode === 'global' && (
                   <div className="space-y-1">
                     <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المساحة</span>
@@ -253,7 +324,12 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
                       value={spaceId}
                       onChange={(nextSpace) => {
                         setSpaceId(nextSpace);
+                        setHomeKind('general');
+                        setRecurrenceRule('daily');
+                        setWorkstreamId('');
                         setProjectId('');
+                        setPlanId('');
+                        setMilestoneId('');
                       }}
                       options={SPACE_ORDER.map((id) => ({
                         value: id,
@@ -266,18 +342,145 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
                   </div>
                 )}
 
-                <div className={`space-y-1 ${mode === 'global' ? '' : 'sm:col-span-2'}`}>
-                  <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المشروع (اختياري)</span>
-                  <CalendarSelectDropdown<string>
-                    value={projectId}
-                    onChange={setProjectId}
-                    options={[
-                      { value: '', label: 'بدون مشروع' },
-                      ...filteredProjects.map((p) => ({ value: p.id, label: p.title })),
-                    ]}
-                    className="w-full"
-                  />
-                </div>
+                {spaceId === 'home' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">نوع المهمة</span>
+                      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)]">
+                        {HOME_KIND_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => {
+                              setHomeKind(opt.key);
+                              if (opt.key === 'routine') setProjectId('');
+                            }}
+                            className={`h-7 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                              homeKind === opt.key
+                                ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                                : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {homeKind === 'routine' ? (
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">التكرار</span>
+                        <CalendarSelectDropdown<'daily' | 'weekdays' | 'weekly'>
+                          value={recurrenceRule}
+                          onChange={setRecurrenceRule}
+                          options={RECURRENCE_OPTIONS}
+                          className="w-full"
+                        />
+                      </div>
+                    ) : homeProjects.length > 0 ? (
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المشروع المنزلي</span>
+                        <CalendarSelectDropdown<string>
+                          value={projectId}
+                          onChange={setProjectId}
+                          options={[
+                            { value: '', label: 'بدون مشروع' },
+                            ...homeProjects.map((p) => ({ value: p.id, label: p.title })),
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+
+                {spaceId === 'work' && (activeWorkstreams.length > 0 || allWorkProjects.length > 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {activeWorkstreams.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المسار (Workstream)</span>
+                        <CalendarSelectDropdown<string>
+                          value={workstreamId}
+                          onChange={(nextWs) => {
+                            setWorkstreamId(nextWs);
+                            if (nextWs && projectId) {
+                              const proj = allWorkProjects.find((p) => p.id === projectId);
+                              if (proj && proj.workstreamId !== nextWs) setProjectId('');
+                            }
+                          }}
+                          options={[
+                            { value: '', label: 'بدون مسار' },
+                            ...activeWorkstreams.map((w) => ({
+                              value: w.id,
+                              label: w.name,
+                              emoji: w.icon,
+                              dotColor: w.color,
+                            })),
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+                    )}
+                    {allWorkProjects.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">مشروع العمل</span>
+                        <CalendarSelectDropdown<string>
+                          value={projectId}
+                          onChange={(nextProjId) => {
+                            setProjectId(nextProjId);
+                            if (nextProjId) {
+                              const proj = allWorkProjects.find((p) => p.id === nextProjId);
+                              if (proj?.workstreamId) setWorkstreamId(proj.workstreamId);
+                            }
+                          }}
+                          options={[
+                            { value: '', label: 'بدون مشروع' },
+                            ...filteredWorkProjects.map((p) => ({ value: p.id, label: p.title })),
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {spaceId === 'plans' && activePlans.length > 0 && (
+                  <div className={`grid grid-cols-1 gap-2.5 ${planId && selectedPlanMilestones.length > 0 ? 'sm:grid-cols-2' : ''}`}>
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">الخطة</span>
+                      <CalendarSelectDropdown<string>
+                        value={planId}
+                        onChange={(nextPlanId) => {
+                          setPlanId(nextPlanId);
+                          setMilestoneId('');
+                        }}
+                        options={[
+                          { value: '', label: 'بدون خطة' },
+                          ...activePlans.map((p) => ({
+                            value: p.id,
+                            label: p.title,
+                            dotColor: p.color,
+                            emoji: p.icon,
+                          })),
+                        ]}
+                        className="w-full"
+                      />
+                    </div>
+                    {planId && selectedPlanMilestones.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المعلم (Milestone)</span>
+                        <CalendarSelectDropdown<string>
+                          value={milestoneId}
+                          onChange={setMilestoneId}
+                          options={[
+                            { value: '', label: 'بدون معلم' },
+                            ...selectedPlanMilestones.map((m) => ({ value: m.id, label: m.title })),
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Title */}

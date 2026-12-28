@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   DndContext,
   DragOverlay,
@@ -15,7 +16,7 @@ import {
 } from '@dnd-kit/core';
 import { getEventCoordinates } from '@dnd-kit/utilities';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Trash2, X } from 'lucide-react';
+import { ExternalLink, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { deleteTask, saveTask } from '../../db/taskQueries';
 import {
@@ -81,7 +82,7 @@ import type {
   CalendarViewConfig,
   CalendarViewMode,
 } from '../../shared/calendar/calendarTypes';
-import type { LifeProject } from '../../types/lifeOs';
+import type { GoalPlan, LifeProject, PlanMilestone, Workstream } from '../../types/lifeOs';
 import type { LifeSpaceId } from '../../types/spaces';
 import type {
   CalendarItemType,
@@ -105,6 +106,7 @@ import {
 import {
   CalendarDatePickerControl,
   CalendarPriorityDropdown,
+  CalendarSelectDropdown,
   CalendarStatusDropdown,
 } from './CalendarFormControls';
 import { CalendarToolbar } from './CalendarToolbar';
@@ -127,8 +129,9 @@ export interface ClickUpCalendarProps {
   spaceId?: LifeSpaceId;
   projectId?: string;
   workstreamId?: string;
+  excludeRecurring?: boolean;
   refreshKey?: number;
-  onOpenTask?: (task: LifeTask) => void;
+  onOpenTask?: (task: LifeTask) => boolean | void;
   onTasksChanged?: () => void;
   className?: string;
 }
@@ -136,6 +139,8 @@ export interface ClickUpCalendarProps {
 interface QuickEditDialogProps {
   task: LifeTask | null;
   mode: 'space' | 'global';
+  plans: GoalPlan[];
+  milestones: PlanMilestone[];
   onClose: () => void;
   onSave: (taskId: string, patch: Partial<LifeTask>) => void;
   onDelete: (task: LifeTask) => void;
@@ -144,15 +149,20 @@ interface QuickEditDialogProps {
 const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
   task,
   mode,
+  plans,
+  milestones,
   onClose,
   onSave,
   onDelete,
 }) => {
+  const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<TaskStatus>('TODO');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [spaceId, setSpaceId] = useState<LifeSpaceId>('work');
+  const [planId, setPlanId] = useState('');
+  const [milestoneId, setMilestoneId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
 
@@ -163,12 +173,39 @@ const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
     setStatus(normalizeCalStatus(task));
     setPriority(task.priority);
     setSpaceId(task.spaceId);
+    setPlanId(task.planId ?? '');
+    setMilestoneId(task.milestoneId ?? '');
     const range = getTaskDateRange(task);
     setStartDate(range?.startDate ?? '');
     setDueDate(range?.endDate ?? '');
   }, [task]);
 
+  const activePlans = useMemo(
+    () => plans.filter((p) => p.status !== 'completed' || p.id === planId),
+    [plans, planId]
+  );
+
+  const selectedPlanMilestones = useMemo(
+    () =>
+      planId
+        ? milestones.filter((m) => m.planId === planId).sort((a, b) => a.order - b.order)
+        : [],
+    [milestones, planId]
+  );
+
   if (!task) return null;
+
+  const targetSpaceRoute = planId
+    ? `/plans/roadmap/${planId}`
+    : spaceId === 'plans'
+    ? '/plans/tasks'
+    : spaceId === 'health'
+    ? '/health/tasks'
+    : spaceId === 'worship'
+    ? '/worship'
+    : spaceId === 'home'
+    ? '/home/tasks'
+    : '/work/tasks';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -182,6 +219,13 @@ const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
       completedAt: status === 'DONE' ? task.completedAt || new Date().toISOString() : undefined,
       priority,
       spaceId,
+      planId: spaceId === 'plans' ? planId || undefined : task.planId,
+      milestoneId:
+        spaceId === 'plans'
+          ? planId && milestoneId
+            ? milestoneId
+            : undefined
+          : task.milestoneId,
     };
     const originalRange = getTaskDateRange(task);
     if (startDate || dueDate) {
@@ -252,7 +296,13 @@ const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
                       <button
                         key={spId}
                         type="button"
-                        onClick={() => setSpaceId(spId)}
+                        onClick={() => {
+                          setSpaceId(spId);
+                          if (spId !== 'plans') {
+                            setPlanId('');
+                            setMilestoneId('');
+                          }
+                        }}
                         className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
                           active ? '' : 'border-[var(--cu-border)] text-[var(--cu-text-secondary)]'
                         }`}
@@ -267,6 +317,48 @@ const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              )}
+
+              {spaceId === 'plans' && activePlans.length > 0 && (
+                <div className={`grid gap-2.5 ${planId && selectedPlanMilestones.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">الخطة</span>
+                    <CalendarSelectDropdown<string>
+                      value={planId}
+                      onChange={(nextPlanId) => {
+                        setPlanId(nextPlanId);
+                        setMilestoneId('');
+                      }}
+                      options={[
+                        { value: '', label: 'بدون خطة' },
+                        ...activePlans.map((p) => ({
+                          value: p.id,
+                          label: p.title,
+                          dotColor: p.color,
+                          emoji: p.icon,
+                        })),
+                      ]}
+                      className="w-full"
+                    />
+                  </div>
+                  {planId && selectedPlanMilestones.length > 0 && (
+                    <div className="space-y-1">
+                      <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">المعلم</span>
+                      <CalendarSelectDropdown<string>
+                        value={milestoneId}
+                        onChange={setMilestoneId}
+                        options={[
+                          { value: '', label: 'بدون معلم' },
+                          ...selectedPlanMilestones.map((m) => ({
+                            value: m.id,
+                            label: m.title,
+                          })),
+                        ]}
+                        className="w-full"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -312,17 +404,30 @@ const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-[var(--cu-border)] bg-[var(--cu-bg-surface)] rounded-b-2xl">
-              <button
-                type="button"
-                onClick={() => {
-                  onDelete(task);
-                  onClose();
-                }}
-                className="h-8 px-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-500 text-xs font-bold flex items-center gap-1 cursor-pointer hover:bg-rose-500/20"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                حذف
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDelete(task);
+                    onClose();
+                  }}
+                  className="h-8 px-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-500 text-xs font-bold flex items-center gap-1 cursor-pointer hover:bg-rose-500/20"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  حذف
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    navigate(targetSpaceRoute);
+                  }}
+                  className="h-8 px-2.5 rounded-lg border border-[var(--cu-border)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-accent)] hover:border-[var(--cu-accent-border)] flex items-center gap-1 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>فتح في المساحة</span>
+                </button>
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -351,6 +456,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   spaceId,
   projectId,
   workstreamId,
+  excludeRecurring = false,
   refreshKey,
   onOpenTask,
   onTasksChanged,
@@ -363,6 +469,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     return spaceId ?? 'work';
   }, [mode, spaceId, projectId, workstreamId]);
 
+  const excludeLegacyShopping = mode === 'space' && spaceId === 'home';
   const defaultSpaceId: LifeSpaceId = spaceId ?? 'work';
   const todayStr = useMemo(() => toLocalDateStr(new Date()), []);
   const [anchorDateStr, setAnchorDateStr] = useState(todayStr);
@@ -370,6 +477,9 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
 
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [projects, setProjects] = useState<LifeProject[]>([]);
+  const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [plans, setPlans] = useState<GoalPlan[]>([]);
+  const [milestones, setMilestones] = useState<PlanMilestone[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [savedConfig, setSavedConfig] = useState<CalendarViewConfig>(() =>
@@ -471,6 +581,9 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         setDraftConfig(cfg);
         setTasks(data.tasks);
         setProjects(data.projects);
+        setWorkstreams(data.workstreams);
+        setPlans(data.plans);
+        setMilestones(data.milestones);
         setLoading(false);
       })
       .catch((err) => {
@@ -494,6 +607,9 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         if (!active) return;
         setTasks(data.tasks);
         setProjects(data.projects);
+        setWorkstreams(data.workstreams);
+        setPlans(data.plans);
+        setMilestones(data.milestones);
       })
       .catch((err) => {
         console.error('Failed to refresh calendar tasks:', err);
@@ -565,8 +681,19 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         projectId,
         workstreamId,
         projectMap,
+        excludeRecurring,
+        excludeLegacyShopping,
       }),
-    [tasks, draftConfig.filters, draftConfig.showClosed, projectId, workstreamId, projectMap]
+    [
+      tasks,
+      draftConfig.filters,
+      draftConfig.showClosed,
+      projectId,
+      workstreamId,
+      projectMap,
+      excludeRecurring,
+      excludeLegacyShopping,
+    ]
   );
 
   const availableTags = useMemo(() => extractAllTags(tasks), [tasks]);
@@ -584,13 +711,18 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
 
   const unscheduledCount = useMemo(
     () =>
-      tasks.filter(
-        (t) =>
-          !t.isArchived &&
-          normalizeCalStatus(t) !== 'DONE' &&
-          !getTaskDateRange(t)
-      ).length,
-    [tasks]
+      tasks.filter((t) => {
+        if (excludeRecurring && t.isRecurring) return false;
+        if (
+          excludeLegacyShopping &&
+          t.spaceId === 'home' &&
+          (t.title.startsWith('🛒') || (t.description ?? '').includes('مشتريات'))
+        ) {
+          return false;
+        }
+        return !t.isArchived && normalizeCalStatus(t) !== 'DONE' && !getTaskDateRange(t);
+      }).length,
+    [tasks, excludeRecurring, excludeLegacyShopping]
   );
 
   const rangeDates = useMemo(() => {
@@ -754,8 +886,12 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
 
   const handleOpenTaskInternal = useCallback(
     (task: LifeTask) => {
-      if (onOpenTask) onOpenTask(task);
-      else setEditingTask(task);
+      if (onOpenTask) {
+        const handled = onOpenTask(task);
+        if (handled === false) setEditingTask(task);
+      } else {
+        setEditingTask(task);
+      }
     },
     [onOpenTask]
   );
@@ -1070,6 +1206,8 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
             tasks={tasks}
             mode={mode}
             todayStr={todayStr}
+            excludeRecurring={excludeRecurring}
+            excludeLegacyShopping={excludeLegacyShopping}
             onOpenTask={handleOpenTaskInternal}
             onTaskContextMenu={handleContextMenuInternal}
           />
@@ -1112,6 +1250,10 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         defaultSpaceId={defaultSpaceId}
         defaultProjectId={projectId}
         defaultWorkstreamId={workstreamId}
+        projects={projects}
+        workstreams={workstreams}
+        plans={plans}
+        milestones={milestones}
         onClose={() => setQuickCreateAnchor(null)}
         onCreate={handleCreateTask}
       />
@@ -1139,6 +1281,9 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         defaultProjectId={projectId}
         defaultWorkstreamId={workstreamId}
         projects={projects}
+        workstreams={workstreams}
+        plans={plans}
+        milestones={milestones}
         onClose={() => setFullCreateState((prev) => ({ ...prev, open: false }))}
         onCreate={handleCreateTask}
       />
@@ -1152,16 +1297,16 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         onResetDefaults={handleResetDefaults}
       />
 
-      {/* Built-in Edit Dialog (when used in Global mode without external drawer) */}
-      {!onOpenTask && (
-        <BuiltinTaskEditDialog
-          task={editingTask}
-          mode={mode}
-          onClose={() => setEditingTask(null)}
-          onSave={handlePatchTask}
-          onDelete={handleDeleteTask}
-        />
-      )}
+      {/* Built-in Edit Dialog (fallback when onOpenTask is omitted or returns false) */}
+      <BuiltinTaskEditDialog
+        task={editingTask}
+        mode={mode}
+        plans={plans}
+        milestones={milestones}
+        onClose={() => setEditingTask(null)}
+        onSave={handlePatchTask}
+        onDelete={handleDeleteTask}
+      />
     </DndContext>
   );
 };

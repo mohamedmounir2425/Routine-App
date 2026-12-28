@@ -59,6 +59,8 @@ try {
   extraResults.push(...workWorkspace.runWorkWorkspaceEngineTests());
   const calendarMath = await server.ssrLoadModule('/src/shared/calendar/calendarMath.test.ts');
   extraResults.push(...calendarMath.runCalendarMathTests());
+  const calendarAdapter = await server.ssrLoadModule('/src/components/calendar/calendarAdapter.test.ts');
+  extraResults.push(...calendarAdapter.runCalendarAdapterTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);

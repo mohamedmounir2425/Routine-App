@@ -105,6 +105,8 @@ interface CalendarBacklogSidebarProps {
   tasks: LifeTask[];
   mode: 'space' | 'global';
   todayStr: string;
+  excludeRecurring?: boolean;
+  excludeLegacyShopping?: boolean;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
 }
@@ -121,6 +123,8 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
   tasks,
   mode,
   todayStr,
+  excludeRecurring = false,
+  excludeLegacyShopping = false,
   onOpenTask,
   onTaskContextMenu,
 }) => {
@@ -128,8 +132,12 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
 
   const backlogTasks = useMemo(
-    () => getBacklogTasks(tasks, filterMode, todayStr, searchQuery),
-    [tasks, filterMode, todayStr, searchQuery]
+    () =>
+      getBacklogTasks(tasks, filterMode, todayStr, searchQuery, {
+        excludeRecurring,
+        excludeLegacyShopping,
+      }),
+    [tasks, filterMode, todayStr, searchQuery, excludeRecurring, excludeLegacyShopping]
   );
 
   const panelBody = (

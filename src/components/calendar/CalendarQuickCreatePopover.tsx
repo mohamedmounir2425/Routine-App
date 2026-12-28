@@ -8,6 +8,7 @@ import {
   buildTimedSlotPatch,
   toLocalDateStr,
 } from '../../shared/calendar/calendarMath';
+import type { GoalPlan, LifeProject, PlanMilestone, Workstream } from '../../types/lifeOs';
 import type { LifeSpaceId } from '../../types/spaces';
 import type {
   CalendarItemType,
@@ -24,6 +25,7 @@ import {
 import {
   CalendarDatePickerControl,
   CalendarPriorityDropdown,
+  CalendarSelectDropdown,
   CalendarStatusDropdown,
   CalendarTimePickerControl,
   SmartTimeEstimateInput,
@@ -46,9 +48,25 @@ interface CalendarQuickCreatePopoverProps {
   defaultSpaceId: LifeSpaceId;
   defaultProjectId?: string;
   defaultWorkstreamId?: string;
+  projects: LifeProject[];
+  workstreams: Workstream[];
+  plans: GoalPlan[];
+  milestones: PlanMilestone[];
   onClose: () => void;
   onCreate: (input: CreateCalendarTaskInput) => void;
 }
+
+const HOME_KIND_OPTIONS: Array<{ key: 'general' | 'maintenance' | 'routine'; label: string }> = [
+  { key: 'general', label: 'عامة' },
+  { key: 'maintenance', label: 'صيانة' },
+  { key: 'routine', label: 'روتين' },
+];
+
+const RECURRENCE_OPTIONS: Array<{ value: 'daily' | 'weekdays' | 'weekly'; label: string }> = [
+  { value: 'daily', label: 'يومياً' },
+  { value: 'weekdays', label: 'أيام العمل' },
+  { value: 'weekly', label: 'أسبوعياً' },
+];
 
 function minutesToTimeInput(minutes: number): string {
   const clamped = Math.max(0, Math.min(1439, Math.round(minutes)));
@@ -72,6 +90,10 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
   defaultSpaceId,
   defaultProjectId,
   defaultWorkstreamId,
+  projects,
+  workstreams,
+  plans,
+  milestones,
   onClose,
   onCreate,
 }) => {
@@ -80,6 +102,12 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
 
   const [itemType, setItemType] = useState<CalendarItemType>('task');
   const [spaceId, setSpaceId] = useState<LifeSpaceId>(defaultSpaceId);
+  const [homeKind, setHomeKind] = useState<'general' | 'maintenance' | 'routine'>('general');
+  const [recurrenceRule, setRecurrenceRule] = useState<'daily' | 'weekdays' | 'weekly'>('daily');
+  const [projectId, setProjectId] = useState<string>(defaultProjectId ?? '');
+  const [workstreamId, setWorkstreamId] = useState<string>(defaultWorkstreamId ?? '');
+  const [planId, setPlanId] = useState<string>('');
+  const [milestoneId, setMilestoneId] = useState<string>('');
   const [title, setTitle] = useState('');
   const [startDate, setStartDate] = useState(toLocalDateStr(new Date()));
   const [dueDate, setDueDate] = useState(toLocalDateStr(new Date()));
@@ -98,6 +126,12 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     if (!anchor) return;
     setItemType(anchor.itemType ?? 'task');
     setSpaceId(defaultSpaceId);
+    setHomeKind('general');
+    setRecurrenceRule('daily');
+    setProjectId(defaultProjectId ?? '');
+    setWorkstreamId(defaultWorkstreamId ?? '');
+    setPlanId('');
+    setMilestoneId('');
     setTitle('');
     setStartDate(anchor.startDate);
     setDueDate(anchor.dueDate ?? anchor.startDate);
@@ -119,7 +153,53 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     setTags([]);
     setDescription('');
     setShowDesc(false);
-  }, [anchor, defaultSpaceId]);
+  }, [anchor, defaultSpaceId, defaultProjectId, defaultWorkstreamId]);
+
+  const homeProjects = useMemo(
+    () => projects.filter((p) => (!p.spaceId || p.spaceId === 'home') && p.status !== 'completed'),
+    [projects]
+  );
+
+  const activeWorkstreams = useMemo(
+    () => workstreams.filter((w) => !w.isArchived),
+    [workstreams]
+  );
+
+  const allWorkProjects = useMemo(
+    () => projects.filter((p) => p.spaceId === 'work' && p.status !== 'completed'),
+    [projects]
+  );
+
+  const filteredWorkProjects = useMemo(
+    () =>
+      allWorkProjects.filter((p) => !workstreamId || p.workstreamId === workstreamId),
+    [allWorkProjects, workstreamId]
+  );
+
+  const activePlans = useMemo(
+    () => plans.filter((p) => p.status !== 'completed'),
+    [plans]
+  );
+
+  const selectedPlanMilestones = useMemo(
+    () =>
+      planId
+        ? milestones
+            .filter((m) => m.planId === planId)
+            .sort((a, b) => a.order - b.order)
+        : [],
+    [milestones, planId]
+  );
+
+  const handleSelectSpace = (nextSpace: LifeSpaceId) => {
+    setSpaceId(nextSpace);
+    setHomeKind('general');
+    setRecurrenceRule('daily');
+    setProjectId('');
+    setWorkstreamId('');
+    setPlanId('');
+    setMilestoneId('');
+  };
 
   useLayoutEffect(() => {
     if (!anchor) return;
@@ -137,7 +217,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     if (left < pad) left = pad;
     if (top < pad) top = pad;
     setPos({ left, top });
-  }, [anchor, showDesc, isAllDay, tags.length]);
+  }, [anchor, showDesc, isAllDay, tags.length, spaceId, homeKind, planId]);
 
   useEffect(() => {
     if (!anchor) return;
@@ -197,6 +277,26 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
       };
     }
 
+    const spaceFields: Partial<CreateCalendarTaskInput> =
+      spaceId === 'home'
+        ? {
+            taskCategory: homeKind === 'maintenance' ? 'maintenance' : 'general',
+            isRecurring: homeKind === 'routine',
+            recurrenceRule: homeKind === 'routine' ? recurrenceRule : undefined,
+            projectId: homeKind === 'routine' ? undefined : projectId || undefined,
+          }
+        : spaceId === 'work'
+        ? {
+            workstreamId: workstreamId || undefined,
+            projectId: projectId || undefined,
+          }
+        : spaceId === 'plans'
+        ? {
+            planId: planId || undefined,
+            milestoneId: planId && milestoneId ? milestoneId : undefined,
+          }
+        : {};
+
     onCreate({
       title: trimmed,
       spaceId,
@@ -205,8 +305,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
       priority,
       description: description.trim() || undefined,
       tags,
-      projectId: defaultProjectId,
-      workstreamId: defaultWorkstreamId,
+      ...spaceFields,
       ...dateFields,
     });
     onClose();
@@ -331,7 +430,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
                         <button
                           key={spId}
                           type="button"
-                          onClick={() => setSpaceId(spId)}
+                          onClick={() => handleSelectSpace(spId)}
                           className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                             active
                               ? 'text-[var(--cu-text-primary)]'
@@ -351,6 +450,137 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
                         </button>
                       );
                     })}
+                  </div>
+                )}
+
+                {/* Dynamic Space Fields (max 2 controls; 0 for Health & Worship) */}
+                {spaceId === 'home' && (
+                  <div className="flex items-center gap-1.5">
+                    <div className="inline-flex shrink-0 items-center rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] p-0.5">
+                      {HOME_KIND_OPTIONS.map((opt) => {
+                        const active = homeKind === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => {
+                              setHomeKind(opt.key);
+                              if (opt.key === 'routine') setProjectId('');
+                            }}
+                            className={`h-6 px-2 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                                : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {homeKind === 'routine' ? (
+                      <CalendarSelectDropdown<'daily' | 'weekdays' | 'weekly'>
+                        value={recurrenceRule}
+                        onChange={setRecurrenceRule}
+                        options={RECURRENCE_OPTIONS}
+                        className="flex-1 h-7 text-[10px]"
+                      />
+                    ) : homeProjects.length > 0 ? (
+                      <CalendarSelectDropdown<string>
+                        value={projectId}
+                        onChange={setProjectId}
+                        options={[
+                          { value: '', label: 'بدون مشروع' },
+                          ...homeProjects.map((p) => ({ value: p.id, label: p.title })),
+                        ]}
+                        placeholder="مشروع منزلي"
+                        className="flex-1 h-7 text-[10px]"
+                      />
+                    ) : null}
+                  </div>
+                )}
+
+                {spaceId === 'work' && (activeWorkstreams.length > 0 || allWorkProjects.length > 0) && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {activeWorkstreams.length > 0 && (
+                      <CalendarSelectDropdown<string>
+                        value={workstreamId}
+                        onChange={(nextWs) => {
+                          setWorkstreamId(nextWs);
+                          if (nextWs && projectId) {
+                            const proj = allWorkProjects.find((p) => p.id === projectId);
+                            if (proj && proj.workstreamId !== nextWs) setProjectId('');
+                          }
+                        }}
+                        options={[
+                          { value: '', label: 'بدون مسار' },
+                          ...activeWorkstreams.map((w) => ({
+                            value: w.id,
+                            label: w.name,
+                            emoji: w.icon,
+                            dotColor: w.color,
+                          })),
+                        ]}
+                        placeholder="المسار"
+                        className={`w-full h-7 text-[10px] ${allWorkProjects.length === 0 ? 'col-span-2' : ''}`}
+                      />
+                    )}
+                    {allWorkProjects.length > 0 && (
+                      <CalendarSelectDropdown<string>
+                        value={projectId}
+                        onChange={(nextProjId) => {
+                          setProjectId(nextProjId);
+                          if (nextProjId) {
+                            const proj = allWorkProjects.find((p) => p.id === nextProjId);
+                            if (proj?.workstreamId) setWorkstreamId(proj.workstreamId);
+                          }
+                        }}
+                        options={[
+                          { value: '', label: 'بدون مشروع' },
+                          ...filteredWorkProjects.map((p) => ({ value: p.id, label: p.title })),
+                        ]}
+                        placeholder="المشروع"
+                        className={`w-full h-7 text-[10px] ${activeWorkstreams.length === 0 ? 'col-span-2' : ''}`}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {spaceId === 'plans' && activePlans.length > 0 && (
+                  <div className={`grid gap-1.5 ${planId && selectedPlanMilestones.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    <CalendarSelectDropdown<string>
+                      value={planId}
+                      onChange={(nextPlanId) => {
+                        setPlanId(nextPlanId);
+                        setMilestoneId('');
+                      }}
+                      options={[
+                        { value: '', label: 'بدون خطة' },
+                        ...activePlans.map((p) => ({
+                          value: p.id,
+                          label: p.title,
+                          dotColor: p.color,
+                          emoji: p.icon,
+                        })),
+                      ]}
+                      placeholder="الخطة"
+                      className="w-full h-7 text-[10px]"
+                    />
+                    {planId && selectedPlanMilestones.length > 0 && (
+                      <CalendarSelectDropdown<string>
+                        value={milestoneId}
+                        onChange={setMilestoneId}
+                        options={[
+                          { value: '', label: 'بدون معلم' },
+                          ...selectedPlanMilestones.map((m) => ({
+                            value: m.id,
+                            label: m.title,
+                          })),
+                        ]}
+                        placeholder="المعلم"
+                        className="w-full h-7 text-[10px]"
+                      />
+                    )}
                   </div>
                 )}
 

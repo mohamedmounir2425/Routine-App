@@ -42,6 +42,7 @@ import { HomeTaskModal } from './HomeTaskModal';
 import { HomeMaintenanceModal } from '../maintenance/HomeMaintenanceModal';
 import { HomeRoutineModal } from '../routines/HomeRoutineModal';
 import { isShoppingTask, isMaintenanceTask, isHomeTaskDone } from '../homeTasks';
+import { ClickUpCalendar } from '../../../components/calendar/ClickUpCalendar';
 import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import {
   DropdownMenu,
@@ -158,7 +159,30 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
   const [editing, setEditing] = useState<LifeTask | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LifeTask | null>(null);
   const quickInputRef = useRef<HTMLInputElement>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'calendar'>(() =>
+    !shopping && searchParams.get('view') === 'calendar' ? 'calendar' : 'list'
+  );
+  const [showCalendarRoutines, setShowCalendarRoutines] = useState(false);
+  const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const today = getLocalDateString();
+
+  const isCalendarView = viewMode === 'calendar' && !shopping && !isViewingShared;
+
+  useEffect(() => {
+    if (shopping || isViewingShared) {
+      setViewMode('list');
+    } else if (searchParams.get('view') === 'calendar') {
+      setViewMode('calendar');
+    }
+  }, [shopping, isViewingShared, searchParams]);
+
+  const changeViewMode = (next: 'list' | 'calendar') => {
+    setViewMode(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'calendar') nextParams.set('view', 'calendar');
+    else nextParams.delete('view');
+    setSearchParams(nextParams, { replace: true });
+  };
 
   // Sync URL ?type= param changes (e.g. redirects from /home/routines or /home/maintenance)
   useEffect(() => {
@@ -493,11 +517,78 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
       <section className="flex min-w-0 flex-col gap-4 text-home-text" dir="rtl">
         {!canEditTasks && <ReadOnlyBanner sectionLabel="مهام البيت" />}
 
+        {!shopping && !isViewingShared && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-home-border bg-home-raised p-1">
+              <button
+                type="button"
+                onClick={() => changeViewMode('list')}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-all cursor-pointer',
+                  !isCalendarView
+                    ? 'bg-home-panel text-home-text shadow-xs'
+                    : 'text-home-muted hover:text-home-text'
+                )}
+              >
+                <ListChecks size={14} />
+                <span>قائمة</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => changeViewMode('calendar')}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-all cursor-pointer',
+                  isCalendarView
+                    ? 'bg-home-panel text-home-text shadow-xs'
+                    : 'text-home-muted hover:text-home-text'
+                )}
+              >
+                <Calendar size={14} />
+                <span>تقويم</span>
+              </button>
+            </div>
+
+            {isCalendarView && counts.routine > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowCalendarRoutines(v => !v)}
+                className={cn(
+                  'inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors cursor-pointer',
+                  showCalendarRoutines
+                    ? 'border-home-accent/50 bg-home-selection text-home-selection-text'
+                    : 'border-home-border bg-home-panel text-home-muted hover:text-home-text'
+                )}
+              >
+                <Repeat size={13} />
+                <span>إظهار الروتين ({counts.routine})</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {error && (
           <div className="rounded-xl border border-warning-border bg-warning-soft px-3.5 py-2.5 text-xs font-bold text-warning-text">
             {error}
           </div>
         )}
+
+        {isCalendarView ? (
+          <div className="min-w-0">
+            <ClickUpCalendar
+              mode="space"
+              spaceId="home"
+              excludeRecurring={!showCalendarRoutines}
+              refreshKey={calendarRefreshKey}
+              onOpenTask={task => {
+                openDetailedEditor(task);
+                return true;
+              }}
+              onTasksChanged={() => setCalendarRefreshKey(k => k + 1)}
+              className="h-[calc(100vh-220px)] min-h-[540px]"
+            />
+          </div>
+        ) : (
+        <>
 
         {/* Legacy Shopping progress header */}
         {shopping && scoped.length > 0 && (
@@ -1056,12 +1147,17 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
             })}
           </ul>
         )}
+        </>
+        )}
 
         {/* Deep Edit Modals */}
         <HomeTaskModal
           isOpen={taskModalOpen}
           onClose={() => setTaskModalOpen(false)}
-          onTaskSaved={() => setTaskModalOpen(false)}
+          onTaskSaved={() => {
+            setTaskModalOpen(false);
+            setCalendarRefreshKey(k => k + 1);
+          }}
           initialTask={editing}
           homeProjects={projects}
           defaultCategory={shopping ? 'shopping' : 'general'}
@@ -1070,14 +1166,20 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
         <HomeMaintenanceModal
           isOpen={maintModalOpen}
           onClose={() => setMaintModalOpen(false)}
-          onMaintenanceSaved={() => setMaintModalOpen(false)}
+          onMaintenanceSaved={() => {
+            setMaintModalOpen(false);
+            setCalendarRefreshKey(k => k + 1);
+          }}
           initialTask={editing}
         />
 
         <HomeRoutineModal
           isOpen={routineModalOpen}
           onClose={() => setRoutineModalOpen(false)}
-          onRoutineSaved={() => setRoutineModalOpen(false)}
+          onRoutineSaved={() => {
+            setRoutineModalOpen(false);
+            setCalendarRefreshKey(k => k + 1);
+          }}
           initialRoutine={editing}
         />
 
