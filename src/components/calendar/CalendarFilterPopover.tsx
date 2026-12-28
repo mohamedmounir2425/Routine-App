@@ -160,7 +160,7 @@ export const CalendarFilterPopover: React.FC<CalendarFilterPopoverProps> = ({
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="h-7 px-2.5 rounded-md bg-[var(--cu-accent)] text-white text-[11px] font-bold cursor-pointer hover:bg-[var(--cu-accent-hover)]"
+                  className="h-7 px-2.5 rounded-md bg-[var(--cu-accent)] text-white text-on-accent text-[11px] font-bold cursor-pointer hover:bg-[var(--cu-accent-hover)]"
                 >
                   حفظ
                 </button>

@@ -540,7 +540,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
                 <Filter className="w-3 h-3" />
                 <span className="hidden sm:inline">تصفية</span>
                 {activeFilterCount > 0 && (
-                  <span className="min-w-[16px] h-4 px-1 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-mono font-extrabold flex items-center justify-center">
+                  <span className="min-w-[16px] h-4 px-1 rounded-full bg-[var(--cu-accent)] text-white text-on-accent text-[9px] font-mono font-extrabold flex items-center justify-center">
                     {activeFilterCount}
                   </span>
                 )}
@@ -769,7 +769,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
             <button
               type="button"
               onClick={onSaveView}
-              className="h-6 px-2 rounded bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              className="h-6 px-2 rounded bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-on-accent text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
             >
               <Save className="w-3 h-3" />
               <span>حفظ العرض</span>

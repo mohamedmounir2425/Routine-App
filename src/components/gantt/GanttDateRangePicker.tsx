@@ -428,7 +428,7 @@ export const GanttDateRangePicker: React.FC<GanttDateRangePickerProps> = ({
 
                   if (isEndpoint) {
                     cellClass +=
-                      'bg-[var(--cu-accent)] text-white font-extrabold rounded-[5px]';
+                      'bg-[var(--cu-accent)] text-white text-on-accent font-extrabold rounded-[5px]';
                   } else if (isInRange) {
                     cellClass +=
                       'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-bold rounded-[3px]';
@@ -474,7 +474,7 @@ export const GanttDateRangePicker: React.FC<GanttDateRangePickerProps> = ({
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="h-7 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[11px] font-extrabold cursor-pointer transition-colors"
+              className="h-7 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-on-accent text-[11px] font-extrabold cursor-pointer transition-colors"
             >
               تم
             </button>

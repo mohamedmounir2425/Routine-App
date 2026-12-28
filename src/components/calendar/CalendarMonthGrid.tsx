@@ -100,7 +100,7 @@ const MonthDayCell = memo<MonthDayCellProps>(
           <div className="flex items-center gap-1 min-w-0">
             {day.isToday ? (
               <span
-                className="w-6 h-6 rounded-full text-white text-[11px] font-extrabold flex items-center justify-center shadow-sm shrink-0"
+                className="w-6 h-6 rounded-full text-white text-on-accent text-[11px] font-extrabold flex items-center justify-center shadow-sm shrink-0"
                 style={{ backgroundColor: 'var(--cu-cal-today-red)' }}
               >
                 {day.dayOfMonth}
@@ -161,7 +161,7 @@ const MonthDayCell = memo<MonthDayCellProps>(
         {/* Strong active drop cue */}
         {isOver && (
           <div className="pointer-events-none flex justify-center pb-0.5">
-            <span className="px-2 py-0.5 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-extrabold shadow-sm">
+            <span className="px-2 py-0.5 rounded-full bg-[var(--cu-accent)] text-white text-on-accent text-[9px] font-extrabold shadow-sm">
               أفلت هنا
             </span>
           </div>

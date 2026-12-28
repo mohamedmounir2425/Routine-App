@@ -305,7 +305,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
                         value={tabKey}
                         className={`h-8 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                           active
-                            ? 'bg-[var(--cu-accent)] text-white shadow-sm'
+                            ? 'bg-[var(--cu-accent)] text-white text-on-accent shadow-sm'
                             : 'text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
                         }`}
                       >
@@ -727,7 +727,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
               <button
                 type="submit"
                 disabled={!title.trim()}
-                className="h-8 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-45 text-white text-xs font-bold cursor-pointer transition-colors"
+                className="h-8 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-45 text-white text-on-accent text-xs font-bold cursor-pointer transition-colors"
               >
                 إنشاء
               </button>

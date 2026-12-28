@@ -278,7 +278,7 @@ export const CalendarDatePickerControl: React.FC<CalendarDatePickerControlProps>
                   onClick={() => pick(cell.dateStr)}
                   className={`h-7 rounded-md text-[11px] font-bold tabular-nums cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
                     selected
-                      ? 'bg-[var(--cu-accent)] text-white shadow-sm'
+                      ? 'bg-[var(--cu-accent)] text-white text-on-accent shadow-sm'
                       : isToday
                       ? 'border border-[var(--cu-cal-today-red)] text-[var(--cu-cal-today-red)]'
                       : 'text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'

@@ -754,7 +754,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
                 <button
                   type="submit"
                   disabled={!title.trim()}
-                  className="h-7 px-3.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-45 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                  className="h-7 px-3.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-45 text-white text-on-accent text-[11px] font-bold cursor-pointer transition-colors"
                 >
                   حفظ
                 </button>

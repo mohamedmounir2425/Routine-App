@@ -237,7 +237,7 @@ export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = (
             <button
               type="button"
               onClick={commitRename}
-              className="h-7 px-2 rounded-md bg-[var(--cu-accent)] text-white text-[10px] font-bold cursor-pointer"
+              className="h-7 px-2 rounded-md bg-[var(--cu-accent)] text-white text-on-accent text-[10px] font-bold cursor-pointer"
             >
               حفظ
             </button>

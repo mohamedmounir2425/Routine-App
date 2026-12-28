@@ -858,7 +858,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                     dir="rtl"
                     className={`text-[10px] font-bold truncate tabular-nums ${
                       cell.isToday
-                        ? 'px-1.5 py-0.5 rounded-full bg-[var(--cu-gantt-today-red)] text-white font-extrabold'
+                        ? 'px-1.5 py-0.5 rounded-full bg-[var(--cu-gantt-today-red)] text-white text-on-accent font-extrabold'
                         : cell.isWeekend && config.toggles.showWeekends
                         ? 'text-[var(--cu-text-muted)]'
                         : 'text-[var(--cu-text-secondary)]'
@@ -875,7 +875,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
           <div
             ref={canvasRef}
             style={{ width: totalWidth, height: effectiveBodyHeight }}
-            className="relative"
+            className="relative overflow-hidden"
           >
             {/* Background Columns: grid lines + striped weekends */}
             <div className="absolute inset-0 pointer-events-none">
@@ -1362,7 +1362,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           }
                           onOpenTask(row.task);
                         }}
-                        className={`group/bar absolute rounded-[5px] z-[20] flex items-center text-white transition-shadow ${
+                        className={`group/bar absolute rounded-[5px] z-[20] flex items-center text-white text-on-accent transition-shadow ${
                           isDraggingThis
                             ? 'opacity-92 ring-2 ring-white/80 cursor-grabbing z-[28]'
                             : readOnly
@@ -1400,7 +1400,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           <span
                             dir="rtl"
                             style={externalLabelStyle(entry.rect)}
-                            className="absolute top-1/2 -translate-y-1/2 text-[10.5px] font-bold text-[var(--cu-text-primary)] whitespace-nowrap pointer-events-none"
+                            title={row.task.title}
+                            className="absolute top-1/2 -translate-y-1/2 text-[10.5px] font-bold text-[var(--cu-text-primary)] max-w-[180px] sm:max-w-[220px] truncate pointer-events-none"
                           >
                             {row.task.title}
                           </span>
@@ -1707,7 +1708,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                             pointerClientY: e.clientY,
                           });
                         }}
-                        className={`group/bar absolute rounded-[4px] border border-white/30 z-[19] flex items-center text-white transition-shadow ${
+                        className={`group/bar absolute rounded-[4px] border border-white/30 z-[19] flex items-center text-white text-on-accent transition-shadow ${
                           isDraggingSub
                             ? 'ring-2 ring-white/80 cursor-grabbing z-[28] !opacity-95'
                             : readOnly
@@ -1729,7 +1730,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           <span
                             dir="rtl"
                             style={externalLabelStyle(subRect)}
-                            className={`absolute top-1/2 -translate-y-1/2 text-[9.5px] font-bold text-[var(--cu-text-secondary)] whitespace-nowrap pointer-events-none ${
+                            title={row.subtask.title}
+                            className={`absolute top-1/2 -translate-y-1/2 text-[9.5px] font-bold text-[var(--cu-text-secondary)] max-w-[160px] sm:max-w-[200px] truncate pointer-events-none ${
                               row.subtask.isCompleted ? 'line-through' : ''
                             }`}
                           >

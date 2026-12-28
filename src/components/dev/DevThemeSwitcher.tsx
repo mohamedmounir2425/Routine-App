@@ -83,7 +83,7 @@ export function DevThemeSwitcher({ theme, onSetTheme, routeSpace }: DevThemeSwit
   return (
     <div
       dir="ltr"
-      className="fixed bottom-24 md:bottom-5 start-4 flex flex-col items-start gap-2 select-none"
+      className="fixed bottom-36 md:bottom-5 start-4 flex flex-col items-start gap-2 select-none"
       style={{ zIndex: 'var(--z-toast)' }}
     >
       {isOpen && (

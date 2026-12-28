@@ -393,7 +393,7 @@ export const GanttCustomizeDrawer: React.FC<GanttCustomizeDrawerProps> = ({
             <button
               type="button"
               onClick={handleCreateBaseline}
-              className="h-8 px-2.5 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+              className="h-8 px-2.5 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-on-accent text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
             >
               <Plus className="w-3 h-3" />
               <span>حفظ لقطة</span>
@@ -525,7 +525,7 @@ export const GanttCustomizeDrawer: React.FC<GanttCustomizeDrawerProps> = ({
       <button
         type="button"
         onClick={() => onOpenChange(false)}
-        className="h-8 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-extrabold cursor-pointer"
+        className="h-8 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-on-accent text-xs font-extrabold cursor-pointer"
       >
         تم
       </button>

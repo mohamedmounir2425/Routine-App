@@ -320,7 +320,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                     </button>
                     {row.group.icon ? (
                       <span
-                        className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white shrink-0"
+                        className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white text-on-accent shrink-0"
                         style={{ backgroundColor: row.group.color }}
                       >
                         {row.group.icon}
@@ -517,7 +517,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                               <button
                                 type="button"
                                 onClick={() => void handleSubtaskSubmit(row.task.id)}
-                                className="h-6 px-2.5 rounded-md bg-[var(--cu-accent)] text-white text-[10px] font-extrabold cursor-pointer"
+                                className="h-6 px-2.5 rounded-md bg-[var(--cu-accent)] text-white text-on-accent text-[10px] font-extrabold cursor-pointer"
                               >
                                 إضافة
                               </button>

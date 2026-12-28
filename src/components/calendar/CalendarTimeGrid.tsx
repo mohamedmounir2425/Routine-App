@@ -202,7 +202,7 @@ const DroppableHourSlot = memo<DroppableHourSlotProps>(({ dateStr, hour, isWeeke
         style={{ borderTopColor: 'var(--cu-cal-grid-line-half)' }}
       />
       {isOver && (
-        <span className="pointer-events-none absolute top-1 start-1.5 px-1.5 py-0.5 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-extrabold font-mono shadow-sm">
+        <span className="pointer-events-none absolute top-1 start-1.5 px-1.5 py-0.5 rounded-full bg-[var(--cu-accent)] text-white text-on-accent text-[9px] font-extrabold font-mono shadow-sm">
           {String(hour).padStart(2, '0')}:00
         </span>
       )}
@@ -712,7 +712,7 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                       </span>
                       <span
                         className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-extrabold tabular-nums ${
-                          isToday ? 'text-white shadow-sm' : 'text-[var(--cu-text-primary)]'
+                          isToday ? 'text-white text-on-accent shadow-sm' : 'text-[var(--cu-text-primary)]'
                         }`}
                         style={isToday ? { backgroundColor: 'var(--cu-cal-today-red)' } : undefined}
                       >
@@ -844,7 +844,7 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                   className="absolute inset-x-1 -translate-y-1/2 z-20 pointer-events-none flex justify-center"
                 >
                   <span
-                    className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-extrabold text-white shadow-sm leading-none"
+                    className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-extrabold text-white text-on-accent shadow-sm leading-none"
                     style={{ backgroundColor: 'var(--cu-cal-now-line)' }}
                   >
                     {formatTimeMinutes(nowMinutes, config.timeFormat).replace(/\s*(AM|PM)$/, '')}
