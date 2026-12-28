@@ -6,7 +6,7 @@ import type {
   TaskStatus,
 } from '../../types/tasks';
 
-export type CalendarViewMode = 'month' | 'week' | '4days' | 'day';
+export type CalendarViewMode = 'month' | 'week' | '4days' | 'day' | 'schedule';
 export type CalendarColorBy = 'status' | 'priority' | 'space';
 export type CalendarMonthRowHeight = 'auto' | 'compact';
 export type CalendarTimeFormat = '12h' | '24h';

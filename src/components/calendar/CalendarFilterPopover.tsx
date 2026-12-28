@@ -30,6 +30,9 @@ interface CalendarFilterPopoverProps {
   onDeleteSavedFilter: (id: string) => void;
   onApplySavedFilter: (filter: CalendarSavedFilter) => void;
   onResetFilters: () => void;
+  trigger?: React.ReactNode;
+  popoverSide?: 'top' | 'bottom';
+  popoverAlign?: 'start' | 'center' | 'end';
 }
 
 function toggleInArray<T>(arr: T[], value: T): T[] {
@@ -46,6 +49,9 @@ export const CalendarFilterPopover: React.FC<CalendarFilterPopoverProps> = ({
   onDeleteSavedFilter,
   onApplySavedFilter,
   onResetFilters,
+  trigger,
+  popoverSide = 'bottom',
+  popoverAlign = 'start',
 }) => {
   const [open, setOpen] = useState(false);
   const [savingName, setSavingName] = useState('');
@@ -63,28 +69,31 @@ export const CalendarFilterPopover: React.FC<CalendarFilterPopoverProps> = ({
   return (
     <Popover.Root modal={false} open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button
-          type="button"
-          className={`h-7 px-2.5 rounded-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
-            activeCount > 0
-              ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-              : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
-          }`}
-        >
-          <Filter className="w-3.5 h-3.5" />
-          <span>فلترة</span>
-          {activeCount > 0 && (
-            <span className="min-w-4 h-4 px-1 rounded-full bg-[var(--cu-accent)] text-white text-[10px] font-bold flex items-center justify-center leading-none">
-              {activeCount}
-            </span>
-          )}
-        </button>
+        {trigger ?? (
+          <button
+            type="button"
+            className={`h-7 px-2.5 rounded-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
+              activeCount > 0
+                ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>فلترة</span>
+            {activeCount > 0 && (
+              <span className="min-w-4 h-4 px-1 rounded-full bg-[var(--cu-accent)] text-[var(--space-primary-fg,#ffffff)] text-[10px] font-bold flex items-center justify-center leading-none">
+                {activeCount}
+              </span>
+            )}
+          </button>
+        )}
       </Popover.Trigger>
 
       <Popover.Portal>
         <Popover.Content
           dir="rtl"
-          align="start"
+          side={popoverSide}
+          align={popoverAlign}
           sideOffset={6}
           collisionPadding={12}
           className="z-[160] w-[min(360px,calc(100vw-24px))] max-h-[75vh] overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 font-['Tajawal']"

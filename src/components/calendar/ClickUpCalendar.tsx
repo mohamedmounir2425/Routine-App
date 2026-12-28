@@ -17,11 +17,12 @@ import {
 import { getEventCoordinates } from '@dnd-kit/utilities';
 import * as Dialog from '@radix-ui/react-dialog';
 import { liveQuery } from 'dexie';
-import { ExternalLink, Trash2, X } from 'lucide-react';
+import { ExternalLink, Filter, Inbox, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '../../db/database';
 import { deleteTask, saveTask } from '../../db/taskQueries';
 import { isShoppingTask } from '../../features/home/public';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   getCalendarViewConfig,
   saveCalendarViewConfig,
@@ -97,6 +98,7 @@ import {
   SPACE_META,
   SPACE_ORDER,
   applyCalendarFilters,
+  countActiveCalendarFilters,
   createCalendarTask,
   duplicateCalendarTask,
   extractAllTags,
@@ -116,8 +118,11 @@ import {
 } from './CalendarFormControls';
 import { CalendarToolbar } from './CalendarToolbar';
 import { CalendarMonthGrid } from './CalendarMonthGrid';
+import { CalendarMobileMonthView } from './CalendarMobileMonthView';
+import { CalendarScheduleView } from './CalendarScheduleView';
 import { CalendarTimeGrid } from './CalendarTimeGrid';
 import { CalendarBacklogSidebar } from './CalendarBacklogSidebar';
+import { CalendarFilterPopover } from './CalendarFilterPopover';
 import {
   CalendarQuickCreatePopover,
   type QuickCreateAnchor,
@@ -447,7 +452,7 @@ const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="h-8 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold cursor-pointer"
+                  className="h-8 px-4 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-xs font-bold cursor-pointer"
                 >
                   حفظ التغييرات
                 </button>
@@ -482,10 +487,13 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     return spaceId ?? 'work';
   }, [mode, spaceId, projectId, workstreamId]);
 
+  const isMobile = useIsMobile(768);
   const excludeLegacyShopping = mode === 'space' && spaceId === 'home';
   const defaultSpaceId: LifeSpaceId = spaceId ?? 'work';
   const todayStr = useMemo(() => toLocalDateStr(new Date()), []);
   const [anchorDateStr, setAnchorDateStr] = useState(todayStr);
+  const [selectedMobileDate, setSelectedMobileDate] = useState(todayStr);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [navigationNonce, setNavigationNonce] = useState(0);
 
   const [tasks, setTasks] = useState<LifeTask[]>([]);
@@ -507,6 +515,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   const [fullCreateState, setFullCreateState] = useState<{
     open: boolean;
     itemType: CalendarItemType;
+    initialDate?: string;
   }>({ open: false, itemType: 'task' });
 
   // Single Shared Quick Create Popover & Single Shared Context Menu
@@ -775,7 +784,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   );
 
   const rangeDates = useMemo(() => {
-    if (draftConfig.viewMode === 'month') return [];
+    if (draftConfig.viewMode === 'month' || draftConfig.viewMode === 'schedule') return [];
     return getRangeDates(
       anchorDateStr,
       draftConfig.viewMode,
@@ -1163,6 +1172,11 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     });
   }, []);
 
+  const activeFilterCount = useMemo(
+    () => countActiveCalendarFilters(draftConfig.filters),
+    [draftConfig.filters]
+  );
+
   const isOverlayOpen = Boolean(quickCreateAnchor || contextMenuState);
 
   return (
@@ -1174,7 +1188,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     >
       <div
         dir="rtl"
-        className={`flex flex-col w-full h-[calc(100vh-124px)] min-h-[560px] rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-primary)] overflow-hidden shadow-sm font-['Tajawal'] ${className}`}
+        className={`flex flex-col w-full h-[calc(100dvh-168px)] md:h-[calc(100vh-124px)] min-h-[480px] rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-primary)] overflow-hidden shadow-sm font-['Tajawal'] ${className}`}
       >
         <CalendarToolbar
           mode={mode}
@@ -1191,6 +1205,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           }}
           onGoToday={() => {
             setAnchorDateStr(todayStr);
+            setSelectedMobileDate(todayStr);
             setNavigationNonce((n) => n + 1);
           }}
           onChangeViewMode={(vm: CalendarViewMode) => {
@@ -1209,7 +1224,14 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           }
           onOpenCustomize={() => setCustomizeOpen(true)}
           onOpenFullCreate={(itemType = 'task') =>
-            setFullCreateState({ open: true, itemType })
+            setFullCreateState({
+              open: true,
+              itemType,
+              initialDate:
+                isMobile && draftConfig.viewMode === 'month'
+                  ? selectedMobileDate
+                  : anchorDateStr,
+            })
           }
           onToggleBacklog={() => setBacklogOpen((v) => !v)}
           onToggleContextLayer={mode === 'global' ? handleToggleContextLayer : undefined}
@@ -1220,6 +1242,57 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
             <div className="flex-1 flex items-center justify-center text-xs font-bold text-[var(--cu-text-muted)]">
               جارٍ تحميل التقويم...
             </div>
+          ) : draftConfig.viewMode === 'schedule' ? (
+            <CalendarScheduleView
+              anchorDateStr={anchorDateStr}
+              todayStr={todayStr}
+              tasks={filteredTasks}
+              config={draftConfig}
+              mode={mode}
+              focusedTaskId={activeFocus.focusedTaskId}
+              elapsedSeconds={elapsedSeconds}
+              onToggleFocus={handleToggleFocus}
+              onOpenTask={handleOpenTaskInternal}
+              onTaskContextMenu={handleContextMenuInternal}
+              onQuickCreateForDate={(dateStr) =>
+                setFullCreateState({
+                  open: true,
+                  itemType: 'task',
+                  initialDate: dateStr,
+                })
+              }
+              onAdvanceWindow={(nextAnchor) => {
+                setAnchorDateStr(nextAnchor);
+                setSelectedMobileDate(nextAnchor);
+              }}
+            />
+          ) : isMobile && draftConfig.viewMode === 'month' ? (
+            <CalendarMobileMonthView
+              anchorDateStr={anchorDateStr}
+              selectedDateStr={selectedMobileDate}
+              todayStr={todayStr}
+              tasks={filteredTasks}
+              config={draftConfig}
+              mode={mode}
+              focusedTaskId={activeFocus.focusedTaskId}
+              elapsedSeconds={elapsedSeconds}
+              onToggleFocus={handleToggleFocus}
+              onSelectDate={(dateStr, navigateMonth) => {
+                setSelectedMobileDate(dateStr);
+                if (navigateMonth) {
+                  setAnchorDateStr(dateStr);
+                }
+              }}
+              onOpenTask={handleOpenTaskInternal}
+              onTaskContextMenu={handleContextMenuInternal}
+              onQuickCreateForDate={(dateStr) =>
+                setFullCreateState({
+                  open: true,
+                  itemType: 'task',
+                  initialDate: dateStr,
+                })
+              }
+            />
           ) : draftConfig.viewMode === 'month' ? (
             <CalendarMonthGrid
               anchorDateStr={anchorDateStr}
@@ -1276,6 +1349,151 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
             onTaskContextMenu={handleContextMenuInternal}
           />
         </div>
+
+        {/* Mobile Bottom Action Bar (INSIDE calendar container so it never overlaps app BottomNavBar!) */}
+        {isMobile && (
+          <div className="shrink-0 bg-[var(--cu-bg-surface)] border-t border-[var(--cu-border)]">
+            {mobileSearchOpen && (
+              <div className="px-2.5 pt-2 pb-1 flex items-center gap-1.5 border-b border-[var(--cu-border)]">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={draftConfig.filters.searchQuery}
+                    onChange={(e) =>
+                      handleChangeFilters({
+                        ...draftConfig.filters,
+                        searchQuery: e.target.value,
+                      })
+                    }
+                    placeholder="بحث في المهام..."
+                    autoFocus
+                    className="w-full h-8 ps-8 pe-7 rounded-lg border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
+                  />
+                  {draftConfig.filters.searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleChangeFilters({ ...draftConfig.filters, searchQuery: '' })
+                      }
+                      aria-label="مسح النص"
+                      className="absolute end-2 top-1/2 -translate-y-1/2 text-[var(--cu-text-muted)] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleChangeFilters({ ...draftConfig.filters, searchQuery: '' });
+                    setMobileSearchOpen(false);
+                  }}
+                  className="h-8 px-2.5 rounded-lg text-[11px] font-bold text-[var(--cu-text-secondary)] cursor-pointer"
+                >
+                  إغلاق
+                </button>
+              </div>
+            )}
+
+            <div className="h-14 px-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {/* Search Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setMobileSearchOpen((v) => !v)}
+                  aria-label="بحث"
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                    mobileSearchOpen || draftConfig.filters.searchQuery
+                      ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                      : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                  }`}
+                >
+                  <Search className="w-[18px] h-[18px]" />
+                </button>
+
+                {/* Backlog Toggle with badge */}
+                <button
+                  type="button"
+                  onClick={() => setBacklogOpen((v) => !v)}
+                  aria-label="غير المجدولة"
+                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                    backlogOpen
+                      ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                      : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                  }`}
+                >
+                  <Inbox className="w-[18px] h-[18px]" />
+                  {unscheduledCount > 0 && (
+                    <span className="absolute top-1 end-1 min-w-4 h-4 px-1 rounded-full bg-[var(--cu-accent)] text-[var(--space-primary-fg,#ffffff)] text-[9px] font-mono font-extrabold flex items-center justify-center leading-none">
+                      {unscheduledCount > 99 ? '99+' : unscheduledCount}
+                    </span>
+                  )}
+                </button>
+
+                {/* Customize vaul Drawer */}
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(true)}
+                  aria-label="تخصيص"
+                  className="w-10 h-10 rounded-xl text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <SlidersHorizontal className="w-[18px] h-[18px]" />
+                </button>
+
+                {/* Filter Popover */}
+                <CalendarFilterPopover
+                  mode={mode}
+                  filters={draftConfig.filters}
+                  savedFilters={draftConfig.savedFilters}
+                  availableTags={availableTags}
+                  onChangeFilters={handleChangeFilters}
+                  onSaveFilter={handleSaveFilter}
+                  onDeleteSavedFilter={handleDeleteSavedFilter}
+                  onApplySavedFilter={handleApplySavedFilter}
+                  onResetFilters={handleResetFilters}
+                  popoverSide="top"
+                  popoverAlign="center"
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label="فلترة"
+                      className={`relative w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                        activeFilterCount > 0
+                          ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                          : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                      }`}
+                    >
+                      <Filter className="w-[18px] h-[18px]" />
+                      {activeFilterCount > 0 && (
+                        <span className="absolute top-1.5 end-1.5 min-w-4 h-4 px-1 rounded-full bg-[var(--cu-accent)] text-[var(--space-primary-fg,#ffffff)] text-[9px] font-mono font-extrabold flex items-center justify-center leading-none">
+                          {activeFilterCount}
+                        </span>
+                      )}
+                    </button>
+                  }
+                />
+              </div>
+
+              {/* Prominent Circular + Button */}
+              <button
+                type="button"
+                onClick={() =>
+                  setFullCreateState({
+                    open: true,
+                    itemType: 'task',
+                    initialDate:
+                      draftConfig.viewMode === 'month' ? selectedMobileDate : anchorDateStr,
+                  })
+                }
+                aria-label="إضافة مهمة"
+                className="size-10 rounded-full bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] shadow-md flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0"
+              >
+                <Plus className="w-5 h-5 stroke-[2.5]" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Portaled DragOverlay centered exactly under pointer (fixes RTL offset completely!) */}
@@ -1340,7 +1558,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       <CalendarFullCreateModal
         open={fullCreateState.open}
         initialItemType={fullCreateState.itemType}
-        initialDate={anchorDateStr}
+        initialDate={fullCreateState.initialDate ?? anchorDateStr}
         mode={mode}
         defaultSpaceId={defaultSpaceId}
         defaultHomeKind={defaultHomeKind}

@@ -291,6 +291,7 @@ export function navigateAnchorDate(
   }
   if (mode === 'week') return addDaysStr(anchorDateStr, direction * 7);
   if (mode === '4days') return addDaysStr(anchorDateStr, direction * 4);
+  if (mode === 'schedule') return addDaysStr(anchorDateStr, direction * 14);
   return addDaysStr(anchorDateStr, direction);
 }
 

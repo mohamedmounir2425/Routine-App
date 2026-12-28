@@ -362,6 +362,7 @@ const TimedEventCard = memo<TimedEventCardProps>(
         {/* Bottom resize handle */}
         <div
           onPointerDown={(e) => {
+            if (e.pointerType === 'touch') return;
             e.stopPropagation();
             e.preventDefault();
             onStartResize(task, startMinutes, endMinutes, e.clientY);
@@ -506,8 +507,8 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
   const isSlotDragging = Boolean(slotDrag);
 
   const handleColPointerDown = (dateStr: string, e: React.PointerEvent<HTMLDivElement>) => {
-    // Bug #2 fix: NEVER initiate a new time-slot drag selection while an overlay/popover is open
-    if (isOverlayOpen || e.button !== 0) return;
+    // Never initiate drag-to-create while an overlay is open or on touch scroll
+    if (isOverlayOpen || e.button !== 0 || e.pointerType === 'touch') return;
     const rect = e.currentTarget.getBoundingClientRect();
     slotDragColRectRef.current = rect;
     const relY = Math.max(0, Math.min(TOTAL_GRID_HEIGHT, e.clientY - rect.top));
@@ -636,7 +637,13 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
     };
   }, [isResizing, onResizeTaskEnd]);
 
-  const colTemplate = `repeat(${dates.length}, minmax(0, 1fr))`;
+  const colMinWidth = viewMode === 'week' ? 74 : viewMode === '4days' ? 90 : 0;
+  const colTemplate =
+    colMinWidth > 0
+      ? `repeat(${dates.length}, minmax(${colMinWidth}px, 1fr))`
+      : `repeat(${dates.length}, minmax(0, 1fr))`;
+  const gridMinWidthStyle =
+    colMinWidth > 0 ? { minWidth: dates.length * colMinWidth + 64 } : undefined;
   const nowTopPx = (nowMinutes / 60) * HOUR_HEIGHT;
   const restDaySet = useMemo(() => new Set(config.restDays ?? []), [config.restDays]);
   const showPrayers = Boolean(config.contextLayers?.prayers && contextData);
@@ -651,13 +658,13 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--cu-bg-surface)] overflow-hidden">
       {/* Scrollable container holding sticky header + 24h grid */}
-      <div ref={scrollRef} className="flex-1 overflow-auto min-h-0">
-        <div className={dates.length > 1 ? 'min-w-[600px]' : 'w-full'}>
+      <div ref={scrollRef} className="flex-1 overflow-auto min-h-0 touch-pan-x touch-pan-y">
+        <div className="w-full" style={gridMinWidthStyle}>
           {/* Sticky Header: GMT + Day Columns + All-Day Row */}
           <div className="sticky top-0 z-30 bg-[var(--cu-bg-surface)] border-b border-[var(--cu-border)] shadow-[0_1px_0_var(--cu-border)]">
             {/* Day headers */}
             <div className="flex border-b border-[var(--cu-border)]">
-              <div className="w-16 shrink-0 border-e border-[var(--cu-border)] flex items-end justify-center pb-1.5 text-[9px] font-mono font-bold text-[var(--cu-text-muted)]">
+              <div className="w-12 sm:w-16 shrink-0 border-e border-[var(--cu-border)] flex items-end justify-center pb-1.5 text-[8.5px] sm:text-[9px] font-mono font-bold text-[var(--cu-text-muted)]">
                 {gmtLabel}
               </div>
               <div className="flex-1 grid" style={{ gridTemplateColumns: colTemplate }}>
@@ -722,7 +729,7 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
               <button
                 type="button"
                 onClick={() => setAllDayCollapsed((v) => !v)}
-                className="w-16 shrink-0 border-e border-[var(--cu-border)] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[9px] font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer"
+                className="w-12 sm:w-16 shrink-0 border-e border-[var(--cu-border)] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[8.5px] sm:text-[9px] font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer"
                 title={allDayCollapsed ? 'إظهار أحداث اليوم الكامل' : 'طي أحداث اليوم الكامل'}
               >
                 <span className="flex items-center gap-0.5">
@@ -815,7 +822,7 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
           {/* 24-Hour Grid Body */}
           <div className="relative flex" style={{ height: TOTAL_GRID_HEIGHT }}>
             {/* Time Gutter */}
-            <div className="relative w-16 shrink-0 border-e border-[var(--cu-border)] bg-[var(--cu-bg-surface)] select-none">
+            <div className="relative w-12 sm:w-16 shrink-0 border-e border-[var(--cu-border)] bg-[var(--cu-bg-surface)] select-none">
               {HOURS.map((hour) => (
                 <div
                   key={hour}

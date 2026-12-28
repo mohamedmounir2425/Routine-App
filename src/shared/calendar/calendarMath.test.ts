@@ -101,11 +101,13 @@ export function runCalendarMathTests(): Array<{ name: string; passed: boolean }>
       dayRange[0] === '2026-12-16'
   );
   check(
-    'navigateAnchorDate clamps month end dates and shifts week/4days/day cleanly',
+    'navigateAnchorDate clamps month end dates and shifts week/4days/day/schedule cleanly',
     navigateAnchorDate('2027-01-31', 'month', 1) === '2027-02-28' &&
       navigateAnchorDate('2026-12-15', 'week', 1) === '2026-12-22' &&
       navigateAnchorDate('2026-12-15', '4days', -1) === '2026-12-11' &&
-      navigateAnchorDate('2026-12-15', 'day', 1) === '2026-12-16'
+      navigateAnchorDate('2026-12-15', 'day', 1) === '2026-12-16' &&
+      navigateAnchorDate('2026-12-15', 'schedule', 1) === '2026-12-29' &&
+      navigateAnchorDate('2026-12-15', 'schedule', -1) === '2026-12-01'
   );
 
   // 4. Multi-day task crossing week boundary

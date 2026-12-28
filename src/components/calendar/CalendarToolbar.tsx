@@ -1,10 +1,15 @@
 import React, { useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
+  Calendar,
+  CalendarDays,
+  CalendarRange,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  ListTodo,
   PanelLeft,
   Plus,
   Save,
@@ -12,7 +17,9 @@ import {
   SlidersHorizontal,
   Undo2,
   X,
+  type LucideIcon,
 } from 'lucide-react';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import type {
   CalendarContextLayers,
   CalendarFilterState,
@@ -35,7 +42,18 @@ const VIEW_MODE_LABELS: Record<CalendarViewMode, string> = {
   week: 'أسبوع',
   '4days': '4 أيام',
   day: 'يوم',
+  schedule: 'جدول',
 };
+
+const VIEW_MODE_ICONS: Record<CalendarViewMode, LucideIcon> = {
+  month: CalendarDays,
+  week: CalendarRange,
+  '4days': Calendar,
+  day: Clock,
+  schedule: ListTodo,
+};
+
+const ALL_VIEW_MODES: CalendarViewMode[] = ['day', 'week', '4days', 'month', 'schedule'];
 
 interface CalendarToolbarProps {
   mode: 'space' | 'global';
@@ -88,7 +106,9 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
   onToggleBacklog,
   onToggleContextLayer,
 }) => {
+  const isMobile = useIsMobile(768);
   const [searchOpen, setSearchOpen] = useState(Boolean(config.filters.searchQuery));
+  const ActiveViewIcon = VIEW_MODE_ICONS[config.viewMode] ?? CalendarDays;
 
   const toggleQuickSpace = (spId: LifeSpaceId) => {
     const exists = config.filters.spaces.includes(spId);
@@ -98,10 +118,131 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
     onChangeFilters({ ...config.filters, spaces: nextSpaces });
   };
 
+  const viewSwitcherItems = (isMobile
+    ? (['day', 'week', 'month', 'schedule'] as CalendarViewMode[])
+    : ALL_VIEW_MODES);
+
   return (
     <div className="shrink-0 bg-[var(--cu-bg-surface)] border-b border-[var(--cu-border)]">
-      {/* Main toolbar row */}
-      <div className="min-h-[46px] px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+      {isMobile ? (
+        <>
+          {/* Compact 1-row ClickUp Mobile Header */}
+          <div className="h-12 px-2.5 flex items-center justify-between gap-2">
+            {/* Start side: Prev/Next arrows + Month & Year Title */}
+            <div className="flex items-center gap-1 min-w-0">
+              <div className="flex items-center rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(-1)}
+                  aria-label="السابق"
+                  className="w-7 h-7 flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(1)}
+                  aria-label="التالي"
+                  className="w-7 h-7 flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer border-s border-[var(--cu-border)] transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              </div>
+              <h2 className="text-sm font-extrabold text-[var(--cu-text-primary)] truncate px-1">
+                {periodTitle}
+              </h2>
+            </div>
+
+            {/* End side: View Switcher dropdown + Today text button */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <DropdownMenu.Root modal={false} dir="rtl">
+                <DropdownMenu.Trigger asChild>
+                  <button
+                    type="button"
+                    className="h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                  >
+                    <ActiveViewIcon className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+                    <span>{VIEW_MODE_LABELS[config.viewMode]}</span>
+                    <ChevronDown className="w-3 h-3 text-[var(--cu-text-muted)]" />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    align="end"
+                    sideOffset={5}
+                    className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                  >
+                    {viewSwitcherItems.map((vm) => {
+                      const Icon = VIEW_MODE_ICONS[vm];
+                      const active = config.viewMode === vm;
+                      return (
+                        <DropdownMenu.Item
+                          key={vm}
+                          onSelect={() => onChangeViewMode(vm)}
+                          className={`h-9 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between gap-2 cursor-pointer outline-none ${
+                            active
+                              ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                              : 'hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-primary)]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Icon
+                              className={`w-3.5 h-3.5 ${
+                                active ? 'text-[var(--cu-accent)]' : 'text-[var(--cu-text-muted)]'
+                              }`}
+                            />
+                            <span>{VIEW_MODE_LABELS[vm]}</span>
+                          </span>
+                          {active && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--cu-accent)]" />
+                          )}
+                        </DropdownMenu.Item>
+                      );
+                    })}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+
+              <button
+                type="button"
+                onClick={onGoToday}
+                className="h-8 px-2 rounded-lg text-xs font-extrabold text-[var(--cu-accent)] active:bg-[var(--cu-accent-soft)] cursor-pointer transition-colors shrink-0"
+              >
+                اليوم
+              </button>
+            </div>
+          </div>
+
+          {/* Slim Save/Discard bar when dirty & autosave disabled */}
+          {isDirty && !config.autosave && (
+            <div className="px-2.5 py-1 border-t border-amber-500/40 bg-amber-500/12 flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300 truncate">
+                تغييرات غير محفوظة في العرض
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={onDiscardView}
+                  className="h-6 px-2 rounded-md text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-black/10 flex items-center gap-1 cursor-pointer"
+                >
+                  <Undo2 className="w-3 h-3" />
+                  تراجع
+                </button>
+                <button
+                  type="button"
+                  onClick={onSaveView}
+                  className="h-6 px-2.5 rounded-md bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
+                >
+                  <Save className="w-3 h-3" />
+                  حفظ
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        /* Main desktop toolbar row */
+        <div className="min-h-[46px] px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
         {/* Navigation cluster */}
         <div className="flex items-center gap-1.5 min-w-0">
           {/* In RTL: right chevron = previous, left chevron = next */}
@@ -141,8 +282,9 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
             <DropdownMenu.Trigger asChild>
               <button
                 type="button"
-                className="h-7 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                className="h-7 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
               >
+                <ActiveViewIcon className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
                 <span>{VIEW_MODE_LABELS[config.viewMode]}</span>
                 <ChevronDown className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" />
               </button>
@@ -151,24 +293,35 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
               <DropdownMenu.Content
                 align="start"
                 sideOffset={5}
-                className="z-[170] w-36 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
               >
-                {(['month', 'week', '4days', 'day'] as CalendarViewMode[]).map((vm) => (
-                  <DropdownMenu.Item
-                    key={vm}
-                    onSelect={() => onChangeViewMode(vm)}
-                    className={`h-8 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between cursor-pointer outline-none ${
-                      config.viewMode === vm
-                        ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                        : 'hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-primary)]'
-                    }`}
-                  >
-                    <span>{VIEW_MODE_LABELS[vm]}</span>
-                    {config.viewMode === vm && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--cu-accent)]" />
-                    )}
-                  </DropdownMenu.Item>
-                ))}
+                {ALL_VIEW_MODES.map((vm) => {
+                  const Icon = VIEW_MODE_ICONS[vm];
+                  const active = config.viewMode === vm;
+                  return (
+                    <DropdownMenu.Item
+                      key={vm}
+                      onSelect={() => onChangeViewMode(vm)}
+                      className={`h-8 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between gap-2 cursor-pointer outline-none ${
+                        active
+                          ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                          : 'hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-primary)]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Icon
+                          className={`w-3.5 h-3.5 ${
+                            active ? 'text-[var(--cu-accent)]' : 'text-[var(--cu-text-muted)]'
+                          }`}
+                        />
+                        <span>{VIEW_MODE_LABELS[vm]}</span>
+                      </span>
+                      {active && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--cu-accent)]" />
+                      )}
+                    </DropdownMenu.Item>
+                  );
+                })}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
@@ -302,7 +455,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
             <button
               type="button"
               onClick={() => onOpenFullCreate('task')}
-              className="h-7 px-2.5 bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+              className="h-7 px-2.5 bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               <span className="hidden sm:inline">إضافة مهمة</span>
@@ -312,7 +465,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
                 <button
                   type="button"
                   aria-label="خيارات الإضافة"
-                  className="h-7 w-6 bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white border-s border-white/25 flex items-center justify-center cursor-pointer transition-colors"
+                  className="h-7 w-6 bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] border-s border-current/25 flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <ChevronDown className="w-3.5 h-3.5" />
                 </button>
@@ -342,6 +495,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Global Mode Space Quick-Filter Pills Bar */}
       {mode === 'global' && (

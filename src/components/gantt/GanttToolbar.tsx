@@ -14,6 +14,7 @@ import {
   Flame,
   Image as ImageIcon,
   Layers,
+  ListTree,
   Maximize2,
   Minimize2,
   PanelLeftOpen,
@@ -29,6 +30,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import type {
   GanttBaselineSnapshot,
   GanttDirection,
@@ -50,7 +52,7 @@ const ZOOM_LABELS: Record<GanttZoomScale, string> = {
   day: 'يوم',
   week: 'أسبوع',
   month: 'شهر',
-  quarter: 'ربع سنة',
+  quarter: 'ربع',
 };
 
 const GROUP_LABELS: Record<GanttGroupBy, string> = {
@@ -85,6 +87,8 @@ interface GanttToolbarProps {
   isFullScreen?: boolean;
   timelineDirection?: GanttDirection;
   activeBaseline?: GanttBaselineSnapshot | null;
+  taskCount?: number;
+  onOpenMobileTasks?: () => void;
   onToggleFullScreen?: () => void;
   onClearBaseline?: () => void;
   onGoToday: () => void;
@@ -115,6 +119,8 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
   isFullScreen = false,
   timelineDirection,
   activeBaseline = null,
+  taskCount,
+  onOpenMobileTasks,
   onToggleFullScreen,
   onClearBaseline,
   onGoToday,
@@ -135,6 +141,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
   onOpenCreate,
   onExpandSidebar,
 }) => {
+  const isMobile = useIsMobile(768);
   const isPortfolio = dataSource === 'plans-portfolio';
   const effectiveDirection = timelineDirection ?? config.timelineDirection;
   const [searchOpen, setSearchOpen] = useState(Boolean(config.filters.searchQuery));
@@ -167,6 +174,137 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
         : [...config.filters.statuses, key],
     });
   };
+
+  if (isMobile) {
+    return (
+      <div
+        data-gantt-export-ignore="true"
+        className="bg-[var(--cu-bg-surface)] border-b border-[var(--cu-border)] shrink-0 select-none"
+      >
+        <div className="min-h-[46px] px-2.5 flex items-center justify-between gap-1.5">
+          {/* Start cluster: Tasks Drawer trigger + Today */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={onOpenMobileTasks ?? onExpandSidebar}
+              className="h-8 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] active:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+            >
+              <ListTree className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
+              <span>{isPortfolio ? 'الخطط' : 'المهام'}</span>
+              {typeof taskCount === 'number' && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-mono font-extrabold flex items-center justify-center leading-none">
+                  {taskCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onGoToday}
+              className="h-8 px-2 rounded-lg text-[11px] font-extrabold text-[var(--cu-accent)] active:bg-[var(--cu-accent-soft)] cursor-pointer shrink-0 transition-colors"
+            >
+              اليوم
+            </button>
+          </div>
+
+          {/* End cluster: Zoom dropdown, Auto-fit, Customize, + Add */}
+          <div className="flex items-center gap-1 shrink-0">
+            <DropdownMenu.Root modal={false} dir="rtl">
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  className="h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <span>{ZOOM_LABELS[config.zoomScale]}</span>
+                  <ChevronDown className="w-3 h-3 text-[var(--cu-text-muted)]" />
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="end"
+                  sideOffset={6}
+                  className="z-[230] min-w-[116px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                >
+                  {(['day', 'week', 'month', 'quarter'] as GanttZoomScale[]).map((scale) => (
+                    <DropdownMenu.Item
+                      key={scale}
+                      onSelect={() => onChangeZoom(scale)}
+                      className={`h-8 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between cursor-pointer outline-none ${
+                        config.zoomScale === scale
+                          ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                          : 'hover:bg-[var(--cu-bg-surface-hover)]'
+                      }`}
+                    >
+                      <span>{ZOOM_LABELS[scale]}</span>
+                      {config.zoomScale === scale && <Check className="w-3.5 h-3.5" />}
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+
+            <button
+              type="button"
+              onClick={onAutoFit}
+              title="ملاءمة"
+              aria-label="ملاءمة تلقائية"
+              className="w-8 h-8 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] active:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <Scan className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenCustomize}
+              title="تخصيص"
+              aria-label="تخصيص"
+              className="w-8 h-8 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] active:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+
+            {!readOnly && !isPortfolio && (
+              <button
+                type="button"
+                onClick={onOpenCreate}
+                aria-label="إضافة مهمة"
+                className="w-8 h-8 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] flex items-center justify-center cursor-pointer shadow-xs shrink-0 active:scale-95 transition-all"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Slim dirty bar when autosave disabled */}
+        {!config.autosave && isDirty && (
+          <div className="px-2.5 py-1 border-t border-amber-500/40 bg-amber-500/12 flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300 truncate">
+              تغييرات غير محفوظة في العرض
+            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onDiscardView}
+                className="h-6 px-2 rounded-md text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-black/10 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Undo2 className="w-3 h-3" />
+                <span>تراجع</span>
+              </button>
+              <button
+                type="button"
+                onClick={onSaveView}
+                className="h-6 px-2.5 rounded-md bg-[var(--cu-accent)] text-[var(--space-primary-fg,#ffffff)] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Save className="w-3 h-3" />
+                <span>حفظ</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -680,7 +818,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
           <button
             type="button"
             onClick={onOpenCreate}
-            className="h-7 px-2.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer shadow-xs transition-colors"
+            className="h-7 px-2.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-[11px] font-extrabold flex items-center gap-1 cursor-pointer shadow-xs transition-colors"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>مهمة</span>

@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { liveQuery } from 'dexie';
-import { CalendarRange, Plus, RotateCcw } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { CalendarRange, ListTree, Plus, RotateCcw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   getGanttViewConfig,
@@ -150,6 +151,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set());
   const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(() => new Set());
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [mobileTasksOpen, setMobileTasksOpen] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createDefaults, setCreateDefaults] = useState<{
@@ -164,6 +166,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
   const splitPaneRef = useRef<HTMLDivElement>(null);
   const treeScrollRef = useRef<HTMLDivElement>(null);
+  const mobileTreeScrollRef = useRef<HTMLDivElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollSyncLockRef = useRef<'tree' | 'timeline' | null>(null);
   const scrollSyncRafRef = useRef<number | null>(null);
@@ -180,7 +183,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (customizeOpen || createOpen || contextMenu) return;
+      if (customizeOpen || createOpen || contextMenu || mobileTasksOpen) return;
       if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
       setIsFullScreen(false);
     };
@@ -189,7 +192,25 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isFullScreen, customizeOpen, createOpen, contextMenu]);
+  }, [isFullScreen, customizeOpen, createOpen, contextMenu, mobileTasksOpen]);
+
+  // Close mobile task tree drawer on Escape or when switching to desktop
+  useEffect(() => {
+    if (!isMobile && mobileTasksOpen) {
+      setMobileTasksOpen(false);
+    }
+  }, [isMobile, mobileTasksOpen]);
+
+  useEffect(() => {
+    if (!mobileTasksOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
+      setMobileTasksOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileTasksOpen]);
 
   // Load persisted view config
   useEffect(() => {
@@ -198,6 +219,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     setConfigLoaded(false);
     setContextMenu(null);
     setRenamingTaskId(null);
+    setMobileTasksOpen(false);
     void getGanttViewConfig(scopeKey, resolvedDefaultGroup).then((loaded) => {
       if (!active) return;
       const mobileAdjusted = isMobile
@@ -1567,6 +1589,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
   const handleOpenTask = useCallback(
     (task: LifeTask) => {
+      if (isMobile) setMobileTasksOpen(false);
       if (isPortfolio && onOpenMilestone) {
         const ms = milestones.find((m) => m.id === task.id);
         if (ms) {
@@ -1576,7 +1599,15 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       }
       onOpenTask?.(task);
     },
-    [isPortfolio, onOpenMilestone, milestones, onOpenTask]
+    [isMobile, isPortfolio, onOpenMilestone, milestones, onOpenTask]
+  );
+
+  const handleOpenGroup = useCallback(
+    (group: GanttGroupMeta) => {
+      if (isMobile) setMobileTasksOpen(false);
+      onOpenGroup?.(group);
+    },
+    [isMobile, onOpenGroup]
   );
 
   const activeContextHasDeps = useMemo(() => {
@@ -1604,6 +1635,8 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         isFullScreen={isFullScreen}
         timelineDirection={config.timelineDirection}
         activeBaseline={activeBaseline}
+        taskCount={isPortfolio ? builtGroups.length : visibleTasks.length}
+        onOpenMobileTasks={() => setMobileTasksOpen(true)}
         onToggleFullScreen={() => setIsFullScreen((v) => !v)}
         onClearBaseline={() => handleSelectBaseline(null)}
         onGoToday={handleGoToday}
@@ -1646,9 +1679,9 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         dir={config.timelineDirection}
         className="flex flex-1 min-h-0 min-w-0 relative overflow-hidden bg-[var(--cu-bg-app)]"
       >
-        {!config.sidebarCollapsed && (
+        {!isMobile && !config.sidebarCollapsed && (
           <GanttTreePane
-            width={isMobile ? Math.min(config.sidebarWidth, 230) : config.sidebarWidth}
+            width={config.sidebarWidth}
             rows={rows}
             totalHeight={totalHeight}
             visibleColumns={config.visibleColumns}
@@ -1672,7 +1705,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
                 return next;
               })
             }
-            onOpenGroup={onOpenGroup}
+            onOpenGroup={handleOpenGroup}
             onToggleExpandTask={(taskId) =>
               setExpandedTaskIds((prev) => {
                 const next = new Set(prev);
@@ -1796,7 +1829,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
                       setCreateDefaults({ projectId, workstreamId });
                       setCreateOpen(true);
                     }}
-                    className="h-8 px-3.5 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3.5 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-[var(--space-primary-fg,#ffffff)] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>إضافة مهمة</span>
@@ -1809,6 +1842,124 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       </div>
 
       {/* Overlays */}
+      {isMobile &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {mobileTasksOpen && (
+              <div
+                key="gantt-mobile-tasks-overlay"
+                dir="rtl"
+                data-gantt-export-ignore="true"
+                className="fixed inset-0 z-[225] flex justify-start font-['Tajawal']"
+              >
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                  onClick={() => setMobileTasksOpen(false)}
+                  className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
+                />
+                <motion.aside
+                  initial={{ x: '100%' }}
+                  animate={{ x: 0 }}
+                  exit={{ x: '100%' }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  className="relative z-10 w-[88vw] max-w-[340px] h-full bg-[var(--cu-bg-surface)] text-[var(--cu-text-primary)] shadow-2xl border-e border-[var(--cu-border-strong)] flex flex-col overflow-hidden"
+                >
+                  <div className="shrink-0 h-12 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 bg-[var(--cu-bg-elevated)]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ListTree className="w-4 h-4 text-[var(--cu-accent)] shrink-0" />
+                      <span className="text-sm font-extrabold truncate">
+                        {isPortfolio ? 'قائمة الخطط' : 'قائمة المهام'}
+                      </span>
+                      <span className="min-w-5 h-5 px-1.5 rounded-full bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-mono font-extrabold flex items-center justify-center shrink-0">
+                        {isPortfolio ? builtGroups.length : visibleTasks.length}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMobileTasksOpen(false)}
+                      aria-label="إغلاق القائمة"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex-1 min-h-0 flex overflow-hidden">
+                    <GanttTreePane
+                      width={Math.min(
+                        typeof window !== 'undefined' ? window.innerWidth * 0.88 : 320,
+                        340
+                      )}
+                      rows={rows}
+                      totalHeight={totalHeight}
+                      visibleColumns={config.visibleColumns}
+                      todayStr={todayStr}
+                      timelineDirection="rtl"
+                      weekStartsOn={config.weekStartsOn}
+                      readOnly={readOnly}
+                      dataSource={dataSource}
+                      showSubtasks={config.toggles.showSubtasks}
+                      renamingTaskId={renamingTaskId}
+                      scrollRef={mobileTreeScrollRef}
+                      onScroll={() => {}}
+                      onResizeWidth={() => {}}
+                      onCollapsePane={() => setMobileTasksOpen(false)}
+                      onToggleColumns={updateColumns}
+                      onToggleGroup={(groupKey) =>
+                        setCollapsedGroupKeys((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(groupKey)) next.delete(groupKey);
+                          else next.add(groupKey);
+                          return next;
+                        })
+                      }
+                      onOpenGroup={handleOpenGroup}
+                      onToggleExpandTask={(taskId) =>
+                        setExpandedTaskIds((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(taskId)) next.delete(taskId);
+                          else next.add(taskId);
+                          return next;
+                        })
+                      }
+                      onOpenTask={handleOpenTask}
+                      onOpenGroupCreate={(grp) => {
+                        setMobileTasksOpen(false);
+                        handleOpenGroupCreate(grp);
+                      }}
+                      onInlineCreate={handleInlineCreate}
+                      onAddSubtask={(tId, title) => void handleAddSubtask(tId, title)}
+                      onRescheduleRange={(task, s, d) =>
+                        void handleRescheduleRange(task, s, d)
+                      }
+                      onRescheduleSubtaskRange={(tId, sId, s, d) =>
+                        void handleRescheduleSubtaskRange(tId, sId, s, d)
+                      }
+                      onCommitRename={(task, title) => {
+                        setRenamingTaskId(null);
+                        if (title !== task.title) void handlePatchTask(task, { title });
+                      }}
+                      onCancelRename={() => setRenamingTaskId(null)}
+                      onPatchTask={(task, patch) => void handlePatchTask(task, patch)}
+                      onToggleSubtask={(tId, sId) => void handleToggleSubtask(tId, sId)}
+                      onTaskContextMenu={(e, task) => {
+                        if (isPortfolio) return;
+                        e.preventDefault();
+                        setContextMenu({ task, x: e.clientX, y: e.clientY });
+                      }}
+                    />
+                  </div>
+                </motion.aside>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
       <GanttCustomizeDrawer
         open={customizeOpen}
         onOpenChange={setCustomizeOpen}

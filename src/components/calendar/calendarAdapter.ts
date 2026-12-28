@@ -21,6 +21,7 @@ import { getTaskDateRange, isTaskAllDay, toLocalDateStr } from '../../shared/cal
 import type {
   CalendarColorBy,
   CalendarFilterState,
+  CalendarViewMode,
 } from '../../shared/calendar/calendarTypes';
 import type { GoalPlan, LifeProject, PlanMilestone, Workstream } from '../../types/lifeOs';
 import type { LifeSpaceId } from '../../types/spaces';
@@ -573,11 +574,11 @@ export const AR_MONTHS = [
 
 export function formatPeriodTitle(
   anchorDateStr: string,
-  viewMode: 'month' | 'week' | '4days' | 'day',
+  viewMode: CalendarViewMode,
   rangeDates: string[]
 ): string {
   const [y, m, d] = anchorDateStr.split('-').map(Number);
-  if (viewMode === 'month') {
+  if (viewMode === 'month' || viewMode === 'schedule') {
     return `${AR_MONTHS[(m || 1) - 1]} ${y}`;
   }
   if (viewMode === 'day') {

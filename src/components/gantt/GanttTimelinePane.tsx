@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { addDaysStr, diffDaysStr } from '../../shared/calendar/calendarMath';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   GANTT_ZOOM_SPECS,
   barRectForDates,
@@ -170,6 +171,9 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
   onAutoFit,
   onTaskContextMenu,
 }) => {
+  const isMobile = useIsMobile(768);
+  const taskBarH = isMobile ? 28 : 24;
+  const subtaskBarH = isMobile ? 22 : 20;
   const dir = config.timelineDirection;
   const isLtr = dir === 'ltr';
   const isPortfolio = dataSource === 'plans-portfolio';
@@ -424,12 +428,12 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
         row.top,
         row.height,
         dir,
-        24
+        taskBarH
       );
       map.set(row.task.id, { rect, row });
     }
     return map;
-  }, [rows, barDrag, timelineWindow, dayWidth, dir]);
+  }, [rows, barDrag, timelineWindow, dayWidth, dir, taskBarH]);
 
   // Compute group rollup bar rects (used for portfolio group dependency edges + baselines)
   const groupRects = useMemo(() => {
@@ -478,12 +482,12 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
         row.top,
         row.height,
         dir,
-        20
+        subtaskBarH
       );
       map.set(row.subtask.id, { rect, row });
     }
     return map;
-  }, [rows, barDrag, timelineWindow, dayWidth, dir]);
+  }, [rows, barDrag, timelineWindow, dayWidth, dir, subtaskBarH]);
 
   // Title lookups for dependency edge popovers
   const taskTitleMap = useMemo(() => {
@@ -552,6 +556,12 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
       const current = barDragRef.current;
       barDragRef.current = null;
       setBarDrag(null);
+      if (barDragMovedRef.current) {
+        // Defer reset past the synchronous click event that follows pointerup
+        window.setTimeout(() => {
+          barDragMovedRef.current = false;
+        }, 0);
+      }
       if (
         current &&
         (current.previewStartDate !== current.origStartDate ||
@@ -576,6 +586,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
 
     const onCancel = () => {
       barDragRef.current = null;
+      barDragMovedRef.current = false;
       setBarDrag(null);
     };
 
@@ -797,7 +808,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
         onMouseDown={(e) => {
           if (e.button === 1) e.preventDefault();
         }}
-        className={`w-full h-full overflow-auto relative select-none ${
+        className={`w-full h-full overflow-auto touch-pan-x touch-pan-y relative select-none ${
           isPanning ? 'cursor-grabbing' : isSpacePressed ? 'cursor-grab' : ''
         }`}
       >
@@ -1032,6 +1043,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                               aria-label="ربط خطة لاحقة"
                               data-gantt-export-ignore="true"
                               onPointerDown={(e) => {
+                                if (e.pointerType === 'touch') return;
                                 e.stopPropagation();
                                 const canvasRect =
                                   canvasRef.current?.getBoundingClientRect();
@@ -1055,6 +1067,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                               aria-label="ربط خطة سابقة"
                               data-gantt-export-ignore="true"
                               onPointerDown={(e) => {
+                                if (e.pointerType === 'touch') return;
                                 e.stopPropagation();
                                 const canvasRect =
                                   canvasRef.current?.getBoundingClientRect();
@@ -1192,7 +1205,14 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                       if (ghostHover?.key === ghostKey) setGhostHover(null);
                     }}
                     onPointerDown={(e) => {
-                      if (readOnly || row.isScheduled || e.button !== 0) return;
+                      if (
+                        readOnly ||
+                        row.isScheduled ||
+                        e.button !== 0 ||
+                        e.pointerType === 'touch'
+                      ) {
+                        return;
+                      }
                       const rect = e.currentTarget.getBoundingClientRect();
                       const x = e.clientX - rect.left;
                       const dateStr = xToDateStr(
@@ -1222,8 +1242,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         style={{
                           left: ghostRect.left,
                           width: Math.max(ghostRect.width, 28),
-                          top: (row.height - 24) / 2,
-                          height: 24,
+                          top: (row.height - taskBarH) / 2,
+                          height: taskBarH,
                         }}
                         className="absolute rounded-[5px] border border-dashed border-[var(--cu-gantt-ghost-border)] bg-[var(--cu-gantt-ghost-bg)] pointer-events-none z-[14] flex items-center"
                       >
@@ -1267,7 +1287,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         style={{
                           left: baselineRect.left,
                           width: Math.max(baselineRect.width, 8),
-                          top: (row.height + 24) / 2 + 2,
+                          top: (row.height + taskBarH) / 2 + 2,
                           height: 5,
                           backgroundColor:
                             baselineDelta > 0
@@ -1304,8 +1324,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         style={{
                           left: entry.rect.left,
                           width: Math.max(entry.rect.width, 14),
-                          top: (row.height - 24) / 2,
-                          height: 24,
+                          top: (row.height - taskBarH) / 2,
+                          height: taskBarH,
                           backgroundColor: barColor,
                           boxShadow: isCritical
                             ? '0 0 0 2px var(--cu-gantt-critical), 0 0 10px var(--cu-gantt-critical-soft)'
@@ -1318,7 +1338,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           onTaskContextMenu(e, row.task);
                         }}
                         onPointerDown={(e) => {
-                          if (e.button !== 0 || readOnly) return;
+                          if (e.button !== 0 || readOnly || e.pointerType === 'touch') return;
                           e.stopPropagation();
                           barDragMovedRef.current = false;
                           setBarDrag({
@@ -1336,7 +1356,10 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (barDragMovedRef.current) return;
+                          if (barDragMovedRef.current) {
+                            barDragMovedRef.current = false;
+                            return;
+                          }
                           onOpenTask(row.task);
                         }}
                         className={`group/bar absolute rounded-[5px] z-[20] flex items-center text-white transition-shadow ${
@@ -1387,6 +1410,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         {!readOnly && (
                           <div
                             onPointerDown={(e) => {
+                              if (e.pointerType === 'touch') return;
                               e.stopPropagation();
                               barDragMovedRef.current = true;
                               setBarDrag({
@@ -1419,6 +1443,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         {!readOnly && (
                           <div
                             onPointerDown={(e) => {
+                              if (e.pointerType === 'touch') return;
                               e.stopPropagation();
                               barDragMovedRef.current = true;
                               setBarDrag({
@@ -1454,6 +1479,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                             aria-label="ربط مهمة لاحقة"
                             data-gantt-export-ignore="true"
                             onPointerDown={(e) => {
+                              if (e.pointerType === 'touch') return;
                               e.stopPropagation();
                               const canvasRect =
                                 canvasRef.current?.getBoundingClientRect();
@@ -1481,6 +1507,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                             aria-label="ربط مهمة سابقة"
                             data-gantt-export-ignore="true"
                             onPointerDown={(e) => {
+                              if (e.pointerType === 'touch') return;
                               e.stopPropagation();
                               const canvasRect =
                                 canvasRef.current?.getBoundingClientRect();
@@ -1519,7 +1546,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                 const subRect = subRectEntry
                   ? {
                       ...subRectEntry.rect,
-                      top: (row.height - 20) / 2,
+                      top: (row.height - subtaskBarH) / 2,
                     }
                   : null;
                 const isSubLinkTarget =
@@ -1582,7 +1609,15 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                       if (ghostHover?.key === subKey) setGhostHover(null);
                     }}
                     onPointerDown={(e) => {
-                      if (readOnly || !onRescheduleSubtask || row.isScheduled || e.button !== 0) return;
+                      if (
+                        readOnly ||
+                        !onRescheduleSubtask ||
+                        row.isScheduled ||
+                        e.button !== 0 ||
+                        e.pointerType === 'touch'
+                      ) {
+                        return;
+                      }
                       const rect = e.currentTarget.getBoundingClientRect();
                       const x = e.clientX - rect.left;
                       const dateStr = xToDateStr(
@@ -1613,8 +1648,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         style={{
                           left: subGhostRect.left,
                           width: Math.max(subGhostRect.width, 26),
-                          top: (row.height - 20) / 2,
-                          height: 20,
+                          top: (row.height - subtaskBarH) / 2,
+                          height: subtaskBarH,
                         }}
                         className="absolute rounded-[4px] border border-dashed border-[var(--cu-gantt-ghost-border)] bg-[var(--cu-gantt-ghost-bg)] pointer-events-none z-[14] flex items-center"
                       >
@@ -1639,8 +1674,8 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                         style={{
                           left: subRect.left,
                           width: Math.max(subRect.width, 14),
-                          top: (row.height - 20) / 2,
-                          height: 20,
+                          top: (row.height - subtaskBarH) / 2,
+                          height: subtaskBarH,
                           backgroundColor: row.parentBarColor,
                           opacity: row.subtask.isCompleted ? 0.58 : 0.84,
                           boxShadow: isSubLinkTarget
@@ -1648,7 +1683,14 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                             : undefined,
                         }}
                         onPointerDown={(e) => {
-                          if (e.button !== 0 || readOnly || !onRescheduleSubtask) return;
+                          if (
+                            e.button !== 0 ||
+                            readOnly ||
+                            !onRescheduleSubtask ||
+                            e.pointerType === 'touch'
+                          ) {
+                            return;
+                          }
                           e.stopPropagation();
                           barDragMovedRef.current = false;
                           setBarDrag({
@@ -1699,6 +1741,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                           <>
                             <div
                               onPointerDown={(e) => {
+                                if (e.pointerType === 'touch') return;
                                 e.stopPropagation();
                                 barDragMovedRef.current = true;
                                 setBarDrag({
@@ -1728,6 +1771,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                             </div>
                             <div
                               onPointerDown={(e) => {
+                                if (e.pointerType === 'touch') return;
                                 e.stopPropagation();
                                 barDragMovedRef.current = true;
                                 setBarDrag({
@@ -1766,6 +1810,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                               aria-label="ربط مهمة فرعية لاحقة"
                               data-gantt-export-ignore="true"
                               onPointerDown={(e) => {
+                                if (e.pointerType === 'touch') return;
                                 e.stopPropagation();
                                 const canvasRect =
                                   canvasRef.current?.getBoundingClientRect();
@@ -1789,6 +1834,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                               aria-label="ربط مهمة فرعية سابقة"
                               data-gantt-export-ignore="true"
                               onPointerDown={(e) => {
+                                if (e.pointerType === 'touch') return;
                                 e.stopPropagation();
                                 const canvasRect =
                                   canvasRef.current?.getBoundingClientRect();
@@ -2068,18 +2114,18 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
         dir="rtl"
         data-gantt-export-ignore="true"
         title="Space+سحب | زر البكرة+سحب | Shift+عجلة | Ctrl+عجلة | T اليوم | F ملاءمة"
-        className="absolute bottom-3 left-3 z-[32] flex items-center gap-0.5 rounded-full border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)]/95 backdrop-blur-sm shadow-[var(--cu-shadow-popover)] p-1"
+        className="absolute bottom-2 end-2 sm:bottom-3 sm:end-auto sm:left-3 z-[32] flex items-center gap-0.5 rounded-full border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)]/95 backdrop-blur-sm shadow-[var(--cu-shadow-popover)] p-0.5 sm:p-1"
       >
         <button
           type="button"
           disabled={!canZoomIn}
           onClick={() => onChangeZoom(stepZoomScale(config.zoomScale, 1))}
           title="تكبير"
-          className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+          className="w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
         </button>
-        <span className="px-2 text-[10.5px] font-extrabold text-[var(--cu-text-primary)]">
+        <span className="px-1.5 sm:px-2 text-[10px] sm:text-[10.5px] font-extrabold text-[var(--cu-text-primary)]">
           {ZOOM_BADGE_LABELS[config.zoomScale]}
         </span>
         <button
@@ -2087,16 +2133,16 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
           disabled={!canZoomOut}
           onClick={() => onChangeZoom(stepZoomScale(config.zoomScale, -1))}
           title="تصغير"
-          className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+          className="w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
         >
-          <Minus className="w-3.5 h-3.5" />
+          <Minus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
         </button>
-        <span className="w-px h-4 bg-[var(--cu-border)] mx-0.5" />
+        <span className="w-px h-3.5 sm:h-4 bg-[var(--cu-border)] mx-0.5" />
         <button
           type="button"
           onClick={onAutoFit}
           title="ملاءمة تلقائية"
-          className="h-7 px-2 rounded-full flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+          className="h-6 px-1.5 sm:h-7 sm:px-2 rounded-full flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
         >
           <Maximize2 className="w-3 h-3" />
           <span className="hidden sm:inline">ملاءمة تلقائية</span>
