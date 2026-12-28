@@ -14,6 +14,12 @@ const fields: Record<string, string> = {
   focus_sessions: 'جلسات التركيز', recurring_completion_dates: 'أيام الإنجاز', essential_task_ids: 'أساسيات اليوم',
   date: 'اليوم', available_minutes: 'الوقت المتاح', end_time: 'نهاية اليوم', waiting_context: 'سبب الانتظار',
   user_name: 'الاسم', today_preferences: 'تفضيلات Today', enabled_spaces: 'المساحات الظاهرة',
+  monthly_income: 'الدخل الشهري', payday_day: 'يوم القبض', currency: 'العملة',
+  amount: 'المبلغ', due_day: 'يوم الاستحقاق', category_id: 'التصنيف',
+  cycle_key: 'الدورة المالية', estimated_price: 'السعر المتوقع',
+  current_amount: 'المبلغ الحالي', target_amount: 'الهدف',
+  monthly_target: 'الحصة الشهرية', payment_method: 'طريقة الدفع',
+  custom_categories: 'التصنيفات المخصصة', is_impulse: 'شراء اندفاعي',
 };
 const words: Record<string, string> = { high: 'عالية', medium: 'متوسطة', low: 'منخفضة', TODO: 'لم تبدأ', IN_PROGRESS: 'قيد التنفيذ', WAITING: 'انتظار', DONE: 'مكتملة', active: 'نشطة', paused: 'متوقفة', completed: 'مكتملة', backlog: 'مؤجلة', in_progress: 'قيد التنفيذ', waiting: 'انتظار' };
 function display(value: unknown): string {

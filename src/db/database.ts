@@ -79,7 +79,12 @@ export interface PendingSyncItem {
     | 'quran_hifz_tracker'
     | 'quran_logs'
     | 'learning_items'
-    | 'learning_logs';
+    | 'learning_logs'
+    | 'finance_profiles'
+    | 'finance_commitments'
+    | 'finance_vaults'
+    | 'finance_wishlist'
+    | 'finance_transactions';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
