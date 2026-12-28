@@ -260,7 +260,16 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
           >
             <form onSubmit={handleSubmit} className="max-h-[88vh] flex flex-col">
               {/* Header with Item Type Tabs */}
-              <Tabs.Root value={itemType} onValueChange={(v) => setItemType(v as CalendarItemType)}>
+              <Tabs.Root
+                value={itemType}
+                onValueChange={(v) => {
+                  const next = v as CalendarItemType;
+                  setItemType(next);
+                  if (next === 'focus_time' || next === 'event') {
+                    setIsAllDay(false);
+                  }
+                }}
+              >
                 <div className="flex items-center justify-between gap-1 px-2.5 pt-2 pb-1.5 border-b border-[var(--cu-border)] shrink-0">
                   <Tabs.List className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
                     {CAL_ITEM_TYPE_LIST.map((it) => {
@@ -301,13 +310,11 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={
                     itemType === 'event'
-                      ? 'عنوان الحدث أو الاجتماع...'
+                      ? 'عنوان الموعد أو الاجتماع...'
                       : itemType === 'focus_time'
-                      ? 'جلسة تركيز على...'
-                      : itemType === 'ooo'
-                      ? 'خارج المكتب...'
-                      : itemType === 'time_off'
-                      ? 'إجازة / راحة...'
+                      ? 'بلوك تركيز على...'
+                      : itemType === 'reminder'
+                      ? 'تذكير سريع أو متابعة...'
                       : 'اسم المهمة الجديدة...'
                   }
                   autoFocus

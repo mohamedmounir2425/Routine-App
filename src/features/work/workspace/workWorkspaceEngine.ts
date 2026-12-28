@@ -67,12 +67,20 @@ export function filterWorkTasks(
   tasks: LifeTask[],
   projects: LifeProject[],
   scope: WorkScope,
-  filters: WorkFilterState
+  filters: WorkFilterState,
+  options?: { excludeCalendarOnlyTypes?: boolean }
 ): LifeTask[] {
   const projectMap = buildProjectMap(projects);
   const query = filters.searchQuery.trim().toLowerCase();
 
   return tasks.filter((task) => {
+    if (
+      options?.excludeCalendarOnlyTypes &&
+      (task.calendarItemType === 'event' || task.calendarItemType === 'reminder')
+    ) {
+      return false;
+    }
+
     const status = normalizeTaskStatus(task);
     if (!filters.showCompleted && status === 'DONE') return false;
 

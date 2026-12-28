@@ -796,6 +796,11 @@ export function createDefaultCalendarViewConfig(
     isPinned: false,
     isDefault: false,
     openTasksIn: 'drawer',
+    contextLayers:
+      mode === 'global'
+        ? { prayers: true, workouts: true, milestones: true }
+        : { prayers: false, workouts: false, milestones: false },
+    restDays: [],
     updatedAt: new Date().toISOString(),
   };
 }

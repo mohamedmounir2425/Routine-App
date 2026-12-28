@@ -4,7 +4,7 @@ export type TaskPriority = 'high' | 'medium' | 'low';
 
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'WAITING' | 'IN_REVIEW' | 'DONE';
 
-export type CalendarItemType = 'task' | 'event' | 'focus_time' | 'ooo' | 'time_off';
+export type CalendarItemType = 'task' | 'focus_time' | 'event' | 'reminder' | 'ooo' | 'time_off';
 
 export interface TaskSubtask {
   id: string;

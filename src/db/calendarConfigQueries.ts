@@ -38,6 +38,11 @@ export async function getCalendarViewConfig(
         ...defaults.filters,
         ...(existing.filters ?? {}),
       },
+      contextLayers: {
+        ...defaults.contextLayers,
+        ...(existing.contextLayers ?? {}),
+      },
+      restDays: Array.isArray(existing.restDays) ? existing.restDays : [],
     };
   } catch (error) {
     console.error('Failed to get calendar view config:', error);

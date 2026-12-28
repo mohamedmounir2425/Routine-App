@@ -591,6 +591,12 @@ export async function aggregateTodayFeed(
         subtitle:
           t.status === 'WAITING' && t.waitingContext?.waitingOn
             ? `متابعة مع: ${t.waitingContext.waitingOn}`
+            : t.calendarItemType === 'event'
+            ? `📅 موعد${t.description ? ` • ${t.description}` : ''}`
+            : t.calendarItemType === 'reminder'
+            ? `🔔 تذكير${t.description ? ` • ${t.description}` : ''}`
+            : t.calendarItemType === 'focus_time'
+            ? `⚡ بلوك تركيز${t.description ? ` • ${t.description}` : ''}`
             : t.description || 'مهمة عمل يومية',
         scheduledTime: t.scheduledTime,
         estimatedMinutes: t.estimatedMinutes,
@@ -770,6 +776,12 @@ export async function aggregateTodayFeed(
         subtitle:
           t.status === 'WAITING' && t.waitingContext?.waitingOn
             ? `متابعة مع: ${t.waitingContext.waitingOn}`
+            : t.calendarItemType === 'event'
+            ? `📅 موعد${t.description ? ` • ${t.description}` : ''}`
+            : t.calendarItemType === 'reminder'
+            ? `🔔 تذكير${t.description ? ` • ${t.description}` : ''}`
+            : t.calendarItemType === 'focus_time'
+            ? `⚡ بلوك تركيز${t.description ? ` • ${t.description}` : ''}`
             : t.description || (t.isRecurring ? 'روتين منزلي متكرر' : 'مهمة منزلية'),
         scheduledTime: t.scheduledTime,
         estimatedMinutes: t.estimatedMinutes,

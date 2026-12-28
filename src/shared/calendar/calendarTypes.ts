@@ -13,6 +13,12 @@ export type CalendarTimeFormat = '12h' | '24h';
 export type CalendarOpenTaskMode = 'drawer' | 'modal';
 export type CalendarWeekStart = 0 | 6; // 0 = Sunday, 6 = Saturday
 
+export interface CalendarContextLayers {
+  prayers: boolean;
+  workouts: boolean;
+  milestones: boolean;
+}
+
 export interface CalendarVisibleFields {
   priority: boolean;
   timeEstimate: boolean;
@@ -59,6 +65,8 @@ export interface CalendarViewConfig {
   isPinned: boolean;
   isDefault: boolean;
   openTasksIn: CalendarOpenTaskMode;
+  contextLayers: CalendarContextLayers;
+  restDays: string[];
   updatedAt: string;
 }
 

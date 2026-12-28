@@ -19,6 +19,7 @@ import {
 } from '../ui/drawer';
 import type {
   CalendarColorBy,
+  CalendarContextLayers,
   CalendarMonthRowHeight,
   CalendarTimeFormat,
   CalendarViewConfig,
@@ -307,6 +308,53 @@ export const CalendarCustomizeDrawer: React.FC<CalendarCustomizeDrawerProps> = (
                   );
                 })}
               </div>
+            </section>
+
+            {/* Context Layers (Read-only overlays from other Life-OS spaces) */}
+            <section className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-3 py-2 divide-y divide-[var(--cu-border)]">
+              <div className="pb-1.5">
+                <h4 className="text-[11px] font-extrabold text-[var(--cu-text-secondary)]">
+                  طبقات السياق التلقائية (Context Layers)
+                </h4>
+              </div>
+              {(
+                [
+                  {
+                    key: 'prayers' as keyof CalendarContextLayers,
+                    label: '🕌 مواقيت الصلاة',
+                    description: 'خطوط خفيفة في عرض الأسبوع واليوم لتنسيق وقتك حول الصلاة',
+                  },
+                  {
+                    key: 'workouts' as keyof CalendarContextLayers,
+                    label: '🏋️ التمارين المجدولة',
+                    description: 'تظهر تلقائياً من جدول الصحة',
+                  },
+                  {
+                    key: 'milestones' as keyof CalendarContextLayers,
+                    label: '🎯 معالم الخطط (Milestones)',
+                    description: 'مؤشرات ◆ للأهداف في صف اليوم الكامل',
+                  },
+                ]
+              ).map((item) => (
+                <SwitchRow
+                  key={item.key}
+                  label={item.label}
+                  description={item.description}
+                  checked={Boolean(config.contextLayers?.[item.key])}
+                  onChange={(v) =>
+                    onUpdateConfig({
+                      contextLayers: {
+                        ...(config.contextLayers ?? {
+                          prayers: false,
+                          workouts: false,
+                          milestones: false,
+                        }),
+                        [item.key]: v,
+                      },
+                    })
+                  }
+                />
+              ))}
             </section>
 
             {/* View Management */}

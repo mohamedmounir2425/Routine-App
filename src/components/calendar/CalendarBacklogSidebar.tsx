@@ -268,6 +268,9 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
             initial={{ x: '-100%', opacity: 0.8 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '-100%', opacity: 0, pointerEvents: 'none' }}
+            transformTemplate={({ x }) =>
+              x === 0 || x === '0px' || x === '0%' ? 'none' : `translateX(${String(x)})`
+            }
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="lg:hidden fixed inset-y-0 end-0 z-[180] w-[min(300px,86vw)] h-full border-s border-[var(--cu-border-strong)] shadow-2xl overflow-hidden"
           >

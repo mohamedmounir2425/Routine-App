@@ -11,7 +11,9 @@ import {
   FolderInput,
   Hash,
   Link2,
+  Pause,
   Pencil,
+  Play,
   RotateCcw,
   Star,
   Trash2,
@@ -42,22 +44,26 @@ export interface ContextMenuState {
 
 interface CalendarTaskContextMenuProps {
   state: ContextMenuState | null;
+  focusedTaskId?: string | null;
   onClose: () => void;
   onOpenTask: (task: LifeTask) => void;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>) => void;
   onDuplicate: (task: LifeTask) => void;
   onMoveToBacklog: (task: LifeTask) => void;
   onDelete: (task: LifeTask) => void;
+  onToggleFocus?: (task: LifeTask) => void;
 }
 
 export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = ({
   state,
+  focusedTaskId,
   onClose,
   onOpenTask,
   onPatchTask,
   onDuplicate,
   onMoveToBacklog,
   onDelete,
+  onToggleFocus,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
@@ -410,11 +416,33 @@ export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = (
         </div>
       </div>
 
-      {/* Section 4: Type */}
-      <div className="px-1.5 pb-1.5 mb-1 border-b border-[var(--cu-border)]">
-        <div className="text-[10px] font-bold text-[var(--cu-text-muted)] mb-1">نوع العنصر</div>
-        <div className="grid grid-cols-3 gap-1">
-          {CAL_ITEM_TYPE_LIST.slice(0, 3).map((it) => {
+      {/* Section 4: Type + Focus Timer shortcut */}
+      <div className="px-1.5 pb-1.5 mb-1 border-b border-[var(--cu-border)] space-y-1.5">
+        {onToggleFocus && (currentType === 'focus_time' || task.spaceId === 'work') && (
+          <button
+            type="button"
+            onClick={() => {
+              onToggleFocus(task);
+              onClose();
+            }}
+            className="w-full h-7 px-2 rounded-lg flex items-center gap-2 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] hover:opacity-90 cursor-pointer text-start font-extrabold"
+          >
+            {focusedTaskId === task.id ? (
+              <>
+                <Pause className="w-3.5 h-3.5" />
+                <span>إيقاف جلسة التركيز</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5" />
+                <span>بدء جلسة التركيز الآن</span>
+              </>
+            )}
+          </button>
+        )}
+        <div className="text-[10px] font-bold text-[var(--cu-text-muted)]">نوع العنصر</div>
+        <div className="grid grid-cols-2 gap-1">
+          {CAL_ITEM_TYPE_LIST.map((it) => {
             const Icon = it.icon;
             const active = currentType === it.key;
             return (
@@ -425,7 +453,7 @@ export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = (
                   onPatchTask(task.id, { calendarItemType: it.key as CalendarItemType });
                   onClose();
                 }}
-                className={`h-6 px-1 rounded-md border text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                className={`h-6 px-1.5 rounded-md border text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                   active
                     ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
                     : 'border-[var(--cu-border)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'

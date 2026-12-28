@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CalendarContextLayers,
   CalendarFilterState,
   CalendarSavedFilter,
   CalendarViewConfig,
@@ -59,6 +60,7 @@ interface CalendarToolbarProps {
   onOpenCustomize: () => void;
   onOpenFullCreate: (itemType?: CalendarItemType) => void;
   onToggleBacklog: () => void;
+  onToggleContextLayer?: (layer: keyof CalendarContextLayers) => void;
 }
 
 export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
@@ -84,6 +86,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
   onOpenCustomize,
   onOpenFullCreate,
   onToggleBacklog,
+  onToggleContextLayer,
 }) => {
   const [searchOpen, setSearchOpen] = useState(Boolean(config.filters.searchQuery));
 
@@ -320,7 +323,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
                   sideOffset={5}
                   className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
                 >
-                  {CAL_ITEM_TYPE_LIST.filter((t) => t.key !== 'ooo').map((it) => {
+                  {CAL_ITEM_TYPE_LIST.map((it) => {
                     const Icon = it.icon;
                     return (
                       <DropdownMenu.Item
@@ -380,6 +383,43 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
               </button>
             );
           })}
+
+          {onToggleContextLayer && (
+            <>
+              <span className="w-px h-4 bg-[var(--cu-border)] mx-0.5 shrink-0" aria-hidden="true" />
+              {(
+                [
+                  { key: 'prayers' as const, label: '🕌 الصلاة', color: '#10b981' },
+                  { key: 'workouts' as const, label: '🏋️ التمارين', color: '#14b8a6' },
+                  { key: 'milestones' as const, label: '🎯 المعالم', color: '#6366f1' },
+                ]
+              ).map((layer) => {
+                const active = Boolean(config.contextLayers?.[layer.key]);
+                return (
+                  <button
+                    key={layer.key}
+                    type="button"
+                    onClick={() => onToggleContextLayer(layer.key)}
+                    className={`h-6 px-2.5 rounded-full border text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? 'text-[var(--cu-text-primary)]'
+                        : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
+                    }`}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: `color-mix(in srgb, ${layer.color} 16%, transparent)`,
+                            borderColor: layer.color,
+                          }
+                        : undefined
+                    }
+                  >
+                    <span>{layer.label}</span>
+                  </button>
+                );
+              })}
+            </>
+          )}
         </div>
       )}
     </div>

@@ -204,5 +204,26 @@ export function runWorkWorkspaceEngineTests() {
       withSubs.subtasks?.length === 1
   );
 
+  // 5. excludeCalendarOnlyTypes hides Event & Reminder while keeping Task & Focus Block on Kanban
+  const boardCandidateTasks: LifeTask[] = [
+    { ...tasks[0], id: 'b-task', calendarItemType: 'task' },
+    { ...tasks[0], id: 'b-focus', calendarItemType: 'focus_time' },
+    { ...tasks[0], id: 'b-event', calendarItemType: 'event' },
+    { ...tasks[0], id: 'b-reminder', calendarItemType: 'reminder' },
+  ];
+  const boardFiltered = filterWorkTasks(
+    boardCandidateTasks,
+    projects,
+    { type: 'all' },
+    { searchQuery: '', priority: 'all', showCompleted: true },
+    { excludeCalendarOnlyTypes: true }
+  );
+  check(
+    'work-os: excludeCalendarOnlyTypes hides event and reminder from Kanban while keeping task and focus_time',
+    boardFiltered.length === 2 &&
+      boardFiltered.some((t) => t.id === 'b-task') &&
+      boardFiltered.some((t) => t.id === 'b-focus')
+  );
+
   return results;
 }

@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { ChevronDown, ChevronUp, Flag } from 'lucide-react';
+import { ChevronDown, ChevronUp, Flag, Palmtree, Pause, Play } from 'lucide-react';
 import {
   buildWeekSpanLanes,
   formatTimeMinutes,
@@ -21,9 +21,16 @@ import {
   AR_WEEKDAYS_SHORT,
   CAL_PRIORITY_MAP,
   SPACE_META,
+  formatFocusTimer,
   getTaskAccentColor,
   normalizeCalStatus,
 } from './calendarAdapter';
+import {
+  computePrayerMarkersForDate,
+  getMilestonesForDate,
+  getWorkoutsForDate,
+  type CalendarContextData,
+} from './calendarContextLayers';
 
 const HOUR_HEIGHT = 52;
 const TOTAL_GRID_HEIGHT = HOUR_HEIGHT * 24;
@@ -45,12 +52,15 @@ interface AllDayBarProps {
   segment: CalendarSpanSegment;
   config: CalendarViewConfig;
   mode: 'space' | 'global';
+  isFocused: boolean;
+  elapsedSeconds: number;
+  onToggleFocus?: (task: LifeTask) => void;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
 }
 
 const AllDayBar = memo<AllDayBarProps>(
-  ({ segment, config, mode, onOpenTask, onTaskContextMenu }) => {
+  ({ segment, config, mode, isFocused, elapsedSeconds, onToggleFocus, onOpenTask, onTaskContextMenu }) => {
     const { task, startCol, spanCols, continuesBefore, continuesAfter, isPast } = segment;
     const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
       id: `task:${task.id}`,
@@ -103,9 +113,33 @@ const AllDayBar = memo<AllDayBarProps>(
                 : accent,
           }}
         />
-        <span className={`truncate ${isDone ? 'line-through opacity-75' : ''}`}>
+        <span className={`truncate flex-1 ${isDone ? 'line-through opacity-75' : ''}`}>
           {task.title}
         </span>
+        {onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFocus(task);
+            }}
+            className={`h-4 px-1 rounded flex items-center gap-0.5 text-[9px] font-mono font-extrabold shrink-0 cursor-pointer ${
+              isFocused
+                ? 'bg-emerald-500 text-white'
+                : 'bg-sky-500/20 text-sky-500 hover:bg-sky-500 hover:text-white'
+            }`}
+          >
+            {isFocused ? (
+              <>
+                <Pause className="w-2.5 h-2.5" />
+                <span>{formatFocusTimer(elapsedSeconds)}</span>
+              </>
+            ) : (
+              <Play className="w-2.5 h-2.5 fill-current" />
+            )}
+          </button>
+        )}
       </div>
     );
   }
@@ -165,7 +199,10 @@ interface TimedEventCardProps {
   config: CalendarViewConfig;
   mode: 'space' | 'global';
   isResizing: boolean;
+  isFocused: boolean;
+  elapsedSeconds: number;
   previewEndMinutes?: number;
+  onToggleFocus?: (task: LifeTask) => void;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
   onStartResize: (
@@ -182,7 +219,10 @@ const TimedEventCard = memo<TimedEventCardProps>(
     config,
     mode,
     isResizing,
+    isFocused,
+    elapsedSeconds,
     previewEndMinutes,
+    onToggleFocus,
     onOpenTask,
     onTaskContextMenu,
     onStartResize,
@@ -254,6 +294,31 @@ const TimedEventCard = memo<TimedEventCardProps>(
             >
               {task.title}
             </span>
+            {onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused) && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFocus(task);
+                }}
+                title={isFocused ? 'إيقاف جلسة التركيز' : 'تشغيل جلسة التركيز'}
+                className={`h-4 px-1 rounded flex items-center gap-0.5 text-[9px] font-mono font-extrabold shrink-0 cursor-pointer transition-colors ${
+                  isFocused
+                    ? 'bg-emerald-500 text-white'
+                    : 'bg-sky-500/20 text-sky-500 hover:bg-sky-500 hover:text-white'
+                }`}
+              >
+                {isFocused ? (
+                  <>
+                    <Pause className="w-2.5 h-2.5" />
+                    <span>{formatFocusTimer(elapsedSeconds)}</span>
+                  </>
+                ) : (
+                  <Play className="w-2.5 h-2.5 fill-current" />
+                )}
+              </button>
+            )}
             {config.visibleFields.priority && (
               <Flag className="w-2.5 h-2.5 mt-0.5 shrink-0" style={{ color: priorityMeta.color }} />
             )}
@@ -292,6 +357,11 @@ interface CalendarTimeGridProps {
   mode: 'space' | 'global';
   viewMode: 'week' | '4days' | 'day';
   isOverlayOpen?: boolean;
+  focusedTaskId?: string | null;
+  elapsedSeconds?: number;
+  contextData?: CalendarContextData | null;
+  onToggleFocus?: (task: LifeTask) => void;
+  onToggleRestDay?: (dateStr: string) => void;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
   onSlotRangeSelect: (params: {
@@ -312,6 +382,11 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
   mode,
   viewMode,
   isOverlayOpen = false,
+  focusedTaskId = null,
+  elapsedSeconds = 0,
+  contextData = null,
+  onToggleFocus,
+  onToggleRestDay,
   onOpenTask,
   onTaskContextMenu,
   onSlotRangeSelect,
@@ -524,6 +599,15 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
 
   const colTemplate = `repeat(${dates.length}, minmax(0, 1fr))`;
   const nowTopPx = (nowMinutes / 60) * HOUR_HEIGHT;
+  const restDaySet = useMemo(() => new Set(config.restDays ?? []), [config.restDays]);
+  const showPrayers = Boolean(config.contextLayers?.prayers && contextData);
+  const showWorkouts = Boolean(config.contextLayers?.workouts && contextData);
+  const showMilestones = Boolean(config.contextLayers?.milestones && contextData);
+
+  const hasMilestonesInRange = useMemo(() => {
+    if (!showMilestones || !contextData) return false;
+    return dates.some((d) => getMilestonesForDate(d, contextData.milestones).length > 0);
+  }, [showMilestones, contextData, dates]);
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--cu-bg-surface)] overflow-hidden">
@@ -542,19 +626,43 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                   const dt = parseLocalDateStr(dateStr);
                   const isToday = dateStr === todayStr;
                   const isWeekend = config.weekendDays.includes(dt.getDay());
+                  const isRest = restDaySet.has(dateStr);
                   return (
                     <div
                       key={dateStr}
-                      className={`py-2 px-1 border-e border-[var(--cu-border)] last:border-e-0 flex flex-col items-center justify-center gap-0.5 ${
-                        isWeekend ? 'bg-[var(--cu-cal-weekend-bg)]' : ''
+                      className={`group/dayhdr relative py-2 px-1 border-e border-[var(--cu-border)] last:border-e-0 flex flex-col items-center justify-center gap-0.5 ${
+                        isRest
+                          ? 'bg-emerald-500/10'
+                          : isWeekend
+                          ? 'bg-[var(--cu-cal-weekend-bg)]'
+                          : ''
                       }`}
                     >
+                      {onToggleRestDay && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleRestDay(dateStr)}
+                          title={isRest ? 'إلغاء يوم الراحة' : 'تحديد كيوم راحة'}
+                          className={`absolute top-1 end-1 w-5 h-5 rounded flex items-center justify-center cursor-pointer transition-opacity ${
+                            isRest
+                              ? 'text-emerald-500 bg-emerald-500/15 opacity-100'
+                              : 'text-[var(--cu-text-muted)] hover:text-emerald-500 opacity-0 group-hover/dayhdr:opacity-100'
+                          }`}
+                        >
+                          <Palmtree className="w-3 h-3" />
+                        </button>
+                      )}
                       <span
-                        className={`text-[10px] font-bold ${
+                        className={`text-[10px] font-bold flex items-center gap-1 ${
                           isToday ? 'text-[var(--cu-cal-today-red)]' : 'text-[var(--cu-text-muted)]'
                         }`}
                       >
                         {AR_WEEKDAYS_SHORT[dt.getDay()]}
+                        {isRest && (
+                          <span className="text-[8px] px-1 rounded bg-emerald-500/15 text-emerald-500">
+                            راحة
+                          </span>
+                        )}
                       </span>
                       <span
                         className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-extrabold tabular-nums ${
@@ -601,7 +709,7 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                       ? `${allDaySegments.length} أحداث طوال اليوم (مخفية)`
                       : 'لا توجد أحداث طوال اليوم'}
                   </div>
-                ) : allDayLanes.length === 0 ? (
+                ) : allDayLanes.length === 0 && !hasMilestonesInRange ? (
                   <div className="h-5" />
                 ) : (
                   <div className="space-y-1">
@@ -617,12 +725,48 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                             segment={seg}
                             config={config}
                             mode={mode}
+                            isFocused={focusedTaskId === seg.task.id}
+                            elapsedSeconds={focusedTaskId === seg.task.id ? elapsedSeconds : 0}
+                            onToggleFocus={onToggleFocus}
                             onOpenTask={onOpenTask}
                             onTaskContextMenu={onTaskContextMenu}
                           />
                         ))}
                       </div>
                     ))}
+
+                    {/* Plan Milestones row inside sticky All-Day header */}
+                    {hasMilestonesInRange && contextData && (
+                      <div
+                        className="grid gap-x-1 px-0.5"
+                        style={{ gridTemplateColumns: colTemplate }}
+                      >
+                        {dates.map((dateStr) => {
+                          const msList = getMilestonesForDate(dateStr, contextData.milestones);
+                          if (msList.length === 0) return <div key={dateStr} />;
+                          return (
+                            <div key={dateStr} className="space-y-0.5 min-w-0">
+                              {msList.map((ms) => (
+                                <div
+                                  key={ms.id}
+                                  title={`${ms.planTitle}: ${ms.title}`}
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold truncate border border-dashed ${
+                                    ms.isCompleted ? 'opacity-55 line-through' : ''
+                                  }`}
+                                  style={{
+                                    borderColor: ms.color,
+                                    color: ms.color,
+                                    backgroundColor: `color-mix(in srgb, ${ms.color} 12%, var(--cu-bg-surface))`,
+                                  }}
+                                >
+                                  ◆ {ms.title}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -721,6 +865,47 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                       </div>
                     )}
 
+                    {/* Read-only Prayer Times Layer (adhan) */}
+                    {showPrayers &&
+                      contextData &&
+                      computePrayerMarkersForDate(
+                        dateStr,
+                        contextData.prayerCoords,
+                        config.timeFormat
+                      ).map((pm) => (
+                        <div
+                          key={pm.id}
+                          style={{ top: (pm.minutesFromMidnight / 60) * HOUR_HEIGHT }}
+                          className="absolute inset-x-0 border-t border-dashed border-emerald-500/45 pointer-events-none z-[5]"
+                        >
+                          <span className="inline-flex items-center gap-1 px-1 py-0.2 rounded-b bg-emerald-500/12 text-emerald-500 text-[8.5px] font-bold leading-tight">
+                            🕌 {pm.nameAr} {pm.timeLabel}
+                          </span>
+                        </div>
+                      ))}
+
+                    {/* Read-only Scheduled Workouts Layer */}
+                    {showWorkouts &&
+                      contextData &&
+                      getWorkoutsForDate(
+                        dateStr,
+                        contextData.workouts,
+                        contextData.routineNameMap
+                      ).map((wo) => (
+                        <div
+                          key={wo.id}
+                          style={{
+                            top: (wo.startMinutes / 60) * HOUR_HEIGHT,
+                            height: Math.max(22, (wo.durationMinutes / 60) * HOUR_HEIGHT),
+                          }}
+                          className="absolute inset-x-1 rounded-md border border-dashed border-teal-500/55 bg-teal-500/10 px-1.5 py-0.5 pointer-events-none z-[6] overflow-hidden"
+                        >
+                          <div className="text-[9.5px] font-bold text-teal-500 truncate">
+                            🏋️ {wo.title}
+                          </div>
+                        </div>
+                      ))}
+
                     {/* Timed Event Cards */}
                     {dayLayouts.map((layout) => (
                       <TimedEventCard
@@ -729,11 +914,14 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
                         config={config}
                         mode={mode}
                         isResizing={resizeState?.task.id === layout.task.id}
+                        isFocused={focusedTaskId === layout.task.id}
+                        elapsedSeconds={focusedTaskId === layout.task.id ? elapsedSeconds : 0}
                         previewEndMinutes={
                           resizeState?.task.id === layout.task.id
                             ? resizeState.currentEndMinutes
                             : undefined
                         }
+                        onToggleFocus={onToggleFocus}
                         onOpenTask={onOpenTask}
                         onTaskContextMenu={onTaskContextMenu}
                         onStartResize={handleStartResize}

@@ -1,4 +1,5 @@
 import {
+  Bell,
   Briefcase,
   CalendarClock,
   CheckSquare,
@@ -143,21 +144,27 @@ export interface CalItemTypeMeta {
 }
 
 export const CAL_ITEM_TYPE_LIST: CalItemTypeMeta[] = [
-  { key: 'task', labelAr: 'مهمة', labelEn: 'Task', icon: CheckSquare, defaultColor: '#3b82f6' },
-  { key: 'event', labelAr: 'حدث', labelEn: 'Event', icon: CalendarClock, defaultColor: '#7b68ee' },
-  { key: 'focus_time', labelAr: 'تركيز', labelEn: 'Focus', icon: Zap, defaultColor: '#10b981' },
-  { key: 'ooo', labelAr: 'خارج المكتب', labelEn: 'OOO', icon: PlaneTakeoff, defaultColor: '#f59e0b' },
-  { key: 'time_off', labelAr: 'إجازة', labelEn: 'Time Off', icon: Palmtree, defaultColor: '#ec4899' },
+  { key: 'task', labelAr: 'مهمة', labelEn: 'Task', icon: CheckSquare, defaultColor: '#7b68ee' },
+  { key: 'focus_time', labelAr: 'بلوك تركيز', labelEn: 'Focus Block', icon: Zap, defaultColor: '#0ea5e9' },
+  { key: 'event', labelAr: 'موعد / حدث', labelEn: 'Event', icon: CalendarClock, defaultColor: '#f59e0b' },
+  { key: 'reminder', labelAr: 'تذكير', labelEn: 'Reminder', icon: Bell, defaultColor: '#10b981' },
 ];
 
-export const CAL_ITEM_TYPE_MAP: Record<CalendarItemType, CalItemTypeMeta> =
-  CAL_ITEM_TYPE_LIST.reduce(
+const LEGACY_ITEM_TYPE_FALLBACKS: Record<'ooo' | 'time_off', CalItemTypeMeta> = {
+  ooo: { key: 'ooo', labelAr: 'خارج المكتب', labelEn: 'OOO', icon: PlaneTakeoff, defaultColor: '#f59e0b' },
+  time_off: { key: 'time_off', labelAr: 'إجازة', labelEn: 'Time Off', icon: Palmtree, defaultColor: '#ec4899' },
+};
+
+export const CAL_ITEM_TYPE_MAP: Record<CalendarItemType, CalItemTypeMeta> = {
+  ...CAL_ITEM_TYPE_LIST.reduce(
     (acc, item) => {
       acc[item.key] = item;
       return acc;
     },
     {} as Record<CalendarItemType, CalItemTypeMeta>
-  );
+  ),
+  ...LEGACY_ITEM_TYPE_FALLBACKS,
+};
 
 export function normalizeCalStatus(task: LifeTask): TaskStatus {
   if (task.status && CAL_STATUS_MAP[task.status]) return task.status;
@@ -198,6 +205,16 @@ export function formatEstimateCompact(minutes?: number): string | null {
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
   return m > 0 ? `${h}س ${m}د` : `${h}س`;
+}
+
+export function formatFocusTimer(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const mm = String(mins).padStart(2, '0');
+  const ss = String(secs).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 export function getTaskDurationLabel(task: LifeTask): string | null {

@@ -282,14 +282,24 @@ export function runCalendarMathTests(): Array<{ name: string; passed: boolean }>
   const cfgSpaceCopy = { ...cfgSpace, updatedAt: '2099-01-01T00:00:00.000Z' };
   const cfgModified = { ...cfgSpace, viewMode: 'week' as const };
   const cfgGlobal = createDefaultCalendarViewConfig('global', 'global');
+  const cfgRestDiff = { ...cfgSpace, restDays: ['2026-12-30'] };
+  const cfgLayerDiff = {
+    ...cfgSpace,
+    contextLayers: { ...cfgSpace.contextLayers, prayers: true },
+  };
   check(
-    'areCalendarConfigsEqual ignores updatedAt, defaults space vs global colorBy, and detects edits',
+    'areCalendarConfigsEqual ignores updatedAt, defaults space vs global colorBy & contextLayers, and detects edits',
     cfgSpace.weekStartsOn === 6 &&
       cfgSpace.weekendDays.join(',') === '5,6' &&
       cfgSpace.colorBy === 'status' &&
       cfgGlobal.colorBy === 'space' &&
+      cfgGlobal.contextLayers.prayers &&
+      !cfgSpace.contextLayers.prayers &&
+      Array.isArray(cfgSpace.restDays) &&
       areCalendarConfigsEqual(cfgSpace, cfgSpaceCopy) &&
-      !areCalendarConfigsEqual(cfgSpace, cfgModified)
+      !areCalendarConfigsEqual(cfgSpace, cfgModified) &&
+      !areCalendarConfigsEqual(cfgSpace, cfgRestDiff) &&
+      !areCalendarConfigsEqual(cfgSpace, cfgLayerDiff)
   );
 
   // 14. addDaysStr crosses leap day accurately

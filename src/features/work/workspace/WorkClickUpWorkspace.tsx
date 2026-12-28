@@ -177,14 +177,22 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     [tasks, projects, scope, filters]
   );
 
+  const boardTasks = useMemo(
+    () =>
+      filterWorkTasks(tasks, projects, scope, filters, {
+        excludeCalendarOnlyTypes: true,
+      }),
+    [tasks, projects, scope, filters]
+  );
+
   const listGroups = useMemo(
     () => groupTasks(filteredTasks, projects, workstreams, listGroupBy, { includeEmptyGroups: true }),
     [filteredTasks, projects, workstreams, listGroupBy]
   );
 
   const boardGroups = useMemo(
-    () => groupTasks(filteredTasks, projects, workstreams, boardGroupBy, { includeEmptyGroups: true }),
-    [filteredTasks, projects, workstreams, boardGroupBy]
+    () => groupTasks(boardTasks, projects, workstreams, boardGroupBy, { includeEmptyGroups: true }),
+    [boardTasks, projects, workstreams, boardGroupBy]
   );
 
   const activeGroups = viewMode === 'list' ? listGroups : boardGroups;

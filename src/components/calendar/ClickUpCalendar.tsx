@@ -1,13 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  closestCenter,
+  pointerWithin,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
+  type Modifier,
 } from '@dnd-kit/core';
+import { getEventCoordinates } from '@dnd-kit/utilities';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -16,6 +22,46 @@ import {
   getCalendarViewConfig,
   saveCalendarViewConfig,
 } from '../../db/calendarConfigQueries';
+import {
+  getPersistedActiveFocusState,
+  pauseActiveFocus,
+  startTaskFocus,
+  type ActiveFocusState,
+} from '../../features/work/public';
+import {
+  loadCalendarContextData,
+  type CalendarContextData,
+} from './calendarContextLayers';
+import type { CalendarContextLayers } from '../../shared/calendar/calendarTypes';
+
+// Exact RTL/LTR-agnostic cursor-centering modifier for DragOverlay.
+// No matter where a user grabs a 248px Backlog card or wide multi-day bar,
+// the overlay pill stays dead-centered directly under the pointer!
+const snapOverlayToCursor: Modifier = ({
+  activatorEvent,
+  draggingNodeRect,
+  overlayNodeRect,
+  transform,
+}) => {
+  if (activatorEvent && draggingNodeRect && overlayNodeRect) {
+    const coords = getEventCoordinates(activatorEvent);
+    if (coords) {
+      return {
+        ...transform,
+        x: transform.x + (coords.x - draggingNodeRect.left - overlayNodeRect.width / 2),
+        y: transform.y + (coords.y - draggingNodeRect.top - overlayNodeRect.height / 2),
+      };
+    }
+  }
+  return transform;
+};
+
+// Always prefer the cell/slot directly beneath the pointer cursor in RTL & LTR.
+const calendarCollisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  if (pointerCollisions.length > 0) return pointerCollisions;
+  return closestCenter(args);
+};
 import {
   areCalendarConfigsEqual,
   buildAllDayDatePatch,
@@ -351,6 +397,59 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   const [activeDragTask, setActiveDragTask] = useState<LifeTask | null>(null);
   const preResizeSnapshotRef = useRef<Map<string, LifeTask>>(new Map());
   const lastRefreshKeyRef = useRef<number | undefined>(refreshKey);
+
+  // Focus Timer integration (for Focus Block Play/Pause directly from Calendar)
+  const [activeFocus, setActiveFocus] = useState<ActiveFocusState>(() =>
+    getPersistedActiveFocusState()
+  );
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  // Read-only Context Layers (Prayers, Workouts, Plan Milestones)
+  const [contextData, setContextData] = useState<CalendarContextData | null>(null);
+
+  useEffect(() => {
+    const onFocusChange = (e: Event) => {
+      const detail = (e as CustomEvent<ActiveFocusState>).detail;
+      setActiveFocus(detail ?? getPersistedActiveFocusState());
+    };
+    window.addEventListener('work_focus_state_changed', onFocusChange);
+    return () => window.removeEventListener('work_focus_state_changed', onFocusChange);
+  }, []);
+
+  useEffect(() => {
+    if (!activeFocus.focusedTaskId || !activeFocus.activeSession?.startedAt) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const tick = () => {
+      const startMs = new Date(activeFocus.activeSession!.startedAt).getTime();
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [activeFocus]);
+
+  const anyLayerEnabled = Boolean(
+    draftConfig.contextLayers?.prayers ||
+      draftConfig.contextLayers?.workouts ||
+      draftConfig.contextLayers?.milestones
+  );
+
+  useEffect(() => {
+    if (!anyLayerEnabled) return;
+    let active = true;
+    loadCalendarContextData()
+      .then((data) => {
+        if (active) setContextData(data);
+      })
+      .catch(() => {
+        // non-fatal overlay data
+      });
+    return () => {
+      active = false;
+    };
+  }, [anyLayerEnabled, refreshKey]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -814,11 +913,65 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     setAnchorDateStr(monthAnchorDateStr);
   }, []);
 
+  const handleToggleFocus = useCallback(
+    (task: LifeTask) => {
+      if (activeFocus.focusedTaskId === task.id) {
+        void pauseActiveFocus()
+          .then(async () => {
+            toast.success('تم إيقاف جلسة التركيز وحفظ الوقت');
+            const data = await loadCalendarData({ mode, spaceId });
+            setTasks(data.tasks);
+            setProjects(data.projects);
+            onTasksChanged?.();
+          })
+          .catch(() => toast.error('تعذر إيقاف جلسة التركيز'));
+      } else {
+        void startTaskFocus(task.id)
+          .then(async () => {
+            toast.success('بدأت جلسة التركيز ⚡');
+            const data = await loadCalendarData({ mode, spaceId });
+            setTasks(data.tasks);
+            setProjects(data.projects);
+            onTasksChanged?.();
+          })
+          .catch(() => toast.error('تعذر بدء جلسة التركيز'));
+      }
+    },
+    [activeFocus.focusedTaskId, mode, spaceId, onTasksChanged]
+  );
+
+  const handleToggleRestDay = useCallback(
+    (dateStr: string) => {
+      setDraftConfig((prev) => {
+        const current = Array.isArray(prev.restDays) ? prev.restDays : [];
+        const exists = current.includes(dateStr);
+        const next = exists ? current.filter((d) => d !== dateStr) : [...current, dateStr];
+        toast.success(exists ? 'تم إلغاء يوم الراحة' : 'تم تحديد اليوم كيوم راحة 🌴');
+        return { ...prev, restDays: next };
+      });
+    },
+    []
+  );
+
+  const handleToggleContextLayer = useCallback((layer: keyof CalendarContextLayers) => {
+    setDraftConfig((prev) => {
+      const cur = prev.contextLayers ?? { prayers: false, workouts: false, milestones: false };
+      return {
+        ...prev,
+        contextLayers: {
+          ...cur,
+          [layer]: !cur[layer],
+        },
+      };
+    });
+  }, []);
+
   const isOverlayOpen = Boolean(quickCreateAnchor || contextMenuState);
 
   return (
     <DndContext
       sensors={sensors}
+      collisionDetection={calendarCollisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
@@ -862,6 +1015,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
             setFullCreateState({ open: true, itemType })
           }
           onToggleBacklog={() => setBacklogOpen((v) => !v)}
+          onToggleContextLayer={mode === 'global' ? handleToggleContextLayer : undefined}
         />
 
         <div className="flex-1 flex min-h-0 overflow-hidden relative">
@@ -878,6 +1032,11 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               config={draftConfig}
               mode={mode}
               isOverlayOpen={isOverlayOpen}
+              focusedTaskId={activeFocus.focusedTaskId}
+              elapsedSeconds={elapsedSeconds}
+              contextData={contextData}
+              onToggleFocus={handleToggleFocus}
+              onToggleRestDay={handleToggleRestDay}
               onVisibleMonthChange={handleVisibleMonthChange}
               onQuickCreateAt={handleQuickCreateAtDay}
               onOpenTask={handleOpenTaskInternal}
@@ -893,6 +1052,11 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               mode={mode}
               viewMode={draftConfig.viewMode}
               isOverlayOpen={isOverlayOpen}
+              focusedTaskId={activeFocus.focusedTaskId}
+              elapsedSeconds={elapsedSeconds}
+              contextData={contextData}
+              onToggleFocus={handleToggleFocus}
+              onToggleRestDay={handleToggleRestDay}
               onOpenTask={handleOpenTaskInternal}
               onTaskContextMenu={handleContextMenuInternal}
               onSlotRangeSelect={handleSlotRangeSelect}
@@ -912,26 +1076,34 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         </div>
       </div>
 
-      {/* Drag Preview Overlay */}
-      <DragOverlay dropAnimation={null}>
-        {activeDragTask && (
-          <div
-            dir="rtl"
-            style={{
-              backgroundColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 22%, var(--cu-bg-elevated))`,
-              borderColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 65%, transparent)`,
-              borderInlineStartColor: getTaskAccentColor(activeDragTask, draftConfig.colorBy),
-            }}
-            className="px-2.5 py-1.5 rounded-lg border border-s-[3.5px] text-[var(--cu-text-primary)] shadow-xl text-xs font-extrabold max-w-[240px] flex items-center gap-1.5 opacity-95 font-['Tajawal']"
+      {/* Portaled DragOverlay centered exactly under pointer (fixes RTL offset completely!) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <DragOverlay
+            modifiers={[snapOverlayToCursor]}
+            dropAnimation={null}
+            zIndex={300}
           >
-            <span
-              className="w-2 h-2 rounded-full shrink-0"
-              style={{ backgroundColor: getTaskAccentColor(activeDragTask, draftConfig.colorBy) }}
-            />
-            <span className="truncate">{activeDragTask.title}</span>
-          </div>
+            {activeDragTask ? (
+              <div
+                dir="rtl"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 24%, var(--cu-bg-elevated))`,
+                  borderColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 68%, transparent)`,
+                  borderInlineStartColor: getTaskAccentColor(activeDragTask, draftConfig.colorBy),
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-s-[3.5px] text-[var(--cu-text-primary)] shadow-2xl text-xs font-extrabold w-[210px] flex items-center gap-1.5 opacity-95 font-['Tajawal'] pointer-events-none"
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: getTaskAccentColor(activeDragTask, draftConfig.colorBy) }}
+                />
+                <span className="truncate">{activeDragTask.title}</span>
+              </div>
+            ) : null}
+          </DragOverlay>,
+          document.body
         )}
-      </DragOverlay>
 
       {/* SINGLE SHARED Quick Create Popover */}
       <CalendarQuickCreatePopover
@@ -947,12 +1119,14 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       {/* SINGLE SHARED Right-Click Context Menu */}
       <CalendarTaskContextMenu
         state={contextMenuState}
+        focusedTaskId={activeFocus.focusedTaskId}
         onClose={() => setContextMenuState(null)}
         onOpenTask={handleOpenTaskInternal}
         onPatchTask={handlePatchTask}
         onDuplicate={handleDuplicateTask}
         onMoveToBacklog={handleMoveToBacklog}
         onDelete={handleDeleteTask}
+        onToggleFocus={handleToggleFocus}
       />
 
       {/* Full Create Modal */}

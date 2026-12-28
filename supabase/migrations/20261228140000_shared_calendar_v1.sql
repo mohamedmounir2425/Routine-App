@@ -10,7 +10,7 @@ alter table public.life_tasks
   add column if not exists start_at timestamptz,
   add column if not exists end_at timestamptz,
   add column if not exists calendar_item_type text check (
-    calendar_item_type is null or calendar_item_type in ('task', 'event', 'focus_time', 'ooo', 'time_off')
+    calendar_item_type is null or calendar_item_type in ('task', 'event', 'focus_time', 'reminder', 'ooo', 'time_off')
   ),
   add column if not exists tags text[] not null default '{}',
   add column if not exists is_favorite boolean not null default false,

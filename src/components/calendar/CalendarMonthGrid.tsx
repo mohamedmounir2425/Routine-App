@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import * as Popover from '@radix-ui/react-popover';
-import { CheckSquare, Flag, Plus } from 'lucide-react';
+import { CheckSquare, Flag, Palmtree, Pause, Play, Plus } from 'lucide-react';
 import {
   addDaysStr,
   buildWeekSpanLanes,
@@ -30,21 +30,29 @@ import {
   AR_WEEKDAYS_SHORT,
   CAL_PRIORITY_MAP,
   SPACE_META,
+  formatFocusTimer,
   getSubtaskProgress,
   getTaskAccentColor,
   normalizeCalStatus,
 } from './calendarAdapter';
+import {
+  getMilestonesForDate,
+  getWorkoutsForDate,
+  type CalendarContextData,
+} from './calendarContextLayers';
 import { formatSmartEstimateDisplay } from '../../shared/calendar/smartEstimate';
 
 interface MonthDayCellProps {
   day: CalendarDayCell;
   isOverlayOpen: boolean;
   isResizing: boolean;
+  isRestDay: boolean;
   onQuickCreateAt: (dateStr: string, x: number, y: number) => void;
+  onToggleRestDay?: (dateStr: string) => void;
 }
 
 const MonthDayCell = memo<MonthDayCellProps>(
-  ({ day, isOverlayOpen, isResizing, onQuickCreateAt }) => {
+  ({ day, isOverlayOpen, isResizing, isRestDay, onQuickCreateAt, onToggleRestDay }) => {
     const { setNodeRef, isOver } = useDroppable({
       id: `day:${day.dateStr}`,
       data: { kind: 'day', dateStr: day.dateStr },
@@ -57,6 +65,10 @@ const MonthDayCell = memo<MonthDayCellProps>(
 
     const cellStyle: React.CSSProperties | undefined = isOver
       ? { backgroundColor: 'var(--cu-cal-drop-bg)' }
+      : isRestDay
+      ? {
+          backgroundColor: 'color-mix(in srgb, #10b981 9%, var(--cu-bg-surface))',
+        }
       : day.isWeekend
       ? {
           backgroundColor: isAltMonth ? 'var(--cu-cal-alt-month-bg)' : 'var(--cu-cal-weekend-bg)',
@@ -101,21 +113,45 @@ const MonthDayCell = memo<MonthDayCellProps>(
                 {day.dayOfMonth}
               </span>
             )}
+            {isRestDay && (
+              <span className="px-1 py-0.2 rounded text-[9px] font-extrabold bg-emerald-500/15 text-emerald-500 shrink-0">
+                راحة
+              </span>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (isOverlayOpen || isResizing) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              onQuickCreateAt(day.dateStr, rect.left, rect.bottom + 4);
-            }}
-            title="إضافة مهمة في هذا اليوم"
-            className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-white hover:bg-[var(--cu-accent)] opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition-all cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            {onToggleRestDay && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleRestDay(day.dateStr);
+                }}
+                title={isRestDay ? 'إلغاء يوم الراحة' : 'تحديد كيوم راحة / إجازة'}
+                className={`w-5 h-5 rounded flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                  isRestDay
+                    ? 'text-emerald-500 bg-emerald-500/15 opacity-100'
+                    : 'text-[var(--cu-text-muted)] hover:text-emerald-500 hover:bg-emerald-500/15 opacity-0 group-hover/cell:opacity-100 focus:opacity-100'
+                }`}
+              >
+                <Palmtree className="w-3 h-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (isOverlayOpen || isResizing) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                onQuickCreateAt(day.dateStr, rect.left, rect.bottom + 4);
+              }}
+              title="إضافة مهمة في هذا اليوم"
+              className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-white hover:bg-[var(--cu-accent)] opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition-all cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Strong active drop cue */}
@@ -137,6 +173,9 @@ interface SpanBarProps {
   config: CalendarViewConfig;
   mode: 'space' | 'global';
   isResizing: boolean;
+  isFocused: boolean;
+  elapsedSeconds: number;
+  onToggleFocus?: (task: LifeTask) => void;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
   onStartResize: (task: LifeTask) => void;
@@ -148,6 +187,9 @@ const MonthSpanBar = memo<SpanBarProps>(
     config,
     mode,
     isResizing,
+    isFocused,
+    elapsedSeconds,
+    onToggleFocus,
     onOpenTask,
     onTaskContextMenu,
     onStartResize,
@@ -172,7 +214,9 @@ const MonthSpanBar = memo<SpanBarProps>(
       config.visibleFields.subtasks || config.showSubtasks ? getSubtaskProgress(task) : null;
     const tags = config.visibleFields.tags ? (task.tags ?? []).slice(0, 2) : [];
 
+    const showFocusBtn = Boolean(onToggleFocus && (task.calendarItemType === 'focus_time' || isFocused));
     const hasMeta =
+      showFocusBtn ||
       (showSpaceBadge && mode === 'global' && config.stackFields) ||
       config.visibleFields.priority ||
       Boolean(durationLabel) ||
@@ -243,6 +287,31 @@ const MonthSpanBar = memo<SpanBarProps>(
           {/* Optional Meta Badges */}
           {hasMeta && (
             <div className="flex items-center flex-wrap gap-1 shrink-0 max-w-full">
+              {showFocusBtn && onToggleFocus && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFocus(task);
+                  }}
+                  title={isFocused ? 'إيقاف جلسة التركيز' : 'تشغيل جلسة التركيز'}
+                  className={`h-4 px-1 rounded flex items-center gap-0.5 text-[9px] font-mono font-extrabold cursor-pointer transition-colors ${
+                    isFocused
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-sky-500/20 text-sky-500 hover:bg-sky-500 hover:text-white'
+                  }`}
+                >
+                  {isFocused ? (
+                    <>
+                      <Pause className="w-2.5 h-2.5" />
+                      <span>{formatFocusTimer(elapsedSeconds)}</span>
+                    </>
+                  ) : (
+                    <Play className="w-2.5 h-2.5 fill-current" />
+                  )}
+                </button>
+              )}
               {showSpaceBadge && mode === 'global' && spaceMeta && config.stackFields && (
                 <span
                   className="px-1 rounded text-[9px] font-bold"
@@ -378,6 +447,11 @@ interface MonthWeekRowProps {
   todayStr: string;
   resizingTaskId: string | null;
   isOverlayOpen: boolean;
+  focusedTaskId: string | null;
+  elapsedSeconds: number;
+  contextData: CalendarContextData | null;
+  onToggleFocus?: (task: LifeTask) => void;
+  onToggleRestDay?: (dateStr: string) => void;
   onQuickCreateAt: (dateStr: string, x: number, y: number) => void;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
@@ -393,6 +467,11 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
     todayStr,
     resizingTaskId,
     isOverlayOpen,
+    focusedTaskId,
+    elapsedSeconds,
+    contextData,
+    onToggleFocus,
+    onToggleRestDay,
     onQuickCreateAt,
     onOpenTask,
     onTaskContextMenu,
@@ -445,6 +524,26 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
     const colCount = week.days.length;
     const gridTemplateCols = `repeat(${colCount}, minmax(0, 1fr))`;
     const refMonthKey = (week.days[3] ?? week.days[0])?.dateStr.slice(0, 7) ?? '';
+    const restDaySet = useMemo(() => new Set(config.restDays ?? []), [config.restDays]);
+
+    const showMilestones = Boolean(config.contextLayers?.milestones && contextData);
+    const showWorkouts = Boolean(config.contextLayers?.workouts && contextData);
+
+    const hasContextRow = useMemo(() => {
+      if (!contextData || (!showMilestones && !showWorkouts)) return false;
+      return week.days.some((d) => {
+        if (showMilestones && getMilestonesForDate(d.dateStr, contextData.milestones).length > 0) {
+          return true;
+        }
+        if (
+          showWorkouts &&
+          getWorkoutsForDate(d.dateStr, contextData.workouts, contextData.routineNameMap).length > 0
+        ) {
+          return true;
+        }
+        return false;
+      });
+    }, [contextData, showMilestones, showWorkouts, week.days]);
 
     return (
       <div
@@ -470,7 +569,9 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
                 day={day}
                 isOverlayOpen={isOverlayOpen}
                 isResizing={Boolean(resizingTaskId)}
+                isRestDay={restDaySet.has(day.dateStr)}
                 onQuickCreateAt={onQuickCreateAt}
+                onToggleRestDay={onToggleRestDay}
               />
             ))}
           </div>
@@ -490,6 +591,9 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
                     config={config}
                     mode={mode}
                     isResizing={resizingTaskId === seg.task.id}
+                    isFocused={focusedTaskId === seg.task.id}
+                    elapsedSeconds={focusedTaskId === seg.task.id ? elapsedSeconds : 0}
+                    onToggleFocus={onToggleFocus}
                     onOpenTask={onOpenTask}
                     onTaskContextMenu={onTaskContextMenu}
                     onStartResize={onStartResize}
@@ -497,6 +601,59 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
                 ))}
               </div>
             ))}
+
+            {/* Read-only Context Layers row (Milestones + Scheduled Workouts) */}
+            {hasContextRow && contextData && (
+              <div
+                className="grid gap-x-1 px-0.5 items-start"
+                style={{ gridTemplateColumns: gridTemplateCols }}
+              >
+                {week.days.map((day) => {
+                  const dayMilestones = showMilestones
+                    ? getMilestonesForDate(day.dateStr, contextData.milestones)
+                    : [];
+                  const dayWorkouts = showWorkouts
+                    ? getWorkoutsForDate(
+                        day.dateStr,
+                        contextData.workouts,
+                        contextData.routineNameMap
+                      )
+                    : [];
+                  if (dayMilestones.length === 0 && dayWorkouts.length === 0) {
+                    return <div key={day.dateStr} />;
+                  }
+                  return (
+                    <div key={day.dateStr} className="space-y-0.5 min-w-0">
+                      {dayMilestones.map((ms) => (
+                        <div
+                          key={ms.id}
+                          title={`${ms.planTitle}: ${ms.title}`}
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold truncate border border-dashed ${
+                            ms.isCompleted ? 'opacity-55 line-through' : ''
+                          }`}
+                          style={{
+                            borderColor: ms.color,
+                            color: ms.color,
+                            backgroundColor: `color-mix(in srgb, ${ms.color} 10%, var(--cu-bg-surface))`,
+                          }}
+                        >
+                          ◆ {ms.title}
+                        </div>
+                      ))}
+                      {dayWorkouts.slice(0, 2).map((wo) => (
+                        <div
+                          key={wo.id}
+                          title={`تمرين مجدول: ${wo.title}`}
+                          className="px-1.5 py-0.5 rounded text-[9px] font-bold truncate border border-dashed border-teal-500/50 text-teal-500 bg-teal-500/10"
+                        >
+                          🏋️ {wo.title}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Overflow "+N أكثر" row for compact mode */}
             {overflowByCol && (
@@ -537,6 +694,11 @@ interface CalendarMonthGridProps {
   config: CalendarViewConfig;
   mode: 'space' | 'global';
   isOverlayOpen?: boolean;
+  focusedTaskId?: string | null;
+  elapsedSeconds?: number;
+  contextData?: CalendarContextData | null;
+  onToggleFocus?: (task: LifeTask) => void;
+  onToggleRestDay?: (dateStr: string) => void;
   onVisibleMonthChange?: (monthAnchorDateStr: string) => void;
   onQuickCreateAt: (dateStr: string, x: number, y: number) => void;
   onOpenTask: (task: LifeTask) => void;
@@ -556,6 +718,11 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   config,
   mode,
   isOverlayOpen = false,
+  focusedTaskId = null,
+  elapsedSeconds = 0,
+  contextData = null,
+  onToggleFocus,
+  onToggleRestDay,
   onVisibleMonthChange,
   onQuickCreateAt,
   onOpenTask,
@@ -789,6 +956,11 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
               todayStr={todayStr}
               resizingTaskId={resizingTaskId}
               isOverlayOpen={isOverlayOpen}
+              focusedTaskId={focusedTaskId}
+              elapsedSeconds={elapsedSeconds}
+              contextData={contextData}
+              onToggleFocus={onToggleFocus}
+              onToggleRestDay={onToggleRestDay}
               onQuickCreateAt={onQuickCreateAt}
               onOpenTask={onOpenTask}
               onTaskContextMenu={onTaskContextMenu}

@@ -43,7 +43,7 @@ interface CalendarFullCreateModalProps {
   onCreate: (input: CreateCalendarTaskInput) => void;
 }
 
-const MODAL_TABS: CalendarItemType[] = ['task', 'event', 'focus_time', 'time_off'];
+const MODAL_TABS: CalendarItemType[] = ['task', 'focus_time', 'event', 'reminder'];
 
 function timeToMinutes(val: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(val.trim());
@@ -97,7 +97,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
     const base = initialDate ?? today;
     setStartDate(base);
     setDueDate(base);
-    setIsAllDay(initialItemType === 'task' || initialItemType === 'time_off');
+    setIsAllDay(initialItemType === 'task' || initialItemType === 'reminder');
     setStartTime('09:00');
     setEndTime('10:00');
     setEstimateMinutes(undefined);
@@ -211,7 +211,16 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
 
             <div className="p-4 space-y-3.5">
               {/* Item Type Tabs */}
-              <Tabs.Root value={itemType} onValueChange={(v) => setItemType(v as CalendarItemType)}>
+              <Tabs.Root
+                value={itemType}
+                onValueChange={(v) => {
+                  const next = v as CalendarItemType;
+                  setItemType(next);
+                  if (next === 'focus_time' || next === 'event') {
+                    setIsAllDay(false);
+                  }
+                }}
+              >
                 <Tabs.List className="grid grid-cols-4 gap-1 p-1 rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)]">
                   {MODAL_TABS.map((tabKey) => {
                     const meta = CAL_ITEM_TYPE_LIST.find((t) => t.key === tabKey)!;
