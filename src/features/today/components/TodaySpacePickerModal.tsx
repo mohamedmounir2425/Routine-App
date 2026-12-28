@@ -167,6 +167,7 @@ export function TodaySpacePickerModal({
     work: ar ? 'العمل' : 'Work',
     home: ar ? 'المنزل' : 'Home',
     plans: ar ? 'الخطط' : 'Plans',
+    finance: ar ? 'الماليات' : 'Finance',
   };
 
   return (

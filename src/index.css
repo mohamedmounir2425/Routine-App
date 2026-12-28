@@ -395,6 +395,31 @@ html.dark[data-space="goals"],
   --space-text: #c4b5fd;
 }
 
+:root[data-space="finance"],
+html.light[data-space="finance"],
+[data-space="finance"] {
+  --space-primary: #047857;
+  --space-primary-hover: #065f46;
+  --space-primary-fg: #ffffff;
+  --space-soft: rgba(4, 120, 87, 0.08);
+  --space-border: rgba(4, 120, 87, 0.22);
+  --space-text: #047857;
+  --primary: var(--space-primary);
+  --primary-foreground: var(--space-primary-fg);
+  --accent: var(--space-soft);
+  --accent-foreground: var(--space-text);
+  --ring: var(--space-primary);
+}
+html.dark[data-space="finance"],
+.dark [data-space="finance"] {
+  --space-primary: #10b981;
+  --space-primary-hover: #34d399;
+  --space-primary-fg: #022c22;
+  --space-soft: rgba(16, 185, 129, 0.12);
+  --space-border: rgba(16, 185, 129, 0.26);
+  --space-text: #34d399;
+}
+
 /* Curated Palette Presets (Live preview via data-theme-preset) */
 :root[data-theme-preset="warm"],
 html.light[data-theme-preset="warm"] {

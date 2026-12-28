@@ -80,6 +80,21 @@ export const LIFE_SPACES_CONFIG: LifeSpaceConfig[] = [
       { id: 'plans-tasks', path: '/plans/tasks', labelKey: 'spaceNavAllTasks', iconName: 'CheckSquare' },
     ],
   },
+  {
+    id: 'finance',
+    titleKey: 'spaceFinanceTitle',
+    descriptionKey: 'spaceFinanceDesc',
+    icon: '💰',
+    accentColor: 'emerald',
+    route: '/finance',
+    defaultEnabled: true,
+    navigation: [
+      { id: 'finance-overview', path: '/finance', labelKey: 'spaceNavFinanceOverview', iconName: 'Wallet' },
+      { id: 'finance-commitments', path: '/finance/commitments', labelKey: 'spaceNavFinanceCommitments', iconName: 'CalendarCheck' },
+      { id: 'finance-wishlist', path: '/finance/wishlist', labelKey: 'spaceNavFinanceWishlist', iconName: 'PiggyBank' },
+      { id: 'finance-insights', path: '/finance/insights', labelKey: 'spaceNavFinanceInsights', iconName: 'PieChart' },
+    ],
+  },
 ];
 
 export function getEnabledSpaceConfigs(enabledSpaces?: string[]): LifeSpaceConfig[] {

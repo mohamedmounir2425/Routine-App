@@ -4,7 +4,7 @@ import { useAppController, type InstallSpaceResult } from './app/useAppControlle
 import { Navbar } from './components/common/Navbar';
 import { SpacePwaInstallModal } from './components/common/SpacePwaInstallModal';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
-import { getPwaSpaceConfig, getSpaceFaviconUrl, type PwaSpaceId } from './config/pwaSpaces';
+import { getPwaSpaceConfig, getSpaceFaviconUrl, isPwaSpaceId, type PwaSpaceId } from './config/pwaSpaces';
 import { AuthModal } from './components/auth/AuthModal';
 import { DevThemeSwitcher } from './components/dev/DevThemeSwitcher';
 import { Toaster } from './components/ui/sonner';
@@ -24,6 +24,7 @@ const HomeSpace = lazy(() => import('./features/home').then(module => ({ default
 const WorkSpace = lazy(() => import('./features/work').then(module => ({ default: module.WorkSpace })));
 const WorshipSpace = lazy(() => import('./features/worship').then(module => ({ default: module.WorshipSpace })));
 const PlansSpace = lazy(() => import('./features/plans').then(module => ({ default: module.PlansSpace })));
+const FinanceSpace = lazy(() => import('./features/finance').then(module => ({ default: module.FinanceSpace })));
 const GlobalProgressSpace = lazy(() => import('./features/progress').then(module => ({ default: module.GlobalProgressSpace })));
 const TodayPage = lazy(() => import('./features/today').then(module => ({ default: module.TodayPage })));
 const SettingsView = lazy(() => import('./features/settings').then(module => ({ default: module.SettingsView })));
@@ -72,6 +73,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const location = useLocation();
   const isHomeSpace = location.pathname.startsWith('/home');
   const isPlansSpace = location.pathname.startsWith('/plans');
+  const isFinanceSpace = location.pathname.startsWith('/finance');
   const routeSpace: CanonicalSpaceId | undefined = normalizeSpaceId(location.pathname.split('/')[1]);
   const { settings, isTvMode, setIsTvMode, theme, handleToggleTheme, handleSetTheme,
     handleInstallPwa, handleInstallSpacePwa, deferredPrompt, promptSpaceId, activePwaSpace,
@@ -98,7 +100,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   // Dynamically sync browser tab favicon and title with active space
   const { language } = useTranslation();
   useEffect(() => {
-    const activeSpaceId: PwaSpaceId = routeSpace ?? 'today';
+    const activeSpaceId: PwaSpaceId = isPwaSpaceId(routeSpace) ? routeSpace : 'today';
     const spaceConfig = getPwaSpaceConfig(activeSpaceId);
     const faviconUrl = getSpaceFaviconUrl(activeSpaceId);
     let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -112,7 +114,9 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       iconLink.setAttribute('href', faviconUrl);
       iconLink.type = 'image/png';
     }
-    if (spaceConfig) {
+    if (routeSpace === 'finance') {
+      document.title = language === 'ar' ? 'الماليات | أفق' : 'Finance | Ofoq';
+    } else if (spaceConfig) {
       document.title = language === 'ar' ? spaceConfig.nameAr : spaceConfig.nameEn;
     }
   }, [routeSpace, language]);
@@ -165,7 +169,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       <SpaceContextBar />
 
       {/* Main Routed Container */}
-      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12 relative z-10 ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isPlansSpace ? 'max-md:pt-0' : ''}`}>
+      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12 relative z-10 ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isPlansSpace || isFinanceSpace ? 'max-md:pt-0' : ''}`}>
         <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<p role="status" className="p-6 text-center">جارٍ تحميل المساحة…</p>}><Routes>
           {/* Canonical Today Route */}
           <Route path="/" element={<Navigate to="/today" replace />} />
@@ -202,6 +206,9 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
           {/* 🎯 Plans Space */}
           <Route path="/plans/*" element={<PlansSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
+
+          {/* 💰 Finance Space */}
+          <Route path="/finance/*" element={<FinanceSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
 
           {/* 📊 Global Progress */}
           <Route path="/progress/*" element={<GlobalProgressSpace />} />

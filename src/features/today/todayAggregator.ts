@@ -937,6 +937,7 @@ export async function aggregateTodayFeed(
     work: prefs.showWork,
     home: prefs.showHome,
     plans: prefs.showPlans,
+    finance: false,
   };
 
   const reconciled = rawItems.filter(
@@ -1211,6 +1212,7 @@ export async function aggregateTodayFeed(
     work: { total: 0, completed: 0 },
     home: { total: 0, completed: 0 },
     plans: { total: 0, completed: 0 },
+    finance: { total: 0, completed: 0 },
   };
 
   for (const item of sortedItems) {

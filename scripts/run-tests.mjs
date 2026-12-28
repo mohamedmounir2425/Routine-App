@@ -55,6 +55,8 @@ try {
   extraResults.push(...await plansLearning.runPlansAndLearningSyncTests());
   const plansCockpit = await server.ssrLoadModule('/src/features/plans/planCockpitEngine.test.ts');
   extraResults.push(...await plansCockpit.runPlanCockpitEngineTests());
+  const financeEngine = await server.ssrLoadModule('/src/features/finance/financeEngine.test.ts');
+  extraResults.push(...await financeEngine.runFinanceEngineTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);

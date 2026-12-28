@@ -324,9 +324,27 @@ export const SPACE_ACCENT_TOKENS: Record<
       text: '#c4b5fd',
     },
   },
+  finance: {
+    light: {
+      primary: '#047857',
+      primaryHover: '#065f46',
+      primaryFg: '#ffffff',
+      soft: 'rgba(4, 120, 87, 0.08)',
+      border: 'rgba(4, 120, 87, 0.22)',
+      text: '#047857',
+    },
+    dark: {
+      primary: '#10b981',
+      primaryHover: '#34d399',
+      primaryFg: '#022c22',
+      soft: 'rgba(16, 185, 129, 0.12)',
+      border: 'rgba(16, 185, 129, 0.26)',
+      text: '#34d399',
+    },
+  },
 };
 
-const VALID_SPACES = new Set<CanonicalSpaceId>(['worship', 'health', 'home', 'work', 'plans']);
+const VALID_SPACES = new Set<CanonicalSpaceId>(['worship', 'health', 'home', 'work', 'plans', 'finance']);
 
 export function normalizeSpaceId(space?: string | null): CanonicalSpaceId | undefined {
   if (!space) return undefined;

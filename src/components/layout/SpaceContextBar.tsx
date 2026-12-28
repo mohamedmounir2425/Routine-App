@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { LIFE_SPACES_CONFIG } from "../../config/spacesConfig";
-import { getSpaceLogoUrl } from "../../config/pwaSpaces";
+import { getSpaceLogoUrl, isPwaSpaceId } from "../../config/pwaSpaces";
 import { type TranslationDictionary, useTranslation } from "../../i18n";
 import { motion } from "framer-motion";
 import {
@@ -23,6 +23,10 @@ import {
   FolderKanban,
   Wrench,
   GraduationCap,
+  Wallet,
+  CalendarCheck,
+  PiggyBank,
+  PieChart,
 } from "lucide-react";
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -43,6 +47,10 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   FolderKanban,
   Wrench,
   GraduationCap,
+  Wallet,
+  CalendarCheck,
+  PiggyBank,
+  PieChart,
 };
 
 export const SpaceContextBar: React.FC = () => {
@@ -122,7 +130,7 @@ export const SpaceContextBar: React.FC = () => {
   }
 
   return (
-    <div className={`w-full border-b border-border-default bg-bg-surface/85 backdrop-blur-md sticky top-14 sm:top-16 z-[var(--z-sticky)] transition-all ${activeSpace.id === 'plans' ? 'hidden md:block' : ''}`}>
+    <div className={`w-full border-b border-border-default bg-bg-surface/85 backdrop-blur-md sticky top-14 sm:top-16 z-[var(--z-sticky)] transition-all ${activeSpace.id === 'plans' || activeSpace.id === 'finance' ? 'hidden md:block' : ''}`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
         {/* Space Title & Return Button */}
         <div className="flex items-center gap-2 shrink-0">
@@ -136,11 +144,17 @@ export const SpaceContextBar: React.FC = () => {
           </button>
 
           <div className="min-h-11 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-space-soft border border-space-border text-xs font-bold text-space-text">
-            <img
-              src={getSpaceLogoUrl(activeSpace.id)}
-              alt=""
-              className="w-5 h-5 object-contain shrink-0"
-            />
+            {isPwaSpaceId(activeSpace.id) ? (
+              <img
+                src={getSpaceLogoUrl(activeSpace.id)}
+                alt=""
+                className="w-5 h-5 object-contain shrink-0"
+              />
+            ) : (
+              <span className="text-base leading-none shrink-0" aria-hidden="true">
+                {activeSpace.icon}
+              </span>
+            )}
             <span className="hidden md:inline font-['Tajawal']">
               {t(activeSpace.titleKey as keyof TranslationDictionary)}
             </span>

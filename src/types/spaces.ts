@@ -1,4 +1,4 @@
-export type LifeSpaceId = 'worship' | 'health' | 'work' | 'home' | 'plans';
+export type LifeSpaceId = 'worship' | 'health' | 'work' | 'home' | 'plans' | 'finance';
 
 export interface SpaceNavigationItem {
   id: string;

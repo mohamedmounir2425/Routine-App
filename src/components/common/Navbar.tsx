@@ -41,6 +41,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const currentSpace = getPwaSpaceFromPathname(currentPath);
   const homeArea = currentPath.startsWith("/home");
   const plansArea = currentPath.startsWith("/plans");
+  const financeArea = currentPath.startsWith("/finance");
   const worshipArea = currentPath.startsWith("/worship");
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
@@ -62,7 +63,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       currentPath.startsWith('/health') ||
       currentPath.startsWith('/work') ||
       currentPath.startsWith('/home') ||
-      currentPath.startsWith('/plans')
+      currentPath.startsWith('/plans') ||
+      currentPath.startsWith('/finance')
     ) {
       return '/spaces';
     }
@@ -103,7 +105,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <>
       <header
-        className={`${homeArea ? "home-navbar home-theme hidden md:block" : plansArea ? "hidden md:block" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-[var(--z-nav)] w-full rounded-none border-b border-border-default bg-bg-surface/90 text-text-primary backdrop-blur-xl transition-colors`}
+        className={`${homeArea ? "home-navbar home-theme hidden md:block" : plansArea || financeArea ? "hidden md:block" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-[var(--z-nav)] w-full rounded-none border-b border-border-default bg-bg-surface/90 text-text-primary backdrop-blur-xl transition-colors`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between">
           {/* Brand */}

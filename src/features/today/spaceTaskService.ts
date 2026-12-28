@@ -11,7 +11,9 @@ export { isSpaceTaskDue } from '../../shared/tasks/taskCalendar';
 export function settingsForVisibleTask(settings: UserSettings, task: LifeTask): UserSettings {
   const prefs: TodayPreferences = { ...DEFAULT_TODAY_PREFERENCES, ...settings.todayPreferences };
   const keys = { worship: 'showWorship', health: 'showHealth', work: 'showWork', home: 'showHome', plans: 'showPlans' } as const;
-  prefs[keys[task.spaceId]] = true;
+  if (task.spaceId in keys) {
+    prefs[keys[task.spaceId as keyof typeof keys]] = true;
+  }
   if (task.spaceId === 'work') prefs.workOptions = { ...prefs.workOptions, top3Only: false };
   if (task.spaceId === 'home') prefs.homeOptions = { ...prefs.homeOptions, ...(task.isRecurring ? { routines: true } : { nextActionsOnly: false }) };
   if (task.spaceId === 'plans') prefs.plansOptions = { ...prefs.plansOptions, showDailyActions: true };

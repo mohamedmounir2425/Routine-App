@@ -3,7 +3,7 @@
  * Maps each space to its visual identity tokens.
  */
 
-export type SpaceId = 'worship' | 'health' | 'work' | 'home' | 'plans';
+export type SpaceId = 'worship' | 'health' | 'work' | 'home' | 'plans' | 'finance';
 
 export interface SpaceThemeTokens {
   color: string;
@@ -102,6 +102,22 @@ const SPACE_THEMES: Record<SpaceId, SpaceThemeTokens> = {
     activeNavShadowClass: 'shadow-violet-500/10',
     activeNavIconClass: 'text-violet-400',
     focusRingClass: 'focus:ring-violet-500/50',
+  },
+  finance: {
+    color: 'emerald',
+    icon: '💰',
+    label: 'ماليات',
+    textClass: 'text-emerald-500 dark:text-emerald-400',
+    badgeBgClass: 'bg-emerald-500/10',
+    badgeBorderClass: 'border-emerald-500/20',
+    cardPillClass: 'text-emerald-500 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+    cardBorderHoverClass: 'hover:border-emerald-500/50',
+    activeNavBgClass: 'from-emerald-500/25 to-green-500/25',
+    activeNavTextClass: 'text-emerald-300',
+    activeNavBorderClass: 'border-emerald-500/40',
+    activeNavShadowClass: 'shadow-emerald-500/10',
+    activeNavIconClass: 'text-emerald-400',
+    focusRingClass: 'focus:ring-emerald-500/50',
   },
 };
 

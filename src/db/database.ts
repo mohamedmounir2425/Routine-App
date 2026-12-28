@@ -9,6 +9,13 @@ import type {
   StockReceipt,
   ShareGrant,
 } from '../features/home/public';
+import type {
+  FinanceProfile,
+  FinanceCommitment,
+  FinanceTransaction,
+  FinanceVault,
+  FinanceWishlistItem,
+} from '../features/finance/public';
 import { CURRENT_WORKSPACE, workspaceDatabaseName } from './workspaceScope';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
 import { 
@@ -141,6 +148,11 @@ export class RoutineDatabase extends Dexie {
   quranLogs!: Table<QuranLog, string>;
   learningItems!: Table<LearningItem, string>;
   learningLogs!: Table<LearningLog, string>;
+  financeProfile!: Table<FinanceProfile, string>;
+  financeCommitments!: Table<FinanceCommitment, string>;
+  financeTransactions!: Table<FinanceTransaction, string>;
+  financeVaults!: Table<FinanceVault, string>;
+  financeWishlist!: Table<FinanceWishlistItem, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -304,6 +316,13 @@ export class RoutineDatabase extends Dexie {
         }
       }
     });
+    this.version(15).stores({
+      financeProfile: 'id, updatedAt',
+      financeCommitments: 'id, kind, isActive, dueDay, updatedAt',
+      financeTransactions: 'id, cycleKey, categoryId, kind, date, createdAt',
+      financeVaults: 'id, isEmergency, updatedAt',
+      financeWishlist: 'id, status, priority, createdAt',
+    });
   }
 }
 
@@ -353,6 +372,22 @@ export async function getUserSettings(): Promise<UserSettings> {
         enabledSpaces: DEFAULT_USER_SETTINGS.enabledSpaces,
       };
       needsUpdate = true;
+    } else if (typeof workspaceStorage !== 'undefined') {
+      try {
+        const migratedKey = 'lifeos_finance_space_migrated_v1';
+        if (!workspaceStorage.getItem(migratedKey)) {
+          if (!settings.enabledSpaces.includes('finance')) {
+            settings = {
+              ...settings,
+              enabledSpaces: [...settings.enabledSpaces, 'finance'],
+            };
+            needsUpdate = true;
+          }
+          workspaceStorage.setItem(migratedKey, '1');
+        }
+      } catch {
+        // ignore storage errors
+      }
     }
     if (needsUpdate) {
       await db.settings.put(settings);

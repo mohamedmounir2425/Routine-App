@@ -79,7 +79,8 @@ export const MobileDock: React.FC = () => {
       currentPath.startsWith('/health') ||
       currentPath.startsWith('/work') ||
       currentPath.startsWith('/home') ||
-      currentPath.startsWith('/plans')
+      currentPath.startsWith('/plans') ||
+      currentPath.startsWith('/finance')
     ) {
       return '/spaces';
     }
@@ -95,7 +96,8 @@ export const MobileDock: React.FC = () => {
     isAzkarSessionActive() ||
     currentPath.startsWith('/home') ||
     currentPath.startsWith('/worship') ||
-    currentPath.startsWith('/plans')
+    currentPath.startsWith('/plans') ||
+    currentPath.startsWith('/finance')
   ) {
     return null;
   }
