@@ -7,6 +7,7 @@ import {
   MARSA_VAULT_MOOD_LABELS,
   filterVaultItems,
   type MarsaMemoryStamp,
+  type MarsaMood,
   type MarsaVaultContext,
   type MarsaVaultDuration,
   type MarsaVaultItem,
@@ -27,6 +28,7 @@ import { TwoCardDuelModal } from './TwoCardDuelModal';
 
 export interface VaultViewProps {
   items: readonly MarsaVaultItem[];
+  mood?: MarsaMood;
   soundEnabled: boolean;
   onStartTicketRest: (item: MarsaVaultItem) => void;
   onOpenFreeRest: () => void;
@@ -61,6 +63,7 @@ const DURATION_FILTERS: Array<{ id: MarsaVaultDuration | 'all'; label: string }>
 
 export function VaultView({
   items,
+  mood,
   soundEnabled,
   onStartTicketRest,
   onOpenFreeRest,
@@ -576,6 +579,7 @@ export function VaultView({
       {/* Two-Card Duel Modal */}
       <TwoCardDuelModal
         open={duelOpen}
+        mood={mood}
         items={filteredReady}
         soundEnabled={soundEnabled}
         onClose={() => setDuelOpen(false)}

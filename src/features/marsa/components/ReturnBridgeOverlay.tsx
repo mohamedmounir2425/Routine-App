@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Check, Edit3, Pause, Play, RotateCcw, X } from 'lucide-react';
 import type { GoalPlan, LifeTask } from '../../../types';
+import type { MarsaMood } from '../marsaModel';
+import { MarsaModalPortal } from './MarsaModalPortal';
 import { MarsaPoeticText } from './MarsaPoeticText';
 
 const TEN_MINUTES_SECONDS = 600;
@@ -9,6 +11,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export interface ReturnBridgeOverlayProps {
   open: boolean;
+  mood?: MarsaMood;
   whyIStarted: string;
   customStepTitle: string;
   suggestedTask: LifeTask | null;
@@ -29,6 +32,7 @@ export interface ReturnBridgeOverlayProps {
  */
 export function ReturnBridgeOverlay({
   open,
+  mood,
   whyIStarted,
   customStepTitle,
   suggestedTask,
@@ -78,15 +82,6 @@ export function ReturnBridgeOverlay({
     }
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const progress = Math.min(1, elapsedSec / TEN_MINUTES_SECONDS);
@@ -133,19 +128,18 @@ export function ReturnBridgeOverlay({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="جسر الرجوع"
-      className="fixed inset-0 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-      style={{
-        zIndex: 'var(--z-modal)',
-        backgroundColor: 'rgba(11, 15, 24, 0.72)',
+    <MarsaModalPortal
+      open={open}
+      mood={mood}
+      ariaLabel="جسر الرجوع"
+      onClose={onClose}
+      backdropStyle={{
+        backgroundColor: 'rgba(11, 15, 24, 0.76)',
         backdropFilter: 'blur(26px)',
       }}
     >
       <div
-        className="relative w-full max-w-lg rounded-[32px] p-6 sm:p-8 space-y-6 shadow-2xl my-auto"
+        className="relative w-full max-w-lg rounded-[32px] p-5 sm:p-7 space-y-5 shadow-2xl my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto"
         style={{
           backgroundColor: 'var(--marsa-surface-elevated)',
           border: '1px solid var(--marsa-border-strong)',
@@ -153,21 +147,9 @@ export function ReturnBridgeOverlay({
           boxShadow: '0 0 60px -20px var(--marsa-orb-core)',
         }}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="إغلاق جسر الرجوع"
-          className="absolute top-4 end-4 min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer"
-          style={{
-            backgroundColor: 'var(--marsa-surface-soft)',
-            color: 'var(--marsa-ink-secondary)',
-          }}
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        {/* Title */}
-        <div className="text-center pt-1">
+        {/* Top Header Row */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="w-10 shrink-0" aria-hidden="true" />
           <span
             className="inline-flex items-center rounded-full px-3 py-1 text-[11px] font-medium"
             style={{
@@ -177,6 +159,18 @@ export function ReturnBridgeOverlay({
           >
             جسر الرجوع
           </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق جسر الرجوع"
+            className="min-w-10 min-h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer"
+            style={{
+              backgroundColor: 'var(--marsa-surface-soft)',
+              color: 'var(--marsa-ink-secondary)',
+            }}
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Poetic "Why I Started" (Moment #3) */}
@@ -403,6 +397,6 @@ export function ReturnBridgeOverlay({
           </div>
         </div>
       </div>
-    </div>
+    </MarsaModalPortal>
   );
 }

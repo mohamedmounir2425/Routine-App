@@ -1494,6 +1494,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
               <section ref={vaultSectionRef} aria-label="خزنة الفصلان">
                 <VaultView
                   items={vaultItems}
+                  mood={atmosphereMood}
                   soundEnabled={prefs.soundEnabled}
                   hideShelfTab
                   onStartTicketRest={handleOpenTicketRest}
@@ -1548,6 +1549,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
       {/* Overlays */}
       <OneSecPauseOverlay
         open={pauseOpen}
+        mood={atmosphereMood}
         onClose={() => setPauseOpen(false)}
         onChooseVault={() => {
           setPauseOpen(false);
@@ -1565,6 +1567,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
 
       <TwoCardDuelModal
         open={duelOpen}
+        mood={atmosphereMood}
         items={readyVaultItems}
         soundEnabled={prefs.soundEnabled}
         onClose={() => setDuelOpen(false)}
@@ -1576,6 +1579,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
 
       <RestLicenseOverlay
         open={restOpen}
+        mood={atmosphereMood}
         activeSession={activeRestSession}
         pendingItem={pendingRestItem}
         linkedItem={linkedRestItem}
@@ -1593,6 +1597,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
 
       <ReturnBridgeOverlay
         open={returnOpen}
+        mood={atmosphereMood}
         whyIStarted={prefs.whyIStarted ?? ''}
         customStepTitle={prefs.returnStepTitle ?? ''}
         suggestedTask={suggestedReturnTask}

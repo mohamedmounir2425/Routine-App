@@ -14,14 +14,17 @@ import {
   MARSA_REST_DURATION_PRESETS,
   computeHorizonState,
   type MarsaMemoryStamp,
+  type MarsaMood,
   type MarsaRestSession,
   type MarsaVaultItem,
 } from '../marsaModel';
+import { MarsaModalPortal } from './MarsaModalPortal';
 
 const STAMP_KEYS = Object.keys(MARSA_MEMORY_STAMP_LABELS) as MarsaMemoryStamp[];
 
 export interface RestLicenseOverlayProps {
   open: boolean;
+  mood?: MarsaMood;
   activeSession: MarsaRestSession | null;
   pendingItem: MarsaVaultItem | null;
   linkedItem: MarsaVaultItem | null;
@@ -46,6 +49,7 @@ export interface RestLicenseOverlayProps {
  */
 export function RestLicenseOverlay({
   open,
+  mood,
   activeSession,
   pendingItem,
   linkedItem,
@@ -98,15 +102,6 @@ export function RestLicenseOverlay({
     }
   }, [showCompletion, activeSession, soundEnabled]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   // Horizon arc geometry: semicircle from (28, 128) to (252, 128) centered at (140, 128), r=112
@@ -141,52 +136,61 @@ export function RestLicenseOverlay({
 
   const displayItem = activeSession ? linkedItem : pendingItem;
 
+  const headerPillLabel = !activeSession
+    ? 'رخصة راحة بوعي'
+    : showCompletion
+      ? 'انتهت رخصة الراحة'
+      : 'رخصة راحة شغالة';
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="رخصة الراحة"
-      className="fixed inset-0 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-      style={{
-        zIndex: 'var(--z-modal)',
-        backgroundColor: 'rgba(11, 15, 24, 0.72)',
+    <MarsaModalPortal
+      open={open}
+      mood={mood}
+      ariaLabel="رخصة الراحة"
+      onClose={onClose}
+      backdropStyle={{
+        backgroundColor: 'rgba(11, 15, 24, 0.74)',
         backdropFilter: 'blur(20px)',
       }}
     >
       <div
-        className="relative w-full max-w-lg rounded-[32px] p-6 sm:p-8 shadow-2xl my-auto"
+        className="relative w-full max-w-lg rounded-[32px] p-5 sm:p-7 shadow-2xl my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto"
         style={{
           backgroundColor: 'var(--marsa-surface-elevated)',
           border: '1px solid var(--marsa-border-strong)',
           color: 'var(--marsa-ink)',
         }}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="تصغير رخصة الراحة بهدوء"
-          className="absolute top-4 end-4 min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer"
-          style={{
-            backgroundColor: 'var(--marsa-surface-soft)',
-            color: 'var(--marsa-ink-secondary)',
-          }}
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {/* Top Header Row */}
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <span className="w-10 shrink-0" aria-hidden="true" />
+          <span
+            className="inline-flex items-center rounded-full px-3 py-1 text-[11px] font-medium"
+            style={{
+              backgroundColor: 'var(--marsa-accent-soft)',
+              color: 'var(--marsa-ink)',
+            }}
+          >
+            {headerPillLabel}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="تصغير رخصة الراحة بهدوء"
+            className="min-w-10 min-h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer"
+            style={{
+              backgroundColor: 'var(--marsa-surface-soft)',
+              color: 'var(--marsa-ink-secondary)',
+            }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
         {/* MODE 1: Setup Duration */}
         {!activeSession && (
           <div className="space-y-6 text-center">
-            <div className="space-y-2 pt-1">
-              <span
-                className="inline-flex items-center rounded-full px-3 py-1 text-[11px] font-medium"
-                style={{
-                  backgroundColor: 'var(--marsa-accent-soft)',
-                  color: 'var(--marsa-ink)',
-                }}
-              >
-                رخصة راحة بوعي
-              </span>
+            <div className="space-y-2">
               <h2 className="text-2xl font-bold">هتفصل قد إيه؟</h2>
               <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--marsa-ink-muted)' }}>
                 {displayItem
@@ -275,16 +279,11 @@ export function RestLicenseOverlay({
         {/* MODE 2: Active Horizon Timer */}
         {activeSession && !showCompletion && horizon && (
           <div className="space-y-6 text-center">
-            <div className="space-y-1 pt-1">
-              <p className="text-xs font-medium" style={{ color: 'var(--marsa-ink-muted)' }}>
-                رخصة راحة شغالة
-              </p>
-              {activeSession.vaultItemTitle && (
-                <h2 className="text-lg font-bold leading-snug">
-                  {activeSession.vaultItemTitle}
-                </h2>
-              )}
-            </div>
+            {activeSession.vaultItemTitle && (
+              <h2 className="text-lg font-bold leading-snug">
+                {activeSession.vaultItemTitle}
+              </h2>
+            )}
 
             {/* Horizon SVG Arc (Golden-Hour Sunset) */}
             <div className="mx-auto max-w-[300px]">
@@ -410,16 +409,7 @@ export function RestLicenseOverlay({
         {/* MODE 3: Completion View («ارتحت شوية؟») */}
         {activeSession && showCompletion && (
           <div className="space-y-6 text-center">
-            <div className="space-y-2 pt-2">
-              <span
-                className="inline-flex items-center rounded-full px-3 py-1 text-[11px] font-medium"
-                style={{
-                  backgroundColor: 'var(--marsa-accent-soft)',
-                  color: 'var(--marsa-ink)',
-                }}
-              >
-                انتهت رخصة الراحة
-              </span>
+            <div className="space-y-2">
               <h2 className="text-2xl font-bold">ارتحت شوية؟</h2>
               <p className="text-xs sm:text-sm" style={{ color: 'var(--marsa-ink-muted)' }}>
                 {activeSession.vaultItemTitle
@@ -520,6 +510,6 @@ export function RestLicenseOverlay({
           </div>
         )}
       </div>
-    </div>
+    </MarsaModalPortal>
   );
 }

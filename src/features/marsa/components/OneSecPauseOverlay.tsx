@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Film, RotateCcw, Shuffle, X } from 'lucide-react';
 import { triggerHaptic } from '../../../utils/haptics';
+import type { MarsaMood } from '../marsaModel';
+import { MarsaModalPortal } from './MarsaModalPortal';
 
 const PAUSE_SECONDS = 5;
 const RING_RADIUS = 64;
@@ -8,6 +10,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export interface OneSecPauseOverlayProps {
   open: boolean;
+  mood?: MarsaMood;
   onClose: () => void;
   onChooseVault: () => void;
   onChooseDuel?: () => void;
@@ -19,6 +22,7 @@ export interface OneSecPauseOverlayProps {
  */
 export function OneSecPauseOverlay({
   open,
+  mood,
   onClose,
   onChooseVault,
   onChooseDuel,
@@ -48,15 +52,6 @@ export function OneSecPauseOverlay({
     return () => window.clearInterval(interval);
   }, [open, round]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const totalMs = PAUSE_SECONDS * 1000;
@@ -71,44 +66,46 @@ export function OneSecPauseOverlay({
       : 'وسيبه يخرج براحته…';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="وقفة تنفس قبل السرحان"
-      className="fixed inset-0 flex items-center justify-center p-5 transition-opacity duration-300"
-      style={{
-        zIndex: 'var(--z-modal)',
-        backgroundColor: 'rgba(13, 18, 28, 0.72)',
+    <MarsaModalPortal
+      open={open}
+      mood={mood}
+      ariaLabel="وقفة تنفس قبل السرحان"
+      onClose={onClose}
+      backdropStyle={{
+        backgroundColor: 'rgba(13, 18, 28, 0.74)',
         backdropFilter: 'blur(18px)',
       }}
     >
       <div
-        className="relative w-full max-w-md rounded-[32px] p-7 sm:p-9 text-center shadow-2xl"
+        className="relative w-full max-w-md rounded-[32px] p-6 sm:p-8 text-center shadow-2xl my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto"
         style={{
           backgroundColor: 'var(--marsa-surface-elevated)',
           border: '1px solid var(--marsa-border-strong)',
           color: 'var(--marsa-ink)',
         }}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="إغلاق الوقفة"
-          className="absolute top-4 end-4 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
-          style={{
-            backgroundColor: 'var(--marsa-surface-soft)',
-            color: 'var(--marsa-ink-secondary)',
-          }}
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        <p
-          className="text-xs font-medium mb-6"
-          style={{ color: 'var(--marsa-ink-muted)' }}
-        >
-          وقفة ٥ ثواني قبل التدوير في الريلز
-        </p>
+        {/* Top Header Row */}
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <span className="w-10 shrink-0" aria-hidden="true" />
+          <p
+            className="text-xs font-medium"
+            style={{ color: 'var(--marsa-ink-muted)' }}
+          >
+            وقفة ٥ ثواني قبل التدوير في الريلز
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق الوقفة"
+            className="min-w-10 min-h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+            style={{
+              backgroundColor: 'var(--marsa-surface-soft)',
+              color: 'var(--marsa-ink-secondary)',
+            }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
         {/* Breathing Circle */}
         <div className="relative mx-auto w-44 h-44 flex items-center justify-center mb-6">
@@ -247,6 +244,6 @@ export function OneSecPauseOverlay({
           </button>
         )}
       </div>
-    </div>
+    </MarsaModalPortal>
   );
 }

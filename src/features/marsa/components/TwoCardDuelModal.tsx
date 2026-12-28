@@ -10,12 +10,15 @@ import {
   initDuel,
   pickDuelWinner,
   type DuelState,
+  type MarsaMood,
   type MarsaVaultItem,
 } from '../marsaModel';
+import { MarsaModalPortal } from './MarsaModalPortal';
 import { ProceduralPoster } from './ProceduralPoster';
 
 export interface TwoCardDuelModalProps {
   open: boolean;
+  mood?: MarsaMood;
   items: readonly MarsaVaultItem[];
   soundEnabled: boolean;
   onClose: () => void;
@@ -98,6 +101,7 @@ function DuelTiltCard({
  */
 export function TwoCardDuelModal({
   open,
+  mood = 'just_unplug',
   items,
   soundEnabled,
   onClose,
@@ -114,15 +118,6 @@ export function TwoCardDuelModal({
     setDuel(initDuel(items, nextSeed));
   }, [open, items]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const handlePick = (winnerId: string) => {
@@ -137,38 +132,57 @@ export function TwoCardDuelModal({
     setDuel(initDuel(items, nextSeed));
   };
 
+  const headerPillLabel =
+    duel.phase === 'duel'
+      ? `جولة ${duel.round} من ${duel.maxRounds}`
+      : duel.phase === 'winner'
+        ? 'اختيار السهرة'
+        : 'مباراة الاختيار';
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="مباراة الاختيار"
-      className="fixed inset-0 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-      style={{
-        zIndex: 'var(--z-modal)',
+    <MarsaModalPortal
+      open={open}
+      mood={mood}
+      ariaLabel="مباراة الاختيار"
+      onClose={onClose}
+      backdropStyle={{
         backgroundColor: 'rgba(13, 17, 26, 0.78)',
         backdropFilter: 'blur(18px)',
       }}
     >
       <div
-        className="relative w-full max-w-2xl rounded-[32px] p-6 sm:p-8 overflow-hidden shadow-2xl my-auto"
+        className="relative w-full max-w-2xl rounded-[32px] p-5 sm:p-7 shadow-2xl my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto overflow-x-hidden"
         style={{
           backgroundColor: 'var(--marsa-surface-elevated)',
           border: '1px solid var(--marsa-border-strong)',
           color: 'var(--marsa-ink)',
         }}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="إغلاق مباراة الاختيار"
-          className="absolute top-4 end-4 min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer"
-          style={{
-            backgroundColor: 'var(--marsa-surface-soft)',
-            color: 'var(--marsa-ink-secondary)',
-          }}
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {/* Top Header Row */}
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <span className="w-10 shrink-0" aria-hidden="true" />
+          <span
+            className="inline-flex items-center rounded-full px-3 py-1 text-[11px] font-medium"
+            style={{
+              backgroundColor: 'var(--marsa-surface-soft)',
+              color: 'var(--marsa-ink-muted)',
+            }}
+          >
+            {headerPillLabel}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق مباراة الاختيار"
+            className="min-w-10 min-h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer"
+            style={{
+              backgroundColor: 'var(--marsa-surface-soft)',
+              color: 'var(--marsa-ink-secondary)',
+            }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
         {/* Empty State (0 items) */}
         {duel.phase === 'empty' && (
@@ -212,17 +226,8 @@ export function TwoCardDuelModal({
 
         {/* Duel Round (2 cards side by side) */}
         {duel.phase === 'duel' && duel.pair && (
-          <div className="space-y-6">
-            <div className="text-center space-y-1.5 pt-1">
-              <span
-                className="inline-flex items-center rounded-full px-3 py-1 text-[11px] font-medium"
-                style={{
-                  backgroundColor: 'var(--marsa-surface-soft)',
-                  color: 'var(--marsa-ink-muted)',
-                }}
-              >
-                جولة {duel.round} من {duel.maxRounds}
-              </span>
+          <div className="space-y-5">
+            <div className="text-center space-y-1.5">
               <h2 className="text-2xl font-bold">ده ولا ده؟</h2>
               <p className="text-xs sm:text-sm" style={{ color: 'var(--marsa-ink-muted)' }}>
                 اضغط على اللي إحساسك مايل له دلوقتي من غير تفكير كتير.
@@ -341,6 +346,6 @@ export function TwoCardDuelModal({
           </div>
         )}
       </div>
-    </div>
+    </MarsaModalPortal>
   );
 }
