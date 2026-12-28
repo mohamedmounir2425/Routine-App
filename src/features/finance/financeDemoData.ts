@@ -1,7 +1,7 @@
 import { db } from '../../db/database';
 import { workspaceStorage } from '../../db/workspaceScope';
 import { addDaysToLocalDate, getLocalDateString } from '../../utils/dateUtils';
-import { getCycleInfo } from './financeEngine';
+import { getCycleInfo, getCycleInfoForKey, shiftCycleKey } from './financeEngine';
 import {
   DEFAULT_QUICK_PRESETS,
   createEmptyFinanceProfile,
@@ -26,6 +26,10 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
   const startRefDate = addDaysToLocalDate(todayStr, -12);
   const paydayDay = dayOfMonthFromDateStr(startRefDate);
   const cycle = getCycleInfo(todayStr, paydayDay);
+  const prev1Key = shiftCycleKey(cycle.cycleKey, -1);
+  const prev2Key = shiftCycleKey(cycle.cycleKey, -2);
+  const prev1Info = getCycleInfoForKey(prev1Key, paydayDay, todayStr);
+  const prev2Info = getCycleInfoForKey(prev2Key, paydayDay, todayStr);
 
   const profile: FinanceProfile = {
     id: 'default',
@@ -37,6 +41,11 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
     lastPaydaySplitCycle: cycle.cycleKey,
     isDemoMode: true,
     quickPresets: DEFAULT_QUICK_PRESETS,
+    cycleIncomes: {
+      [prev2Key]: 15500,
+      [prev1Key]: 16000,
+      [cycle.cycleKey]: 16000,
+    },
     categoryLimits: {
       groceries: 2800,
       family: 1000,
@@ -146,7 +155,7 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
       amount: 8000,
       dueDay: paydayDay,
       isActive: true,
-      paidCycles: [cycle.cycleKey],
+      paidCycles: [prev2Key, prev1Key, cycle.cycleKey],
       totalMonths: 10,
       paidMonthsCount: 4,
       myTurnMonth: 7,
@@ -171,7 +180,7 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
       amount: 450,
       dueDay: Math.min(28, paydayDay + 1),
       isActive: true,
-      paidCycles: [cycle.cycleKey],
+      paidCycles: [prev2Key, prev1Key, cycle.cycleKey],
       createdAt: nowIso,
       updatedAt: nowIso,
     },
@@ -182,7 +191,7 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
       amount: 380,
       dueDay: dueSoonDay,
       isActive: true,
-      paidCycles: [],
+      paidCycles: [prev2Key, prev1Key],
       createdAt: nowIso,
       updatedAt: nowIso,
     },
@@ -193,7 +202,7 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
       amount: 220,
       dueDay: dueLaterDay,
       isActive: true,
-      paidCycles: [],
+      paidCycles: [prev2Key, prev1Key],
       createdAt: nowIso,
       updatedAt: nowIso,
     },
@@ -204,7 +213,7 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
       amount: 200,
       dueDay: dueEndDay,
       isActive: true,
-      paidCycles: [],
+      paidCycles: [prev2Key, prev1Key],
       createdAt: nowIso,
       updatedAt: nowIso,
     },
@@ -229,7 +238,7 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
     { id: 't8', daysAgo: 1, amount: 120, title: 'قهوة ودليفري سريع', categoryId: 'dining', isImpulse: true },
   ];
 
-  const transactions: FinanceTransaction[] = txDefs.map((item, idx) => ({
+  const currentTransactions: FinanceTransaction[] = txDefs.map((item, idx) => ({
     id: `${DEMO_PREFIX}${item.id}`,
     cycleKey: cycle.cycleKey,
     kind: 'expense',
@@ -241,6 +250,63 @@ export async function seedFinanceDemoData(todayStr: string = getLocalDateString(
     createdAt: new Date(Date.now() - (txDefs.length - idx) * 3600_000).toISOString(),
     updatedAt: nowIso,
   }));
+
+  // 2 historical cycles so cycle comparison chart works immediately out of the box.
+  const prev1Defs: Array<{
+    id: string;
+    dayOffset: number;
+    amount: number;
+    title: string;
+    categoryId: FinanceTransaction['categoryId'];
+    isImpulse?: boolean;
+  }> = [
+    { id: 'p1_1', dayOffset: 2, amount: 1850, title: 'سوبرماركت وطلبات الشهر', categoryId: 'groceries' },
+    { id: 'p1_2', dayOffset: 6, amount: 880, title: 'زيارات العيلة وهدايا', categoryId: 'family' },
+    { id: 'p1_3', dayOffset: 10, amount: 740, title: 'أوبر ومواصلات الشغل', categoryId: 'transport' },
+    { id: 'p1_4', dayOffset: 14, amount: 460, title: 'بلايستيشن وخروجة ويك إند', categoryId: 'entertainment' },
+    { id: 'p1_5', dayOffset: 19, amount: 650, title: 'دليفري وكافيهات', categoryId: 'dining', isImpulse: true },
+    { id: 'p1_6', dayOffset: 24, amount: 1100, title: 'تيشيرت ومستلزمات شخصية', categoryId: 'shopping' },
+  ];
+
+  const prev2Defs: Array<{
+    id: string;
+    dayOffset: number;
+    amount: number;
+    title: string;
+    categoryId: FinanceTransaction['categoryId'];
+    isImpulse?: boolean;
+  }> = [
+    { id: 'p2_1', dayOffset: 2, amount: 2100, title: 'طلبات البيت والتموين', categoryId: 'groceries' },
+    { id: 'p2_2', dayOffset: 7, amount: 950, title: 'زيارة والدتي وحماتي', categoryId: 'family' },
+    { id: 'p2_3', dayOffset: 11, amount: 820, title: 'مواصلات وأوبر', categoryId: 'transport' },
+    { id: 'p2_4', dayOffset: 15, amount: 520, title: 'ترفيه وبلايستيشن', categoryId: 'entertainment', isImpulse: true },
+    { id: 'p2_5', dayOffset: 20, amount: 790, title: 'مطاعم وكافيهات', categoryId: 'dining', isImpulse: true },
+    { id: 'p2_6', dayOffset: 25, amount: 1060, title: 'كشف وصيدلية', categoryId: 'health' },
+  ];
+
+  const buildHistTx = (
+    defs: typeof prev1Defs,
+    info: { cycleKey: string; startDate: string },
+    baseMsOffset: number
+  ): FinanceTransaction[] =>
+    defs.map((item, idx) => ({
+      id: `${DEMO_PREFIX}${item.id}`,
+      cycleKey: info.cycleKey,
+      kind: 'expense',
+      amount: item.amount,
+      title: item.title,
+      categoryId: item.categoryId,
+      date: addDaysToLocalDate(info.startDate, item.dayOffset),
+      isImpulse: item.isImpulse,
+      createdAt: new Date(Date.now() - (baseMsOffset + defs.length - idx) * 3600_000).toISOString(),
+      updatedAt: nowIso,
+    }));
+
+  const transactions: FinanceTransaction[] = [
+    ...buildHistTx(prev2Defs, prev2Info, 1400),
+    ...buildHistTx(prev1Defs, prev1Info, 700),
+    ...currentTransactions,
+  ];
 
   await db.transaction(
     'rw',

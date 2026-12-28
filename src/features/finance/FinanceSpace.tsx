@@ -410,7 +410,14 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
             element={
               <FinanceInsightsView
                 profile={profile}
+                commitments={commitments}
+                transactions={transactions}
+                vaults={vaults}
                 snapshot={snapshot}
+                todayStr={todayStr}
+                onSelectCycle={(ck) =>
+                  setSelectedCycleKey(ck === currentCycleInfo.cycleKey ? null : ck)
+                }
                 onEditTransaction={openEditTransaction}
               />
             }

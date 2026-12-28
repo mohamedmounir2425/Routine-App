@@ -3,15 +3,23 @@ import { Pencil, Search, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { cn } from '../../../lib/utils';
-import { type CycleSnapshot } from '../financeEngine';
+import { computeCycleHistory, type CycleSnapshot } from '../financeEngine';
 import {
   getAllFinanceCategories,
   getFinanceCategory,
   type FinanceCategoryId,
+  type FinanceCommitment,
   type FinanceProfile,
   type FinanceTransaction,
+  type FinanceVault,
 } from '../financeModel';
 import { deleteFinanceTransaction, setCategoryBudgetLimit } from '../financeRepository';
+import {
+  CategoryDonutChart,
+  CycleComparisonChart,
+  SalaryAllocationBar,
+  SpendingBurnupChart,
+} from '../components/FinanceCharts';
 import {
   AmountInput,
   CategoryIcon,
@@ -23,13 +31,23 @@ import {
 
 export interface FinanceInsightsViewProps {
   profile: FinanceProfile;
+  commitments: FinanceCommitment[];
+  transactions: FinanceTransaction[];
+  vaults: FinanceVault[];
   snapshot: CycleSnapshot;
+  todayStr: string;
+  onSelectCycle: (cycleKey: string) => void;
   onEditTransaction: (tx: FinanceTransaction) => void;
 }
 
 export function FinanceInsightsView({
   profile,
+  commitments,
+  transactions,
+  vaults,
   snapshot,
+  todayStr,
+  onSelectCycle,
   onEditTransaction,
 }: FinanceInsightsViewProps) {
   const [search, setSearch] = useState('');
@@ -47,6 +65,11 @@ export function FinanceInsightsView({
   const allCategories = useMemo(
     () => getAllFinanceCategories(profile.customCategories),
     [profile.customCategories]
+  );
+
+  const cycleHistory = useMemo(
+    () => computeCycleHistory(profile, commitments, transactions, vaults, todayStr, 6),
+    [profile, commitments, transactions, vaults, todayStr]
   );
 
   const filteredTx = useMemo(() => {
@@ -114,14 +137,39 @@ export function FinanceInsightsView({
         </div>
       </section>
 
+      {/* Salary Allocation Bar */}
+      <SalaryAllocationBar snapshot={snapshot} currency={currency} hideBalances={hide} />
+
+      {/* Burn-up & Cycle Comparison Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <SpendingBurnupChart snapshot={snapshot} currency={currency} hideBalances={hide} />
+        <CycleComparisonChart
+          history={cycleHistory}
+          activeCycleKey={snapshot.cycle.cycleKey}
+          currency={currency}
+          hideBalances={hide}
+          onSelectCycle={onSelectCycle}
+        />
+      </div>
+
       {/* Category Breakdown */}
       <section className="rounded-2xl border border-border-default bg-bg-surface overflow-hidden">
         <div className="px-4 py-3.5 border-b border-border-subtle">
           <SectionHeader
             title="توزيع المصروفات"
-            subtitle={`مقارنة بمرور ${snapshot.cycle.timeProgressPct}% من الدورة — يمكنك تحديد سقف اختياري لأي بند`}
+            subtitle={`مقارنة بمرور ${snapshot.cycle.timeProgressPct}% من الدورة — اضغط على شريحة لتصفية السجل أو عدّل سقف أي بند`}
           />
         </div>
+
+        <CategoryDonutChart
+          breakdown={snapshot.categoryBreakdown}
+          variableSpent={snapshot.variableSpent}
+          currency={currency}
+          hideBalances={hide}
+          customCategories={profile.customCategories}
+          selectedCategoryId={categoryFilter}
+          onSelectCategory={setCategoryFilter}
+        />
 
         {snapshot.categoryBreakdown.length === 0 ? (
           <div className="p-8 text-center text-xs text-text-muted">

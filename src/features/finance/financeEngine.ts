@@ -515,3 +515,110 @@ export function formatMoney(amount: number, currency: string = 'ج.م', hidden: 
   const formatted = rounded.toLocaleString('en-US');
   return `${formatted} ${currency}`;
 }
+
+export interface DailyBurnupPoint {
+  dayIndex: number;
+  date: string;
+  daySpent: number;
+  cumulativeSpent: number;
+  idealSpent: number;
+  isFuture: boolean;
+}
+
+export function computeCycleBurnup(snapshot: CycleSnapshot): DailyBurnupPoint[] {
+  const spentByDate = new Map<string, number>();
+  for (const tx of snapshot.cycleTransactions) {
+    if (tx.kind === 'expense' || tx.kind === 'reconcile_adjustment') {
+      spentByDate.set(tx.date, (spentByDate.get(tx.date) ?? 0) + tx.amount);
+    }
+  }
+
+  const totalDays = Math.max(1, snapshot.cycle.totalDays);
+  const elapsed = snapshot.cycle.isPastCycle ? totalDays : snapshot.cycle.daysElapsed;
+  const points: DailyBurnupPoint[] = [];
+  let running = 0;
+
+  for (let dayIndex = 1; dayIndex <= totalDays; dayIndex += 1) {
+    const date = addDaysDateStr(snapshot.cycle.startDate, dayIndex - 1);
+    const daySpent = spentByDate.get(date) ?? 0;
+    const isFuture = dayIndex > elapsed;
+    if (!isFuture) {
+      running += daySpent;
+    }
+    const idealSpent = Math.round((snapshot.spendableBudget * dayIndex) / totalDays);
+    points.push({
+      dayIndex,
+      date,
+      daySpent: Math.round(daySpent),
+      cumulativeSpent: Math.round(running),
+      idealSpent,
+      isFuture,
+    });
+  }
+
+  return points;
+}
+
+const ARABIC_MONTH_SHORT = [
+  'يناير',
+  'فبراير',
+  'مارس',
+  'أبريل',
+  'مايو',
+  'يونيو',
+  'يوليو',
+  'أغسطس',
+  'سبتمبر',
+  'أكتوبر',
+  'نوفمبر',
+  'ديسمبر',
+] as const;
+
+export interface CycleHistoryPoint {
+  cycleKey: string;
+  labelShort: string;
+  totalIncome: number;
+  variableSpent: number;
+  spendableBudget: number;
+  trueMonthlySavings: number;
+  safeToSpend: number;
+  hasData: boolean;
+}
+
+export function computeCycleHistory(
+  profile: FinanceProfile,
+  commitments: FinanceCommitment[],
+  transactions: FinanceTransaction[],
+  vaults: FinanceVault[],
+  todayStr: string,
+  count: number = 6
+): CycleHistoryPoint[] {
+  const safeCount = Math.max(1, Math.min(12, Math.round(count)));
+  const currentCycleKey = getCycleInfo(todayStr, profile.paydayDay).cycleKey;
+  const points: CycleHistoryPoint[] = [];
+
+  for (let i = 0; i < safeCount; i += 1) {
+    const ck = shiftCycleKey(currentCycleKey, -(safeCount - 1 - i));
+    const snap = computeCycleSnapshot(profile, commitments, transactions, vaults, todayStr, ck);
+    const monthNum = Number(ck.split('-')[1] || 1);
+    const labelShort = ARABIC_MONTH_SHORT[Math.max(0, Math.min(11, monthNum - 1))];
+    const hasData =
+      ck === currentCycleKey ||
+      snap.cycleTransactions.length > 0 ||
+      Boolean(profile.cycleIncomes?.[ck]) ||
+      commitments.some((c) => c.paidCycles.includes(ck));
+    points.push({
+      cycleKey: ck,
+      labelShort,
+      totalIncome: Math.round(snap.totalIncome),
+      variableSpent: Math.round(snap.variableSpent),
+      spendableBudget: Math.round(snap.spendableBudget),
+      trueMonthlySavings: Math.round(snap.trueMonthlySavings),
+      safeToSpend: Math.round(snap.safeToSpend),
+      hasData,
+    });
+  }
+
+  const firstWithData = points.findIndex((p) => p.hasData);
+  return firstWithData > 0 ? points.slice(firstWithData) : points;
+}

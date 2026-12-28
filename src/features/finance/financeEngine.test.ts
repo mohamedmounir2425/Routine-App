@@ -8,6 +8,8 @@ import {
 import { toggleMilestoneCompletion } from '../../db/goalPlanQueries';
 import { addPlanReward, claimPlanReward, getPlanFinancialMeta } from '../../db/planMetaStore';
 import {
+  computeCycleBurnup,
+  computeCycleHistory,
   computeCycleSnapshot,
   computeReconciliationDiff,
   evaluateWishlistItem,
@@ -282,15 +284,34 @@ export async function runFinanceEngineTests(): Promise<TestResult[]> {
     'Finance demo seed is idempotent with realistic user profile, Gam\'eya forced savings & backing',
     seededProfile?.isDemoMode === true &&
       seededProfile.monthlyIncome === 16000 &&
+      Object.keys(seededProfile.cycleIncomes ?? {}).length === 3 &&
       seededCommitments.length === 5 &&
-      seededTx.length === 8 &&
+      demoSnap.cycleTransactions.length === 8 &&
+      seededTx.length === 20 &&
       seededVaults.length === 2 &&
       seededWish.length === 4 &&
       demoSnap.gameyaSavingsMonthly === 8000 &&
       demoSnap.upcomingGameyaPayoutTotal === 80000 &&
       Object.keys(demoSnap.vaultPayoutBacking).length === 2 &&
       Object.keys(demoSnap.wishlistPayoutBacking).length === 3,
-    `counts: c=${seededCommitments.length} t=${seededTx.length} v=${seededVaults.length} w=${seededWish.length} gameya=${demoSnap.gameyaSavingsMonthly} payout=${demoSnap.upcomingGameyaPayoutTotal}`
+    `counts: c=${seededCommitments.length} cycleTx=${demoSnap.cycleTransactions.length} allTx=${seededTx.length} v=${seededVaults.length} w=${seededWish.length} gameya=${demoSnap.gameyaSavingsMonthly} payout=${demoSnap.upcomingGameyaPayoutTotal}`
+  );
+
+  // 8b. Burn-up & Cycle history chart calculations on seeded demo data
+  const burnup = computeCycleBurnup(demoSnap);
+  const demoHistory = computeCycleHistory(seededProfile!, seededCommitments, seededTx, seededVaults, '2026-12-27', 6);
+  const lastElapsedBurnup = burnup.filter((p) => !p.isFuture).slice(-1)[0];
+  check(
+    'Burn-up & cycle history produce accurate daily cumulative curve and 3 demo cycles',
+    burnup.length === demoSnap.cycle.totalDays &&
+      lastElapsedBurnup?.cumulativeSpent === Math.round(demoSnap.variableSpent) &&
+      burnup[burnup.length - 1]?.idealSpent === Math.round(demoSnap.spendableBudget) &&
+      burnup.some((p) => p.isFuture) &&
+      demoHistory.length === 3 &&
+      demoHistory[0].variableSpent === 6240 &&
+      demoHistory[1].variableSpent === 5680 &&
+      demoHistory[2].variableSpent === Math.round(demoSnap.variableSpent),
+    JSON.stringify({ burnupLen: burnup.length, lastElapsedBurnup, demoHistory })
   );
 
   // 9. Gam'eya payout distribution applies atomically to vaults and wishlist
