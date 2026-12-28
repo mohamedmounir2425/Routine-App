@@ -995,6 +995,7 @@ export async function aggregateTodayFeed(
     home: prefs.showHome,
     plans: prefs.showPlans,
     finance: prefs.showFinance !== false,
+    marsa: false,
   };
 
   const reconciled = rawItems.filter(
@@ -1270,6 +1271,7 @@ export async function aggregateTodayFeed(
     home: { total: 0, completed: 0 },
     plans: { total: 0, completed: 0 },
     finance: { total: 0, completed: 0 },
+    marsa: { total: 0, completed: 0 },
   };
 
   for (const item of sortedItems) {

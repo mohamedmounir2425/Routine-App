@@ -57,6 +57,8 @@ try {
   extraResults.push(...await plansCockpit.runPlanCockpitEngineTests());
   const financeEngine = await server.ssrLoadModule('/src/features/finance/financeEngine.test.ts');
   extraResults.push(...await financeEngine.runFinanceEngineTests());
+  const marsaTests = await server.ssrLoadModule('/src/features/marsa/marsaModel.test.ts');
+  extraResults.push(...await marsaTests.runMarsaTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);

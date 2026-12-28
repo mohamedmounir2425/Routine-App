@@ -27,6 +27,7 @@ import {
   CalendarCheck,
   PiggyBank,
   PieChart,
+  Anchor,
 } from "lucide-react";
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -51,6 +52,7 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   CalendarCheck,
   PiggyBank,
   PieChart,
+  Anchor,
 };
 
 export const SpaceContextBar: React.FC = () => {
@@ -125,7 +127,7 @@ export const SpaceContextBar: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [currentPath, activeSpace?.id]);
 
-  if (!activeSpace || activeSpace.id === 'home' || activeSpace.id === 'worship' || sessionActive || isAzkarSessionActive()) {
+  if (!activeSpace || activeSpace.id === 'home' || activeSpace.id === 'worship' || activeSpace.id === 'marsa' || sessionActive || isAzkarSessionActive()) {
     return null;
   }
 

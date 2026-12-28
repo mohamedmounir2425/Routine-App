@@ -1189,7 +1189,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
 
     // 2. Fetch initial settings - verify enabledSpaces & todayPreferences exist
     const initialSettings = await getUserSettings();
-    const hasInitialSpaces = Array.isArray(initialSettings.enabledSpaces) && initialSettings.enabledSpaces.length === 6;
+    const hasInitialSpaces = Array.isArray(initialSettings.enabledSpaces) && initialSettings.enabledSpaces.length === 7;
     const hasInitialPrefs = Boolean(initialSettings.todayPreferences && initialSettings.todayPreferences.showWorship);
 
     // 3. Test Disabling a Space: Disable 'work' space
@@ -1258,13 +1258,13 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
     const parsedLocalStorage = storedLocalStorage ? JSON.parse(storedLocalStorage) : null;
     const localStorageSyncValid = Boolean(parsedLocalStorage && parsedLocalStorage.showWork === false);
 
-    // 9. Restore settings back to all 6 enabled spaces
+    // 9. Restore settings back to all 7 enabled spaces
     await updateUserSettings({
-      enabledSpaces: ['worship', 'health', 'work', 'home', 'plans', 'finance'],
+      enabledSpaces: ['worship', 'health', 'work', 'home', 'plans', 'finance', 'marsa'],
       todayPreferences: DEFAULT_TODAY_PREFERENCES,
     });
     const restoredSettings = await getUserSettings();
-    const restoredValid = restoredSettings.enabledSpaces?.length === 6 && restoredSettings.todayPreferences?.showWork === true;
+    const restoredValid = restoredSettings.enabledSpaces?.length === 7 && restoredSettings.todayPreferences?.showWork === true;
     const feedReenabled = await aggregateTodayFeed({ preferences: restoredSettings.todayPreferences, customDateStr: testDate });
     const workTaskAppears = feedReenabled.items.some(item => item.sourceId === 'task-work-s16');
 

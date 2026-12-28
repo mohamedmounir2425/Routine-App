@@ -16,6 +16,12 @@ import type {
   FinanceVault,
   FinanceWishlistItem,
 } from '../features/finance/public';
+import type {
+  MarsaVaultItem,
+  MarsaRestSession,
+  MarsaGoodDayLetter,
+  MarsaPreferences,
+} from '../features/marsa/public';
 import { CURRENT_WORKSPACE, workspaceDatabaseName } from './workspaceScope';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
 import { 
@@ -158,6 +164,10 @@ export class RoutineDatabase extends Dexie {
   financeTransactions!: Table<FinanceTransaction, string>;
   financeVaults!: Table<FinanceVault, string>;
   financeWishlist!: Table<FinanceWishlistItem, string>;
+  marsaVaultItems!: Table<MarsaVaultItem, string>;
+  marsaRestSessions!: Table<MarsaRestSession, string>;
+  marsaGoodDayLetters!: Table<MarsaGoodDayLetter, string>;
+  marsaPreferences!: Table<MarsaPreferences, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -333,6 +343,12 @@ export class RoutineDatabase extends Dexie {
       financeVaults: 'id, isEmergency, linkedPlanId, isArchived, updatedAt',
       financeWishlist: 'id, status, priority, linkedPlanId, linkedMilestoneId, linkedRewardId, createdAt',
     });
+    this.version(17).stores({
+      marsaVaultItems: 'id, kind, status, context, mood, duration, memoryStamp, createdAt, updatedAt',
+      marsaRestSessions: 'id, status, startedAt, endedAt, createdAt',
+      marsaGoodDayLetters: 'id, isSealed, createdAt, openedAt',
+      marsaPreferences: 'id, updatedAt',
+    });
   }
 }
 
@@ -394,6 +410,18 @@ export async function getUserSettings(): Promise<UserSettings> {
             needsUpdate = true;
           }
           workspaceStorage.setItem(migratedKey, '1');
+        }
+        const marsaMigratedKey = 'lifeos_marsa_space_migrated_v1';
+        if (!workspaceStorage.getItem(marsaMigratedKey)) {
+          const currentSpaces = settings.enabledSpaces ?? [];
+          if (!currentSpaces.includes('marsa')) {
+            settings = {
+              ...settings,
+              enabledSpaces: [...currentSpaces, 'marsa'],
+            };
+            needsUpdate = true;
+          }
+          workspaceStorage.setItem(marsaMigratedKey, '1');
         }
       } catch {
         // ignore storage errors

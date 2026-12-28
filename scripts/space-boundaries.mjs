@@ -3,7 +3,7 @@ import postcss from 'postcss';
 const normalize = value => value.replaceAll('\\', '/');
 const featureOf = file => normalize(file).match(/(?:^|\/)src\/features\/([^/]+)\//)?.[1];
 const publicEntries = new Set(['index.ts', 'public.ts', 'ui.ts']);
-const domainSpaces = new Set(['home', 'work', 'worship', 'health', 'plans', 'finance']);
+const domainSpaces = new Set(['home', 'work', 'worship', 'health', 'plans', 'finance', 'marsa']);
 const aggregators = new Set(['today', 'progress']);
 
 /** Shared by the repository check and its negative/positive policy tests. */

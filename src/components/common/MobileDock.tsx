@@ -80,7 +80,8 @@ export const MobileDock: React.FC = () => {
       currentPath.startsWith('/work') ||
       currentPath.startsWith('/home') ||
       currentPath.startsWith('/plans') ||
-      currentPath.startsWith('/finance')
+      currentPath.startsWith('/finance') ||
+      currentPath.startsWith('/marsa')
     ) {
       return '/spaces';
     }
@@ -97,7 +98,8 @@ export const MobileDock: React.FC = () => {
     currentPath.startsWith('/home') ||
     currentPath.startsWith('/worship') ||
     currentPath.startsWith('/plans') ||
-    currentPath.startsWith('/finance')
+    currentPath.startsWith('/finance') ||
+    currentPath.startsWith('/marsa')
   ) {
     return null;
   }

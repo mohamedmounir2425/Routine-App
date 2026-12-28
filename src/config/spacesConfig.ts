@@ -95,6 +95,18 @@ export const LIFE_SPACES_CONFIG: LifeSpaceConfig[] = [
       { id: 'finance-insights', path: '/finance/insights', labelKey: 'spaceNavFinanceInsights', iconName: 'PieChart' },
     ],
   },
+  {
+    id: 'marsa',
+    titleKey: 'spaceMarsaTitle',
+    descriptionKey: 'spaceMarsaDesc',
+    icon: '⚓',
+    accentColor: 'sky',
+    route: '/marsa',
+    defaultEnabled: true,
+    navigation: [
+      { id: 'marsa-overview', path: '/marsa', labelKey: 'spaceNavMarsaHome', iconName: 'Anchor' },
+    ],
+  },
 ];
 
 export function getEnabledSpaceConfigs(enabledSpaces?: string[]): LifeSpaceConfig[] {

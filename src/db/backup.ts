@@ -17,6 +17,12 @@ import {
   validateFinanceVaultRecord,
   validateFinanceWishlistRecord,
 } from '../features/finance/public';
+import {
+  validateMarsaVaultItemRecord,
+  validateMarsaRestSessionRecord,
+  validateMarsaGoodDayLetterRecord,
+  validateMarsaPreferencesRecord,
+} from '../features/marsa/public';
 
 // Authentication tokens and the device/account-specific sync queue are never portable data.
 export const BACKUP_TABLES = {
@@ -35,6 +41,10 @@ export const BACKUP_TABLES = {
   financeTransactions: 'financeTransactions',
   financeVaults: 'financeVaults',
   financeWishlist: 'financeWishlist',
+  marsaVaultItems: 'marsaVaultItems',
+  marsaRestSessions: 'marsaRestSessions',
+  marsaGoodDayLetters: 'marsaGoodDayLetters',
+  marsaPreferences: 'marsaPreferences',
 } as const;
 
 export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme))$/.test(key);
@@ -65,6 +75,10 @@ function validateRecord(key: string, record: unknown): asserts record is Record<
   if (key === 'financeTransactions') validateFinanceTransactionRecord(record);
   if (key === 'financeVaults') validateFinanceVaultRecord(record);
   if (key === 'financeWishlist') validateFinanceWishlistRecord(record);
+  if (key === 'marsaVaultItems') validateMarsaVaultItemRecord(record);
+  if (key === 'marsaRestSessions') validateMarsaRestSessionRecord(record);
+  if (key === 'marsaGoodDayLetters') validateMarsaGoodDayLetterRecord(record);
+  if (key === 'marsaPreferences') validateMarsaPreferencesRecord(record);
   if (!isObject(record)) throw new Error(`Invalid ${key} record`);
   if (key === 'dayPlans') {
     if (typeof record.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.date) || !Number.isFinite(record.availableMinutes) || Number(record.availableMinutes) < 0 || Number(record.availableMinutes) > 1440 || !Array.isArray(record.essentialTaskIds) || record.essentialTaskIds.some(id => typeof id !== 'string') || typeof record.endTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(record.endTime)) throw new Error('Invalid day plan');
@@ -98,7 +112,7 @@ function validateRecord(key: string, record: unknown): asserts record is Record<
   if (key === 'routines' && (!Array.isArray(record.exerciseIds) || typeof record.name !== 'string')) throw new Error('Invalid routine');
   if (key === 'tasks') {
     requireString('title');
-    if (!['worship', 'health', 'work', 'home', 'plans', 'finance'].includes(String(record.spaceId)) || typeof record.isCompleted !== 'boolean') throw new Error('Invalid task');
+    if (!['worship', 'health', 'work', 'home', 'plans', 'finance', 'marsa'].includes(String(record.spaceId)) || typeof record.isCompleted !== 'boolean') throw new Error('Invalid task');
     if (record.deadlineAt !== undefined && (typeof record.deadlineAt !== 'string' || !Number.isFinite(new Date(record.deadlineAt).getTime()))) throw new Error('Invalid task deadline');
     if (record.commitment !== undefined && !['must', 'should', 'could'].includes(String(record.commitment))) throw new Error('Invalid commitment');
     if (record.dependsOnTaskIds !== undefined && (!Array.isArray(record.dependsOnTaskIds) || record.dependsOnTaskIds.some(id => typeof id !== 'string'))) throw new Error('Invalid task dependencies');

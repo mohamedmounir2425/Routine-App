@@ -28,6 +28,8 @@ export interface TranslationDictionary {
   spacePlansDesc: string;
   spaceFinanceTitle: string;
   spaceFinanceDesc: string;
+  spaceMarsaTitle: string;
+  spaceMarsaDesc: string;
 
   // Space Context Nav Keys
   spaceNavOverview: string;
@@ -61,6 +63,7 @@ export interface TranslationDictionary {
   spaceNavFinanceCommitments: string;
   spaceNavFinanceWishlist: string;
   spaceNavFinanceInsights: string;
+  spaceNavMarsaHome: string;
 
   // Common
   today: string;
