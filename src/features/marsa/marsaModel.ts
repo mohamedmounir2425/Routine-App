@@ -865,6 +865,195 @@ export function buildStartCapsuleData(input: {
 }
 
 // ============================================================
+// Redesign Pass Helpers (Procedural Posters, Proof Preview, Hero Picker)
+// ============================================================
+
+export type PosterMotif =
+  | 'arc_sun'
+  | 'lantern_stars'
+  | 'arcade_blocks'
+  | 'cinema_frames'
+  | 'horizon_waves';
+
+export interface PosterSpec {
+  paletteId: string;
+  bgFrom: string;
+  bgTo: string;
+  glow: string;
+  accent: string;
+  motif: PosterMotif;
+  angleDeg: number;
+}
+
+const POSTER_PALETTES: ReadonlyArray<{
+  id: string;
+  bgFrom: string;
+  bgTo: string;
+  glow: string;
+  accent: string;
+}> = [
+  { id: 'petrol_amber', bgFrom: '#0d2b3a', bgTo: '#1c1824', glow: 'rgba(228, 166, 78, 0.42)', accent: '#f0bd70' },
+  { id: 'burgundy_rosewood', bgFrom: '#3d1a26', bgTo: '#1a1119', glow: 'rgba(218, 146, 134, 0.36)', accent: '#eab0a4' },
+  { id: 'slate_gold', bgFrom: '#232c3d', bgTo: '#151822', glow: 'rgba(212, 184, 114, 0.36)', accent: '#e5cb8a' },
+  { id: 'forest_cream', bgFrom: '#163029', bgTo: '#111a18', glow: 'rgba(222, 206, 164, 0.34)', accent: '#e3d4ad' },
+  { id: 'indigo_copper', bgFrom: '#1e2246', bgTo: '#181426', glow: 'rgba(216, 136, 92, 0.38)', accent: '#e9a47c' },
+  { id: 'espresso_terracotta', bgFrom: '#382219', bgTo: '#1a1312', glow: 'rgba(226, 144, 96, 0.38)', accent: '#ecab82' },
+  { id: 'ocean_seafoam', bgFrom: '#0f2f3c', bgTo: '#0c1c28', glow: 'rgba(132, 206, 198, 0.32)', accent: '#99dcd5' },
+  { id: 'plum_champagne', bgFrom: '#311f3b', bgTo: '#171321', glow: 'rgba(232, 202, 152, 0.34)', accent: '#ebd0a4' },
+  { id: 'olive_ochre', bgFrom: '#2a2e1f', bgTo: '#151814', glow: 'rgba(218, 178, 92, 0.36)', accent: '#e4c274' },
+  { id: 'cobalt_peach', bgFrom: '#1b2d4c', bgTo: '#1a1b2e', glow: 'rgba(240, 168, 128, 0.36)', accent: '#f4bc9a' },
+];
+
+function fnv1aHash(str: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function generatePosterSpec(
+  id: string,
+  mood: MarsaVaultMood,
+  kind: MarsaVaultKind
+): PosterSpec {
+  const hash = fnv1aHash(`${id}:${mood}:${kind}`);
+  const palette = POSTER_PALETTES[hash % POSTER_PALETTES.length];
+
+  let motif: PosterMotif;
+  if (kind === 'game' || mood === 'play_challenge') {
+    motif = 'arcade_blocks';
+  } else if (kind === 'video') {
+    motif = 'horizon_waves';
+  } else if (mood === 'adventure_hope') {
+    motif = 'arc_sun';
+  } else if (mood === 'calm_cozy') {
+    motif = 'lantern_stars';
+  } else {
+    motif = 'cinema_frames';
+  }
+
+  const angleDeg = 132 + ((hash >>> 8) % 44); // 132..175 deg
+
+  return {
+    paletteId: palette.id,
+    bgFrom: palette.bgFrom,
+    bgTo: palette.bgTo,
+    glow: palette.glow,
+    accent: palette.accent,
+    motif,
+    angleDeg,
+  };
+}
+
+export function shouldOfferProofPreview(snapshot: ProofMirrorSnapshot): boolean {
+  return (
+    !snapshot.plans.hasData ||
+    !snapshot.finance.hasData ||
+    !snapshot.worship.hasData
+  );
+}
+
+/**
+ * Pure local preview examples for Proof Mirror — NEVER touches Plans/Finance/Worship tables.
+ * Respects privacy by hiding Finance amounts unless revealAmounts === true.
+ */
+export function buildPreviewProofMirrorData(
+  options: { revealAmounts?: boolean } = {}
+): ProofMirrorSnapshot {
+  const revealAmounts = options.revealAmounts === true;
+  return {
+    plans: {
+      hasData: true,
+      totalCompletedCount: 4,
+      recentWins: [
+        {
+          id: 'preview:ms1',
+          kind: 'milestone',
+          title: 'ترتيب خطة الشغل للأسبوع بهدوء',
+          dateLabel: 'مثال',
+          sortKey: '9999-04',
+        },
+        {
+          id: 'preview:t1',
+          kind: 'task',
+          title: 'مذاكرة ٢٠ دقيقة من الكورس بدون تشتيت',
+          dateLabel: 'مثال',
+          sortKey: '9999-03',
+        },
+        {
+          id: 'preview:t2',
+          kind: 'task',
+          title: 'إنهاء مراجعة مهمة كانت مؤجلة من أسبوع',
+          dateLabel: 'مثال',
+          sortKey: '9999-02',
+        },
+        {
+          id: 'preview:p1',
+          kind: 'plan',
+          title: 'تنظيم ركن القراءة في البيت',
+          dateLabel: 'مثال',
+          sortKey: '9999-01',
+        },
+      ],
+    },
+    finance: {
+      hasData: true,
+      paidCommitmentsCount: 3,
+      paidCyclesTotal: 7,
+      paidTitles: ['فاتورة الإنترنت', 'الكهرباء', 'جمعية الشغل'],
+      skippedWishlistCount: 2,
+      skippedTitles: ['سماعة زيادة عن الحاجة', 'طلب دليفري متأخر'],
+      skippedSavedAmount: revealAmounts ? 1850 : null,
+      currency: 'ج.م',
+      hideBalancesByProfile: true,
+    },
+    worship: {
+      hasData: true,
+      steadyDaysCount: 12,
+      charityMomentsCount: 3,
+      azkarSessionsCount: 9,
+      quranSessionsCount: 7,
+    },
+    hasAnyProof: true,
+  };
+}
+
+export function pickHeroVaultItem(
+  items: readonly MarsaVaultItem[],
+  activeMood: MarsaMood | null,
+  offset = 0
+): MarsaVaultItem | null {
+  const ready = items.filter((item) => item.status === 'ready');
+  if (ready.length === 0) return null;
+
+  let pool: MarsaVaultItem[];
+  if (activeMood === 'lost_spark') {
+    const hope = ready.filter((i) => i.mood === 'adventure_hope');
+    pool = hope.length > 0 ? hope : ready;
+  } else if (activeMood === 'just_unplug') {
+    const unplug = ready.filter(
+      (i) => i.mood === 'laugh_unplug' || i.mood === 'calm_cozy'
+    );
+    pool = unplug.length > 0 ? unplug : ready;
+  } else if (activeMood === 'heavy_pressure') {
+    const calm = ready.filter((i) => i.mood === 'calm_cozy');
+    pool = calm.length > 0 ? calm : ready;
+  } else if (activeMood === 'comparison_guilt') {
+    const warm = ready.filter(
+      (i) => i.mood === 'adventure_hope' || i.mood === 'laugh_unplug'
+    );
+    pool = warm.length > 0 ? warm : ready;
+  } else {
+    pool = ready;
+  }
+
+  const idx = ((offset % pool.length) + pool.length) % pool.length;
+  return pool[idx] ?? null;
+}
+
+// ============================================================
 // Record Validators (used by Dexie backup/restore)
 // ============================================================
 

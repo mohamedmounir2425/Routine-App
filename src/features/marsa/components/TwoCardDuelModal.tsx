@@ -12,7 +12,7 @@ import {
   type DuelState,
   type MarsaVaultItem,
 } from '../marsaModel';
-import { VaultKindIcon } from './CinemaTicketCard';
+import { ProceduralPoster } from './ProceduralPoster';
 
 export interface TwoCardDuelModalProps {
   open: boolean;
@@ -55,41 +55,17 @@ function DuelTiltCard({
       onPointerMove={handleMove}
       onPointerLeave={resetTilt}
       onPointerUp={resetTilt}
-      className="group min-h-[210px] w-full rounded-[26px] p-5 sm:p-6 text-start flex flex-col justify-between gap-4 cursor-pointer transition-[transform,border-color] duration-200 active:scale-[0.98]"
+      className="group w-full rounded-[26px] overflow-hidden text-start flex flex-col cursor-pointer transition-[transform,border-color] duration-200 active:scale-[0.98]"
       style={{
         backgroundColor: 'var(--marsa-ticket-surface)',
         border: '1px solid var(--marsa-border-strong)',
         transform: `perspective(900px) rotateX(${tilt.rx.toFixed(1)}deg) rotateY(${tilt.ry.toFixed(1)}deg)`,
-        boxShadow: '0 18px 36px -22px rgba(0,0,0,0.45)',
+        boxShadow: '0 20px 38px -22px rgba(0,0,0,0.52)',
       }}
     >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span
-          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
-          style={{
-            backgroundColor: 'var(--marsa-surface-soft)',
-            border: '1px solid var(--marsa-border)',
-            color: 'var(--marsa-ink-secondary)',
-          }}
-        >
-          <VaultKindIcon kind={item.kind} className="w-3.5 h-3.5" />
-          <span>{MARSA_VAULT_KIND_LABELS[item.kind]}</span>
-        </span>
-        <span
-          className="text-[11px]"
-          style={{ color: 'var(--marsa-ink-muted)' }}
-        >
-          {MARSA_VAULT_DURATION_LABELS[item.duration]}
-        </span>
-      </div>
+      <ProceduralPoster item={item} variant="portrait" className="w-full" />
 
-      <div className="space-y-2">
-        <h3
-          className="text-lg sm:text-xl font-bold leading-snug"
-          style={{ color: 'var(--marsa-ink)' }}
-        >
-          {item.title}
-        </h3>
+      <div className="p-4 flex flex-col gap-2.5 flex-1 justify-between">
         {item.note && (
           <p
             className="text-xs leading-relaxed line-clamp-2"
@@ -98,18 +74,18 @@ function DuelTiltCard({
             {item.note}
           </p>
         )}
-      </div>
 
-      <div className="flex items-center justify-between gap-2 pt-3 border-t border-dashed" style={{ borderColor: 'var(--marsa-border-strong)' }}>
-        <span className="text-[11px]" style={{ color: 'var(--marsa-ink-muted)' }}>
-          {MARSA_VAULT_CONTEXT_LABELS[item.context]} · {MARSA_VAULT_MOOD_LABELS[item.mood]}
-        </span>
-        <span
-          className="text-xs font-semibold"
-          style={{ color: 'var(--marsa-mood-accent, var(--marsa-accent))' }}
-        >
-          أميل لده
-        </span>
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-dashed" style={{ borderColor: 'var(--marsa-border-strong)' }}>
+          <span className="text-[11px]" style={{ color: 'var(--marsa-ink-muted)' }}>
+            {MARSA_VAULT_CONTEXT_LABELS[item.context]} · {MARSA_VAULT_MOOD_LABELS[item.mood]}
+          </span>
+          <span
+            className="text-xs font-semibold shrink-0"
+            style={{ color: 'var(--marsa-mood-accent, var(--marsa-accent))' }}
+          >
+            أميل لده
+          </span>
+        </div>
       </div>
     </button>
   );
@@ -272,33 +248,51 @@ export function TwoCardDuelModal({
               }}
             />
 
-            <div className="relative space-y-2">
-              <span
-                className="inline-flex items-center rounded-full px-3 py-1 text-xs font-medium"
-                style={{
-                  backgroundColor: 'var(--marsa-accent-soft)',
-                  color: 'var(--marsa-ink)',
-                }}
+            <div className="relative space-y-4">
+              <ProceduralPoster
+                item={duel.winner}
+                variant="banner"
+                className="min-h-[200px] sm:min-h-[230px]"
               >
-                {items.length === 1 ? 'الاختيار الوحيد الجاهز ليك' : 'اختيار السهرة الليلة'}
-              </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="inline-flex items-center rounded-full px-3 py-1 text-xs font-medium"
+                    style={{
+                      backgroundColor: 'rgba(12, 14, 22, 0.56)',
+                      border: '1px solid rgba(255, 240, 210, 0.3)',
+                      color: '#fbf5e8',
+                    }}
+                  >
+                    {items.length === 1 ? 'الاختيار الوحيد الجاهز ليك' : 'اختيار السهرة الليلة'}
+                  </span>
+                  <span
+                    className="text-[11px] px-2.5 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: 'rgba(12, 14, 22, 0.45)',
+                      color: 'rgba(251, 245, 232, 0.85)',
+                    }}
+                  >
+                    {MARSA_VAULT_KIND_LABELS[duel.winner.kind]} · {MARSA_VAULT_DURATION_LABELS[duel.winner.duration]}
+                  </span>
+                </div>
 
-              <h2 className="text-2xl sm:text-3xl font-bold leading-snug pt-2">
-                {duel.winner.title}
-              </h2>
-
-              <p className="text-xs sm:text-sm" style={{ color: 'var(--marsa-ink-secondary)' }}>
-                {MARSA_VAULT_KIND_LABELS[duel.winner.kind]} · {MARSA_VAULT_CONTEXT_LABELS[duel.winner.context]} · {MARSA_VAULT_MOOD_LABELS[duel.winner.mood]} · {MARSA_VAULT_DURATION_LABELS[duel.winner.duration]}
-              </p>
-
-              {duel.winner.note && (
-                <p
-                  className="text-xs sm:text-sm max-w-md mx-auto leading-relaxed pt-1"
-                  style={{ color: 'var(--marsa-ink-muted)' }}
-                >
-                  {duel.winner.note}
-                </p>
-              )}
+                <div className="space-y-1.5 text-start">
+                  <h2 className="text-2xl sm:text-3xl font-bold leading-snug" style={{ color: '#fbf7ef' }}>
+                    {duel.winner.title}
+                  </h2>
+                  <p className="text-xs" style={{ color: 'rgba(251, 247, 239, 0.82)' }}>
+                    {MARSA_VAULT_CONTEXT_LABELS[duel.winner.context]} · {MARSA_VAULT_MOOD_LABELS[duel.winner.mood]}
+                  </p>
+                  {duel.winner.note && (
+                    <p
+                      className="text-xs sm:text-sm max-w-lg leading-relaxed pt-0.5"
+                      style={{ color: 'rgba(251, 247, 239, 0.88)' }}
+                    >
+                      {duel.winner.note}
+                    </p>
+                  )}
+                </div>
+              </ProceduralPoster>
             </div>
 
             <div className="relative flex flex-col gap-2.5 max-w-sm mx-auto pt-2">

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Maximize2, RefreshCw } from 'lucide-react';
 import {
   MARSA_SPIRITUAL_PROMPTS,
   pickNextSpiritualPrompt,
@@ -20,9 +20,15 @@ const KIND_LABEL: Record<MarsaSpiritualPrompt['kind'], string> = {
  */
 export interface TranquilityCardProps {
   soundEnabled?: boolean;
+  compact?: boolean;
+  onExpand?: () => void;
 }
 
-export function TranquilityCard({ soundEnabled = false }: TranquilityCardProps) {
+export function TranquilityCard({
+  soundEnabled = false,
+  compact = false,
+  onExpand,
+}: TranquilityCardProps) {
   const [prompt, setPrompt] = useState<MarsaSpiritualPrompt>(
     () => MARSA_SPIRITUAL_PROMPTS[0]
   );
@@ -39,7 +45,9 @@ export function TranquilityCard({ soundEnabled = false }: TranquilityCardProps) 
   return (
     <section
       aria-label="كارت السكينة"
-      className="rounded-[30px] p-6 sm:p-9 transition-colors duration-[1200ms] shadow-[0_18px_46px_-24px_rgba(0,0,0,0.4)]"
+      className={`rounded-[28px] transition-colors duration-[1200ms] shadow-[0_18px_46px_-24px_rgba(0,0,0,0.4)] ${
+        compact ? 'p-5 sm:p-6' : 'p-6 sm:p-9'
+      }`}
       style={{
         background:
           'linear-gradient(160deg, var(--marsa-door-pressure) 0%, var(--marsa-surface) 58%)',
@@ -60,30 +68,48 @@ export function TranquilityCard({ soundEnabled = false }: TranquilityCardProps) 
           {KIND_LABEL[prompt.kind]}
         </span>
 
-        <button
-          type="button"
-          onClick={handleNext}
-          className="min-h-11 inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium cursor-pointer transition-all active:scale-[0.98]"
-          style={{
-            backgroundColor: 'var(--marsa-surface-soft)',
-            color: 'var(--marsa-ink)',
-            border: '1px solid var(--marsa-border)',
-          }}
-        >
-          <RefreshCw className="w-3.5 h-3.5 opacity-80" />
-          <span>معنى تاني هادي</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleNext}
+            className="min-h-10 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-all active:scale-[0.98]"
+            style={{
+              backgroundColor: 'var(--marsa-surface-soft)',
+              color: 'var(--marsa-ink)',
+              border: '1px solid var(--marsa-border)',
+            }}
+          >
+            <RefreshCw className="w-3.5 h-3.5 opacity-80" />
+            <span>{compact ? 'غيره' : 'معنى تاني هادي'}</span>
+          </button>
+
+          {onExpand && (
+            <button
+              type="button"
+              onClick={onExpand}
+              aria-label="توسيع كارت السكينة"
+              className="min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'var(--marsa-surface-soft)',
+                color: 'var(--marsa-ink-secondary)',
+                border: '1px solid var(--marsa-border)',
+              }}
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Poetic Text (Moment #1) */}
       <div
-        className={`text-center max-w-xl mx-auto min-h-[116px] flex flex-col items-center justify-center transition-opacity duration-300 ${
+        className={`text-center max-w-xl mx-auto ${compact ? 'min-h-[82px]' : 'min-h-[116px]'} flex flex-col items-center justify-center transition-opacity duration-300 ${
           fading ? 'opacity-0' : 'opacity-100'
         }`}
       >
         <MarsaPoeticText
           as="blockquote"
-          className="text-[22px] sm:text-[26px] font-normal"
+          className={compact ? 'text-[18px] sm:text-[20px] font-normal' : 'text-[22px] sm:text-[26px] font-normal'}
         >
           <span style={{ color: 'var(--marsa-ink)' }}>{prompt.text}</span>
         </MarsaPoeticText>
@@ -114,7 +140,7 @@ export function TranquilityCard({ soundEnabled = false }: TranquilityCardProps) 
       />
 
       {/* Ripple Beads */}
-      <RippleBeads soundEnabled={soundEnabled} />
+      <RippleBeads soundEnabled={soundEnabled} compact={compact} />
     </section>
   );
 }

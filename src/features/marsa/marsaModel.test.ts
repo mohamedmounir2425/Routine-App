@@ -3,19 +3,23 @@ import { exportCompleteBackup, importCompleteBackup } from '../../db/backup';
 import {
   MARSA_SPIRITUAL_PROMPTS,
   advanceRippleBead,
+  buildPreviewProofMirrorData,
   buildProofMirrorData,
   buildStartCapsuleData,
   computeHorizonState,
   createEmptyMarsaPreferences,
   filterVaultItems,
+  generatePosterSpec,
   getDeterministicTiltDeg,
   getMarsaAtmosphereMood,
   initDuel,
   pickAdventureHopeSuggestion,
   pickDuelWinner,
+  pickHeroVaultItem,
   pickNextSpiritualPrompt,
   pickRandomGoodDayLetter,
   pickSmallestOpenTaskForReturn,
+  shouldOfferProofPreview,
   validateMarsaGoodDayLetterRecord,
   validateMarsaPreferencesRecord,
   validateMarsaRestSessionRecord,
@@ -185,7 +189,16 @@ export async function runMarsaTests(): Promise<TestResult[]> {
     JSON.stringify({ validOk, invalidRejected })
   );
 
-  // 6. Demo seed idempotency & expected counts
+  // 6. Demo seed idempotency, full catalog coverage & preserves user-created records
+  await clearAllMarsaData();
+  const userKeepItem = await upsertVaultItem({
+    title: 'تذكرتي الخاصة',
+    kind: 'movie',
+    context: 'solo',
+    mood: 'calm_cozy',
+    duration: 'session',
+    status: 'ready',
+  });
   await seedMarsaDemoData('2026-12-28');
   await seedMarsaDemoData('2026-12-28');
   const [seededPrefs, seededVault, seededLetters, seededSessions] = await Promise.all([
@@ -194,22 +207,40 @@ export async function runMarsaTests(): Promise<TestResult[]> {
     db.marsaGoodDayLetters.toArray(),
     db.marsaRestSessions.toArray(),
   ]);
-  const inboxCount = seededVault.filter((i) => i.status === 'inbox').length;
-  const completedCount = seededVault.filter((i) => i.status === 'completed' && i.memoryStamp).length;
+  const demoOnly = seededVault.filter((i) => i.id.startsWith('marsa_demo_'));
+  const readyDemo = demoOnly.filter((i) => i.status === 'ready');
+  const inboxCount = demoOnly.filter((i) => i.status === 'inbox').length;
+  const completedDemo = demoOnly.filter((i) => i.status === 'completed' && i.memoryStamp);
+  const stampSet = new Set(completedDemo.map((i) => i.memoryStamp));
+  const contextSet = new Set(readyDemo.map((i) => i.context));
+  const moodSet = new Set(readyDemo.map((i) => i.mood));
+  const durationSet = new Set(readyDemo.map((i) => i.duration));
+  const kindSet = new Set(readyDemo.map((i) => i.kind));
   const sealedCount = seededLetters.filter((l) => l.isSealed).length;
   check(
-    'Marsa demo seed is idempotent with sound off by default, inbox items, stamped memories, and 3 sealed letters',
+    'Marsa demo seed covers all intersections, 6 letters, 3 stamps, 2 rest sessions & preserves user items',
     seededPrefs?.isDemoMode === true &&
       seededPrefs.soundEnabled === false &&
-      inboxCount >= 2 &&
-      completedCount >= 2 &&
-      sealedCount === 3 &&
-      seededSessions.length >= 1,
+      Boolean(await db.marsaVaultItems.get(userKeepItem.id)) &&
+      readyDemo.length >= 12 &&
+      inboxCount >= 4 &&
+      completedDemo.length === 6 &&
+      stampSet.size === 3 &&
+      contextSet.size === 3 &&
+      moodSet.size === 4 &&
+      durationSet.size === 3 &&
+      kindSet.size === 5 &&
+      sealedCount === 6 &&
+      seededSessions.length >= 2,
     JSON.stringify({
-      soundEnabled: seededPrefs?.soundEnabled,
-      vault: seededVault.length,
+      ready: readyDemo.length,
       inboxCount,
-      completedCount,
+      completed: completedDemo.length,
+      stamps: [...stampSet],
+      contexts: [...contextSet],
+      moods: [...moodSet],
+      durations: [...durationSet],
+      kinds: [...kindSet],
       sealedCount,
       sessions: seededSessions.length,
     })
@@ -475,7 +506,60 @@ export async function runMarsaTests(): Promise<TestResult[]> {
     JSON.stringify({ mutedResult, noCtxResult, enabledResult, mutedWithHandler, capturedCues })
   );
 
-  // 14. Backup round-trip preserves Marsa tables
+  // 14. Redesign Pass: ProceduralPoster determinism, palette variety & motif mapping
+  const ps1 = generatePosterSpec('marsa_demo_v_walter_mitty', 'adventure_hope', 'movie');
+  const ps1Again = generatePosterSpec('marsa_demo_v_walter_mitty', 'adventure_hope', 'movie');
+  const psGame = generatePosterSpec('marsa_demo_v_pubg', 'play_challenge', 'game');
+  const psVideo = generatePosterSpec('marsa_demo_v_swiss_train', 'calm_cozy', 'video');
+  const psCalm = generatePosterSpec('marsa_demo_v_soul', 'calm_cozy', 'movie');
+  const distinctPalettes = new Set([
+    generatePosterSpec('id_a', 'adventure_hope', 'movie').paletteId,
+    generatePosterSpec('id_b', 'calm_cozy', 'series').paletteId,
+    generatePosterSpec('id_c', 'laugh_unplug', 'movie').paletteId,
+    generatePosterSpec('id_d', 'play_challenge', 'game').paletteId,
+    generatePosterSpec('id_e', 'calm_cozy', 'video').paletteId,
+    generatePosterSpec('id_f', 'adventure_hope', 'anime').paletteId,
+  ]);
+  check(
+    'ProceduralPoster is deterministic, varies palettes, and maps SVG motifs by kind/mood',
+    ps1.paletteId === ps1Again.paletteId &&
+      ps1.angleDeg === ps1Again.angleDeg &&
+      ps1.motif === 'arc_sun' &&
+      psGame.motif === 'arcade_blocks' &&
+      psVideo.motif === 'horizon_waves' &&
+      psCalm.motif === 'lantern_stars' &&
+      distinctPalettes.size >= 3,
+    JSON.stringify({ ps1, psGame: psGame.motif, psVideo: psVideo.motif, distinctPalettes: distinctPalettes.size })
+  );
+
+  // 15. Redesign Pass: Proof Mirror Preview mode (no DB mutation + privacy default)
+  const plansCountBefore = await db.plans.count();
+  const financeCountBefore = await db.financeCommitments.count();
+  const wirdCountBefore = await db.wirdLogs.count();
+  const previewHidden = buildPreviewProofMirrorData();
+  const previewShown = buildPreviewProofMirrorData({ revealAmounts: true });
+  const heroHope = pickHeroVaultItem(
+    [
+      { ...sampleItems[0], status: 'ready', mood: 'calm_cozy' },
+      { ...sampleItems[2], status: 'ready', mood: 'adventure_hope' },
+    ],
+    'lost_spark'
+  );
+  check(
+    'Proof Mirror preview hides amounts by default, leaves DB untouched, and hero picker matches mood',
+    shouldOfferProofPreview(proofEmpty) === true &&
+      shouldOfferProofPreview(previewHidden) === false &&
+      previewHidden.hasAnyProof &&
+      previewHidden.finance.skippedSavedAmount === null &&
+      previewShown.finance.skippedSavedAmount !== null &&
+      (await db.plans.count()) === plansCountBefore &&
+      (await db.financeCommitments.count()) === financeCountBefore &&
+      (await db.wirdLogs.count()) === wirdCountBefore &&
+      heroHope?.id === sampleItems[2].id,
+    JSON.stringify({ previewHidden: previewHidden.finance, heroHope: heroHope?.id })
+  );
+
+  // 16. Backup round-trip preserves Marsa tables
   const exported = await exportCompleteBackup();
   await clearAllMarsaData();
   const afterClearVault = await db.marsaVaultItems.count();

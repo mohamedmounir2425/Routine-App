@@ -6,9 +6,15 @@ import {
   EyeOff,
   Feather,
   Heart,
+  Sparkles,
   Wallet,
 } from 'lucide-react';
-import type { ProofMirrorSnapshot, ProofWinItem } from '../marsaModel';
+import {
+  buildPreviewProofMirrorData,
+  shouldOfferProofPreview,
+  type ProofMirrorSnapshot,
+  type ProofWinItem,
+} from '../marsaModel';
 
 export interface ProofMirrorViewProps {
   snapshot: ProofMirrorSnapshot;
@@ -37,12 +43,19 @@ export function ProofMirrorView({
   onOpenLetters,
 }: ProofMirrorViewProps) {
   const [showFinanceTitles, setShowFinanceTitles] = useState(true);
+  const [previewMode, setPreviewMode] = useState(false);
+
+  const canOfferPreview = shouldOfferProofPreview(snapshot);
+  const activeSnapshot =
+    previewMode
+      ? buildPreviewProofMirrorData({ revealAmounts })
+      : snapshot;
 
   return (
     <div className="space-y-5">
       {/* Calm Header */}
       <section
-        className="rounded-[28px] p-6 sm:p-7 space-y-2.5"
+        className="rounded-[28px] p-6 sm:p-7 space-y-3"
         style={{
           background:
             'linear-gradient(155deg, var(--marsa-door-comparison) 0%, var(--marsa-surface) 66%)',
@@ -50,26 +63,59 @@ export function ProofMirrorView({
           backdropFilter: 'blur(14px)',
         }}
       >
-        <div className="flex items-center gap-2.5">
-          <span
-            className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'var(--marsa-surface-elevated)',
+                border: '1px solid var(--marsa-border-strong)',
+                color: 'var(--marsa-mood-accent, var(--marsa-accent))',
+              }}
+            >
+              <Compass className="w-5 h-5" strokeWidth={1.65} />
+            </span>
+            <div>
+              <h2 className="text-xl font-bold" style={{ color: 'var(--marsa-ink)' }}>
+                مرآة الإثبات
+              </h2>
+              <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--marsa-ink-muted)' }}>
+                ده الحلو اللي عملته فعلاً — من غير مقارنات ولا أرقام ضغط.
+              </p>
+            </div>
+          </div>
+
+          {(canOfferPreview || previewMode) && (
+            <button
+              type="button"
+              onClick={() => setPreviewMode((prev) => !prev)}
+              className="min-h-10 inline-flex items-center gap-1.5 rounded-full px-3.5 text-xs font-medium cursor-pointer transition-colors"
+              style={{
+                backgroundColor: previewMode
+                  ? 'var(--marsa-accent-soft)'
+                  : 'var(--marsa-surface-soft)',
+                border: '1px solid var(--marsa-border-strong)',
+                color: 'var(--marsa-ink)',
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{previewMode ? 'العودة لبياناتي الحقيقية' : 'معاينة بأمثلة'}</span>
+            </button>
+          )}
+        </div>
+
+        {previewMode && (
+          <div
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium"
             style={{
-              backgroundColor: 'var(--marsa-surface-elevated)',
+              backgroundColor: 'var(--marsa-accent-soft)',
               border: '1px solid var(--marsa-border-strong)',
-              color: 'var(--marsa-mood-accent, var(--marsa-accent))',
+              color: 'var(--marsa-ink)',
             }}
           >
-            <Compass className="w-5 h-5" strokeWidth={1.65} />
-          </span>
-          <div>
-            <h2 className="text-xl font-bold" style={{ color: 'var(--marsa-ink)' }}>
-              مرآة الإثبات
-            </h2>
-            <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--marsa-ink-muted)' }}>
-              ده الحلو اللي عملته فعلاً — من غير مقارنات ولا أرقام ضغط.
-            </p>
+            <span>أمثلة للمعاينة — بدون لمس بيانات الخطط أو الماليات أو العبادة</span>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Proof Grid */}
@@ -93,7 +139,7 @@ export function ProofMirrorView({
                 من خططك ومهامك
               </h3>
             </div>
-            {snapshot.plans.hasData && (
+            {activeSnapshot.plans.hasData && (
               <span
                 className="text-[11px] rounded-full px-2.5 py-0.5 tabular-nums"
                 style={{
@@ -101,18 +147,18 @@ export function ProofMirrorView({
                   color: 'var(--marsa-ink-muted)',
                 }}
               >
-                {snapshot.plans.totalCompletedCount} خطوة مكتملة
+                {activeSnapshot.plans.totalCompletedCount} خطوة مكتملة
               </span>
             )}
           </div>
 
-          {!snapshot.plans.hasData ? (
+          {!activeSnapshot.plans.hasData ? (
             <p className="text-xs leading-relaxed" style={{ color: 'var(--marsa-ink-muted)' }}>
               لسه مفيش إنجازات مسجلة هنا، وده عادي تماماً. أول ما تخلّص خطوة صغيرة هتظهر هنا بهدوء.
             </p>
           ) : (
             <ul className="space-y-2.5">
-              {snapshot.plans.recentWins.map((win) => (
+              {activeSnapshot.plans.recentWins.map((win) => (
                 <li
                   key={win.id}
                   className="rounded-2xl px-4 py-3 flex items-start justify-between gap-3"
@@ -160,7 +206,7 @@ export function ProofMirrorView({
               </h3>
             </div>
 
-            {snapshot.finance.skippedWishlistCount > 0 && (
+            {activeSnapshot.finance.skippedWishlistCount > 0 && (
               <button
                 type="button"
                 onClick={onToggleRevealAmounts}
@@ -177,7 +223,7 @@ export function ProofMirrorView({
             )}
           </div>
 
-          {!snapshot.finance.hasData ? (
+          {!activeSnapshot.finance.hasData ? (
             <p className="text-xs leading-relaxed" style={{ color: 'var(--marsa-ink-muted)' }}>
               مفيش التزامات مسددة أو مشتريات مؤجلة مسجلة لسه. لما تسجل خطوة هادية هناك هتظهر هنا.
             </p>
@@ -192,10 +238,10 @@ export function ProofMirrorView({
                   }}
                 >
                   <div className="text-lg font-bold tabular-nums" style={{ color: 'var(--marsa-ink)' }}>
-                    {snapshot.finance.paidCyclesTotal}
+                    {activeSnapshot.finance.paidCyclesTotal}
                   </div>
                   <div className="text-xs" style={{ color: 'var(--marsa-ink-muted)' }}>
-                    دفعة التزام اتقفلت وانت مطمّن ({snapshot.finance.paidCommitmentsCount} بند)
+                    دفعة التزام اتقفلت وانت مطمّن ({activeSnapshot.finance.paidCommitmentsCount} بند)
                   </div>
                 </div>
 
@@ -207,20 +253,20 @@ export function ProofMirrorView({
                   }}
                 >
                   <div className="text-lg font-bold tabular-nums" style={{ color: 'var(--marsa-ink)' }}>
-                    {snapshot.finance.skippedWishlistCount}
+                    {activeSnapshot.finance.skippedWishlistCount}
                   </div>
                   <div className="text-xs" style={{ color: 'var(--marsa-ink-muted)' }}>
                     حاجة قررت تصرف نظر عنها بوعي
-                    {revealAmounts && snapshot.finance.skippedSavedAmount !== null && (
+                    {revealAmounts && activeSnapshot.finance.skippedSavedAmount !== null && (
                       <span className="block mt-1 font-semibold tabular-nums" style={{ color: 'var(--marsa-ink)' }}>
-                        وفّرت {snapshot.finance.skippedSavedAmount.toLocaleString('ar-EG')} {snapshot.finance.currency}
+                        وفّرت {activeSnapshot.finance.skippedSavedAmount.toLocaleString('ar-EG')} {activeSnapshot.finance.currency}
                       </span>
                     )}
                   </div>
                 </div>
               </div>
 
-              {(snapshot.finance.paidTitles.length > 0 || snapshot.finance.skippedTitles.length > 0) && (
+              {(activeSnapshot.finance.paidTitles.length > 0 || activeSnapshot.finance.skippedTitles.length > 0) && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
@@ -231,7 +277,7 @@ export function ProofMirrorView({
                     {showFinanceTitles ? 'إخفاء العناوين' : 'عرض العناوين'}
                   </button>
                   {showFinanceTitles &&
-                    [...snapshot.finance.paidTitles, ...snapshot.finance.skippedTitles].map((t, idx) => (
+                    [...activeSnapshot.finance.paidTitles, ...activeSnapshot.finance.skippedTitles].map((t, idx) => (
                       <span
                         key={`${t}-${idx}`}
                         className="text-[11px] rounded-full px-2.5 py-1"
@@ -269,7 +315,7 @@ export function ProofMirrorView({
             </h3>
           </div>
 
-          {!snapshot.worship.hasData ? (
+          {!activeSnapshot.worship.hasData ? (
             <p className="text-xs leading-relaxed" style={{ color: 'var(--marsa-ink-muted)' }}>
               لسه مفيش أيام مسجلة هنا، وكل خطوة بسيطة في وقتها محفوظة ليك.
             </p>
@@ -283,7 +329,7 @@ export function ProofMirrorView({
                 }}
               >
                 <div className="text-lg font-bold tabular-nums" style={{ color: 'var(--marsa-ink)' }}>
-                  {snapshot.worship.steadyDaysCount}
+                  {activeSnapshot.worship.steadyDaysCount}
                 </div>
                 <div className="text-[11px]" style={{ color: 'var(--marsa-ink-muted)' }}>
                   يوم فيه ثبات
@@ -298,7 +344,7 @@ export function ProofMirrorView({
                 }}
               >
                 <div className="text-lg font-bold tabular-nums" style={{ color: 'var(--marsa-ink)' }}>
-                  {snapshot.worship.azkarSessionsCount}
+                  {activeSnapshot.worship.azkarSessionsCount}
                 </div>
                 <div className="text-[11px]" style={{ color: 'var(--marsa-ink-muted)' }}>
                   جلسة أذكار
@@ -313,7 +359,7 @@ export function ProofMirrorView({
                 }}
               >
                 <div className="text-lg font-bold tabular-nums" style={{ color: 'var(--marsa-ink)' }}>
-                  {snapshot.worship.quranSessionsCount}
+                  {activeSnapshot.worship.quranSessionsCount}
                 </div>
                 <div className="text-[11px]" style={{ color: 'var(--marsa-ink-muted)' }}>
                   موقف مع القرآن
@@ -328,7 +374,7 @@ export function ProofMirrorView({
                 }}
               >
                 <div className="text-lg font-bold tabular-nums" style={{ color: 'var(--marsa-ink)' }}>
-                  {snapshot.worship.charityMomentsCount}
+                  {activeSnapshot.worship.charityMomentsCount}
                 </div>
                 <div className="text-[11px]" style={{ color: 'var(--marsa-ink-muted)' }}>
                   موقف صدقة وخير

@@ -33,6 +33,8 @@ export interface VaultViewProps {
   onLoadDemo: () => Promise<void> | void;
   initialDuelOpen?: boolean;
   onInitialDuelConsumed?: () => void;
+  hideShelfTab?: boolean;
+  onOpenDuelExternal?: () => void;
 }
 
 const CONTEXT_FILTERS: Array<{ id: MarsaVaultContext | 'all'; label: string }> = [
@@ -65,6 +67,8 @@ export function VaultView({
   onLoadDemo,
   initialDuelOpen = false,
   onInitialDuelConsumed,
+  hideShelfTab = false,
+  onOpenDuelExternal,
 }: VaultViewProps) {
   const [tab, setTab] = useState<MarsaVaultStatus>('ready');
   const [contextFilter, setContextFilter] = useState<MarsaVaultContext | 'all'>('all');
@@ -228,7 +232,8 @@ export function VaultView({
               type="button"
               onClick={() => {
                 setTab('ready');
-                setDuelOpen(true);
+                if (onOpenDuelExternal) onOpenDuelExternal();
+                else setDuelOpen(true);
               }}
               className="min-h-11 inline-flex items-center gap-1.5 rounded-full px-4 text-xs font-semibold cursor-pointer transition-all active:scale-[0.98]"
               style={{
@@ -353,18 +358,23 @@ export function VaultView({
       <div
         role="tablist"
         aria-label="أقسام خزنة الفصلان"
-        className="grid grid-cols-3 gap-1.5 rounded-2xl p-1.5"
+        className={`grid ${hideShelfTab ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5 rounded-2xl p-1.5`}
         style={{
           backgroundColor: 'var(--marsa-surface)',
           border: '1px solid var(--marsa-border)',
         }}
       >
         {(
-          [
-            { id: 'ready', label: 'جاهز للفصلان', count: counts.ready },
-            { id: 'inbox', label: 'سمعت عنه', count: counts.inbox },
-            { id: 'completed', label: 'رف الذكريات', count: counts.completed },
-          ] as const
+          (hideShelfTab
+            ? [
+                { id: 'ready', label: 'جاهز للفصلان', count: counts.ready },
+                { id: 'inbox', label: 'سمعت عنه', count: counts.inbox },
+              ]
+            : [
+                { id: 'ready', label: 'جاهز للفصلان', count: counts.ready },
+                { id: 'inbox', label: 'سمعت عنه', count: counts.inbox },
+                { id: 'completed', label: 'رف الذكريات', count: counts.completed },
+              ]) as ReadonlyArray<{ id: MarsaVaultStatus; label: string; count: number }>
         ).map((t) => {
           const active = tab === t.id;
           return (
@@ -504,11 +514,12 @@ export function VaultView({
               )}
             </div>
           ) : (
-            <div className="space-y-3.5">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
               {filteredReady.map((item) => (
                 <CinemaTicketCard
                   key={item.id}
                   item={item}
+                  layout="poster"
                   soundEnabled={soundEnabled}
                   onStartRest={onStartTicketRest}
                   onDelete={(id) => void handleDelete(id)}

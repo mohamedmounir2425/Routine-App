@@ -19,9 +19,13 @@ interface RippleWave {
  */
 export interface RippleBeadsProps {
   soundEnabled?: boolean;
+  compact?: boolean;
 }
 
-export function RippleBeads({ soundEnabled = false }: RippleBeadsProps) {
+export function RippleBeads({
+  soundEnabled = false,
+  compact = false,
+}: RippleBeadsProps) {
   const [dhikr, setDhikr] = useState<(typeof MARSA_DHIKR_OPTIONS)[number]>(
     MARSA_DHIKR_OPTIONS[0]
   );
@@ -131,7 +135,11 @@ export function RippleBeads({ soundEnabled = false }: RippleBeadsProps) {
       </div>
 
       {/* Tactile Orb */}
-      <div className="relative flex items-center justify-center w-48 h-48 sm:w-52 sm:h-52 my-1">
+      <div
+        className={`relative flex items-center justify-center my-1 ${
+          compact ? 'w-36 h-36' : 'w-48 h-48 sm:w-52 sm:h-52'
+        }`}
+      >
         {/* Progressive soft outer aura */}
         <div
           aria-hidden="true"
@@ -195,7 +203,9 @@ export function RippleBeads({ soundEnabled = false }: RippleBeadsProps) {
           type="button"
           onClick={handleTap}
           aria-label={`${dhikr} — ${count} من ${CYCLE_SIZE}`}
-          className="relative z-10 w-32 h-32 sm:w-36 sm:h-36 rounded-full cursor-pointer transition-transform duration-200 active:scale-[0.93] focus:outline-none focus-visible:ring-2 flex items-center justify-center p-3 text-center overflow-hidden"
+          className={`relative z-10 rounded-full cursor-pointer transition-transform duration-200 active:scale-[0.93] focus:outline-none focus-visible:ring-2 flex items-center justify-center p-3 text-center overflow-hidden ${
+            compact ? 'w-24 h-24' : 'w-32 h-32 sm:w-36 sm:h-36'
+          }`}
           style={{
             background: `radial-gradient(circle at 38% 34%, var(--marsa-orb-core) 0%, var(--marsa-surface-elevated) 78%)`,
             border: '1px solid var(--marsa-border-strong)',
