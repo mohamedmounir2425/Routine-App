@@ -22,7 +22,6 @@ import {
   CAL_PRIORITY_MAP,
   SPACE_META,
   getTaskAccentColor,
-  getTaskSoftTint,
   normalizeCalStatus,
 } from './calendarAdapter';
 
@@ -59,9 +58,15 @@ const AllDayBar = memo<AllDayBarProps>(
     });
 
     const accent = getTaskAccentColor(task, config.colorBy);
-    const softBg = getTaskSoftTint(accent, isPast ? 0.08 : 0.16);
+    const isMultiDay = spanCols > 1 || continuesBefore || continuesAfter;
     const isDone = normalizeCalStatus(task) === 'DONE';
     const spaceMeta = SPACE_META[task.spaceId];
+    const bgMix = isMultiDay
+      ? `color-mix(in srgb, ${accent} 24%, var(--cu-bg-surface))`
+      : `color-mix(in srgb, ${accent} 17%, var(--cu-bg-surface))`;
+    const borderMix = isMultiDay
+      ? `color-mix(in srgb, ${accent} 58%, transparent)`
+      : `color-mix(in srgb, ${accent} 42%, transparent)`;
 
     return (
       <div
@@ -70,8 +75,9 @@ const AllDayBar = memo<AllDayBarProps>(
         {...attributes}
         style={{
           gridColumn: `${startCol + 1} / span ${spanCols}`,
-          backgroundColor: softBg,
-          borderInlineStartColor: continuesBefore ? 'transparent' : accent,
+          backgroundColor: bgMix,
+          borderColor: borderMix,
+          borderInlineStartColor: continuesBefore ? borderMix : accent,
         }}
         onClick={(e) => {
           e.stopPropagation();
@@ -82,18 +88,21 @@ const AllDayBar = memo<AllDayBarProps>(
           e.stopPropagation();
           onTaskContextMenu(task, e.clientX, e.clientY);
         }}
-        className={`pointer-events-auto min-w-0 px-2 py-0.5 border border-[var(--cu-border)] border-s-[3px] text-[10px] font-bold flex items-center gap-1 cursor-pointer select-none hover:shadow-sm ${
-          continuesBefore ? 'rounded-s-none border-s-0' : 'rounded-s'
-        } ${continuesAfter ? 'rounded-e-none' : 'rounded-e'} ${
+        className={`pointer-events-auto min-w-0 px-2 py-0.5 border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer select-none hover:shadow-sm ${
+          continuesBefore ? 'rounded-s-none border-s-0' : 'rounded-s border-s-[3.5px]'
+        } ${continuesAfter ? 'rounded-e-none border-e-0' : 'rounded-e'} ${
           isPast ? 'opacity-60' : ''
         } ${isDragging ? 'opacity-30' : ''}`}
       >
-        {(mode === 'global' || config.visibleFields.spaceBadge) && spaceMeta && (
-          <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: spaceMeta.color }}
-          />
-        )}
+        <span
+          className="w-1.5 h-1.5 rounded-full shrink-0"
+          style={{
+            backgroundColor:
+              (mode === 'global' || config.visibleFields.spaceBadge) && spaceMeta
+                ? spaceMeta.color
+                : accent,
+          }}
+        />
         <span className={`truncate ${isDone ? 'line-through opacity-75' : ''}`}>
           {task.title}
         </span>
@@ -118,10 +127,13 @@ const DroppableHourSlot = memo<DroppableHourSlotProps>(({ dateStr, hour, isWeeke
   return (
     <div
       ref={setNodeRef}
+      data-cal-slot="true"
       style={{
         height: HOUR_HEIGHT,
         borderTopColor: 'var(--cu-cal-grid-line)',
-        ...(isWeekend
+        ...(isOver
+          ? { backgroundColor: 'var(--cu-cal-drop-bg)' }
+          : isWeekend
           ? {
               backgroundColor: 'var(--cu-cal-weekend-bg)',
               backgroundImage:
@@ -130,7 +142,7 @@ const DroppableHourSlot = memo<DroppableHourSlotProps>(({ dateStr, hour, isWeeke
           : {}),
       }}
       className={`relative border-t transition-colors ${
-        isOver ? '!bg-[var(--cu-accent-soft)] ring-1 ring-inset ring-[var(--cu-accent)]' : ''
+        isOver ? 'ring-2 ring-inset ring-[var(--cu-cal-drop-border)] z-10' : ''
       }`}
     >
       {/* Dashed half-hour divider */}
@@ -138,6 +150,11 @@ const DroppableHourSlot = memo<DroppableHourSlotProps>(({ dateStr, hour, isWeeke
         className="absolute inset-x-0 top-1/2 border-t border-dashed pointer-events-none"
         style={{ borderTopColor: 'var(--cu-cal-grid-line-half)' }}
       />
+      {isOver && (
+        <span className="pointer-events-none absolute top-1 start-1.5 px-1.5 py-0.5 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-extrabold font-mono shadow-sm">
+          {String(hour).padStart(2, '0')}:00
+        </span>
+      )}
     </div>
   );
 });
@@ -179,7 +196,8 @@ const TimedEventCard = memo<TimedEventCardProps>(
     });
 
     const accent = getTaskAccentColor(task, config.colorBy);
-    const softBg = getTaskSoftTint(accent, isPast ? 0.12 : 0.2);
+    const bgMix = `color-mix(in srgb, ${accent} 22%, var(--cu-bg-surface))`;
+    const borderMix = `color-mix(in srgb, ${accent} 52%, transparent)`;
     const isDone = normalizeCalStatus(task) === 'DONE';
     const spaceMeta = SPACE_META[task.spaceId];
     const priorityMeta = CAL_PRIORITY_MAP[task.priority];
@@ -199,7 +217,8 @@ const TimedEventCard = memo<TimedEventCardProps>(
           height: heightPx,
           insetInlineStart: `calc(${startPct}% + 2px)`,
           width: `calc(${widthPct}% - 4px)`,
-          backgroundColor: softBg,
+          backgroundColor: bgMix,
+          borderColor: borderMix,
           borderInlineStartColor: accent,
         }}
         onPointerDown={(e) => {
@@ -272,6 +291,7 @@ interface CalendarTimeGridProps {
   config: CalendarViewConfig;
   mode: 'space' | 'global';
   viewMode: 'week' | '4days' | 'day';
+  isOverlayOpen?: boolean;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
   onSlotRangeSelect: (params: {
@@ -291,6 +311,7 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
   config,
   mode,
   viewMode,
+  isOverlayOpen = false,
   onOpenTask,
   onTaskContextMenu,
   onSlotRangeSelect,
@@ -371,7 +392,8 @@ export const CalendarTimeGrid: React.FC<CalendarTimeGridProps> = ({
   const isSlotDragging = Boolean(slotDrag);
 
   const handleColPointerDown = (dateStr: string, e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    // Bug #2 fix: NEVER initiate a new time-slot drag selection while an overlay/popover is open
+    if (isOverlayOpen || e.button !== 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     slotDragColRectRef.current = rect;
     const relY = Math.max(0, Math.min(TOTAL_GRID_HEIGHT, e.clientY - rect.top));

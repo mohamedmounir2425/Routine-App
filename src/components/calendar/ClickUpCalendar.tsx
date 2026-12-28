@@ -9,7 +9,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Flag, Trash2, X } from 'lucide-react';
+import { Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { deleteTask, saveTask } from '../../db/taskQueries';
 import {
@@ -44,8 +44,6 @@ import type {
   TaskStatus,
 } from '../../types/tasks';
 import {
-  CAL_PRIORITY_LIST,
-  CAL_STATUS_LIST,
   SPACE_META,
   SPACE_ORDER,
   applyCalendarFilters,
@@ -58,6 +56,11 @@ import {
   normalizeCalStatus,
   type CreateCalendarTaskInput,
 } from './calendarAdapter';
+import {
+  CalendarDatePickerControl,
+  CalendarPriorityDropdown,
+  CalendarStatusDropdown,
+} from './CalendarFormControls';
 import { CalendarToolbar } from './CalendarToolbar';
 import { CalendarMonthGrid } from './CalendarMonthGrid';
 import { CalendarTimeGrid } from './CalendarTimeGrid';
@@ -222,54 +225,43 @@ const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
               )}
 
               <div className="grid grid-cols-2 gap-2.5">
-                <select
+                <CalendarStatusDropdown
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                  className="h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-bold text-[var(--cu-text-primary)]"
-                >
-                  {CAL_STATUS_LIST.map((st) => (
-                    <option key={st.key} value={st.key}>
-                      {st.labelAr}
-                    </option>
-                  ))}
-                </select>
-                <div className="grid grid-cols-3 gap-1 h-8 p-0.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)]">
-                  {CAL_PRIORITY_LIST.map((pr) => (
-                    <button
-                      key={pr.key}
-                      type="button"
-                      onClick={() => setPriority(pr.key)}
-                      className={`rounded-md flex items-center justify-center cursor-pointer ${
-                        priority === pr.key ? '' : 'opacity-45'
-                      }`}
-                      style={priority === pr.key ? { backgroundColor: pr.softBg } : undefined}
-                      title={pr.labelAr}
-                    >
-                      <Flag className="w-3.5 h-3.5" style={{ color: pr.color }} />
-                    </button>
-                  ))}
-                </div>
+                  onChange={setStatus}
+                  className="w-full"
+                />
+                <CalendarPriorityDropdown
+                  value={priority}
+                  onChange={setPriority}
+                  className="w-full"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <label className="space-y-1">
-                  <span className="text-[10px] font-bold text-[var(--cu-text-muted)]">تاريخ البداية</span>
-                  <input
-                    type="date"
+                <div className="space-y-1">
+                  <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">تاريخ البداية</span>
+                  <CalendarDatePickerControl
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono"
+                    onChange={(val) => {
+                      setStartDate(val);
+                      if (dueDate && dueDate < val) setDueDate(val);
+                    }}
+                    allowClear
+                    onClear={() => setStartDate('')}
+                    className="w-full"
                   />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[10px] font-bold text-[var(--cu-text-muted)]">تاريخ النهاية</span>
-                  <input
-                    type="date"
+                </div>
+                <div className="space-y-1">
+                  <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">تاريخ النهاية</span>
+                  <CalendarDatePickerControl
                     value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono"
+                    minDate={startDate || undefined}
+                    onChange={setDueDate}
+                    allowClear
+                    onClear={() => setDueDate('')}
+                    className="w-full"
                   />
-                </label>
+                </div>
               </div>
             </div>
 
@@ -328,6 +320,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   const defaultSpaceId: LifeSpaceId = spaceId ?? 'work';
   const todayStr = useMemo(() => toLocalDateStr(new Date()), []);
   const [anchorDateStr, setAnchorDateStr] = useState(todayStr);
+  const [navigationNonce, setNavigationNonce] = useState(0);
 
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [projects, setProjects] = useState<LifeProject[]>([]);
@@ -361,7 +354,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
-      activationConstraint: { distance: 5 },
+      activationConstraint: { distance: 6 },
     })
   );
 
@@ -817,6 +810,12 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     }
   };
 
+  const handleVisibleMonthChange = useCallback((monthAnchorDateStr: string) => {
+    setAnchorDateStr(monthAnchorDateStr);
+  }, []);
+
+  const isOverlayOpen = Boolean(quickCreateAnchor || contextMenuState);
+
   return (
     <DndContext
       sensors={sensors}
@@ -836,13 +835,18 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           backlogOpen={backlogOpen}
           availableTags={availableTags}
           assigneeCounts={assigneeCounts}
-          onNavigate={(dir) =>
-            setAnchorDateStr((prev) => navigateAnchorDate(prev, draftConfig.viewMode, dir))
-          }
-          onGoToday={() => setAnchorDateStr(todayStr)}
-          onChangeViewMode={(vm: CalendarViewMode) =>
-            updateDraftConfig({ viewMode: vm })
-          }
+          onNavigate={(dir) => {
+            setAnchorDateStr((prev) => navigateAnchorDate(prev, draftConfig.viewMode, dir));
+            setNavigationNonce((n) => n + 1);
+          }}
+          onGoToday={() => {
+            setAnchorDateStr(todayStr);
+            setNavigationNonce((n) => n + 1);
+          }}
+          onChangeViewMode={(vm: CalendarViewMode) => {
+            updateDraftConfig({ viewMode: vm });
+            if (vm === 'month') setNavigationNonce((n) => n + 1);
+          }}
           onSaveView={handleSaveView}
           onDiscardView={handleDiscardView}
           onChangeFilters={handleChangeFilters}
@@ -868,10 +872,13 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           ) : draftConfig.viewMode === 'month' ? (
             <CalendarMonthGrid
               anchorDateStr={anchorDateStr}
+              navigationNonce={navigationNonce}
               todayStr={todayStr}
               tasks={filteredTasks}
               config={draftConfig}
               mode={mode}
+              isOverlayOpen={isOverlayOpen}
+              onVisibleMonthChange={handleVisibleMonthChange}
               onQuickCreateAt={handleQuickCreateAtDay}
               onOpenTask={handleOpenTaskInternal}
               onTaskContextMenu={handleContextMenuInternal}
@@ -885,6 +892,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               config={draftConfig}
               mode={mode}
               viewMode={draftConfig.viewMode}
+              isOverlayOpen={isOverlayOpen}
               onOpenTask={handleOpenTaskInternal}
               onTaskContextMenu={handleContextMenuInternal}
               onSlotRangeSelect={handleSlotRangeSelect}
@@ -910,11 +918,17 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           <div
             dir="rtl"
             style={{
+              backgroundColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 22%, var(--cu-bg-elevated))`,
+              borderColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 65%, transparent)`,
               borderInlineStartColor: getTaskAccentColor(activeDragTask, draftConfig.colorBy),
             }}
-            className="px-2.5 py-1.5 rounded-lg border border-[var(--cu-border-strong)] border-s-[3px] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-xl text-xs font-bold max-w-[220px] truncate opacity-95 font-['Tajawal']"
+            className="px-2.5 py-1.5 rounded-lg border border-s-[3.5px] text-[var(--cu-text-primary)] shadow-xl text-xs font-extrabold max-w-[240px] flex items-center gap-1.5 opacity-95 font-['Tajawal']"
           >
-            {activeDragTask.title}
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: getTaskAccentColor(activeDragTask, draftConfig.colorBy) }}
+            />
+            <span className="truncate">{activeDragTask.title}</span>
           </div>
         )}
       </DragOverlay>

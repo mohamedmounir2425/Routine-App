@@ -12,6 +12,9 @@ html.light {
   --cu-cal-grid-line-half: rgba(15, 23, 42, 0.055);
   --cu-cal-slot-selection-bg: rgba(123, 104, 238, 0.18);
   --cu-cal-slot-selection-border: rgba(123, 104, 238, 0.65);
+  --cu-cal-alt-month-bg: #f6f7fb;
+  --cu-cal-drop-bg: rgba(123, 104, 238, 0.18);
+  --cu-cal-drop-border: #7b68ee;
   --cu-cal-hour-height: 52px;
 }
 
@@ -26,5 +29,8 @@ html.dark,
   --cu-cal-grid-line-half: rgba(255, 255, 255, 0.04);
   --cu-cal-slot-selection-bg: rgba(123, 104, 238, 0.25);
   --cu-cal-slot-selection-border: rgba(139, 122, 242, 0.8);
+  --cu-cal-alt-month-bg: rgba(255, 255, 255, 0.022);
+  --cu-cal-drop-bg: rgba(123, 104, 238, 0.26);
+  --cu-cal-drop-border: #8b7af2;
   --cu-cal-hour-height: 52px;
 }

@@ -61,7 +61,7 @@ export const CalendarFilterPopover: React.FC<CalendarFilterPopoverProps> = ({
   };
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root modal={false} open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
           type="button"

@@ -1,5 +1,6 @@
 import React, { memo, useMemo, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Calendar,
   Flag,
@@ -17,6 +18,7 @@ import {
   normalizeCalStatus,
   type BacklogFilterMode,
 } from './calendarAdapter';
+import { CalendarSelectDropdown } from './CalendarFormControls';
 
 interface BacklogTaskItemProps {
   task: LifeTask;
@@ -40,26 +42,22 @@ const BacklogTaskItem = memo<BacklogTaskItemProps>(
     return (
       <div
         ref={setNodeRef}
+        {...listeners}
+        {...attributes}
         onClick={() => onOpenTask(task)}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
           onContextMenu(task, e.clientX, e.clientY);
         }}
-        className={`group flex items-start gap-1.5 px-2 py-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:border-[var(--cu-accent-border)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors ${
-          isDragging ? 'opacity-40' : ''
+        title="اسحب من أي مكان إلى التقويم للجدولة"
+        className={`group flex items-start gap-1.5 px-2 py-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:border-[var(--cu-accent-border)] hover:bg-[var(--cu-bg-surface-hover)] cursor-grab active:cursor-grabbing touch-manipulation transition-all select-none ${
+          isDragging ? 'opacity-35 scale-[0.98]' : ''
         }`}
       >
-        <button
-          type="button"
-          {...listeners}
-          {...attributes}
-          onClick={(e) => e.stopPropagation()}
-          title="اسحب إلى التقويم للجدولة"
-          className="mt-0.5 text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-grab active:cursor-grabbing shrink-0 touch-none"
-        >
+        <span className="mt-0.5 text-[var(--cu-text-muted)] group-hover:text-[var(--cu-accent)] shrink-0 transition-colors">
           <GripVertical className="w-3.5 h-3.5" />
-        </button>
+        </span>
 
         <div className="min-w-0 flex-1 space-y-1 text-start">
           <div className="flex items-start gap-1.5">
@@ -85,7 +83,7 @@ const BacklogTaskItem = memo<BacklogTaskItemProps>(
             )}
             <Flag
               className="w-3 h-3 shrink-0"
-              style={{ color: priorityMeta.color }}
+              style={{ color: priorityMeta.color, fill: priorityMeta.color }}
               aria-label={priorityMeta.labelAr}
             />
             {estLabel && (
@@ -111,6 +109,12 @@ interface CalendarBacklogSidebarProps {
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
 }
 
+const BACKLOG_FILTER_OPTIONS: Array<{ value: BacklogFilterMode; label: string }> = [
+  { value: 'unscheduled', label: 'غير مجدولة' },
+  { value: 'overdue', label: 'متأخرة' },
+  { value: 'all_active', label: 'كل النشطة' },
+];
+
 export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
   open,
   onClose,
@@ -127,8 +131,6 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
     () => getBacklogTasks(tasks, filterMode, todayStr, searchQuery),
     [tasks, filterMode, todayStr, searchQuery]
   );
-
-  if (!open) return null;
 
   const panelBody = (
     <div
@@ -166,15 +168,12 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
           />
         </div>
 
-        <select
+        <CalendarSelectDropdown<BacklogFilterMode>
           value={filterMode}
-          onChange={(e) => setFilterMode(e.target.value as BacklogFilterMode)}
-          className="w-full h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[11px] font-bold text-[var(--cu-text-primary)] cursor-pointer focus:outline-none focus:border-[var(--cu-accent)]"
-        >
-          <option value="unscheduled">غير مجدولة</option>
-          <option value="overdue">متأخرة</option>
-          <option value="all_active">كل النشطة</option>
-        </select>
+          onChange={setFilterMode}
+          options={BACKLOG_FILTER_OPTIONS}
+          className="w-full h-7 text-[11px]"
+        />
       </div>
 
       {/* Draggable List */}
@@ -234,17 +233,48 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
 
   return (
     <>
-      {/* Desktop side panel */}
-      <aside className="hidden lg:flex w-[264px] shrink-0 border-s border-[var(--cu-border)] h-full overflow-hidden">
-        {panelBody}
-      </aside>
+      {/* Desktop animated side panel */}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.aside
+            key="backlog-desktop"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 264, opacity: 1 }}
+            exit={{ width: 0, opacity: 0, pointerEvents: 'none' }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="hidden lg:flex shrink-0 border-s border-[var(--cu-border)] h-full overflow-hidden"
+          >
+            <div className="w-[264px] shrink-0 h-full">{panelBody}</div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
-      {/* Mobile / Tablet overlay drawer */}
-      <div className="lg:hidden fixed inset-0 z-[180] flex justify-end bg-black/40 backdrop-blur-[1px]">
-        <div className="w-[min(300px,86vw)] h-full border-s border-[var(--cu-border-strong)] shadow-2xl overflow-hidden">
-          {panelBody}
-        </div>
-      </div>
+      {/* Mobile / Tablet animated overlay drawer */}
+      {open && (
+        <div
+          aria-hidden="true"
+          className="lg:hidden fixed inset-0 z-[179] bg-black/35 backdrop-blur-[1px]"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          }}
+        />
+      )}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            key="backlog-mobile"
+            initial={{ x: '-100%', opacity: 0.8 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: '-100%', opacity: 0, pointerEvents: 'none' }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="lg:hidden fixed inset-y-0 end-0 z-[180] w-[min(300px,86vw)] h-full border-s border-[var(--cu-border-strong)] shadow-2xl overflow-hidden"
+          >
+            {panelBody}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 };

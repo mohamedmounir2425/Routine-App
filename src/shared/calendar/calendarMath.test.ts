@@ -8,11 +8,13 @@ import {
   createDefaultCalendarViewConfig,
   diffDaysStr,
   formatTimeMinutes,
+  getContinuousMonthWeeks,
   getIsoWeekNumber,
   getLocalGmtLabel,
   getMonthGridWeeks,
   getRangeDates,
   getTaskDateRange,
+  getWeekStartDateStr,
   isTaskAllDay,
   isTaskInPast,
   isWeekendDate,
@@ -22,6 +24,7 @@ import {
   resizeTimedTaskEnd,
   shiftTaskByDays,
 } from './calendarMath';
+import { getSmartEstimateSuggestions } from './smartEstimate';
 
 function makeTask(overrides: Partial<LifeTask> & { id: string }): LifeTask {
   return {
@@ -294,6 +297,42 @@ export function runCalendarMathTests(): Array<{ name: string; passed: boolean }>
     'addDaysStr handles leap year boundary accurately',
     addDaysStr('2028-02-28', 1) === '2028-02-29' &&
       addDaysStr('2028-02-29', 1) === '2028-03-01'
+  );
+
+  // 15. Continuous month weeks generate contiguous, non-overlapping weeks across boundaries
+  const contSat = getContinuousMonthWeeks('2026-12-28', 10, 6, true, [5, 6], '2026-12-28');
+  const allContDates = contSat.flatMap((w) => w.days.map((d) => d.dateStr));
+  const contNoWeekends = getContinuousMonthWeeks('2026-12-28', 4, 0, false, [0, 6], '2026-12-28');
+  check(
+    'getContinuousMonthWeeks produces contiguous weeks without gaps/duplicates and respects weekStartsOn/weekends',
+    contSat.length === 10 &&
+      getWeekStartDateStr('2026-12-28', 6) === '2026-12-26' &&
+      allContDates.length === 70 &&
+      new Set(allContDates).size === 70 &&
+      allContDates.includes('2027-01-01') &&
+      allContDates.every((d, i) => i === 0 || diffDaysStr(allContDates[i - 1], d) === 1) &&
+      contNoWeekends.every((w) => w.days.length === 5 && w.days.every((d) => !d.isWeekend))
+  );
+
+  // 16. Smart time estimate natural-language parsing (EN & AR)
+  const bare23 = getSmartEstimateSuggestions('23');
+  const explicit23m = getSmartEstimateSuggestions('23m');
+  const decimal25h = getSmartEstimateSuggestions('2.5h');
+  const combined = getSmartEstimateSuggestions('1h 30m');
+  const colonFmt = getSmartEstimateSuggestions('1:45');
+  const arHours = getSmartEstimateSuggestions('3س');
+  const arMins = getSmartEstimateSuggestions('45د');
+  check(
+    'getSmartEstimateSuggestions handles bare numbers, units, combined, colon, and Arabic input',
+    bare23[0]?.minutes === 1380 &&
+      bare23[1]?.minutes === 23 &&
+      explicit23m.length === 1 &&
+      explicit23m[0].minutes === 23 &&
+      decimal25h[0]?.minutes === 150 &&
+      combined[0]?.minutes === 90 &&
+      colonFmt[0]?.minutes === 105 &&
+      arHours[0]?.minutes === 180 &&
+      arMins[0]?.minutes === 45
   );
 
   return results;

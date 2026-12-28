@@ -119,6 +119,63 @@ export function isTaskInPast(task: LifeTask, todayStr?: string): boolean {
   return range.endDate < today;
 }
 
+export function getWeekStartDateStr(
+  dateStr: string,
+  weekStartsOn: CalendarWeekStart
+): string {
+  const offset = (getDayOfWeek(dateStr) - weekStartsOn + 7) % 7;
+  return addDaysStr(dateStr, -offset);
+}
+
+/**
+ * Generates `weekCount` consecutive non-overlapping weeks for continuous/infinite month scrolling.
+ */
+export function getContinuousMonthWeeks(
+  startWeekDateStr: string,
+  weekCount: number,
+  weekStartsOn: CalendarWeekStart,
+  showWeekends: boolean,
+  weekendDays: number[],
+  todayStr?: string
+): CalendarGridWeek[] {
+  const today = todayStr ?? toLocalDateStr(new Date());
+  const alignedStart = getWeekStartDateStr(startWeekDateStr, weekStartsOn);
+  const safeCount = Math.max(1, Math.round(weekCount));
+  const weeks: CalendarGridWeek[] = [];
+
+  for (let w = 0; w < safeCount; w += 1) {
+    const weekStart = addDaysStr(alignedStart, w * 7);
+    const fullWeek: CalendarDayCell[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const dateStr = addDaysStr(weekStart, i);
+      const cellDate = parseLocalDateStr(dateStr);
+      fullWeek.push({
+        dateStr,
+        dayOfMonth: cellDate.getDate(),
+        dayOfWeek: cellDate.getDay(),
+        isCurrentMonth: true,
+        isToday: dateStr === today,
+        isWeekend: weekendDays.includes(cellDate.getDay()),
+      });
+    }
+
+    const visibleDays = showWeekends
+      ? fullWeek
+      : fullWeek.filter((day) => !day.isWeekend);
+
+    if (visibleDays.length === 0) continue;
+
+    const isoRefDay = fullWeek[3] ?? fullWeek[0];
+    weeks.push({
+      weekKey: visibleDays[0].dateStr,
+      isoWeekNumber: getIsoWeekNumber(isoRefDay.dateStr),
+      days: visibleDays,
+    });
+  }
+
+  return weeks;
+}
+
 export function getMonthGridWeeks(
   anchorDateStr: string,
   weekStartsOn: CalendarWeekStart,

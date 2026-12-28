@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
-import { Clock, Flag, ListChecks, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Clock, ListChecks, Plus, Tag, Trash2, X } from 'lucide-react';
 import {
   buildAllDayDatePatch,
   buildTimedSlotPatch,
@@ -16,13 +16,19 @@ import type {
 } from '../../types/tasks';
 import {
   CAL_ITEM_TYPE_LIST,
-  CAL_PRIORITY_LIST,
-  CAL_STATUS_LIST,
   SPACE_META,
   SPACE_ORDER,
   formatEstimateCompact,
   type CreateCalendarTaskInput,
 } from './calendarAdapter';
+import {
+  CalendarDatePickerControl,
+  CalendarPriorityDropdown,
+  CalendarSelectDropdown,
+  CalendarStatusDropdown,
+  CalendarTimePickerControl,
+  SmartTimeEstimateInput,
+} from './CalendarFormControls';
 
 interface CalendarFullCreateModalProps {
   open: boolean;
@@ -73,7 +79,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
   const [isAllDay, setIsAllDay] = useState(true);
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
-  const [estimateMinutes, setEstimateMinutes] = useState('');
+  const [estimateMinutes, setEstimateMinutes] = useState<number | undefined>(undefined);
   const [tagDraft, setTagDraft] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [subtaskDraft, setSubtaskDraft] = useState('');
@@ -94,7 +100,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
     setIsAllDay(initialItemType === 'task' || initialItemType === 'time_off');
     setStartTime('09:00');
     setEndTime('10:00');
-    setEstimateMinutes('');
+    setEstimateMinutes(undefined);
     setTagDraft('');
     setTags([]);
     setSubtaskDraft('');
@@ -136,8 +142,6 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
     if (!trimmed) return;
 
     const safeEnd = dueDate >= startDate ? dueDate : startDate;
-    const parsedEst = Number(estimateMinutes);
-    const est = Number.isFinite(parsedEst) && parsedEst > 0 ? Math.round(parsedEst) : undefined;
     const selectedProj = projects.find((p) => p.id === projectId);
 
     let dateFields: Partial<CreateCalendarTaskInput>;
@@ -147,7 +151,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
         isAllDay: true,
         startDate: p.startDate,
         dueDate: p.dueDate,
-        estimatedMinutes: est,
+        estimatedMinutes: estimateMinutes,
       };
     } else {
       const sMin = timeToMinutes(startTime) ?? 9 * 60;
@@ -160,7 +164,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
         startAt: p.startAt,
         endAt: p.endAt,
         scheduledTime: p.scheduledTime,
-        estimatedMinutes: est ?? p.estimatedMinutes,
+        estimatedMinutes: estimateMinutes ?? p.estimatedMinutes,
       };
     }
 
@@ -234,40 +238,37 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
               {/* Space & Project */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {mode === 'global' && (
-                  <label className="space-y-1">
-                    <span className="text-[11px] font-bold text-[var(--cu-text-secondary)]">المساحة</span>
-                    <select
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المساحة</span>
+                    <CalendarSelectDropdown<LifeSpaceId>
                       value={spaceId}
-                      onChange={(e) => {
-                        setSpaceId(e.target.value as LifeSpaceId);
+                      onChange={(nextSpace) => {
+                        setSpaceId(nextSpace);
                         setProjectId('');
                       }}
-                      className="w-full h-8 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-bold text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-                    >
-                      {SPACE_ORDER.map((id) => (
-                        <option key={id} value={id}>
-                          {SPACE_META[id].emoji} {SPACE_META[id].labelAr}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      options={SPACE_ORDER.map((id) => ({
+                        value: id,
+                        label: SPACE_META[id].labelAr,
+                        emoji: SPACE_META[id].emoji,
+                        dotColor: SPACE_META[id].color,
+                      }))}
+                      className="w-full"
+                    />
+                  </div>
                 )}
 
-                <label className={`space-y-1 ${mode === 'global' ? '' : 'sm:col-span-2'}`}>
-                  <span className="text-[11px] font-bold text-[var(--cu-text-secondary)]">المشروع (اختياري)</span>
-                  <select
+                <div className={`space-y-1 ${mode === 'global' ? '' : 'sm:col-span-2'}`}>
+                  <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">المشروع (اختياري)</span>
+                  <CalendarSelectDropdown<string>
                     value={projectId}
-                    onChange={(e) => setProjectId(e.target.value)}
-                    className="w-full h-8 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-bold text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-                  >
-                    <option value="">بدون مشروع</option>
-                    {filteredProjects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={setProjectId}
+                    options={[
+                      { value: '', label: 'بدون مشروع' },
+                      ...filteredProjects.map((p) => ({ value: p.id, label: p.title })),
+                    ]}
+                    className="w-full"
+                  />
+                </div>
               </div>
 
               {/* Title */}
@@ -295,117 +296,100 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
                 />
               </label>
 
-              {/* Status, Priority, Estimate */}
+              {/* Status, Priority, Smart Estimate */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <label className="space-y-1">
-                  <span className="text-[11px] font-bold text-[var(--cu-text-secondary)]">الحالة</span>
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                    className="w-full h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-bold text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-                  >
-                    {CAL_STATUS_LIST.map((st) => (
-                      <option key={st.key} value={st.key}>
-                        {st.labelAr}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold text-[var(--cu-text-secondary)]">الأولوية</span>
-                  <div className="grid grid-cols-3 gap-1 h-8 p-0.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)]">
-                    {CAL_PRIORITY_LIST.map((pr) => (
-                      <button
-                        key={pr.key}
-                        type="button"
-                        onClick={() => setPriority(pr.key)}
-                        className={`rounded-md text-[10px] font-bold flex items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-                          priority === pr.key ? '' : 'opacity-50 hover:opacity-85'
-                        }`}
-                        style={priority === pr.key ? { backgroundColor: pr.softBg } : undefined}
-                      >
-                        <Flag className="w-3 h-3" style={{ color: pr.color }} />
-                        <span className="hidden xs:inline">{pr.labelAr}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">الحالة</span>
+                  <CalendarStatusDropdown
+                    value={status}
+                    onChange={setStatus}
+                    className="w-full"
+                  />
                 </div>
 
-                <label className="space-y-1">
-                  <span className="text-[11px] font-bold text-[var(--cu-text-secondary)]">التقدير (دقيقة)</span>
-                  <input
-                    type="number"
-                    min={5}
-                    step={5}
-                    value={estimateMinutes}
-                    onChange={(e) => setEstimateMinutes(e.target.value)}
-                    placeholder="مثلاً 60"
-                    className="w-full h-8 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+                <div className="space-y-1">
+                  <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">الأولوية</span>
+                  <CalendarPriorityDropdown
+                    value={priority}
+                    onChange={setPriority}
+                    className="w-full"
                   />
-                </label>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">تقدير الوقت</span>
+                  <SmartTimeEstimateInput
+                    value={estimateMinutes}
+                    onChange={setEstimateMinutes}
+                    placeholder="23 أو 2h أو 30m"
+                    className="w-full"
+                  />
+                </div>
               </div>
 
-              {/* Dates & Time */}
+              {/* Dates & Time (Custom Pickers) */}
               <div className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-[var(--cu-text-secondary)] flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5" />
                     الجدولة الزمنية
                   </span>
-                  <label className="flex items-center gap-1.5 text-[11px] font-bold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isAllDay}
-                      onChange={(e) => setIsAllDay(e.target.checked)}
-                      className="accent-[var(--cu-accent)] w-3.5 h-3.5"
-                    />
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isAllDay}
+                      onClick={() => setIsAllDay((v) => !v)}
+                      className={`w-8 h-4.5 rounded-full p-0.5 transition-colors cursor-pointer flex items-center ${
+                        isAllDay
+                          ? 'bg-[var(--cu-accent)] justify-end'
+                          : 'bg-[var(--cu-border-strong)] justify-start'
+                      }`}
+                    >
+                      <span className="w-3.5 h-3.5 rounded-full bg-white shadow-sm block" />
+                    </button>
                     طوال اليوم
                   </label>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span className="text-[10px] text-[var(--cu-text-muted)] font-bold">تاريخ البداية</span>
-                    <input
-                      type="date"
+                  <div className="space-y-1">
+                    <span className="block text-[10px] text-[var(--cu-text-muted)] font-bold">تاريخ البداية</span>
+                    <CalendarDatePickerControl
                       value={startDate}
-                      onChange={(e) => {
-                        setStartDate(e.target.value);
-                        if (dueDate < e.target.value) setDueDate(e.target.value);
+                      onChange={(val) => {
+                        setStartDate(val);
+                        if (dueDate < val) setDueDate(val);
                       }}
-                      className="w-full h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)]"
+                      className="w-full"
                     />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[10px] text-[var(--cu-text-muted)] font-bold">تاريخ النهاية</span>
-                    <input
-                      type="date"
+                  </div>
+                  <div className="space-y-1">
+                    <span className="block text-[10px] text-[var(--cu-text-muted)] font-bold">تاريخ النهاية</span>
+                    <CalendarDatePickerControl
                       value={dueDate}
-                      min={startDate}
-                      onChange={(e) => setDueDate(e.target.value)}
-                      className="w-full h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)]"
+                      minDate={startDate}
+                      onChange={setDueDate}
+                      className="w-full"
                     />
-                  </label>
+                  </div>
                 </div>
 
                 {!isAllDay && (
                   <div className="flex items-center gap-2 pt-1">
-                    <input
-                      type="time"
+                    <CalendarTimePickerControl
                       value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
-                      className="flex-1 h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)]"
+                      onChange={setStartTime}
+                      className="flex-1"
                     />
                     <span className="text-xs text-[var(--cu-text-muted)]">إلى</span>
-                    <input
-                      type="time"
+                    <CalendarTimePickerControl
                       value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
-                      className="flex-1 h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)]"
+                      onChange={setEndTime}
+                      className="flex-1"
                     />
                     {computedDuration !== null && (
-                      <span className="px-2 py-1 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[11px] font-bold">
+                      <span className="px-2 py-1 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[11px] font-bold shrink-0">
                         {formatEstimateCompact(computedDuration)}
                       </span>
                     )}

@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Archive,
   CalendarOff,
@@ -91,24 +92,17 @@ export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = (
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    const handlePointer = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
     window.addEventListener('keydown', handleKey);
-    window.addEventListener('mousedown', handlePointer, true);
     return () => {
       window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('mousedown', handlePointer, true);
     };
   }, [state, onClose]);
 
-  if (!state) return null;
+  if (typeof document === 'undefined') return null;
 
-  const { task } = state;
-  const currentStatus = normalizeCalStatus(task);
-  const currentType = normalizeCalItemType(task);
+  const task = state?.task ?? null;
+  const currentStatus = task ? normalizeCalStatus(task) : 'TODO';
+  const currentType = task ? normalizeCalItemType(task) : 'task';
   const isDone = currentStatus === 'DONE';
 
   const copyText = (text: string, msg: string) => {
@@ -120,6 +114,7 @@ export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = (
   };
 
   const commitRename = () => {
+    if (!task) return;
     const trimmed = renameValue.trim();
     if (trimmed && trimmed !== task.title) {
       onPatchTask(task.id, { title: trimmed });
@@ -128,14 +123,47 @@ export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = (
   };
 
   return createPortal(
-    <div
-      ref={menuRef}
-      dir="rtl"
-      role="menu"
-      onContextMenu={(e) => e.preventDefault()}
-      style={{ left: pos.left, top: pos.top }}
-      className="fixed z-[220] w-[268px] max-h-[85vh] overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-['Tajawal'] text-xs select-none"
-    >
+    <>
+      {state && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[219] bg-transparent"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          }}
+        />
+      )}
+      <AnimatePresence>
+        {state && task && (
+          <motion.div
+            key="calendar-context-menu"
+            ref={menuRef}
+            dir="rtl"
+            role="menu"
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97, pointerEvents: 'none' }}
+            transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{ left: pos.left, top: pos.top }}
+            className="fixed z-[220] w-[268px] max-h-[85vh] overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-['Tajawal'] text-xs select-none"
+          >
       {/* Section 1: Top quick bar */}
       <div className="grid grid-cols-3 gap-1 pb-1.5 mb-1 border-b border-[var(--cu-border)]">
         <button
@@ -436,7 +464,10 @@ export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = (
           <span>حذف نهائياً</span>
         </button>
       </div>
-    </div>,
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>,
     document.body
   );
 };

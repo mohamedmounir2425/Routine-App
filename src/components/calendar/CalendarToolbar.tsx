@@ -134,7 +134,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
           </h2>
 
           {/* View Mode Dropdown */}
-          <DropdownMenu.Root dir="rtl">
+          <DropdownMenu.Root modal={false} dir="rtl">
             <DropdownMenu.Trigger asChild>
               <button
                 type="button"
@@ -304,7 +304,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               <span className="hidden sm:inline">إضافة مهمة</span>
             </button>
-            <DropdownMenu.Root dir="rtl">
+            <DropdownMenu.Root modal={false} dir="rtl">
               <DropdownMenu.Trigger asChild>
                 <button
                   type="button"

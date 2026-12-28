@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Copy,
   Pin,
@@ -7,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   Drawer,
   DrawerContent,
@@ -78,6 +81,17 @@ export const CalendarCustomizeDrawer: React.FC<CalendarCustomizeDrawerProps> = (
   onUpdateConfig,
   onResetDefaults,
 }) => {
+  const isMobile = useIsMobile();
+
+  useEffect(() => {
+    if (!open || isMobile) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onOpenChange(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, isMobile, onOpenChange]);
+
   const toggleField = (field: keyof CalendarVisibleFields) => {
     onUpdateConfig({
       visibleFields: {
@@ -95,30 +109,8 @@ export const CalendarCustomizeDrawer: React.FC<CalendarCustomizeDrawerProps> = (
       .catch(() => toast.error('تعذر نسخ الرابط'));
   };
 
-  return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="font-['Tajawal'] bg-[var(--cu-bg-elevated)] border-t border-[var(--cu-border-strong)] text-[var(--cu-text-primary)] max-w-2xl mx-auto">
-        <div dir="rtl" className="flex flex-col max-h-[82vh]">
-          <DrawerHeader className="flex flex-row items-center justify-between border-b border-[var(--cu-border)] pb-2.5 text-start">
-            <div>
-              <DrawerTitle className="text-sm font-extrabold text-[var(--cu-text-primary)]">
-                تخصيص عرض التقويم
-              </DrawerTitle>
-              <DrawerDescription className="text-[11px] text-[var(--cu-text-muted)]">
-                اضبط بداية الأسبوع، الألوان، الحقول المرئية وإدارة العرض.
-              </DrawerDescription>
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
-              aria-label="إغلاق"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </DrawerHeader>
-
-          <div className="overflow-y-auto px-4 sm:px-5 py-3 space-y-4">
+  const bodyContent = (
+    <div className="overflow-y-auto px-4 sm:px-5 py-3 space-y-4 flex-1">
             {/* Week starts on */}
             <section>
               <h4 className="text-[11px] font-extrabold text-[var(--cu-text-secondary)] mb-2">
@@ -372,8 +364,87 @@ export const CalendarCustomizeDrawer: React.FC<CalendarCustomizeDrawerProps> = (
               </div>
             </section>
           </div>
-        </div>
-      </DrawerContent>
-    </Drawer>
+  );
+
+  if (isMobile) {
+    return (
+      <Drawer shouldScaleBackground={false} open={open} onOpenChange={onOpenChange}>
+        <DrawerContent className="font-['Tajawal'] bg-[var(--cu-bg-elevated)] border-t border-[var(--cu-border-strong)] text-[var(--cu-text-primary)] max-w-2xl mx-auto">
+          <div dir="rtl" className="flex flex-col max-h-[82vh]">
+            <DrawerHeader className="flex flex-row items-center justify-between border-b border-[var(--cu-border)] pb-2.5 text-start">
+              <div>
+                <DrawerTitle className="text-sm font-extrabold text-[var(--cu-text-primary)]">
+                  تخصيص عرض التقويم
+                </DrawerTitle>
+                <DrawerDescription className="text-[11px] text-[var(--cu-text-muted)]">
+                  اضبط بداية الأسبوع، الألوان، الحقول المرئية وإدارة العرض.
+                </DrawerDescription>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenChange(false)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </DrawerHeader>
+            {bodyContent}
+          </div>
+        </DrawerContent>
+      </Drawer>
+    );
+  }
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <>
+      {open && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[195] bg-black/25 backdrop-blur-[1px]"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onOpenChange(false);
+          }}
+        />
+      )}
+      <AnimatePresence>
+        {open && (
+          <motion.aside
+            key="customize-side-drawer"
+            dir="rtl"
+            initial={{ x: '-100%', opacity: 0.7 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: '-100%', opacity: 0, pointerEvents: 'none' }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-y-0 end-0 z-[196] w-[min(390px,92vw)] flex flex-col border-s border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl font-['Tajawal']"
+          >
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--cu-border)] shrink-0">
+              <div>
+                <h3 className="text-sm font-extrabold text-[var(--cu-text-primary)]">
+                  تخصيص عرض التقويم
+                </h3>
+                <p className="text-[11px] text-[var(--cu-text-muted)]">
+                  اضبط بداية الأسبوع، الألوان، الحقول المرئية وإدارة العرض.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenChange(false)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer shrink-0"
+                aria-label="إغلاق"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {bodyContent}
+          </motion.aside>
+        )}
+      </AnimatePresence>
+    </>,
+    document.body
   );
 };

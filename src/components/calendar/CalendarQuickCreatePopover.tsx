@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import * as Tabs from '@radix-ui/react-tabs';
-import { Clock, Flag, Plus, Tag, X } from 'lucide-react';
+import { Clock, Plus, Tag, X } from 'lucide-react';
 import {
   buildAllDayDatePatch,
   buildTimedSlotPatch,
@@ -15,13 +16,18 @@ import type {
 } from '../../types/tasks';
 import {
   CAL_ITEM_TYPE_LIST,
-  CAL_PRIORITY_LIST,
-  CAL_STATUS_LIST,
   SPACE_META,
   SPACE_ORDER,
   formatEstimateCompact,
   type CreateCalendarTaskInput,
 } from './calendarAdapter';
+import {
+  CalendarDatePickerControl,
+  CalendarPriorityDropdown,
+  CalendarStatusDropdown,
+  CalendarTimePickerControl,
+  SmartTimeEstimateInput,
+} from './CalendarFormControls';
 
 export interface QuickCreateAnchor {
   x: number;
@@ -84,7 +90,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [tagDraft, setTagDraft] = useState('');
   const [tags, setTags] = useState<string[]>([]);
-  const [estimateMinutes, setEstimateMinutes] = useState<string>('');
+  const [estimateMinutes, setEstimateMinutes] = useState<number | undefined>(undefined);
   const [description, setDescription] = useState('');
   const [showDesc, setShowDesc] = useState(false);
 
@@ -101,11 +107,11 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
       const e = Math.max(s + 15, anchor.endMinutes ?? s + 60);
       setStartTime(minutesToTimeInput(s));
       setEndTime(minutesToTimeInput(Math.min(1439, e)));
-      setEstimateMinutes(String(e - s));
+      setEstimateMinutes(e - s);
     } else {
       setStartTime('09:00');
       setEndTime('10:00');
-      setEstimateMinutes('');
+      setEstimateMinutes(undefined);
     }
     setStatus('TODO');
     setPriority('medium');
@@ -120,8 +126,8 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     const el = containerRef.current;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const width = el?.offsetWidth ?? 370;
-    const height = el?.offsetHeight ?? 420;
+    const width = el?.offsetWidth ?? 392;
+    const height = el?.offsetHeight ?? 430;
     const pad = 12;
 
     let left = anchor.x;
@@ -138,16 +144,9 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
     window.addEventListener('keydown', handleKey);
-    window.addEventListener('mousedown', handleClickOutside, true);
     return () => {
       window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('mousedown', handleClickOutside, true);
     };
   }, [anchor, onClose]);
 
@@ -158,8 +157,6 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     if (s === null || e === null || e <= s) return null;
     return e - s;
   }, [isAllDay, startTime, endTime]);
-
-  if (!anchor) return null;
 
   const handleAddTag = () => {
     const cleaned = tagDraft.trim().replace(/^#/, '');
@@ -175,8 +172,6 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     if (!trimmed) return;
 
     const safeEnd = dueDate >= startDate ? dueDate : startDate;
-    const parsedEst = Number(estimateMinutes);
-    const est = Number.isFinite(parsedEst) && parsedEst > 0 ? Math.round(parsedEst) : undefined;
 
     let dateFields: Partial<CreateCalendarTaskInput>;
     if (isAllDay) {
@@ -185,7 +180,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
         isAllDay: true,
         startDate: p.startDate,
         dueDate: p.dueDate,
-        estimatedMinutes: est,
+        estimatedMinutes: estimateMinutes,
       };
     } else {
       const sMin = timeInputToMinutes(startTime) ?? 9 * 60;
@@ -198,7 +193,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
         startAt: p.startAt,
         endAt: p.endAt,
         scheduledTime: p.scheduledTime,
-        estimatedMinutes: est ?? p.estimatedMinutes,
+        estimatedMinutes: estimateMinutes ?? p.estimatedMinutes,
       };
     }
 
@@ -217,291 +212,319 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
     onClose();
   };
 
+  if (typeof document === 'undefined') return null;
+
   return createPortal(
-    <div
-      ref={containerRef}
-      dir="rtl"
-      style={{ left: pos.left, top: pos.top }}
-      className="fixed z-[210] w-[min(376px,calc(100vw-24px))] max-h-[88vh] overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal']"
-    >
-      <form onSubmit={handleSubmit}>
-        {/* Header with Item Type Tabs */}
-        <Tabs.Root value={itemType} onValueChange={(v) => setItemType(v as CalendarItemType)}>
-          <div className="flex items-center justify-between gap-1 px-2.5 pt-2 pb-1.5 border-b border-[var(--cu-border)]">
-            <Tabs.List className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
-              {CAL_ITEM_TYPE_LIST.map((it) => {
-                const Icon = it.icon;
-                const active = itemType === it.key;
-                return (
-                  <Tabs.Trigger
-                    key={it.key}
-                    value={it.key}
-                    className={`h-6 px-2 rounded-md text-[10px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                        : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
-                    }`}
-                  >
-                    <Icon className="w-3 h-3" />
-                    <span>{it.labelAr}</span>
-                  </Tabs.Trigger>
-                );
-              })}
-            </Tabs.List>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="إغلاق"
-              className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </Tabs.Root>
+    <>
+      {/* Instant-unmount dismiss backdrop: guarantees zero click-through to the grid
+          and zero lingering invisible layer after closing. */}
+      {anchor && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[209] bg-transparent"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          }}
+        />
+      )}
 
-        <div className="p-3 space-y-2.5">
-          {/* Title */}
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={
-              itemType === 'event'
-                ? 'عنوان الحدث أو الاجتماع...'
-                : itemType === 'focus_time'
-                ? 'جلسة تركيز على...'
-                : itemType === 'ooo'
-                ? 'خارج المكتب...'
-                : itemType === 'time_off'
-                ? 'إجازة / راحة...'
-                : 'اسم المهمة الجديدة...'
-            }
-            autoFocus
-            className="w-full h-9 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-sm font-bold text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
-          />
-
-          {/* Space Selector in Global Mode */}
-          {mode === 'global' && (
-            <div className="flex items-center gap-1 flex-wrap">
-              {SPACE_ORDER.map((spId) => {
-                const meta = SPACE_META[spId];
-                const active = spaceId === spId;
-                return (
+      <AnimatePresence>
+        {anchor && (
+          <motion.div
+            key="quick-create-popover"
+            ref={containerRef}
+            dir="rtl"
+            style={{ left: pos.left, top: pos.top }}
+            initial={{ opacity: 0, scale: 0.96, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: -4, pointerEvents: 'none' }}
+            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed z-[210] w-[min(400px,calc(100vw-24px))] max-h-[88vh] overflow-visible rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal']"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <form onSubmit={handleSubmit} className="max-h-[88vh] flex flex-col">
+              {/* Header with Item Type Tabs */}
+              <Tabs.Root value={itemType} onValueChange={(v) => setItemType(v as CalendarItemType)}>
+                <div className="flex items-center justify-between gap-1 px-2.5 pt-2 pb-1.5 border-b border-[var(--cu-border)] shrink-0">
+                  <Tabs.List className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+                    {CAL_ITEM_TYPE_LIST.map((it) => {
+                      const Icon = it.icon;
+                      const active = itemType === it.key;
+                      return (
+                        <Tabs.Trigger
+                          key={it.key}
+                          value={it.key}
+                          className={`h-6 px-2 rounded-md text-[10px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                              : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          <span>{it.labelAr}</span>
+                        </Tabs.Trigger>
+                      );
+                    })}
+                  </Tabs.List>
                   <button
-                    key={spId}
                     type="button"
-                    onClick={() => setSpaceId(spId)}
-                    className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                      active
-                        ? 'text-[var(--cu-text-primary)]'
-                        : 'border-[var(--cu-border)] text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
-                    }`}
-                    style={
-                      active
-                        ? { backgroundColor: meta.softBg, borderColor: meta.color }
-                        : undefined
-                    }
+                    onClick={onClose}
+                    aria-label="إغلاق"
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer shrink-0"
                   >
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: meta.color }} />
-                    {meta.labelAr}
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                );
-              })}
-            </div>
-          )}
+                </div>
+              </Tabs.Root>
 
-          {/* Dates & All-day Toggle */}
-          <div className="space-y-1.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] p-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--cu-text-secondary)]">
-                <Clock className="w-3.5 h-3.5" />
-                <span>التاريخ والوقت</span>
-              </div>
-              <label className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--cu-text-secondary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isAllDay}
-                  onChange={(e) => setIsAllDay(e.target.checked)}
-                  className="accent-[var(--cu-accent)] w-3.5 h-3.5 cursor-pointer"
-                />
-                <span>طوال اليوم</span>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setStartDate(val);
-                  if (dueDate < val) setDueDate(val);
-                }}
-                className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-              />
-              <input
-                type="date"
-                value={dueDate}
-                min={startDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-              />
-            </div>
-
-            {!isAllDay && (
-              <div className="flex items-center gap-1.5 pt-1">
-                <input
-                  type="time"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="flex-1 h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-                />
-                <span className="text-[11px] text-[var(--cu-text-muted)]">–</span>
-                <input
-                  type="time"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="flex-1 h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
-                />
-                {computedDuration !== null && (
-                  <span className="px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold shrink-0">
-                    {formatEstimateCompact(computedDuration)}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Status & Priority & Estimate */}
-          <div className="grid grid-cols-3 gap-1.5">
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as TaskStatus)}
-              className="h-7 px-1.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-bold text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)] cursor-pointer"
-            >
-              {CAL_STATUS_LIST.map((st) => (
-                <option key={st.key} value={st.key}>
-                  {st.labelAr}
-                </option>
-              ))}
-            </select>
-
-            <div className="flex items-center gap-0.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] p-0.5">
-              {CAL_PRIORITY_LIST.map((pr) => (
-                <button
-                  key={pr.key}
-                  type="button"
-                  title={`أولوية ${pr.labelAr}`}
-                  onClick={() => setPriority(pr.key)}
-                  className={`flex-1 h-full rounded flex items-center justify-center cursor-pointer transition-colors ${
-                    priority === pr.key ? '' : 'opacity-45 hover:opacity-80'
-                  }`}
-                  style={priority === pr.key ? { backgroundColor: pr.softBg } : undefined}
-                >
-                  <Flag className="w-3.5 h-3.5" style={{ color: pr.color }} />
-                </button>
-              ))}
-            </div>
-
-            <input
-              type="number"
-              min={5}
-              step={5}
-              value={estimateMinutes}
-              onChange={(e) => setEstimateMinutes(e.target.value)}
-              placeholder="دقائق..."
-              className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
-            />
-          </div>
-
-          {/* Tags */}
-          <div className="space-y-1">
-            <div className="flex items-center gap-1">
-              <div className="relative flex-1">
-                <Tag className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="p-3 space-y-2.5 overflow-y-auto">
+                {/* Title */}
                 <input
                   type="text"
-                  value={tagDraft}
-                  onChange={(e) => setTagDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ',') {
-                      e.preventDefault();
-                      handleAddTag();
-                    }
-                  }}
-                  placeholder="أضف وسماً واضغط Enter..."
-                  className="w-full h-7 ps-6 pe-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={
+                    itemType === 'event'
+                      ? 'عنوان الحدث أو الاجتماع...'
+                      : itemType === 'focus_time'
+                      ? 'جلسة تركيز على...'
+                      : itemType === 'ooo'
+                      ? 'خارج المكتب...'
+                      : itemType === 'time_off'
+                      ? 'إجازة / راحة...'
+                      : 'اسم المهمة الجديدة...'
+                  }
+                  autoFocus
+                  className="w-full h-9 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-sm font-bold text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
                 />
-              </div>
-              <button
-                type="button"
-                onClick={handleAddTag}
-                className="h-7 w-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center justify-center cursor-pointer"
-                aria-label="إضافة وسم"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold"
-                  >
-                    #{tag}
+
+                {/* Space Selector in Global Mode */}
+                {mode === 'global' && (
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {SPACE_ORDER.map((spId) => {
+                      const meta = SPACE_META[spId];
+                      const active = spaceId === spId;
+                      return (
+                        <button
+                          key={spId}
+                          type="button"
+                          onClick={() => setSpaceId(spId)}
+                          className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                            active
+                              ? 'text-[var(--cu-text-primary)]'
+                              : 'border-[var(--cu-border)] text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
+                          }`}
+                          style={
+                            active
+                              ? { backgroundColor: meta.softBg, borderColor: meta.color }
+                              : undefined
+                          }
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ backgroundColor: meta.color }}
+                          />
+                          {meta.labelAr}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Dates & All-day Toggle (Custom Pickers) */}
+                <div className="space-y-1.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--cu-text-secondary)]">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>التاريخ والوقت</span>
+                    </div>
+                    <label className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--cu-text-secondary)] cursor-pointer select-none">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isAllDay}
+                        onClick={() => setIsAllDay((v) => !v)}
+                        className={`w-7 h-4 rounded-full p-0.5 transition-colors cursor-pointer flex items-center ${
+                          isAllDay
+                            ? 'bg-[var(--cu-accent)] justify-end'
+                            : 'bg-[var(--cu-border-strong)] justify-start'
+                        }`}
+                      >
+                        <span className="w-3 h-3 rounded-full bg-white shadow-sm block" />
+                      </button>
+                      <span>طوال اليوم</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <CalendarDatePickerControl
+                      value={startDate}
+                      onChange={(val) => {
+                        setStartDate(val);
+                        if (dueDate < val) setDueDate(val);
+                      }}
+                      placeholder="تاريخ البداية"
+                      className="w-full"
+                    />
+                    <CalendarDatePickerControl
+                      value={dueDate}
+                      minDate={startDate}
+                      onChange={setDueDate}
+                      placeholder="تاريخ النهاية"
+                      className="w-full"
+                    />
+                  </div>
+
+                  {!isAllDay && (
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <CalendarTimePickerControl
+                        value={startTime}
+                        onChange={setStartTime}
+                        className="flex-1"
+                      />
+                      <span className="text-[11px] text-[var(--cu-text-muted)]">–</span>
+                      <CalendarTimePickerControl
+                        value={endTime}
+                        onChange={setEndTime}
+                        className="flex-1"
+                      />
+                      {computedDuration !== null && (
+                        <span className="px-1.5 py-1 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold shrink-0">
+                          {formatEstimateCompact(computedDuration)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Status & Priority & Smart Estimate */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <CalendarStatusDropdown
+                    value={status}
+                    onChange={setStatus}
+                    className="w-full"
+                  />
+                  <CalendarPriorityDropdown
+                    value={priority}
+                    onChange={setPriority}
+                    className="w-full"
+                  />
+                </div>
+
+                <SmartTimeEstimateInput
+                  value={estimateMinutes}
+                  onChange={setEstimateMinutes}
+                  placeholder="تقدير الوقت (مثلاً: 23 أو 2h أو 30m)..."
+                  className="w-full"
+                />
+
+                {/* Tags */}
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1">
+                    <div className="relative flex-1">
+                      <Tag className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={tagDraft}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ',') {
+                            e.preventDefault();
+                            handleAddTag();
+                          }
+                        }}
+                        placeholder="أضف وسماً واضغط Enter..."
+                        className="w-full h-7 ps-6 pe-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
+                      />
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
-                      className="cursor-pointer hover:text-rose-500"
+                      onClick={handleAddTag}
+                      className="h-7 w-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center justify-center cursor-pointer"
+                      aria-label="إضافة وسم"
                     >
-                      ×
+                      <Plus className="w-3.5 h-3.5" />
                     </button>
-                  </span>
-                ))}
+                  </div>
+                  {tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold"
+                        >
+                          #{tag}
+                          <button
+                            type="button"
+                            onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
+                            className="cursor-pointer hover:text-rose-500"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional Description */}
+                {showDesc ? (
+                  <textarea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={2}
+                    placeholder="وصف أو ملاحظات..."
+                    className="w-full p-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] resize-none"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowDesc(true)}
+                    className="text-[10px] font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] cursor-pointer"
+                  >
+                    + إضافة وصف
+                  </button>
+                )}
               </div>
-            )}
-          </div>
 
-          {/* Optional Description */}
-          {showDesc ? (
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={2}
-              placeholder="وصف أو ملاحظات..."
-              className="w-full p-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] resize-none"
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowDesc(true)}
-              className="text-[10px] font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] cursor-pointer"
-            >
-              + إضافة وصف
-            </button>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-3 py-2 border-t border-[var(--cu-border)] bg-[var(--cu-bg-surface)] rounded-b-xl">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-7 px-3 rounded-md border border-[var(--cu-border)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] cursor-pointer"
-          >
-            إلغاء
-          </button>
-          <button
-            type="submit"
-            disabled={!title.trim()}
-            className="h-7 px-3.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-45 text-white text-[11px] font-bold cursor-pointer transition-colors"
-          >
-            حفظ
-          </button>
-        </div>
-      </form>
-    </div>,
+              {/* Footer */}
+              <div className="flex items-center justify-end gap-2 px-3 py-2 border-t border-[var(--cu-border)] bg-[var(--cu-bg-surface)] rounded-b-xl shrink-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-7 px-3 rounded-md border border-[var(--cu-border)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={!title.trim()}
+                  className="h-7 px-3.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-45 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                >
+                  حفظ
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>,
     document.body
   );
 };

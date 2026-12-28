@@ -37,7 +37,7 @@ export const CalendarAssigneePopover: React.FC<CalendarAssigneePopoverProps> = (
   const active = assigneeMode !== 'all';
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root modal={false} open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
           type="button"
