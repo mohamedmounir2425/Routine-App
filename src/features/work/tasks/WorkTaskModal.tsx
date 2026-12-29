@@ -28,6 +28,7 @@ interface WorkTaskModalProps {
   isOpen: boolean;
   onClose: () => void;
   onTaskSaved: () => void;
+  onSaveOverride?: (task: LifeTask) => Promise<boolean>;
   initialTask?: LifeTask | null;
   workProjects?: HomeProject[];
   workstreams?: Workstream[];
@@ -71,6 +72,7 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
   isOpen,
   onClose,
   onTaskSaved,
+  onSaveOverride,
   initialTask,
   workProjects = [],
   workstreams = [],
@@ -253,7 +255,12 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
         updatedAt: now,
       };
 
-      await saveTask(taskToSave);
+      if (onSaveOverride) {
+        const ok = await onSaveOverride(taskToSave);
+        if (!ok) return;
+      } else {
+        await saveTask(taskToSave);
+      }
       onTaskSaved();
       if (keepOpen && !initialTask) {
         setTitle('');

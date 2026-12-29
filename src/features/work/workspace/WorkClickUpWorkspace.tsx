@@ -1170,16 +1170,24 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const defaultTaskProjectId =
     newTaskOverrideScope !== null
       ? newTaskOverrideScope.projectId
+      : activeSharedBundle?.targetKind === 'project'
+      ? activeSharedBundle.targetId
+      : activeSharedBundle?.targetKind === 'folder'
+      ? activeSharedBundle.projects[0]?.id
       : scope.type === 'project'
       ? scope.projectId
       : undefined;
   const defaultTaskWorkstreamId =
     newTaskOverrideScope !== null
       ? newTaskOverrideScope.workstreamId
+      : activeSharedBundle?.targetKind === 'workstream'
+      ? activeSharedBundle.targetId
+      : activeSharedBundle?.targetKind === 'folder'
+      ? activeSharedBundle.folders[0]?.workstreamId
       : scope.type === 'workstream'
       ? scope.workstreamId
-      : scope.type === 'project'
-      ? projects.find((p) => p.id === scope.projectId)?.workstreamId
+      : defaultTaskProjectId
+      ? activeProjects.find((p) => p.id === defaultTaskProjectId)?.workstreamId
       : undefined;
 
   const upsertSharedTaskInState = (grantId: string, savedTask: LifeTask) => {
@@ -3039,11 +3047,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           setNewTaskOverrideScope(null);
         }}
         onTaskSaved={() => {
-          void loadData();
+          if (!activeSharedBundle) void loadData();
           bumpCalendarRefresh();
         }}
-        workProjects={projects}
-        workstreams={workstreams}
+        onSaveOverride={
+          activeSharedBundle
+            ? (task) => persistWorkTask(task, { isCreate: true })
+            : undefined
+        }
+        workProjects={activeProjects}
+        workstreams={activeWorkstreams}
         availableTags={availableWorkspaceTags}
         defaultWorkstreamId={defaultTaskWorkstreamId}
         defaultProjectId={defaultTaskProjectId}

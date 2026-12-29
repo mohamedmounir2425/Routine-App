@@ -687,6 +687,20 @@ export function findMatchingSharedScope(
   return null;
 }
 
+function formatSharedWorkWriteError(
+  err: { code?: string; message?: string } | null,
+  fallback: string
+): string {
+  const msg = err?.message ?? '';
+  if (
+    err?.code === '42501' ||
+    /permission denied for table (life_tasks|projects|workstreams|work_folders)/i.test(msg)
+  ) {
+    return 'لا توجد صلاحية لتعديل هذه المساحة المشتركة بعد — تأكد من تطبيق تحديث صلاحيات الكتابة على قاعدة البيانات أو أن صلاحيتك Edit.';
+  }
+  return msg || fallback;
+}
+
 /** Direct Supabase write for a shared editable work task (never touches local Dexie) */
 export async function saveSharedWorkTask(
   ownerId: string,
@@ -710,7 +724,7 @@ export async function saveSharedWorkTask(
       .select(WORK_SHARING_COLUMNS.life_tasks)
       .single();
     if (error) {
-      return { success: false, error: error.message };
+      return { success: false, error: formatSharedWorkWriteError(error, 'تعذر إضافة المهمة المشتركة.') };
     }
     return {
       success: true,
@@ -744,7 +758,7 @@ export async function saveSharedWorkTask(
     .maybeSingle();
 
   if (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: formatSharedWorkWriteError(error, 'تعذر حفظ تعديل المهمة المشتركة.') };
   }
   if (!data) {
     return {
@@ -772,6 +786,9 @@ export async function deleteSharedWorkTask(
     .eq('user_id', ownerId)
     .eq('space_id', 'work')
     .eq('id', taskId);
+  if (error) {
+    console.warn('deleteSharedWorkTask failed:', formatSharedWorkWriteError(error, error.message));
+  }
   if (!error && attachmentPaths && attachmentPaths.length > 0) {
     void removeTaskAttachmentFiles(attachmentPaths);
   }
