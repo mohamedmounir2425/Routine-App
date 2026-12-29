@@ -74,11 +74,28 @@ export const WORK_SHARING_COLUMNS = {
 } as const;
 
 let inFlightSharingFetch: Promise<WorkSharingState> | null = null;
+let claimedSharingUserId: string | null = null;
+
+export type WorkRealtimeTable =
+  | 'share_grants'
+  | 'workstreams'
+  | 'work_folders'
+  | 'projects'
+  | 'life_tasks';
+
+export interface WorkRealtimeEvent {
+  table: WorkRealtimeTable;
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE';
+  newRow: Record<string, unknown> | null;
+  oldRow: Record<string, unknown> | null;
+}
 
 export interface WorkSharingRealtimeOptions {
   currentUserId: string | null;
   ownerIds: string[];
+  hasActiveOutgoingShares?: boolean;
   onChange: () => void;
+  onEvent?: (event: WorkRealtimeEvent) => void;
   debounceMs?: number;
 }
 
@@ -143,11 +160,14 @@ async function fetchParticipantProfiles(): Promise<Record<string, string>> {
   }
 }
 
-export function fetchWorkSharingState(options?: { force?: boolean }): Promise<WorkSharingState> {
+export function fetchWorkSharingState(options?: {
+  force?: boolean;
+  claimPending?: boolean;
+}): Promise<WorkSharingState> {
   if (!options?.force && inFlightSharingFetch) {
     return inFlightSharingFetch;
   }
-  const run = loadWorkSharingStateInternal().finally(() => {
+  const run = loadWorkSharingStateInternal(Boolean(options?.claimPending)).finally(() => {
     if (inFlightSharingFetch === run) {
       inFlightSharingFetch = null;
     }
@@ -156,7 +176,7 @@ export function fetchWorkSharingState(options?: { force?: boolean }): Promise<Wo
   return run;
 }
 
-async function loadWorkSharingStateInternal(): Promise<WorkSharingState> {
+async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkSharingState> {
   const empty: WorkSharingState = {
     currentUserId: null,
     outgoingGrants: [],
@@ -171,12 +191,18 @@ async function loadWorkSharingStateInternal(): Promise<WorkSharingState> {
       data: { session },
     } = await supabase.auth.getSession();
     const currentUserId = session?.user?.id ?? null;
-    if (!currentUserId) return empty;
+    if (!currentUserId) {
+      claimedSharingUserId = null;
+      return empty;
+    }
 
-    try {
-      await supabase.rpc('claim_pending_share_grants');
-    } catch {
-      // ignore if offline or migration not applied yet
+    if (claimPending || claimedSharingUserId !== currentUserId) {
+      try {
+        await supabase.rpc('claim_pending_share_grants');
+        claimedSharingUserId = currentUserId;
+      } catch {
+        // ignore if offline or migration not applied yet
+      }
     }
 
     const [outgoingRes, incomingRes, participantNames] = await Promise.all([
@@ -570,20 +596,218 @@ export async function deleteSharedWorkTask(
   return !error;
 }
 
+function upsertById<T extends { id: string }>(items: T[], next: T): T[] {
+  const idx = items.findIndex((item) => item.id === next.id);
+  if (idx === -1) return [...items, next];
+  const copy = items.slice();
+  copy[idx] = next;
+  return copy;
+}
+
+function removeById<T extends { id: string }>(items: T[], id: string): { items: T[]; removed: boolean } {
+  const idx = items.findIndex((item) => item.id === id);
+  if (idx === -1) return { items, removed: false };
+  return { items: [...items.slice(0, idx), ...items.slice(idx + 1)], removed: true };
+}
+
+/**
+ * Pure incremental patcher for sharedBundles when Realtime delivers a single row event.
+ * Avoids firing 8+ full Supabase queries for every teammate task/folder/list update.
+ */
+export function applyRealtimeEventToSharedBundles(
+  bundles: SharedWorkBundle[],
+  event: WorkRealtimeEvent
+): { bundles: SharedWorkBundle[]; changed: boolean; needsRefetch: boolean } {
+  if (event.table === 'share_grants') {
+    return { bundles, changed: false, needsRefetch: true };
+  }
+
+  if (
+    event.eventType !== 'DELETE' &&
+    (event.table === 'projects' || event.table === 'life_tasks') &&
+    event.newRow &&
+    typeof event.newRow.space_id === 'string' &&
+    event.newRow.space_id !== 'work'
+  ) {
+    return { bundles, changed: false, needsRefetch: false };
+  }
+
+  const row = event.eventType === 'DELETE' ? event.oldRow : event.newRow;
+  const rowId = row?.id ? String(row.id) : '';
+  const rowOwnerId = row?.user_id ? String(row.user_id) : '';
+  if (!rowId) return { bundles, changed: false, needsRefetch: false };
+
+  let changed = false;
+  let needsRefetch = false;
+
+  const nextBundles = bundles.map((bundle) => {
+    if (rowOwnerId && bundle.grant.invitedByUserId !== rowOwnerId) return bundle;
+
+    if (event.eventType === 'DELETE') {
+      if (event.table === 'workstreams') {
+        if (bundle.targetKind === 'workstream' && bundle.targetId === rowId) {
+          needsRefetch = true;
+          return bundle;
+        }
+        const res = removeById(bundle.workstreams, rowId);
+        if (!res.removed) return bundle;
+        changed = true;
+        return { ...bundle, workstreams: res.items };
+      }
+      if (event.table === 'work_folders') {
+        if (bundle.targetKind === 'folder' && bundle.targetId === rowId) {
+          needsRefetch = true;
+          return bundle;
+        }
+        const res = removeById(bundle.folders, rowId);
+        if (!res.removed) return bundle;
+        changed = true;
+        return { ...bundle, folders: res.items };
+      }
+      if (event.table === 'projects') {
+        if (bundle.targetKind === 'project' && bundle.targetId === rowId) {
+          needsRefetch = true;
+          return bundle;
+        }
+        const res = removeById(bundle.projects, rowId);
+        if (!res.removed) return bundle;
+        changed = true;
+        return { ...bundle, projects: res.items };
+      }
+      if (event.table === 'life_tasks') {
+        const res = removeById(bundle.tasks, rowId);
+        if (!res.removed) return bundle;
+        changed = true;
+        return { ...bundle, tasks: res.items };
+      }
+      return bundle;
+    }
+
+    if (!event.newRow) return bundle;
+
+    if (event.table === 'workstreams') {
+      const ws = workstreamFromCloud(event.newRow as Parameters<typeof workstreamFromCloud>[0]);
+      if (bundle.targetKind !== 'workstream' || bundle.targetId !== ws.id) return bundle;
+      changed = true;
+      return {
+        ...bundle,
+        title: ws.name || bundle.title,
+        color: ws.color || bundle.color,
+        icon: ws.icon,
+        workstreams: upsertById(bundle.workstreams, ws),
+      };
+    }
+
+    if (event.table === 'work_folders') {
+      const folder = workFolderFromCloud(event.newRow as Parameters<typeof workFolderFromCloud>[0]);
+      const belongs =
+        (bundle.targetKind === 'workstream' && folder.workstreamId === bundle.targetId) ||
+        (bundle.targetKind === 'folder' && folder.id === bundle.targetId);
+      if (belongs) {
+        changed = true;
+        const isRoot = bundle.targetKind === 'folder' && folder.id === bundle.targetId;
+        return {
+          ...bundle,
+          ...(isRoot
+            ? {
+                title: folder.name || bundle.title,
+                color: folder.color || bundle.color,
+                icon: folder.icon,
+              }
+            : {}),
+          folders: upsertById(bundle.folders, folder),
+        };
+      }
+      const removed = removeById(bundle.folders, folder.id);
+      if (removed.removed) {
+        changed = true;
+        return { ...bundle, folders: removed.items };
+      }
+      return bundle;
+    }
+
+    if (event.table === 'projects') {
+      const project = projectFromCloud(event.newRow as Parameters<typeof projectFromCloud>[0]);
+      const folderIds = new Set(bundle.folders.map((f) => f.id));
+      const belongs =
+        (bundle.targetKind === 'workstream' &&
+          (project.workstreamId === bundle.targetId ||
+            Boolean(project.folderId && folderIds.has(project.folderId)))) ||
+        (bundle.targetKind === 'folder' && project.folderId === bundle.targetId) ||
+        (bundle.targetKind === 'project' && project.id === bundle.targetId);
+      if (belongs) {
+        changed = true;
+        const isRoot = bundle.targetKind === 'project' && project.id === bundle.targetId;
+        return {
+          ...bundle,
+          ...(isRoot
+            ? {
+                title: project.title || bundle.title,
+                color: project.color || bundle.color,
+                icon: project.icon,
+              }
+            : {}),
+          projects: upsertById(bundle.projects, project),
+        };
+      }
+      const removed = removeById(bundle.projects, project.id);
+      if (removed.removed) {
+        changed = true;
+        return { ...bundle, projects: removed.items };
+      }
+      return bundle;
+    }
+
+    if (event.table === 'life_tasks') {
+      const task = taskFromCloud(event.newRow as Parameters<typeof taskFromCloud>[0]);
+      const projectIds = new Set(bundle.projects.map((p) => p.id));
+      const belongs =
+        (bundle.targetKind === 'workstream' &&
+          (task.workstreamId === bundle.targetId ||
+            Boolean(task.projectId && projectIds.has(task.projectId)))) ||
+        (bundle.targetKind === 'folder' && Boolean(task.projectId && projectIds.has(task.projectId))) ||
+        (bundle.targetKind === 'project' && task.projectId === bundle.targetId);
+      if (belongs) {
+        changed = true;
+        return { ...bundle, tasks: upsertById(bundle.tasks, task) };
+      }
+      const removed = removeById(bundle.tasks, task.id);
+      if (removed.removed) {
+        changed = true;
+        return { ...bundle, tasks: removed.items };
+      }
+      return bundle;
+    }
+
+    return bundle;
+  });
+
+  return { bundles: changed ? nextBundles : bundles, changed, needsRefetch };
+}
+
 export function subscribeWorkSharingRealtime(
   options: WorkSharingRealtimeOptions
 ): () => void {
   const {
     currentUserId,
     ownerIds,
+    hasActiveOutgoingShares = false,
     onChange,
+    onEvent,
     debounceMs = WORK_SHARING_LIMITS.defaultDebounceMs,
   } = options;
   if (!isSupabaseConfigured() || !currentUserId) return () => {};
 
-  const uniqueOwnerIds = [...new Set(ownerIds.filter((id) => Boolean(id) && id !== currentUserId))]
+  const partnerOwnerIds = ownerIds.filter((id) => Boolean(id) && id !== currentUserId);
+  const subscribedOwnerIds = [
+    ...new Set([
+      ...partnerOwnerIds,
+      ...(hasActiveOutgoingShares ? [currentUserId] : []),
+    ]),
+  ]
     .sort()
     .slice(0, 100);
+
   let timer: ReturnType<typeof setTimeout> | null = null;
   const scheduleChange = () => {
     if (timer) clearTimeout(timer);
@@ -592,19 +816,38 @@ export function subscribeWorkSharingRealtime(
       onChange();
     }, Math.max(100, debounceMs));
   };
-  const scheduleWorkScopedChange = (payload: {
-    eventType?: string;
-    new?: Record<string, unknown> | null;
-  }) => {
+
+  const handlePayload = (
+    table: WorkRealtimeTable,
+    payload: {
+      eventType?: string;
+      new?: Record<string, unknown> | null;
+      old?: Record<string, unknown> | null;
+    }
+  ) => {
+    const eventType =
+      payload.eventType === 'INSERT' || payload.eventType === 'DELETE'
+        ? payload.eventType
+        : 'UPDATE';
     if (
-      payload.eventType !== 'DELETE' &&
+      (table === 'projects' || table === 'life_tasks') &&
+      eventType !== 'DELETE' &&
       payload.new &&
       typeof payload.new.space_id === 'string' &&
       payload.new.space_id !== 'work'
     ) {
       return;
     }
-    scheduleChange();
+    if (onEvent) {
+      onEvent({
+        table,
+        eventType,
+        newRow: payload.new ?? null,
+        oldRow: payload.old ?? null,
+      });
+    } else {
+      scheduleChange();
+    }
   };
 
   let channel = supabase
@@ -617,7 +860,7 @@ export function subscribeWorkSharingRealtime(
         table: 'share_grants',
         filter: `shared_with_user_id=eq.${currentUserId}`,
       },
-      scheduleChange
+      (payload) => handlePayload('share_grants', payload as { eventType?: string; new?: Record<string, unknown> | null; old?: Record<string, unknown> | null })
     )
     .on(
       'postgres_changes',
@@ -627,36 +870,36 @@ export function subscribeWorkSharingRealtime(
         table: 'share_grants',
         filter: `invited_by_user_id=eq.${currentUserId}`,
       },
-      scheduleChange
+      (payload) => handlePayload('share_grants', payload as { eventType?: string; new?: Record<string, unknown> | null; old?: Record<string, unknown> | null })
     );
 
-  // Subscribe to partner work entity tables ONLY when active accepted shares exist, strictly scoped by owner user_id
-  if (uniqueOwnerIds.length > 0) {
+  // Subscribe to partner AND owner (when owner has active outgoing shares) work entity tables
+  if (subscribedOwnerIds.length > 0) {
     const ownerFilter =
-      uniqueOwnerIds.length === 1
-        ? `user_id=eq.${uniqueOwnerIds[0]}`
-        : `user_id=in.(${uniqueOwnerIds.join(',')})`;
+      subscribedOwnerIds.length === 1
+        ? `user_id=eq.${subscribedOwnerIds[0]}`
+        : `user_id=in.(${subscribedOwnerIds.join(',')})`;
 
     channel = channel
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'workstreams', filter: ownerFilter },
-        scheduleChange
+        (payload) => handlePayload('workstreams', payload as { eventType?: string; new?: Record<string, unknown> | null; old?: Record<string, unknown> | null })
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'work_folders', filter: ownerFilter },
-        scheduleChange
+        (payload) => handlePayload('work_folders', payload as { eventType?: string; new?: Record<string, unknown> | null; old?: Record<string, unknown> | null })
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'projects', filter: ownerFilter },
-        scheduleWorkScopedChange
+        (payload) => handlePayload('projects', payload as { eventType?: string; new?: Record<string, unknown> | null; old?: Record<string, unknown> | null })
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'life_tasks', filter: ownerFilter },
-        scheduleWorkScopedChange
+        (payload) => handlePayload('life_tasks', payload as { eventType?: string; new?: Record<string, unknown> | null; old?: Record<string, unknown> | null })
       );
   }
 

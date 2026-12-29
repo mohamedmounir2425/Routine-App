@@ -5,10 +5,19 @@ import {
   reconcileOrphanTaskAttachments,
 } from './taskAttachmentStorage';
 import {
+  applyRealtimeEventToSharedBundles,
   subscribeWorkSharingRealtime,
   WORK_SHARING_COLUMNS,
   WORK_SHARING_LIMITS,
+  type SharedWorkBundle,
 } from '../features/work/sharing/workSharingService';
+import {
+  mergeOwnerRealtimeRow,
+  pushVersionedChanges,
+  type VersionedTransport,
+} from './versionedSync';
+import { entityKey, syncFingerprint } from './syncEntities';
+import { taskToCloud } from './cloudMappers';
 import type { LifeTask } from '../types';
 
 export interface Phase0TestResult {
@@ -152,6 +161,207 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
     await db.tasks.where('projectId').equals(clonedProject.id).delete();
     await db.projects.delete(clonedProject.id);
   }
+
+  // 7. P0: pushVersionedChanges pushes dirty task via mutate with 0 snapshot() calls
+  const p0Uid = 'owner_p0_sync_test';
+  const p0TaskId = `task_p0_push_${Date.now()}`;
+  const p0Task: LifeTask = {
+    id: p0TaskId,
+    spaceId: 'work',
+    title: 'Fast Push Task',
+    priority: 'medium',
+    status: 'TODO',
+    isCompleted: false,
+    createdAt: '2026-12-29T00:00:00.000Z',
+    updatedAt: '2026-12-29T00:00:00.000Z',
+  };
+  await db.tasks.put(p0Task);
+  let snapshotCalls = 0;
+  const mutatedIds: string[] = [];
+  const pushTransport: VersionedTransport = {
+    async snapshot() {
+      snapshotCalls++;
+      throw new Error('snapshot() must not be called during fast push');
+    },
+    async mutate(req) {
+      mutatedIds.push(`${req.table}:${req.id}`);
+      return {
+        status: 'applied',
+        revision: 1,
+        deleted: req.action === 'delete',
+        row: req.data,
+      };
+    },
+  };
+  const pushRes = await pushVersionedChanges(db, p0Uid, pushTransport);
+  const p0Baseline = await db.syncBaselines.get(entityKey('life_tasks', p0TaskId));
+  check(
+    'pushVersionedChanges pushes dirty row with 0 snapshot calls',
+    pushRes.success &&
+      pushRes.pushedCount >= 1 &&
+      snapshotCalls === 0 &&
+      mutatedIds.includes(`life_tasks:${p0TaskId}`) &&
+      p0Baseline?.revision === 1,
+    `res=${JSON.stringify(pushRes)}, snapshotCalls=${snapshotCalls}, mutatedIds=${JSON.stringify(mutatedIds)}, rev=${p0Baseline?.revision}`
+  );
+
+  // 8. P0: pushVersionedChanges flags needsFullSync on CAS conflict
+  await db.tasks.put({ ...p0Task, title: 'Owner Local Edit', updatedAt: '2026-12-29T00:01:00.000Z' });
+  const conflictTransport: VersionedTransport = {
+    async snapshot() {
+      snapshotCalls++;
+      throw new Error('snapshot() should not be called directly inside pushVersionedChanges');
+    },
+    async mutate() {
+      return { status: 'conflict', revision: 2, deleted: false, row: null };
+    },
+  };
+  const conflictRes = await pushVersionedChanges(db, p0Uid, conflictTransport);
+  check(
+    'pushVersionedChanges returns needsFullSync on conflict',
+    conflictRes.needsFullSync && !conflictRes.success && snapshotCalls === 0,
+    JSON.stringify(conflictRes)
+  );
+
+  // Restore clean baseline for echo & teammate merge tests
+  const cleanPayload = taskToCloud(p0Uid, p0Task);
+  await db.tasks.put(p0Task);
+  await db.pendingSync.where('[userId+table+entityId]').equals([p0Uid, 'life_tasks', p0TaskId]).delete();
+  await db.syncBaselines.put({
+    key: entityKey('life_tasks', p0TaskId),
+    table: 'life_tasks',
+    entityId: p0TaskId,
+    localKey: p0TaskId,
+    revision: 1,
+    deleted: false,
+    fingerprint: syncFingerprint(cleanPayload),
+  });
+
+  // 9. P0: mergeOwnerRealtimeRow ignores echo with 0 read RPCs
+  let readCalls = 0;
+  const echoTransport: VersionedTransport = {
+    async snapshot() { throw new Error('unexpected snapshot'); },
+    async mutate() { throw new Error('unexpected mutate'); },
+    async read() {
+      readCalls++;
+      return { status: 'read', revision: 1, deleted: false, row: cleanPayload };
+    },
+  };
+  const echoRes = await mergeOwnerRealtimeRow(db, p0Uid, 'life_tasks', p0TaskId, 'UPDATE', cleanPayload, echoTransport);
+  check(
+    'mergeOwnerRealtimeRow ignores owner push echo with 0 reads',
+    !echoRes.merged && !echoRes.needsFullSync && readCalls === 0,
+    `res=${JSON.stringify(echoRes)}, readCalls=${readCalls}`
+  );
+
+  // 10. P0: mergeOwnerRealtimeRow merges teammate update and prevents follow-up push echo
+  const teammatePayload = { ...cleanPayload, title: 'Teammate Renamed', updated_at: '2026-12-29T00:02:00.000Z' };
+  const mergeTransport: VersionedTransport = {
+    async snapshot() { throw new Error('unexpected snapshot'); },
+    async mutate() { throw new Error('unexpected mutate'); },
+    async read() {
+      readCalls++;
+      return { status: 'read', revision: 2, deleted: false, row: teammatePayload };
+    },
+  };
+  const mergeRes = await mergeOwnerRealtimeRow(db, p0Uid, 'life_tasks', p0TaskId, 'UPDATE', teammatePayload, mergeTransport);
+  const mergedLocal = await db.tasks.get(p0TaskId);
+  const mergedBaseline = await db.syncBaselines.get(entityKey('life_tasks', p0TaskId));
+  let afterMergeMutates = 0;
+  const afterMergePush = await pushVersionedChanges(db, p0Uid, {
+    async snapshot() { throw new Error('unexpected snapshot'); },
+    async mutate() { afterMergeMutates++; return { status: 'applied', revision: 3, deleted: false, row: null }; },
+  });
+  check(
+    'mergeOwnerRealtimeRow merges teammate update and aligns baseline',
+    mergeRes.merged &&
+      !mergeRes.needsFullSync &&
+      readCalls === 1 &&
+      mergedLocal?.title === 'Teammate Renamed' &&
+      mergedBaseline?.revision === 2 &&
+      afterMergePush.pushedCount === 0 &&
+      afterMergeMutates === 0,
+    `merge=${JSON.stringify(mergeRes)}, title=${mergedLocal?.title}, rev=${mergedBaseline?.revision}, mutates=${afterMergeMutates}`
+  );
+
+  // Clean up P0 test records
+  await db.tasks.delete(p0TaskId);
+  await db.syncBaselines.delete(entityKey('life_tasks', p0TaskId));
+  await db.pendingSync.where('userId').equals(p0Uid).delete();
+  await db.syncConflicts.delete(entityKey('life_tasks', p0TaskId));
+
+  // 11. P0: applyRealtimeEventToSharedBundles patches INSERT/UPDATE/DELETE without full refetch
+  const sampleBundle: SharedWorkBundle = {
+    grant: {
+      id: 'sg_test_1',
+      invitedByUserId: 'partner_1',
+      sharedWithUserId: 'viewer_1',
+      invitedEmail: 'viewer@example.com',
+      userSpaceId: null,
+      taskId: null,
+      projectId: null,
+      goalPlanId: null,
+      workstreamId: 'ws_shared_1',
+      folderId: null,
+      sectionScope: 'all',
+      permission: 'edit',
+      status: 'accepted',
+      invitedAt: '2026-12-29T00:00:00.000Z',
+      respondedAt: '2026-12-29T00:00:00.000Z',
+      revokedAt: null,
+      partnerDisplayName: 'Partner',
+    },
+    targetKind: 'workstream',
+    targetId: 'ws_shared_1',
+    title: 'Shared Space',
+    color: '#7b68ee',
+    ownerName: 'Partner',
+    workstreams: [],
+    folders: [],
+    projects: [],
+    tasks: [],
+  };
+  const insPatch = applyRealtimeEventToSharedBundles([sampleBundle], {
+    table: 'life_tasks',
+    eventType: 'INSERT',
+    newRow: {
+      id: 't_rt_1',
+      user_id: 'partner_1',
+      space_id: 'work',
+      workstream_id: 'ws_shared_1',
+      title: 'Live Task',
+      priority: 'high',
+      status: 'TODO',
+      is_completed: false,
+      client_data_version: 5,
+      created_at: '2026-12-29T00:00:00.000Z',
+      updated_at: '2026-12-29T00:00:00.000Z',
+    },
+    oldRow: null,
+  });
+  const delPatch = applyRealtimeEventToSharedBundles(insPatch.bundles, {
+    table: 'life_tasks',
+    eventType: 'DELETE',
+    newRow: null,
+    oldRow: { id: 't_rt_1', user_id: 'partner_1' },
+  });
+  const grantPatch = applyRealtimeEventToSharedBundles(delPatch.bundles, {
+    table: 'share_grants',
+    eventType: 'UPDATE',
+    newRow: { id: 'sg_test_1' },
+    oldRow: null,
+  });
+  check(
+    'applyRealtimeEventToSharedBundles patches incrementally and refetches on share_grants',
+    insPatch.changed &&
+      !insPatch.needsRefetch &&
+      insPatch.bundles[0].tasks.length === 1 &&
+      delPatch.changed &&
+      !delPatch.needsRefetch &&
+      delPatch.bundles[0].tasks.length === 0 &&
+      grantPatch.needsRefetch,
+    `ins=${insPatch.bundles[0].tasks.length}, del=${delPatch.bundles[0].tasks.length}, grantRefetch=${grantPatch.needsRefetch}`
+  );
 
   return results;
 }

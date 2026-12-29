@@ -25,6 +25,7 @@ import type {
   WorkstreamEngagementType,
 } from '../../../types';
 import { deleteTask, getTasksBySpace, saveTask } from '../../../db/taskQueries';
+import { syncAllWithCloud, syncOwnerRealtimeWorkEvent } from '../../../db/syncEngine';
 import {
   archiveProject,
   createWorkProject,
@@ -139,11 +140,14 @@ import { WorkFolderModal } from './WorkFolderModal';
 import { WorkstreamModal } from './WorkstreamModal';
 import { WorkShareModal } from '../sharing/WorkShareModal';
 import {
+  applyRealtimeEventToSharedBundles,
   deleteSharedWorkTask,
   fetchWorkSharingState,
   respondToWorkShareGrant,
   saveSharedWorkTask,
   subscribeWorkSharingRealtime,
+  WORK_SHARING_LIMITS,
+  type WorkRealtimeEvent,
   type WorkSharingState,
   type WorkShareTarget,
 } from '../sharing/workSharingService';
@@ -440,13 +444,17 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     setHasLoadedData(true);
   }, [showArchived]);
 
-  const loadSharing = useCallback(async (force = false) => {
-    const state = await fetchWorkSharingState(force ? { force: true } : undefined);
+  const loadSharing = useCallback(async (force = false, claimPending = false) => {
+    const state = await fetchWorkSharingState({ force, claimPending });
     setSharingState(state);
   }, []);
 
+  // Keep local data reload (depends on showArchived) strictly decoupled from cloud sharing fetches
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
     void loadSharing();
     const handleFocusChanged = (e: Event) => {
       const customEvt = e as CustomEvent<ActiveFocusState>;
@@ -456,27 +464,90 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     return () => {
       window.removeEventListener('work_focus_state_changed', handleFocusChanged);
     };
-  }, [loadData, loadSharing]);
+  }, [loadSharing]);
 
   const sharedOwnerIdsKey = useMemo(() => {
     const ids = [...new Set(sharingState.sharedBundles.map((b) => b.grant.invitedByUserId).filter(Boolean))].sort();
     return ids.join(',');
   }, [sharingState.sharedBundles]);
 
+  const hasActiveOutgoingShares = useMemo(
+    () => sharingState.outgoingGrants.some((g) => g.status === 'accepted'),
+    [sharingState.outgoingGrants]
+  );
+
   useEffect(() => {
-    if (!sharingState.currentUserId) return;
+    const currentUserId = sharingState.currentUserId;
+    if (!currentUserId) return;
     const ownerIds = sharedOwnerIdsKey ? sharedOwnerIdsKey.split(',') : [];
+    let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSharingRefetch = (claimPending = false) => {
+      if (refetchTimer) clearTimeout(refetchTimer);
+      refetchTimer = setTimeout(() => {
+        refetchTimer = null;
+        void loadSharing(true, claimPending);
+      }, WORK_SHARING_LIMITS.defaultDebounceMs);
+    };
+
+    const handleRealtimeEvent = (event: WorkRealtimeEvent) => {
+      if (event.table === 'share_grants') {
+        scheduleSharingRefetch(true);
+        return;
+      }
+
+      const rowOwnerId = String(event.newRow?.user_id ?? event.oldRow?.user_id ?? '');
+      const rowId = String(event.newRow?.id ?? event.oldRow?.id ?? '');
+
+      // Owner receives teammate edits in their own shared spaces & merges safely into Dexie
+      if (
+        hasActiveOutgoingShares &&
+        rowId &&
+        (rowOwnerId === currentUserId || (event.eventType === 'DELETE' && !rowOwnerId))
+      ) {
+        void syncOwnerRealtimeWorkEvent(
+          currentUserId,
+          event.table,
+          rowId,
+          event.eventType,
+          event.newRow
+        ).then((res) => {
+          if (res.needsFullSync) {
+            void syncAllWithCloud(currentUserId).then(() => loadData());
+          } else if (res.merged) {
+            void loadData();
+          }
+        });
+      }
+
+      // Partner patches sharedBundles incrementally (no 8+ full-table refetch storm)
+      if (rowOwnerId !== currentUserId) {
+        let shouldRefetch = false;
+        setSharingState((prev) => {
+          const patched = applyRealtimeEventToSharedBundles(prev.sharedBundles, event);
+          shouldRefetch = patched.needsRefetch;
+          return patched.changed ? { ...prev, sharedBundles: patched.bundles } : prev;
+        });
+        if (shouldRefetch) {
+          scheduleSharingRefetch(false);
+        }
+      }
+    };
+
     const unsubscribeRealtime = subscribeWorkSharingRealtime({
-      currentUserId: sharingState.currentUserId,
+      currentUserId,
       ownerIds,
-      onChange: () => {
-        void loadSharing();
-      },
+      hasActiveOutgoingShares,
+      onChange: () => scheduleSharingRefetch(false),
+      onEvent: handleRealtimeEvent,
     });
     return () => {
+      if (refetchTimer) {
+        clearTimeout(refetchTimer);
+        refetchTimer = null;
+      }
       unsubscribeRealtime();
     };
-  }, [sharingState.currentUserId, sharedOwnerIdsKey, loadSharing]);
+  }, [sharingState.currentUserId, sharedOwnerIdsKey, hasActiveOutgoingShares, loadSharing, loadData]);
 
   // 1s live timer tick for focused task
   useEffect(() => {

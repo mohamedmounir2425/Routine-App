@@ -1,7 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { syncAllWithCloud, getPendingSyncCount, retryFailedMutations } from '../db/syncEngine';
+import {
+  syncAllWithCloud,
+  pushPendingChangesToCloud,
+  getPendingSyncCount,
+  retryFailedMutations,
+} from '../db/syncEngine';
 import { ACTIVE_WORKSPACE_KEY, CURRENT_WORKSPACE, persistWorkspaceForSession, readWorkspaceScope, scopeForUser, workspaceGuard } from '../db/workspaceScope';
 import { prepareLegacyWorkspace, readLegacyBackup } from '../db/workspaceMigration';
 import { initializeDatabase } from '../db/database';
@@ -56,6 +61,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const readyScopeRef = useRef<string | null>(null);
   const isSyncingRef = useRef(false);
   const initiallySyncedUser = useRef<string | null>(null);
+  const claimedShareGrantsUserRef = useRef<string | null>(null);
+  const lastFullSyncAtRef = useRef<number>(0);
   const departedAt = useRef<Date | null>(null);
   const offlineRef = useRef(false);
   const isConfigured = isSupabaseConfigured();
@@ -67,25 +74,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => { mounted = false; };
   }, [workspaceError]);
 
-  const runSync = useCallback(async (userId: string) => {
+  const runSync = useCallback(async (userId: string, mode: 'full' | 'push' = 'full') => {
     if (isSyncingRef.current || !isConfigured || readyScopeRef.current !== CURRENT_WORKSPACE) return;
     isSyncingRef.current = true;
     setSyncError(null);
     setSyncStatus('syncing');
     try {
       workspaceGuard.assertAccount(userId);
-      // Claim any verified-email pending share invitations before pulling snapshot.
-      try {
-        await supabase.rpc('claim_pending_share_grants');
-      } catch {
-        // Optional RPC: safe to ignore if Slice 5 migration is not yet applied on remote.
+      // Claim pending share invitations once per login / manual full refresh, not on every edit.
+      if (mode === 'full' && claimedShareGrantsUserRef.current !== userId) {
+        try {
+          await supabase.rpc('claim_pending_share_grants');
+          claimedShareGrantsUserRef.current = userId;
+        } catch {
+          // Optional RPC: safe to ignore if migration is not yet applied on remote.
+        }
       }
-      const result = await syncAllWithCloud(userId);
+      const result =
+        mode === 'push'
+          ? await pushPendingChangesToCloud(userId)
+          : await syncAllWithCloud(userId);
       workspaceGuard.assertAccount(userId);
       if (userRef.current?.id !== userId) return;
       setSyncStatus(result.success ? 'synced' : 'error');
-      if (result.success) setLastSyncedAt(new Date());
-      else setSyncError(result.error ?? 'تعذرت المزامنة');
+      if (result.success) {
+        setLastSyncedAt(new Date());
+        if (mode === 'full') lastFullSyncAtRef.current = Date.now();
+      } else {
+        setSyncError(result.error ?? 'تعذرت المزامنة');
+      }
     } catch (error) {
       if (userRef.current?.id === userId && readyScopeRef.current === CURRENT_WORKSPACE) {
         setSyncStatus('error');
@@ -106,8 +123,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!id || isSyncingRef.current) return;
     try {
       workspaceGuard.assertAccount(id);
+      claimedShareGrantsUserRef.current = null;
       await retryFailedMutations(id);
-      await runSync(id);
+      await runSync(id, 'full');
     } catch (error) {
       setSyncStatus('error');
       setSyncError(error instanceof Error ? error.message : 'تعذرت المزامنة');
@@ -136,10 +154,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (readyScopeRef.current === scope && readWorkspaceScope() === scope) {
           if (id && initiallySyncedUser.current !== id) {
             initiallySyncedUser.current = id;
-            setTimeout(() => { void runSync(id); }, 0);
+            setTimeout(() => { void runSync(id, 'full'); }, 0);
           }
           return;
         }
+        claimedShareGrantsUserRef.current = null;
         readyScopeRef.current = null;
         setWorkspaceReady(false);
         setIsLoading(true);
@@ -167,7 +186,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setIsLoading(false);
             if (id && initiallySyncedUser.current !== id) {
               initiallySyncedUser.current = id;
-              void runSync(id);
+              void runSync(id, 'full');
             }
           })().catch(error => {
             if (!disposed && request === generation) {
@@ -232,7 +251,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } else acceptSession(null);
 
     const handleOnline = () => {
-      if (userRef.current?.id) void runSync(userRef.current.id);
+      if (userRef.current?.id) void runSync(userRef.current.id, 'full');
       else if (offlineRef.current) readInitialSession();
     };
     const handlePending = () => {
@@ -290,11 +309,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (first) { first = false; return; }
         setSyncStatus('idle');
         clearTimeout(timer);
-        timer = setTimeout(() => { void runSync(user.id); }, 1500);
+        timer = setTimeout(() => { void runSync(user.id, 'push'); }, 1500);
       },
       error: () => { setSyncStatus('error'); setSyncError('تعذر متابعة التعديلات المحلية. أعد المزامنة.'); },
     });
-    return () => { clearTimeout(timer); subscription.unsubscribe(); };
+    const FULL_SYNC_INTERVAL_MS = 10 * 60 * 1000;
+    const periodicFullSync = window.setInterval(() => {
+      if (
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine
+      ) {
+        return;
+      }
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible'
+      ) {
+        return;
+      }
+      if (Date.now() - lastFullSyncAtRef.current < FULL_SYNC_INTERVAL_MS) return;
+      void runSync(user.id, 'full');
+    }, FULL_SYNC_INTERVAL_MS);
+    return () => {
+      clearTimeout(timer);
+      window.clearInterval(periodicFullSync);
+      subscription.unsubscribe();
+    };
   }, [workspaceReady, user?.id, offlineWorkspace, runSync]);
 
   const openAuthModal = (mode: AuthModalMode = 'signin') => { setAuthModalMode(mode); setIsAuthModalOpen(true); };

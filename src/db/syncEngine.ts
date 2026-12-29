@@ -1,4 +1,11 @@
-import { synchronizeVersioned, countUnresolvedChanges } from './versionedSync';
+import {
+  synchronizeVersioned,
+  pushVersionedChanges,
+  mergeOwnerRealtimeRow,
+  countUnresolvedChanges,
+  type OwnerRealtimeWorkTable,
+} from './versionedSync';
+import type { SyncRow } from './syncEntities';
 import { versionedTransport } from './versionedTransport';
 import { CURRENT_WORKSPACE } from './workspaceScope';
 import { requireSyncIdentity } from './syncIdentity';
@@ -428,6 +435,53 @@ export async function syncAllWithCloud(userId: string): Promise<SyncResult> {
   };
   activeVersionedSync = work();
   try { return await activeVersionedSync; } finally { activeVersionedSync = undefined; }
+}
+
+/**
+ * Fast incremental push: submits only dirty/pending mutations via sync_apply_mutation
+ * without pulling the full 36-table snapshot. Falls back to full sync only on conflict.
+ */
+export async function pushPendingChangesToCloud(userId: string): Promise<SyncResult> {
+  if (!isSupabaseConfigured()) return { success: false, error: 'Supabase is not configured' };
+  if (activeVersionedSync) return activeVersionedSync;
+  const work = async (): Promise<SyncResult> => {
+    try {
+      await requireSyncIdentity(userId);
+      const transport = versionedTransport(supabase, userId);
+      const pushRes = await pushVersionedChanges(db, userId, transport);
+      if (pushRes.needsFullSync) {
+        return await synchronizeVersioned(db, userId, transport);
+      }
+      return { success: pushRes.success, error: pushRes.error };
+    } catch (error) {
+      return { success: false, error: syncErrorMessage(error) };
+    }
+  };
+  activeVersionedSync = work();
+  try { return await activeVersionedSync; } finally { activeVersionedSync = undefined; }
+}
+
+/**
+ * Merges a single teammate Realtime update into the Owner's local Dexie safely
+ * using a single-row read RPC (never triggers a full snapshot pull on clean updates).
+ */
+export async function syncOwnerRealtimeWorkEvent(
+  userId: string,
+  table: OwnerRealtimeWorkTable,
+  entityId: string,
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE',
+  incomingRow: SyncRow | null
+): Promise<{ merged: boolean; needsFullSync: boolean }> {
+  if (!isSupabaseConfigured() || CURRENT_WORKSPACE === 'guest' || CURRENT_WORKSPACE.slice(5) !== userId) {
+    return { merged: false, needsFullSync: false };
+  }
+  try {
+    await requireSyncIdentity(userId);
+    const transport = versionedTransport(supabase, userId);
+    return await mergeOwnerRealtimeRow(db, userId, table, entityId, eventType, incomingRow, transport);
+  } catch {
+    return { merged: false, needsFullSync: false };
+  }
 }
 
 /**
