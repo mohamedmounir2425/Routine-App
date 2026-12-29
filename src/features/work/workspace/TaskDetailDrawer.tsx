@@ -50,6 +50,9 @@ import {
   DropdownMenuTrigger,
 } from '../../../components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
+import { useBackClose } from '../../../hooks/useBackClose';
+import { useIsMobile } from '../../../hooks/useIsMobile';
+import { useVisualViewport } from '../../../hooks/useVisualViewport';
 import {
   formatFileSize,
   getAttachmentSignedUrl,
@@ -481,6 +484,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onUpdateSubtask,
   onDeleteSubtask,
 }) => {
+  const isMobile = useIsMobile();
+  const { keyboardInset } = useVisualViewport(Boolean(task) && isMobile);
+  const swipeStartYRef = useRef<number | null>(null);
+  const swipeDeltaYRef = useRef(0);
+  useBackClose(Boolean(task), onClose, !standalone);
+
   const [layout, setLayout] = useState<TaskDetailLayout>(loadInitialLayout);
   const [panelCollapsed, setPanelCollapsed] = useState<boolean>(() =>
     loadBoolKey(PANEL_COLLAPSED_KEY, false)
@@ -1448,10 +1457,36 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     >
       <div
         className={`flex flex-col bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] ${standalone ? '' : 'shadow-2xl'} overflow-hidden ${layoutCardClass}`}
+        style={isMobile && keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header Bar */}
-        <div className="h-11 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--cu-bg-surface)]">
+        <div
+          className="h-11 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--cu-bg-surface)] touch-pan-y relative"
+          onTouchStart={(e) => {
+            if (!isMobile || standalone) return;
+            swipeStartYRef.current = e.touches[0]?.clientY ?? null;
+            swipeDeltaYRef.current = 0;
+          }}
+          onTouchMove={(e) => {
+            if (swipeStartYRef.current === null) return;
+            const y = e.touches[0]?.clientY ?? swipeStartYRef.current;
+            swipeDeltaYRef.current = Math.max(0, y - swipeStartYRef.current);
+          }}
+          onTouchEnd={() => {
+            if (swipeStartYRef.current !== null && swipeDeltaYRef.current >= 72) {
+              onClose();
+            }
+            swipeStartYRef.current = null;
+            swipeDeltaYRef.current = 0;
+          }}
+        >
+          {isMobile && !standalone && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 h-1 w-9 rounded-full bg-[var(--cu-border-strong)]/80"
+            />
+          )}
           <div className="flex items-center gap-2 min-w-0">
             {standalone && (
               <button

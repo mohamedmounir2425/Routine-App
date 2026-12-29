@@ -111,7 +111,7 @@ export function ResponsiveOverlay({
           </DrawerHeader>
           <div
             ref={mobileBodyRef}
-            data-vaul-no-drag
+            data-vaul-no-drag={isForm ? '' : undefined}
             onFocusCapture={() => {
               if (!isMobile || !isKeyboardOpen) return;
               window.requestAnimationFrame(() =>

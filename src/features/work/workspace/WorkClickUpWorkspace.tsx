@@ -136,6 +136,7 @@ import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
 import { ExecutionQueuePanel } from '../../../components/tasks/ExecutionQueuePanel';
 import { computeExecutionQueue } from '../../../shared/tasks/executionQueue';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
+import { useWorkExitGuard } from './useWorkExitGuard';
 import { WaitingContextPopover } from './WaitingContextPopover';
 import { WorkFolderModal } from './WorkFolderModal';
 import { WorkstreamModal } from './WorkstreamModal';
@@ -330,6 +331,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   // Overlays & Modals
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [standaloneTaskMode, setStandaloneTaskMode] = useState(false);
+  const { allowExit } = useWorkExitGuard(
+    !standaloneTaskMode,
+    workspaceDir === 'rtl'
+      ? 'استخدم زر "كل المساحات" للخروج من مساحة العمل'
+      : 'Use the "All Spaces" button to leave Work'
+  );
+  const handleNavigateAway = useCallback(
+    (path: string) => {
+      allowExit();
+      navigate(path);
+    },
+    [allowExit, navigate]
+  );
   const [taskMenuState, setTaskMenuState] = useState<{
     taskId: string;
     position: { x: number; y: number };
@@ -2380,6 +2394,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           sidebarOpen={sidebarOpen}
           onToggleSidebar={handleToggleSidebar}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+          onNavigateAway={handleNavigateAway}
           onOpenNewTask={() => {
             setNewTaskOverrideScope(null);
             setNewTaskModalOpen(true);
@@ -3167,7 +3182,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             type="button"
             onClick={() => {
               setMobileMoreViewsOpen(false);
-              navigate('/spaces');
+              handleNavigateAway('/spaces');
             }}
             className="w-full min-h-11 px-3 rounded-md flex items-center gap-2.5 text-sm font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
           >

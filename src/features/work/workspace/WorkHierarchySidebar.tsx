@@ -38,6 +38,7 @@ import { toast } from 'sonner';
 import { Drawer, DrawerContent } from '../../../components/ui/drawer';
 import { Input } from '../../../components/ui/input';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { useBackClose } from '../../../hooks/useBackClose';
 import type { ShareGrant } from '../../../db/sharing/shareModel';
 import { cn } from '../../../lib/utils';
 import type { LifeProject, LifeTask, WorkFolder, Workstream, WorkstreamEngagementType } from '../../../types';
@@ -322,6 +323,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
     id: string;
     draft: string;
   } | null>(null);
+  useBackClose(Boolean(isMobileOpen), onCloseMobile);
   const [activeDrag, setActiveDrag] = useState<SidebarDragData | null>(null);
   const [overDrag, setOverDrag] = useState<SidebarDragData | null>(null);
 

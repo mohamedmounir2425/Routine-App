@@ -171,6 +171,7 @@ interface WorkWorkspaceHeaderProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onOpenMobileSidebar?: () => void;
+  onNavigateAway?: (path: string) => void;
   onOpenNewTask: () => void;
   scopeTrackedMinutes: number;
   scopeBillableAmount: number;
@@ -254,6 +255,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   sidebarOpen,
   onToggleSidebar,
   onOpenMobileSidebar,
+  onNavigateAway,
   onOpenNewTask,
   scopeTrackedMinutes,
   scopeBillableAmount,
@@ -269,6 +271,10 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   const isRtl = dir === 'rtl';
   const isMobile = useIsMobile();
   const navigate = useNavigate();
+  const safeNavigate = (path: string) => {
+    if (onNavigateAway) onNavigateAway(path);
+    else navigate(path);
+  };
   const {
     user,
     syncStatus,
@@ -503,7 +509,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               type="button"
               onClick={() => {
                 setAccountMenuOpen(false);
-                navigate('/settings?tab=data&focus=conflicts');
+                safeNavigate('/settings?tab=data&focus=conflicts');
               }}
               className="w-full min-h-11 md:min-h-8 px-2.5 rounded-md border border-warning-border bg-bg-surface/75 hover:bg-bg-surface text-warning-text font-bold text-[12px] tabular-nums inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
@@ -535,7 +541,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => {
               setAccountMenuOpen(false);
-              navigate('/settings');
+              safeNavigate('/settings');
             }}
             className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
           >
@@ -546,7 +552,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => {
               setAccountMenuOpen(false);
-              navigate('/spaces');
+              safeNavigate('/spaces');
             }}
             className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
           >
@@ -591,7 +597,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => {
               setAccountMenuOpen(false);
-              navigate('/settings');
+              safeNavigate('/settings');
             }}
             className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
           >
@@ -602,7 +608,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => {
               setAccountMenuOpen(false);
-              navigate('/spaces');
+              safeNavigate('/spaces');
             }}
             className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
           >
@@ -694,7 +700,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           {/* Desktop: Back to Spaces */}
           <button
             type="button"
-            onClick={() => navigate('/spaces')}
+            onClick={() => safeNavigate('/spaces')}
             className="hidden lg:flex w-7 h-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
             title={isRtl ? 'كل المساحات' : 'All Spaces'}
             aria-label={isRtl ? 'كل المساحات' : 'All Spaces'}
@@ -1796,7 +1802,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
-              navigate('/spaces');
+              safeNavigate('/spaces');
             }}
             className="w-full min-h-11 px-3 rounded-md flex items-center gap-2.5 text-sm font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
           >
