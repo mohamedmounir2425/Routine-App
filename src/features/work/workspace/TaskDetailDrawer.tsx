@@ -103,6 +103,10 @@ import {
   resolveTaskWorkstreamId,
   toggleChecklistItem,
 } from './workWorkspaceEngine';
+import {
+  resolveTaskStatusKey,
+  type WorkCustomStatus,
+} from './workStatusConfig';
 
 type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
 type ComposerPopover = 'emoji' | 'task' | 'person' | null;
@@ -191,8 +195,13 @@ interface TaskDetailDrawerProps {
   collaboratorNames?: string[];
   onSelectTask?: (taskId: string) => void;
   readOnly?: boolean;
+  standalone?: boolean;
+  onExitStandalone?: () => void;
   onOpenShare?: () => void;
   onClose: () => void;
+  statusList?: WorkCustomStatus[];
+  taskStatusOverrides?: Record<string, string>;
+  onChangeTaskStatus?: (taskId: string, status: WorkCustomStatus) => Promise<void>;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
   onDeleteTask: (taskId: string) => Promise<void>;
   onToggleFocus: (taskId: string) => Promise<void>;
@@ -459,8 +468,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   collaboratorNames = [],
   onSelectTask,
   readOnly = false,
+  standalone = false,
+  onExitStandalone,
   onOpenShare,
   onClose,
+  statusList,
+  taskStatusOverrides,
+  onChangeTaskStatus,
   onPatchTask,
   onDeleteTask,
   onToggleFocus,
@@ -785,20 +799,40 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     if (logMsg) recordEvent(logMsg);
   };
 
-  const handleSetStatus = async (nextStatus: TaskStatus) => {
-    if (readOnly || nextStatus === status) return;
+  const activeCustomStatus =
+    statusList && statusList.length > 0
+      ? statusList.find((s) => s.id === resolveTaskStatusKey(task, statusList, taskStatusOverrides ?? {}))
+      : undefined;
+  const activeStatusLabel = activeCustomStatus?.label ?? statusMeta.labelAr;
+  const activeStatusColor = activeCustomStatus?.color ?? statusMeta.color;
+
+  const handleSetStatus = async (nextStatus: TaskStatus, custom?: WorkCustomStatus) => {
+    if (readOnly) return;
     setStatusMenuOpen(false);
+    if (custom && onChangeTaskStatus) {
+      if (activeCustomStatus?.id === custom.id) return;
+      await onChangeTaskStatus(task.id, custom);
+      recordEvent(`Changed status from ${activeStatusLabel} to ${custom.label}`);
+      return;
+    }
+    if (nextStatus === status) return;
     await patchAndLog(
       {
         status: nextStatus,
         isCompleted: nextStatus === 'DONE',
         completedAt: nextStatus === 'DONE' ? new Date().toISOString() : undefined,
       },
-      `Changed status from ${statusMeta.labelAr} to ${CLICKUP_STATUS_MAP[nextStatus].labelAr}`
+      `Changed status from ${activeStatusLabel} to ${CLICKUP_STATUS_MAP[nextStatus].labelAr}`
     );
   };
 
   const handleAdvanceStatus = () => {
+    if (statusList && statusList.length > 0 && activeCustomStatus) {
+      const idx = statusList.findIndex((s) => s.id === activeCustomStatus.id);
+      const next = statusList[(idx + 1) % statusList.length];
+      void handleSetStatus(next.coreStatus, next);
+      return;
+    }
     const idx = STATUS_SEQUENCE.indexOf(status);
     void handleSetStatus(STATUS_SEQUENCE[(idx + 1) % STATUS_SEQUENCE.length]);
   };
@@ -977,21 +1011,23 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     void removeTaskAttachmentFiles([att.storagePath]);
   };
 
-  const isSideLayout = layout === 'sidebar';
+  const isSideLayout = !standalone && layout === 'sidebar';
 
-  const layoutCardClass =
-    layout === 'fullscreen'
-      ? 'w-screen h-[100dvh] rounded-none border-0'
-      : layout === 'sidebar'
-      ? 'w-full max-w-[540px] h-[100dvh] rounded-none border-l border-[var(--cu-border-strong)] ml-auto'
-      : 'w-full max-w-[1100px] h-[min(88dvh,820px)] rounded-xl border border-[var(--cu-border-strong)] mx-auto my-auto';
+  const layoutCardClass = standalone
+    ? 'w-full h-full rounded-none border-0'
+    : layout === 'fullscreen'
+    ? 'w-screen h-[100dvh] rounded-none border-0'
+    : layout === 'sidebar'
+    ? 'w-full max-w-[540px] h-[100dvh] rounded-none border-l border-[var(--cu-border-strong)] ml-auto'
+    : 'w-full max-w-[1100px] h-[min(88dvh,820px)] rounded-[var(--cu-radius-xl)] border border-[var(--cu-border-strong)] mx-auto my-auto';
 
-  const wrapperClass =
-    layout === 'modal'
-      ? 'fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-3 sm:p-6 bg-black/50 backdrop-blur-[2px]'
-      : layout === 'sidebar'
-      ? 'fixed inset-0 z-[var(--z-modal)] flex justify-end bg-black/25 backdrop-blur-[1px]'
-      : 'fixed inset-0 z-[var(--z-modal)] flex bg-[var(--cu-bg-elevated)]';
+  const wrapperClass = standalone
+    ? 'flex-1 flex flex-col w-full h-full bg-[var(--cu-bg-elevated)] overflow-hidden'
+    : layout === 'modal'
+    ? 'fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-3 sm:p-6 bg-black/50 backdrop-blur-[2px]'
+    : layout === 'sidebar'
+    ? 'fixed inset-0 z-[var(--z-modal)] flex justify-end bg-black/25 backdrop-blur-[1px]'
+    : 'fixed inset-0 z-[var(--z-modal)] flex bg-[var(--cu-bg-elevated)]';
 
   const priorityOptions = CLICKUP_PRIORITIES.map((p) => ({
     value: p.key,
@@ -1373,22 +1409,32 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     </div>
   );
 
-  return createPortal(
+  const drawerContent = (
     <div
       dir="ltr"
       className={wrapperClass}
       onClick={() => {
-        if (layout !== 'fullscreen') onClose();
+        if (!standalone && layout !== 'fullscreen') onClose();
       }}
     >
       <div
-        className={`flex flex-col bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl overflow-hidden ${layoutCardClass}`}
+        className={`flex flex-col bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] ${standalone ? '' : 'shadow-2xl'} overflow-hidden ${layoutCardClass}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header Bar */}
         <div className="h-11 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--cu-bg-surface)]">
           <div className="flex items-center gap-2 min-w-0">
-            {orderedTaskIds && onSelectTask && (
+            {standalone && (
+              <button
+                type="button"
+                onClick={onExitStandalone ?? onClose}
+                className="h-7 px-2.5 rounded-[var(--cu-radius-sm)] border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[12px] font-semibold text-[var(--cu-text-primary)] flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+              >
+                <ChevronRight className="w-3.5 h-3.5 rotate-180" />
+                <span>Back to Workspace</span>
+              </button>
+            )}
+            {!standalone && orderedTaskIds && onSelectTask && (
               <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
@@ -1488,6 +1534,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               </button>
             )}
 
+            {!standalone && (
             <Popover open={layoutPopoverOpen} onOpenChange={setLayoutPopoverOpen}>
               <PopoverTrigger asChild>
                 <button
@@ -1540,6 +1587,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </div>
               </PopoverContent>
             </Popover>
+            )}
 
             {!readOnly && (
               <button
@@ -1631,7 +1679,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {/* Status */}
               <div className="flex items-center gap-2 min-h-[32px]">
                 <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: statusMeta.color }} />
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: activeStatusColor }} />
                   <span>Status</span>
                 </span>
                 <div className="flex items-center gap-1 relative">
@@ -1641,9 +1689,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     disabled={readOnly}
                     onClick={() => setStatusMenuOpen((prev) => !prev)}
                     className="h-[26px] px-2.5 rounded-md text-white text-[12px] font-semibold flex items-center cursor-pointer disabled:cursor-default"
-                    style={{ backgroundColor: statusMeta.color }}
+                    style={{ backgroundColor: activeStatusColor }}
                   >
-                    <span>{statusMeta.labelAr}</span>
+                    <span>{activeStatusLabel}</span>
                   </button>
                   {!readOnly && (
                     <>
@@ -1675,24 +1723,46 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       data-work-popover="true"
                       className="absolute top-8 left-0 z-30 w-44 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 space-y-0.5"
                     >
-                      {CLICKUP_STATUSES.map((s) => (
-                        <button
-                          key={s.key}
-                          type="button"
-                          onClick={() => void handleSetStatus(s.key)}
-                          className={`w-full h-8 px-2 rounded-md text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer ${
-                            status === s.key
-                              ? 'bg-[#7b68ee]/12 text-[#7b68ee] font-semibold'
-                              : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: s.color }} />
-                            <span>{s.labelAr}</span>
-                          </span>
-                          {status === s.key && <Check className="w-3.5 h-3.5" strokeWidth={2} />}
-                        </button>
-                      ))}
+                      {statusList && statusList.length > 0
+                        ? statusList.map((s) => {
+                            const selected = activeCustomStatus?.id === s.id;
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => void handleSetStatus(s.coreStatus, s)}
+                                className={`w-full h-8 px-2 rounded-md text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer ${
+                                  selected
+                                    ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-semibold'
+                                    : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <span className="w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ backgroundColor: s.color }} />
+                                  <span dir="auto" className="truncate">{s.label}</span>
+                                </span>
+                                {selected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
+                              </button>
+                            );
+                          })
+                        : CLICKUP_STATUSES.map((s) => (
+                            <button
+                              key={s.key}
+                              type="button"
+                              onClick={() => void handleSetStatus(s.key)}
+                              className={`w-full h-8 px-2 rounded-md text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer ${
+                                status === s.key
+                                  ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-semibold'
+                                  : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2">
+                                <span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: s.color }} />
+                                <span>{s.labelAr}</span>
+                              </span>
+                              {status === s.key && <Check className="w-3.5 h-3.5" strokeWidth={2} />}
+                            </button>
+                          ))}
                     </div>
                   )}
                 </div>
@@ -2602,7 +2672,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           />
         </div>
       )}
-    </div>,
-    document.body
+    </div>
   );
+
+  return standalone ? drawerContent : createPortal(drawerContent, document.body);
 };

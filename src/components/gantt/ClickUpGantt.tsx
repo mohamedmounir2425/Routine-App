@@ -100,6 +100,7 @@ export interface ClickUpGanttProps {
   onOpenGroup?: (group: GanttGroupMeta) => void;
   onOpenMilestone?: (planId: string, milestone: PlanMilestone) => void;
   onTasksChanged?: () => void;
+  dir?: 'ltr' | 'rtl';
   className?: string;
 }
 
@@ -131,6 +132,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   onOpenGroup,
   onOpenMilestone,
   onTasksChanged,
+  dir: dirProp,
   className = '',
 }) => {
   const isMobile = useIsMobile();
@@ -143,6 +145,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   const [config, setConfig] = useState<GanttViewConfig>(() =>
     createDefaultGanttViewConfig(scopeKey, resolvedDefaultGroup)
   );
+  const effectiveDirection = dirProp ?? config.timelineDirection;
   const [savedConfig, setSavedConfig] = useState<GanttViewConfig>(() =>
     createDefaultGanttViewConfig(scopeKey, resolvedDefaultGroup)
   );
@@ -632,8 +635,8 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     [config.baselines, config.activeBaselineId, updateConfig]
   );
 
-  // Scroll helpers (Today + Auto-fit) respecting config.timelineDirection
-  const dir = config.timelineDirection;
+  // Scroll helpers (Today + Auto-fit) respecting effectiveDirection
+  const dir = effectiveDirection;
   const dayWidth = GANTT_ZOOM_SPECS[config.zoomScale].dayWidth;
   const totalWidth = timelineWindow.totalDays * dayWidth;
 
@@ -1719,7 +1722,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
         isDirty={isDirty}
         readOnly={readOnly}
         isFullScreen={isFullScreen}
-        timelineDirection={config.timelineDirection}
+        timelineDirection={effectiveDirection}
         activeBaseline={activeBaseline}
         taskCount={isPortfolio ? builtGroups.length : visibleTasks.length}
         onOpenMobileTasks={() => setMobileTasksOpen(true)}
@@ -1756,13 +1759,13 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
           setCreateDefaults({ projectId, workstreamId });
           setCreateOpen(true);
         }}
-        onExpandSidebar={() => updateConfig({ sidebarCollapsed: false })}
+        onToggleSidebar={() => updateConfig({ sidebarCollapsed: !config.sidebarCollapsed })}
       />
 
-      {/* Split Pane: follows timelineDirection ('ltr' = Tree LEFT, 'rtl' = Tree RIGHT) */}
+      {/* Split Pane: follows effectiveDirection ('ltr' = Tree LEFT, 'rtl' = Tree RIGHT) */}
       <div
         ref={splitPaneRef}
-        dir={config.timelineDirection}
+        dir={effectiveDirection}
         className="flex flex-1 min-h-0 min-w-0 relative overflow-hidden bg-[var(--cu-bg-app)]"
       >
         {!isMobile && !config.sidebarCollapsed && (
@@ -1772,7 +1775,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             totalHeight={totalHeight}
             visibleColumns={config.visibleColumns}
             todayStr={todayStr}
-            timelineDirection={config.timelineDirection}
+            timelineDirection={effectiveDirection}
             weekStartsOn={config.weekStartsOn}
             readOnly={readOnly}
             dataSource={dataSource}

@@ -6,11 +6,14 @@ import {
   buildProjectMap,
   computeKanbanDropPatch,
   computeSidebarCounts,
+  computeTaskAutoProgress,
   deleteChecklist,
   deleteChecklistItem,
   deleteSubtask,
   filterWorkTasks,
   formatBoardDateRange,
+  formatRelativeDueDate,
+  getActiveFilterCount,
   getBlockedByCount,
   getBlockingTasks,
   getChecklistStats,
@@ -398,6 +401,115 @@ export function runWorkWorkspaceEngineTests() {
       clTask.checklists === undefined &&
       richSub.subtasks?.[0].priority === 'low' &&
       richSub.subtasks?.[0].dueDate === '2027-01-05'
+  );
+
+  // 11. Phase 2A: auto progress, relative dates, multi-criteria filtering, and new groupBy modes
+  const progressTask: LifeTask = {
+    ...tasks[0],
+    subtasks: [
+      { id: 's1', title: 'Sub 1', isCompleted: true, order: 1 },
+      { id: 's2', title: 'Sub 2', isCompleted: false, order: 2 },
+    ],
+    checklists: [
+      {
+        id: 'c1',
+        title: 'QA',
+        items: [
+          { id: 'ci1', title: 'Item 1', isDone: true },
+          { id: 'ci2', title: 'Item 2', isDone: true },
+        ],
+      },
+    ],
+  };
+  const autoProg = computeTaskAutoProgress(progressTask);
+  const relToday = formatRelativeDueDate('2026-12-28', 'ltr', false, '2026-12-28');
+  const relYesterday = formatRelativeDueDate('2026-12-27', 'ltr', false, '2026-12-28');
+  const relTomorrow = formatRelativeDueDate('2026-12-29', 'ltr', false, '2026-12-28');
+  const relDonePast = formatRelativeDueDate('2026-12-20', 'ltr', true, '2026-12-28');
+
+  const richTasks: LifeTask[] = [
+    { ...tasks[0], assignedUserId: 'u_me', tags: ['backend'], dueDate: '2026-12-27' },
+    { ...tasks[1], assignedUserId: 'u_partner', tags: ['ui'], dueDate: '2026-12-28' },
+    { ...tasks[2], assignedUserId: undefined, tags: [], dueDate: undefined },
+  ];
+  const filteredMe = filterWorkTasks(
+    richTasks,
+    projects,
+    { type: 'all' },
+    { searchQuery: '', priority: 'all', showCompleted: true, meMode: true },
+    { currentUserId: 'u_me', todayStr: '2026-12-28' }
+  );
+  const filteredTagAndDue = filterWorkTasks(
+    richTasks,
+    projects,
+    { type: 'all' },
+    { searchQuery: '', priority: 'all', showCompleted: true, tags: ['ui'], dueFilter: 'today' },
+    { todayStr: '2026-12-28' }
+  );
+  const filteredUnassigned = filterWorkTasks(
+    richTasks,
+    projects,
+    { type: 'all' },
+    { searchQuery: '', priority: 'all', showCompleted: true, assigneeIds: ['__unassigned__'] },
+    { todayStr: '2026-12-28' }
+  );
+  const activeCount = getActiveFilterCount({
+    searchQuery: '',
+    priority: 'all',
+    showCompleted: true,
+    tags: ['ui'],
+    dueFilter: 'today',
+    meMode: true,
+  });
+
+  const assigneeGroups = groupTasks(richTasks, projects, workstreams, 'assignee', {
+    includeEmptyGroups: false,
+    currentUserId: 'u_me',
+    participantNames: { u_me: 'Me', u_partner: 'Nour' },
+    dir: 'ltr',
+  });
+  const tagGroups = groupTasks(richTasks, projects, workstreams, 'tags', {
+    includeEmptyGroups: false,
+    dir: 'ltr',
+  });
+  const dueGroups = groupTasks(richTasks, projects, workstreams, 'dueDate', {
+    includeEmptyGroups: false,
+    dir: 'ltr',
+    todayStr: '2026-12-28',
+  });
+  const dueGroupsDesc = groupTasks(richTasks, projects, workstreams, 'dueDate', {
+    includeEmptyGroups: false,
+    direction: 'desc',
+    dir: 'ltr',
+    todayStr: '2026-12-28',
+  });
+  const flatGroups = groupTasks(richTasks, projects, workstreams, 'none', { dir: 'ltr' });
+
+  check(
+    'work-os: auto progress, relative dates, multi-criteria filter, and assignee/tags/dueDate/none grouping',
+    autoProg.total === 4 &&
+      autoProg.completed === 3 &&
+      autoProg.percent === 75 &&
+      relToday.label === 'Today' &&
+      relToday.tone === 'today' &&
+      relYesterday.label === 'Yesterday' &&
+      relYesterday.tone === 'overdue' &&
+      relTomorrow.label === 'Tomorrow' &&
+      relDonePast.tone === 'none' &&
+      filteredMe.length === 1 &&
+      filteredMe[0].id === 't1' &&
+      filteredTagAndDue.length === 1 &&
+      filteredTagAndDue[0].id === 't2' &&
+      filteredUnassigned.length === 1 &&
+      filteredUnassigned[0].id === 't3' &&
+      activeCount === 3 &&
+      assigneeGroups.length === 3 &&
+      assigneeGroups[0].key === 'u_me' &&
+      tagGroups.length === 3 &&
+      dueGroups[0].key === 'overdue' &&
+      dueGroupsDesc[0].key === 'no_date' &&
+      flatGroups.length === 1 &&
+      flatGroups[0].tasks.length === 3
   );
 
   return results;

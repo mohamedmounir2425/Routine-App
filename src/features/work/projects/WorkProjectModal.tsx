@@ -7,6 +7,15 @@ import { createWorkProject, updateProject } from '../../../db/projectQueries';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { DatePicker } from '../../../components/ui/date-picker';
 import { WorkCompactSelect } from '../workspace/WorkCompactSelect';
+import { WorkStatusesEditor } from '../workspace/WorkStatusesEditor';
+import {
+  DEFAULT_WORKSPACE_STATUSES,
+  cloneStatuses,
+  getNodeStatusConfig,
+  makeNodeKey,
+  saveNodeStatusConfig,
+  type WorkNodeStatusConfig,
+} from '../workspace/workStatusConfig';
 import { WORK_LIST_PRESETS } from '../workspace/workSidebarPrefs';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
@@ -52,6 +61,11 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
   const [color, setColor] = useState<string>('');
   const [hourlyRate, setHourlyRate] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [showStatuses, setShowStatuses] = useState(false);
+  const [statusConfig, setStatusConfig] = useState<WorkNodeStatusConfig>({
+    mode: 'inherit',
+    statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES),
+  });
   const [steps, setSteps] = useState<Array<{ id: string; title: string; isCompleted: boolean; order: number }>>([]);
   const [newStepText, setNewStepText] = useState('');
 
@@ -68,8 +82,13 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
 
   useEffect(() => {
     setShowExtra(false);
+    setShowStatuses(false);
     setIsDevSetupExpanded(false);
     if (initialProject) {
+      const savedStatus = getNodeStatusConfig(makeNodeKey('project', initialProject.id));
+      setStatusConfig(
+        savedStatus ?? { mode: 'inherit', statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES) }
+      );
       setTitle(initialProject.title);
       setDescription(initialProject.description || '');
       setStatus(initialProject.status);
@@ -109,6 +128,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       setRunCommand('');
       setRequiresVpn(false);
       setSetupNotes('');
+      setStatusConfig({ mode: 'inherit', statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES) });
     }
   }, [initialProject, isOpen, defaultWorkstreamId, defaultFolderId]);
 
@@ -208,8 +228,9 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           ...hierarchyMeta,
           ...devContext,
         });
+        saveNodeStatusConfig(makeNodeKey('project', initialProject.id), statusConfig);
       } else {
-        await createWorkProject({
+        const created = await createWorkProject({
           title: title.trim(),
           description: description.trim() || undefined,
           status,
@@ -218,6 +239,9 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           ...hierarchyMeta,
           ...devContext,
         });
+        if (statusConfig.mode === 'custom') {
+          saveNodeStatusConfig(makeNodeKey('project', created.id), statusConfig);
+        }
       }
       onProjectSaved();
       onClose();
@@ -406,6 +430,37 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                 ))}
               </div>
             </div>
+          </div>
+
+          {/* ClickUp Statuses (Inherit from Folder/Space vs Custom) */}
+          <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowStatuses((v) => !v)}
+              className="w-full min-h-11 md:min-h-9 px-3 flex items-center justify-between text-xs font-bold text-[var(--cu-text-primary)] cursor-pointer hover:bg-[var(--cu-bg-surface-hover)]"
+            >
+              <span>{dir === 'rtl' ? 'حالات المهام (Statuses)' : 'Task statuses'}</span>
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-[var(--cu-text-muted)]">
+                <span>{statusConfig.mode === 'custom' ? (dir === 'rtl' ? 'مخصصة' : 'Custom') : (dir === 'rtl' ? 'وراثة' : 'Inherit')}</span>
+                <ChevronDown className={cn('w-3.5 h-3.5 transition-transform', showStatuses && 'rotate-180')} />
+              </span>
+            </button>
+            {showStatuses && (
+              <div className="p-3 border-t border-[var(--cu-border)] bg-[var(--cu-bg-surface)]">
+                <WorkStatusesEditor
+                  dir={dir}
+                  inheritLabel={
+                    folderId
+                      ? dir === 'rtl' ? 'وراثة من المجلد' : 'Inherit from Folder'
+                      : workstreamId
+                      ? dir === 'rtl' ? 'وراثة من المساحة' : 'Inherit from Space'
+                      : dir === 'rtl' ? 'استخدام الحالات الافتراضية' : 'Use Workspace defaults'
+                  }
+                  value={statusConfig}
+                  onChange={setStatusConfig}
+                />
+              </div>
+            )}
           </div>
 
           {/* Project Steps / Sequential Actions */}

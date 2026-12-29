@@ -73,6 +73,10 @@ try {
   extraResults.push(...await workPhase0.runWorkPhase0SafetyTests());
   const workSidebarPrefs = await server.ssrLoadModule('/src/features/work/workspace/workSidebarPrefs.test.ts');
   extraResults.push(...workSidebarPrefs.runWorkSidebarPrefsTests());
+  const workViewPrefs = await server.ssrLoadModule('/src/features/work/workspace/workViewPrefs.test.ts');
+  extraResults.push(...workViewPrefs.runWorkViewPrefsTests());
+  const workStatusCfg = await server.ssrLoadModule('/src/features/work/workspace/workStatusConfig.test.ts');
+  extraResults.push(...workStatusCfg.runWorkStatusConfigTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);

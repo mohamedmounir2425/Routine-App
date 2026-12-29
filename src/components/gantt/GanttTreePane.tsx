@@ -5,8 +5,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ExternalLink,
-  PanelLeftClose,
-  PanelRightClose,
   Plus,
 } from 'lucide-react';
 import {
@@ -91,7 +89,6 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
   scrollRef,
   onScroll,
   onResizeWidth,
-  onCollapsePane,
   onToggleColumns,
   onToggleGroup,
   onOpenGroup,
@@ -199,19 +196,6 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
       >
         <div className="flex-1 min-w-0 flex items-center justify-between gap-1">
           <div className="flex items-center gap-1 min-w-0">
-            <button
-              type="button"
-              onClick={onCollapsePane}
-              title="إخفاء قائمة المهام"
-              data-gantt-export-ignore="true"
-              className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer shrink-0"
-            >
-              {isLtr ? (
-                <PanelLeftClose className="w-3.5 h-3.5" />
-              ) : (
-                <PanelRightClose className="w-3.5 h-3.5" />
-              )}
-            </button>
             <span className="text-[11px] font-extrabold text-[var(--cu-text-secondary)] truncate">
               الاسم
             </span>

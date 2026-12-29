@@ -16,6 +16,7 @@ interface WorkTagsPopoverProps {
   placeholder?: string;
   className?: string;
   ariaLabel?: string;
+  renderTrigger?: (ctx: { open: boolean; tags: string[] }) => React.ReactNode;
 }
 
 function normalizeTag(raw: string): string {
@@ -32,6 +33,7 @@ export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = ({
   placeholder,
   className,
   ariaLabel,
+  renderTrigger,
 }) => {
   const isMobile = useIsMobile();
   const isRtl = dir === 'rtl';
@@ -88,7 +90,19 @@ export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = ({
   const resolvedPlaceholder = placeholder ?? (isRtl ? 'الوسوم...' : 'Tags');
   const searchPlaceholder = isRtl ? 'ابحث أو أضف وسماً...' : 'Search or create tag...';
 
-  const triggerNode = (
+  const triggerNode = renderTrigger ? (
+    <button
+      ref={triggerRef}
+      type="button"
+      dir={dir}
+      disabled={disabled}
+      aria-label={ariaLabel ?? resolvedPlaceholder}
+      onClick={isMobile ? () => !disabled && setOpen(true) : undefined}
+      className={cn('inline-flex items-center cursor-pointer disabled:opacity-60 disabled:cursor-default', className)}
+    >
+      {renderTrigger({ open, tags: value })}
+    </button>
+  ) : (
     <button
       ref={triggerRef}
       type="button"

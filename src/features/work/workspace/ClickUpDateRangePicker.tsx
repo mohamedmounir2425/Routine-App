@@ -3,6 +3,7 @@ import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { useIsMobile } from '../../../hooks/useIsMobile';
+import { cn } from '../../../lib/utils';
 import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 
 interface ClickUpDateRangePickerProps {
@@ -16,6 +17,7 @@ interface ClickUpDateRangePickerProps {
   ariaLabel?: string;
   className?: string;
   align?: 'start' | 'center' | 'end';
+  displayLabel?: string;
 }
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -100,6 +102,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
   ariaLabel = 'Dates',
   className = '',
   align = 'start',
+  displayLabel,
 }) => {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
@@ -220,12 +223,12 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
     }
   };
 
-  const hasAnyDate = Boolean(startDate || dueDate);
+  const hasAnyDate = Boolean(displayLabel || startDate || dueDate);
   const labelText =
-    startDate && dueDate
-      ? startDate === dueDate
-        ? `${formatShortMD(startDate)} → ${formatShortMD(dueDate)}`
-        : `${formatShortMD(startDate)} → ${formatShortMD(dueDate)}`
+    displayLabel !== undefined
+      ? displayLabel || placeholder
+      : startDate && dueDate
+      ? `${formatShortMD(startDate)} → ${formatShortMD(dueDate)}`
       : dueDate
       ? formatShortMD(dueDate)
       : startDate
@@ -234,9 +237,9 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
 
   const toneClass =
     dueState === 'overdue'
-      ? 'text-red-500'
+      ? 'text-danger-text font-semibold'
       : dueState === 'today'
-      ? 'text-amber-600 dark:text-amber-400'
+      ? 'text-warning-text font-semibold'
       : hasAnyDate
       ? 'text-[var(--cu-text-primary)]'
       : 'text-[var(--cu-text-muted)]';
@@ -255,18 +258,24 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
           handleOpenChange(!open);
         }
       }}
-      className={`group/date inline-flex items-center justify-between gap-1.5 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] data-[state=open]:bg-black/[0.05] dark:data-[state=open]:bg-white/[0.08] transition-colors cursor-pointer select-none ${
-        compact ? 'h-6 px-1.5 text-[11px]' : 'min-h-11 md:min-h-[30px] md:h-[30px] px-2 text-[13px] w-full max-w-[260px]'
-      } ${disabled ? 'pointer-events-none opacity-75' : ''} ${toneClass} ${className}`}
+      className={cn(
+        'group/date inline-flex items-center justify-between gap-1.5 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] data-[state=open]:bg-black/[0.05] dark:data-[state=open]:bg-white/[0.08] transition-colors cursor-pointer select-none',
+        compact
+          ? 'min-h-11 md:min-h-6 md:h-6 px-1.5 text-[11px]'
+          : 'min-h-11 md:min-h-[30px] md:h-[30px] px-2 text-[13px] w-full max-w-[260px]',
+        disabled && 'pointer-events-none opacity-75',
+        toneClass,
+        className
+      )}
     >
-      <span className="inline-flex items-center gap-1.5 min-w-0 font-medium tabular-nums">
+      <span className="inline-flex items-center gap-1 min-w-0 font-medium tabular-nums">
         <Calendar
-          className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} shrink-0 opacity-80`}
+          className={cn(compact ? 'w-3 h-3' : 'w-3.5 h-3.5', 'shrink-0 opacity-80')}
           strokeWidth={1.75}
         />
         {(!compact || hasAnyDate) && <span className="truncate">{labelText}</span>}
       </span>
-      {!disabled && hasAnyDate && (
+      {!disabled && hasAnyDate && !compact && (
         <button
           type="button"
           onClick={(e) => {

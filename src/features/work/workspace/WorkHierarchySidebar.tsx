@@ -37,9 +37,9 @@ import {
   QuickCreatePopover,
   SidebarOptionsMenu,
   SpaceContextMenu,
-  WorkMenuTriggerContext,
   type MenuAnchorPosition,
 } from './WorkSidebarMenus';
+import { WorkMenuTriggerContext } from './workMenuTriggerContext';
 import {
   loadCollapsedIds,
   saveCollapsedIds,
@@ -114,6 +114,7 @@ interface WorkHierarchySidebarProps {
   onDuplicateProject: (projectId: string, includeTasks: boolean) => void;
   onToggleArchiveProject: (projectId: string, archived: boolean) => void;
   onDeleteProject: (projectId: string) => void;
+  onEditStatuses?: (target: { kind: 'workstream' | 'folder' | 'project'; id: string; name: string }) => void;
   onOpenShare?: (target: WorkShareTarget) => void;
   onRespondShareGrant?: (grantId: string, accept: boolean) => void;
 }
@@ -194,6 +195,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   onDuplicateProject,
   onToggleArchiveProject,
   onDeleteProject,
+  onEditStatuses,
   onOpenShare,
   onRespondShareGrant,
 }) => {
@@ -1207,6 +1209,11 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
           onCreateFolder={onCreateFolder ? () => onCreateFolder(activeSpaceForMenu.id) : undefined}
           onCreateTask={() => onCreateTaskInContext({ workstreamId: activeSpaceForMenu.id })}
           onQuickAppearance={(patch) => onQuickAppearanceWorkstream(activeSpaceForMenu.id, patch)}
+          onEditStatuses={
+            onEditStatuses
+              ? () => onEditStatuses({ kind: 'workstream', id: activeSpaceForMenu.id, name: activeSpaceForMenu.name })
+              : undefined
+          }
           onFilterByTag={(tag) => onFilterByTag?.(tag, activeSpaceForMenu.id)}
           onEdit={() => onEditWorkstream(activeSpaceForMenu)}
           onToggleHide={() => onToggleHideWorkstream?.(activeSpaceForMenu.id)}
@@ -1264,6 +1271,11 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
           }
           onCreateProject={() => onCreateProject(activeFolderForMenu.workstreamId, activeFolderForMenu.id)}
           onQuickAppearance={(patch) => onQuickAppearanceFolder?.(activeFolderForMenu.id, patch)}
+          onEditStatuses={
+            onEditStatuses
+              ? () => onEditStatuses({ kind: 'folder', id: activeFolderForMenu.id, name: activeFolderForMenu.name })
+              : undefined
+          }
           onMoveToWorkstream={(wsId) => onMoveFolderToWorkstream?.(activeFolderForMenu.id, wsId)}
           onEdit={() => onEditFolder?.(activeFolderForMenu)}
           onDuplicate={() => onDuplicateFolder?.(activeFolderForMenu.id)}
@@ -1331,6 +1343,11 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
             })
           }
           onQuickAppearance={(patch) => onQuickAppearanceProject(activeProjectForMenu.id, patch)}
+          onEditStatuses={
+            onEditStatuses
+              ? () => onEditStatuses({ kind: 'project', id: activeProjectForMenu.id, name: activeProjectForMenu.title })
+              : undefined
+          }
           onMoveToLocation={(wsId, fldId) =>
             onMoveProjectToLocation(activeProjectForMenu.id, wsId, fldId)
           }

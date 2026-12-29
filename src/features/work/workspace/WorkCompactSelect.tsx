@@ -30,6 +30,7 @@ interface WorkCompactSelectProps {
   ariaLabel?: string;
   align?: 'start' | 'center' | 'end';
   dir?: 'ltr' | 'rtl';
+  renderTrigger?: () => React.ReactNode;
 }
 
 export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
@@ -46,6 +47,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
   ariaLabel,
   align = 'start',
   dir = 'ltr',
+  renderTrigger,
 }) => {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
@@ -110,34 +112,40 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
       aria-label={ariaLabel}
       onClick={isMobile ? () => handleOpenChange(!open) : undefined}
       className={cn(
-        'w-full flex items-center justify-between gap-1.5 text-start transition-colors cursor-pointer disabled:cursor-default disabled:opacity-65 min-w-0',
-        triggerClass,
+        'w-full flex items-center text-start transition-colors cursor-pointer disabled:cursor-default disabled:opacity-65 min-w-0',
+        renderTrigger ? undefined : cn('justify-between gap-1.5', triggerClass),
         className
       )}
     >
-      <span className="flex items-center gap-1.5 min-w-0 flex-1">
-        {selected?.icon ? (
-          <span className="shrink-0 flex items-center">{selected.icon}</span>
-        ) : selected?.color ? (
-          <span
-            className="w-2.5 h-2.5 rounded-[3px] shrink-0"
-            style={{ backgroundColor: selected.color }}
-          />
-        ) : null}
-        <span
-          dir="auto"
-          className={`truncate ${
-            selected ? 'text-[var(--cu-text-primary)]' : 'text-[var(--cu-text-muted)]'
-          }`}
-        >
-          {selected ? selected.label : placeholder}
-        </span>
-      </span>
-      {!disabled && (
-        <ChevronDown
-          className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0 opacity-70"
-          strokeWidth={1.75}
-        />
+      {renderTrigger ? (
+        renderTrigger()
+      ) : (
+        <>
+          <span className="flex items-center gap-1.5 min-w-0 flex-1">
+            {selected?.icon ? (
+              <span className="shrink-0 flex items-center">{selected.icon}</span>
+            ) : selected?.color ? (
+              <span
+                className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+                style={{ backgroundColor: selected.color }}
+              />
+            ) : null}
+            <span
+              dir="auto"
+              className={`truncate ${
+                selected ? 'text-[var(--cu-text-primary)]' : 'text-[var(--cu-text-muted)]'
+              }`}
+            >
+              {selected ? selected.label : placeholder}
+            </span>
+          </span>
+          {!disabled && (
+            <ChevronDown
+              className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0 opacity-70"
+              strokeWidth={1.75}
+            />
+          )}
+        </>
       )}
     </button>
   );

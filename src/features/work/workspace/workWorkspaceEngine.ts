@@ -17,6 +17,12 @@ import {
   getEffectiveHourlyRate,
 } from '../design/clickupTokens';
 import { deriveActualMinutesFromSessions, normalizeTaskStatus } from '../focus/focusEngine';
+import {
+  resolveTaskStatusKey,
+  statusColorToColumnTint,
+  statusColorToSoftBg,
+  type WorkCustomStatus,
+} from './workStatusConfig';
 
 export type WorkScope =
   | { type: 'all' }
@@ -44,10 +50,54 @@ export interface SidebarCounts {
   byProject: Map<string, number>;
 }
 
-export type WorkViewMode = 'list' | 'board' | 'calendar' | 'gantt' | 'dashboard';
+export type WorkViewMode = 'list' | 'board' | 'table' | 'calendar' | 'gantt' | 'dashboard';
 
-export type WorkListGroupBy = 'status' | 'priority' | 'workstream' | 'project';
+export type WorkListGroupBy =
+  | 'status'
+  | 'assignee'
+  | 'priority'
+  | 'tags'
+  | 'dueDate'
+  | 'workstream'
+  | 'project'
+  | 'none';
 export type WorkBoardGroupBy = 'status' | 'project' | 'priority' | 'workstream';
+
+/**
+ * Scope-aware Group by options:
+ * - Single List (`project` / `shared_project`): hides `project` & `workstream`
+ * - Space or Folder (`workstream` / `folder` / shared variants): hides `workstream`
+ * - All Tasks / smart scopes: allows both
+ */
+export function getAllowedListGroupBy(scope: WorkScope): WorkListGroupBy[] {
+  if (scope.type === 'project' || scope.type === 'shared_project') {
+    return ['status', 'assignee', 'priority', 'tags', 'dueDate', 'none'];
+  }
+  if (
+    scope.type === 'workstream' ||
+    scope.type === 'shared_workstream' ||
+    scope.type === 'folder' ||
+    scope.type === 'shared_folder'
+  ) {
+    return ['status', 'assignee', 'priority', 'tags', 'dueDate', 'project', 'none'];
+  }
+  return ['status', 'assignee', 'priority', 'tags', 'dueDate', 'project', 'workstream', 'none'];
+}
+
+export function getAllowedBoardGroupBy(scope: WorkScope): WorkBoardGroupBy[] {
+  if (scope.type === 'project' || scope.type === 'shared_project') {
+    return ['status', 'priority'];
+  }
+  if (
+    scope.type === 'workstream' ||
+    scope.type === 'shared_workstream' ||
+    scope.type === 'folder' ||
+    scope.type === 'shared_folder'
+  ) {
+    return ['status', 'project', 'priority'];
+  }
+  return ['status', 'project', 'priority', 'workstream'];
+}
 
 export interface WorkBoardCardFields {
   showCover: boolean;
@@ -69,10 +119,115 @@ export const DEFAULT_BOARD_CARD_FIELDS: WorkBoardCardFields = {
   showTime: true,
 };
 
+export type WorkFilterRuleField =
+  | 'status'
+  | 'tags'
+  | 'dueDate'
+  | 'priority'
+  | 'assignee'
+  | 'archived';
+
+export type WorkFilterOperator = 'is' | 'is_not' | 'is_set' | 'is_not_set';
+
+export interface WorkFilterRule {
+  id: string;
+  field: WorkFilterRuleField;
+  operator: WorkFilterOperator;
+  values: string[];
+}
+
+export function isFilterRuleActive(rule: WorkFilterRule): boolean {
+  return rule.operator === 'is_set' || rule.operator === 'is_not_set' || rule.values.length > 0;
+}
+
 export interface WorkFilterState {
   searchQuery: string;
   priority: TaskPriority | 'all';
   showCompleted: boolean;
+  statuses?: TaskStatus[];
+  priorities?: TaskPriority[];
+  tags?: string[];
+  dueFilter?: 'all' | 'overdue' | 'today' | 'upcoming' | 'no_date';
+  assigneeIds?: string[];
+  meMode?: boolean;
+  showClosedSubtasks?: boolean;
+  showArchived?: boolean;
+  rules?: WorkFilterRule[];
+  rulesMatch?: 'and' | 'or';
+}
+
+export function getActiveFilterCount(filters: WorkFilterState): number {
+  let count = 0;
+  if (filters.priority !== 'all') count += 1;
+  if (filters.statuses && filters.statuses.length > 0) count += 1;
+  if (filters.priorities && filters.priorities.length > 0) count += 1;
+  if (filters.tags && filters.tags.length > 0) count += 1;
+  if (filters.dueFilter && filters.dueFilter !== 'all') count += 1;
+  if (filters.assigneeIds && filters.assigneeIds.length > 0) count += 1;
+  if (filters.meMode) count += 1;
+  if (filters.showArchived) count += 1;
+  count += (filters.rules ?? []).filter(isFilterRuleActive).length;
+  return count;
+}
+
+export function computeTaskAutoProgress(task: LifeTask): {
+  completed: number;
+  total: number;
+  percent: number;
+} {
+  let total = 0;
+  let completed = 0;
+  for (const st of task.subtasks ?? []) {
+    total += 1;
+    if (st.isCompleted) completed += 1;
+  }
+  for (const cl of task.checklists ?? []) {
+    for (const item of cl.items ?? []) {
+      total += 1;
+      if (item.isDone) completed += 1;
+    }
+  }
+  const percent = total > 0 ? Math.round((completed / total) * 100) : normalizeTaskStatus(task) === 'DONE' ? 100 : 0;
+  return { completed, total, percent };
+}
+
+export function formatRelativeDueDate(
+  dueDate: string | undefined,
+  dir: 'ltr' | 'rtl' = 'ltr',
+  isDone = false,
+  todayStr: string = getLocalDateString()
+): { label: string; tone: 'overdue' | 'today' | 'upcoming' | 'none' } {
+  if (!dueDate) return { label: '', tone: 'none' };
+  const parts = dueDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+    return { label: dueDate, tone: !isDone && dueDate < todayStr ? 'overdue' : 'upcoming' };
+  }
+  const [y, m, d] = parts;
+  const targetDate = new Date(y, m - 1, d);
+  const tParts = todayStr.split('-').map(Number);
+  const base = new Date(tParts[0], tParts[1] - 1, tParts[2]);
+  const diffDays = Math.round((targetDate.getTime() - base.getTime()) / 86400000);
+  const tone: 'overdue' | 'today' | 'upcoming' | 'none' = isDone
+    ? 'none'
+    : diffDays < 0
+    ? 'overdue'
+    : diffDays === 0
+    ? 'today'
+    : 'upcoming';
+
+  if (diffDays === 0) return { label: dir === 'rtl' ? 'اليوم' : 'Today', tone };
+  if (diffDays === -1) return { label: dir === 'rtl' ? 'أمس' : 'Yesterday', tone };
+  if (diffDays === 1) return { label: dir === 'rtl' ? 'غداً' : 'Tomorrow', tone };
+  try {
+    const label = targetDate.toLocaleDateString(dir === 'rtl' ? 'ar-EG' : 'en-US', {
+      month: 'numeric',
+      day: 'numeric',
+      year: '2-digit',
+    });
+    return { label, tone };
+  } catch {
+    return { label: dueDate, tone };
+  }
 }
 
 export interface WorkTaskGroup {
@@ -273,16 +428,101 @@ export function resolveValidWorkScope(
   return scope;
 }
 
+function shiftIsoDate(baseIso: string, deltaDays: number): string {
+  const parts = baseIso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return baseIso;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  d.setDate(d.getDate() + deltaDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function matchesFilterRule(
+  task: LifeTask,
+  rule: WorkFilterRule,
+  today: string,
+  customStatuses?: WorkCustomStatus[],
+  taskStatusOverrides?: Record<string, string>
+): boolean {
+  const { field, operator, values } = rule;
+
+  if (field === 'status') {
+    const taskStatusKey =
+      customStatuses && customStatuses.length > 0
+        ? resolveTaskStatusKey(task, customStatuses, taskStatusOverrides ?? {})
+        : normalizeTaskStatus(task);
+    const hit = values.includes(taskStatusKey);
+    return operator === 'is_not' ? !hit : hit;
+  }
+
+  if (field === 'tags') {
+    const taskTags = task.tags ?? [];
+    if (operator === 'is_set') return taskTags.length > 0;
+    if (operator === 'is_not_set') return taskTags.length === 0;
+    const hit = values.some((v) => taskTags.includes(v));
+    return operator === 'is_not' ? !hit : hit;
+  }
+
+  if (field === 'dueDate') {
+    if (operator === 'is_set') return Boolean(task.dueDate);
+    if (operator === 'is_not_set') return !task.dueDate;
+    const tomorrow = shiftIsoDate(today, 1);
+    const nextWeek = shiftIsoDate(today, 7);
+    const status = normalizeTaskStatus(task);
+    const due = task.dueDate;
+    const hit = values.some((preset) => {
+      if (!due) return false;
+      if (preset === 'today') return due === today;
+      if (preset === 'tomorrow') return due === tomorrow;
+      if (preset === 'overdue') return status !== 'DONE' && due < today;
+      if (preset === 'this_week') return due >= today && due <= nextWeek;
+      if (preset === 'upcoming') return due > today;
+      return false;
+    });
+    return operator === 'is_not' ? !hit : hit;
+  }
+
+  if (field === 'priority') {
+    if (operator === 'is_set') return Boolean(task.priority);
+    if (operator === 'is_not_set') return !task.priority;
+    const p = task.priority || 'medium';
+    const hit = values.includes(p);
+    return operator === 'is_not' ? !hit : hit;
+  }
+
+  if (field === 'assignee') {
+    const assigned = task.assignedUserId;
+    if (operator === 'is_set') return Boolean(assigned);
+    if (operator === 'is_not_set') return !assigned;
+    const hit = values.some((v) => (v === '__unassigned__' ? !assigned : assigned === v));
+    return operator === 'is_not' ? !hit : hit;
+  }
+
+  // archived
+  const isArch = Boolean(task.isArchived);
+  const hit = values.some((v) => (v === 'true' ? isArch : !isArch));
+  return operator === 'is_not' ? !hit : hit;
+}
+
 export function filterWorkTasks(
   tasks: LifeTask[],
   projects: LifeProject[],
   scope: WorkScope,
   filters: WorkFilterState,
-  options?: { excludeCalendarOnlyTypes?: boolean; todayStr?: string }
+  options?: {
+    excludeCalendarOnlyTypes?: boolean;
+    todayStr?: string;
+    currentUserId?: string | null;
+    customStatuses?: WorkCustomStatus[];
+    taskStatusOverrides?: Record<string, string>;
+  }
 ): LifeTask[] {
   const projectMap = buildProjectMap(projects);
   const query = filters.searchQuery.trim().toLowerCase();
   const today = options?.todayStr ?? getLocalDateString();
+  const currentUserId = options?.currentUserId ?? null;
+  const activeRules = (filters.rules ?? []).filter(isFilterRuleActive);
+  const hasArchivedRule = activeRules.some((r) => r.field === 'archived');
+  const matchMode = filters.rulesMatch === 'or' ? 'or' : 'and';
 
   return tasks.filter((task) => {
     if (
@@ -292,10 +532,57 @@ export function filterWorkTasks(
       return false;
     }
 
+    if (!hasArchivedRule && !filters.showArchived && task.isArchived) return false;
+
     const status = normalizeTaskStatus(task);
     if (!filters.showCompleted && status === 'DONE') return false;
 
-    if (filters.priority !== 'all' && task.priority !== filters.priority) return false;
+    if (activeRules.length > 0) {
+      const ruleMatches =
+        matchMode === 'or'
+          ? activeRules.some((rule) =>
+              matchesFilterRule(task, rule, today, options?.customStatuses, options?.taskStatusOverrides)
+            )
+          : activeRules.every((rule) =>
+              matchesFilterRule(task, rule, today, options?.customStatuses, options?.taskStatusOverrides)
+            );
+      if (!ruleMatches) return false;
+    }
+
+    if (filters.statuses && filters.statuses.length > 0 && !filters.statuses.includes(status)) {
+      return false;
+    }
+
+    if (filters.priorities && filters.priorities.length > 0) {
+      if (!filters.priorities.includes(task.priority || 'medium')) return false;
+    } else if (filters.priority !== 'all' && task.priority !== filters.priority) {
+      return false;
+    }
+
+    if (filters.tags && filters.tags.length > 0) {
+      const taskTags = task.tags ?? [];
+      if (!filters.tags.some((tag) => taskTags.includes(tag))) return false;
+    }
+
+    if (filters.dueFilter && filters.dueFilter !== 'all') {
+      if (filters.dueFilter === 'no_date' && task.dueDate) return false;
+      if (filters.dueFilter === 'overdue' && (status === 'DONE' || !task.dueDate || task.dueDate >= today)) {
+        return false;
+      }
+      if (filters.dueFilter === 'today' && task.dueDate !== today) return false;
+      if (filters.dueFilter === 'upcoming' && (!task.dueDate || task.dueDate <= today)) return false;
+    }
+
+    if (filters.meMode && currentUserId) {
+      if (task.assignedUserId !== currentUserId) return false;
+    }
+
+    if (filters.assigneeIds && filters.assigneeIds.length > 0) {
+      const assigned = task.assignedUserId;
+      const matchesUnassigned = filters.assigneeIds.includes('__unassigned__') && !assigned;
+      const matchesUser = Boolean(assigned && filters.assigneeIds.includes(assigned));
+      if (!matchesUnassigned && !matchesUser) return false;
+    }
 
     // Scope filtering
     if (scope.type === 'today') {
@@ -380,32 +667,95 @@ export function groupTasks(
   projects: LifeProject[],
   workstreams: Workstream[],
   groupBy: WorkListGroupBy | WorkBoardGroupBy,
-  options?: { includeEmptyGroups?: boolean }
+  options?: {
+    includeEmptyGroups?: boolean;
+    direction?: 'asc' | 'desc';
+    participantNames?: Record<string, string>;
+    currentUserId?: string | null;
+    dir?: 'ltr' | 'rtl';
+    todayStr?: string;
+    customStatuses?: WorkCustomStatus[];
+    taskStatusOverrides?: Record<string, string>;
+  }
 ): WorkTaskGroup[] {
   const projectMap = buildProjectMap(projects);
   const workstreamMap = buildWorkstreamMap(workstreams);
   const includeEmpty = options?.includeEmptyGroups ?? true;
+  const dir = options?.dir ?? 'rtl';
+  const direction = options?.direction ?? 'asc';
+  const todayStr = options?.todayStr ?? getLocalDateString();
+  const finalize = (groups: WorkTaskGroup[]): WorkTaskGroup[] =>
+    direction === 'desc' ? [...groups].reverse() : groups;
+
+  if (groupBy === 'none') {
+    const sorted = sortTasksForColumn(tasks);
+    if (!includeEmpty && sorted.length === 0) return [];
+    return [
+      {
+        key: '__all__',
+        label: dir === 'rtl' ? 'كل المهام' : 'All Tasks',
+        color: 'var(--cu-accent)',
+        softBg: 'var(--cu-accent-soft)',
+        tasks: sorted,
+        ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+      },
+    ];
+  }
 
   if (groupBy === 'status') {
+    const customList = options?.customStatuses;
+    const overrideMap = options?.taskStatusOverrides ?? {};
+    if (customList && customList.length > 0) {
+      const buckets = new Map<string, LifeTask[]>();
+      for (const s of customList) buckets.set(s.id, []);
+      for (const task of tasks) {
+        const key = resolveTaskStatusKey(task, customList, overrideMap);
+        buckets.get(key)?.push(task);
+      }
+      return finalize(
+        customList
+          .map((meta) => {
+            const sorted = sortTasksForColumn(buckets.get(meta.id) ?? []);
+            const tint =
+              meta.id in STATUS_COLUMN_TINT
+                ? STATUS_COLUMN_TINT[meta.id as TaskStatus]
+                : statusColorToColumnTint(meta.color);
+            return {
+              key: meta.id,
+              label: meta.label,
+              color: meta.color,
+              softBg: statusColorToSoftBg(meta.color),
+              columnTint: tint,
+              tasks: sorted,
+              isStatusBadge: true,
+              ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+            };
+          })
+          .filter((g) => includeEmpty || g.tasks.length > 0)
+      );
+    }
+
     const buckets = new Map<TaskStatus, LifeTask[]>();
     for (const s of CLICKUP_STATUSES) buckets.set(s.key, []);
     for (const task of tasks) {
       const status = normalizeTaskStatus(task);
       buckets.get(status)?.push(task);
     }
-    return CLICKUP_STATUSES.map((meta) => {
-      const sorted = sortTasksForColumn(buckets.get(meta.key) ?? []);
-      return {
-        key: meta.key,
-        label: meta.labelAr,
-        color: meta.color,
-        softBg: meta.softBg,
-        columnTint: STATUS_COLUMN_TINT[meta.key],
-        tasks: sorted,
-        isStatusBadge: true,
-        ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
-      };
-    }).filter((g) => includeEmpty || g.tasks.length > 0);
+    return finalize(
+      CLICKUP_STATUSES.map((meta) => {
+        const sorted = sortTasksForColumn(buckets.get(meta.key) ?? []);
+        return {
+          key: meta.key,
+          label: dir === 'rtl' ? meta.labelAr : meta.labelEn,
+          color: meta.color,
+          softBg: meta.softBg,
+          columnTint: STATUS_COLUMN_TINT[meta.key],
+          tasks: sorted,
+          isStatusBadge: true,
+          ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+        };
+      }).filter((g) => includeEmpty || g.tasks.length > 0)
+    );
   }
 
   if (groupBy === 'priority') {
@@ -415,18 +765,120 @@ export function groupTasks(
       const p: TaskPriority = task.priority || 'medium';
       buckets.get(p)?.push(task);
     }
-    return CLICKUP_PRIORITIES.map((meta) => {
-      const sorted = sortTasksForColumn(buckets.get(meta.key) ?? []);
+    return finalize(
+      CLICKUP_PRIORITIES.map((meta) => {
+        const sorted = sortTasksForColumn(buckets.get(meta.key) ?? []);
+        return {
+          key: meta.key,
+          label: dir === 'rtl' ? meta.labelAr : meta.labelEn,
+          color: meta.color,
+          softBg: meta.softBg,
+          tasks: sorted,
+          isStatusBadge: false,
+          ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+        };
+      }).filter((g) => includeEmpty || g.tasks.length > 0)
+    );
+  }
+
+  if (groupBy === 'assignee') {
+    const buckets = new Map<string, LifeTask[]>();
+    for (const task of tasks) {
+      const key = task.assignedUserId || '__unassigned__';
+      const arr = buckets.get(key) ?? [];
+      arr.push(task);
+      buckets.set(key, arr);
+    }
+    const participantNames = options?.participantNames ?? {};
+    const currentUserId = options?.currentUserId ?? null;
+    const keys = [...buckets.keys()].sort((a, b) => {
+      if (a === '__unassigned__') return 1;
+      if (b === '__unassigned__') return -1;
+      if (a === currentUserId) return -1;
+      if (b === currentUserId) return 1;
+      return (participantNames[a] ?? a).localeCompare(participantNames[b] ?? b);
+    });
+    const groups: WorkTaskGroup[] = keys.map((key) => {
+      const sorted = sortTasksForColumn(buckets.get(key) ?? []);
+      const label =
+        key === '__unassigned__'
+          ? dir === 'rtl'
+            ? 'غير معيّن'
+            : 'Unassigned'
+          : key === currentUserId
+          ? participantNames[key] || (dir === 'rtl' ? 'أنا' : 'Me')
+          : participantNames[key] || key.slice(0, 8);
       return {
-        key: meta.key,
-        label: meta.labelAr,
-        color: meta.color,
-        softBg: meta.softBg,
+        key,
+        label,
+        color: key === '__unassigned__' ? '#87909e' : 'var(--cu-accent)',
+        softBg: key === '__unassigned__' ? 'var(--cu-status-todo-soft)' : 'var(--cu-accent-soft)',
         tasks: sorted,
-        isStatusBadge: false,
         ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
       };
-    }).filter((g) => includeEmpty || g.tasks.length > 0);
+    });
+    return finalize(groups.filter((g) => includeEmpty || g.tasks.length > 0));
+  }
+
+  if (groupBy === 'tags') {
+    const buckets = new Map<string, LifeTask[]>();
+    for (const task of tasks) {
+      const firstTag = (task.tags ?? []).find((t) => t.trim().length > 0)?.trim();
+      const key = firstTag || '__untagged__';
+      const arr = buckets.get(key) ?? [];
+      arr.push(task);
+      buckets.set(key, arr);
+    }
+    const keys = [...buckets.keys()].sort((a, b) => {
+      if (a === '__untagged__') return 1;
+      if (b === '__untagged__') return -1;
+      return a.localeCompare(b);
+    });
+    const groups: WorkTaskGroup[] = keys.map((key) => {
+      const sorted = sortTasksForColumn(buckets.get(key) ?? []);
+      return {
+        key,
+        label: key === '__untagged__' ? (dir === 'rtl' ? 'بدون وسم' : 'No tag') : `#${key}`,
+        color: key === '__untagged__' ? '#87909e' : '#3b82f6',
+        softBg: key === '__untagged__' ? 'var(--cu-status-todo-soft)' : 'rgba(59, 130, 246, 0.12)',
+        tasks: sorted,
+        ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+      };
+    });
+    return finalize(groups.filter((g) => includeEmpty || g.tasks.length > 0));
+  }
+
+  if (groupBy === 'dueDate') {
+    const order: Array<{ key: string; labelEn: string; labelAr: string; color: string; softBg: string }> = [
+      { key: 'overdue', labelEn: 'Overdue', labelAr: 'متأخرة', color: '#e53935', softBg: 'rgba(229, 57, 53, 0.12)' },
+      { key: 'today', labelEn: 'Today', labelAr: 'اليوم', color: '#f59e0b', softBg: 'rgba(245, 158, 11, 0.12)' },
+      { key: 'upcoming', labelEn: 'Upcoming', labelAr: 'قادمة', color: '#3b82f6', softBg: 'rgba(59, 130, 246, 0.12)' },
+      { key: 'no_date', labelEn: 'No date', labelAr: 'بدون تاريخ', color: '#87909e', softBg: 'var(--cu-status-todo-soft)' },
+    ];
+    const buckets = new Map<string, LifeTask[]>();
+    for (const o of order) buckets.set(o.key, []);
+    for (const task of tasks) {
+      const isDone = normalizeTaskStatus(task) === 'DONE';
+      if (!task.dueDate) buckets.get('no_date')?.push(task);
+      else if (!isDone && task.dueDate < todayStr) buckets.get('overdue')?.push(task);
+      else if (task.dueDate === todayStr) buckets.get('today')?.push(task);
+      else buckets.get('upcoming')?.push(task);
+    }
+    return finalize(
+      order
+        .map((meta) => {
+          const sorted = sortTasksForColumn(buckets.get(meta.key) ?? []);
+          return {
+            key: meta.key,
+            label: dir === 'rtl' ? meta.labelAr : meta.labelEn,
+            color: meta.color,
+            softBg: meta.softBg,
+            tasks: sorted,
+            ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+          };
+        })
+        .filter((g) => includeEmpty || g.tasks.length > 0)
+    );
   }
 
   if (groupBy === 'workstream') {
@@ -458,7 +910,7 @@ export function groupTasks(
     if (includeEmpty || unassigned.length > 0) {
       groups.push({
         key: '__none__',
-        label: 'بدون جهة عمل',
+        label: dir === 'rtl' ? 'بدون جهة عمل' : 'No Space',
         color: '#87909e',
         softBg: 'var(--cu-status-todo-soft)',
         tasks: unassigned,
@@ -466,7 +918,7 @@ export function groupTasks(
       });
     }
 
-    return groups.filter((g) => includeEmpty || g.tasks.length > 0);
+    return finalize(groups.filter((g) => includeEmpty || g.tasks.length > 0));
   }
 
   // groupBy === 'project'
@@ -498,7 +950,7 @@ export function groupTasks(
   if (includeEmpty || unassigned.length > 0) {
     groups.push({
       key: '__none__',
-      label: 'مهام عامة بدون مشروع',
+      label: dir === 'rtl' ? 'مهام عامة بدون مشروع' : 'No List',
       color: '#87909e',
       softBg: 'var(--cu-status-todo-soft)',
       tasks: unassigned,
@@ -506,7 +958,7 @@ export function groupTasks(
     });
   }
 
-  return groups.filter((g) => includeEmpty || g.tasks.length > 0);
+  return finalize(groups.filter((g) => includeEmpty || g.tasks.length > 0));
 }
 
 export interface KanbanDropResult {
@@ -526,7 +978,8 @@ export function computeKanbanDropPatch(
   targetColumnTasks: LifeTask[],
   groupBy: WorkBoardGroupBy,
   now: Date = new Date(),
-  projectMap?: Map<string, LifeProject>
+  projectMap?: Map<string, LifeProject>,
+  customStatuses?: WorkCustomStatus[]
 ): KanbanDropResult {
   const withoutMoved = targetColumnTasks.filter((t) => t.id !== task.id);
   const clampedIndex = Math.max(0, Math.min(targetIndex, withoutMoved.length));
@@ -547,7 +1000,8 @@ export function computeKanbanDropPatch(
   let shouldPromptWaiting = false;
 
   if (groupBy === 'status') {
-    const targetStatus = targetColumnKey as TaskStatus;
+    const matchedCustom = customStatuses?.find((s) => s.id === targetColumnKey);
+    const targetStatus: TaskStatus = matchedCustom ? matchedCustom.coreStatus : (targetColumnKey as TaskStatus);
     const prevStatus = normalizeTaskStatus(task);
     patch.status = targetStatus;
     if (targetStatus === 'DONE') {

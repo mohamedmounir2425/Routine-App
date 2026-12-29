@@ -183,7 +183,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
         isMarsaSpace
           ? 'px-0 pt-0 pb-0'
           : isWorkSpace
-            ? 'max-w-none px-0 sm:px-2 pt-0 sm:pt-1 pb-20 md:pb-2'
+            ? 'max-w-none px-0 pt-0 pb-16 md:pb-0'
             : isWorkClickUp
               ? 'max-w-[1800px] px-0 sm:px-3 pt-1 sm:pt-2 pb-24 md:pb-4'
               : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12'

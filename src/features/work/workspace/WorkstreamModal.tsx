@@ -14,6 +14,15 @@ import {
   WORKSTREAM_SWATCHES,
 } from '../design/clickupTokens';
 import { WorkCompactSelect } from './WorkCompactSelect';
+import { WorkStatusesEditor } from './WorkStatusesEditor';
+import {
+  DEFAULT_WORKSPACE_STATUSES,
+  cloneStatuses,
+  getNodeStatusConfig,
+  makeNodeKey,
+  saveNodeStatusConfig,
+  type WorkNodeStatusConfig,
+} from './workStatusConfig';
 
 interface WorkstreamModalProps {
   dir?: 'ltr' | 'rtl';
@@ -93,6 +102,11 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
   const [hourlyRate, setHourlyRate] = useState('');
   const [currency, setCurrency] = useState('EGP');
   const [weeklyTargetHours, setWeeklyTargetHours] = useState('');
+  const [showStatuses, setShowStatuses] = useState(false);
+  const [statusConfig, setStatusConfig] = useState<WorkNodeStatusConfig>({
+    mode: 'inherit',
+    statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES),
+  });
   const [showPicker, setShowPicker] = useState(false);
   const [iconQuery, setIconQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -124,6 +138,11 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
       setShowAdvanced(
         Boolean(initialWorkstream.hourlyRate || initialWorkstream.weeklyTargetHours)
       );
+      setShowStatuses(false);
+      const savedStatus = getNodeStatusConfig(makeNodeKey('workstream', initialWorkstream.id));
+      setStatusConfig(
+        savedStatus ?? { mode: 'inherit', statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES) }
+      );
     } else {
       setName('');
       setDescription('');
@@ -136,6 +155,8 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
       setCurrency('EGP');
       setWeeklyTargetHours('');
       setShowAdvanced(false);
+      setShowStatuses(false);
+      setStatusConfig({ mode: 'inherit', statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES) });
     }
   }, [isOpen, initialWorkstream]);
 
@@ -173,6 +194,9 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
             ? parsedWeekly
             : undefined,
       });
+      if (initialWorkstream?.id) {
+        saveNodeStatusConfig(makeNodeKey('workstream', initialWorkstream.id), statusConfig);
+      }
       onClose();
     } finally {
       setSaving(false);
@@ -371,6 +395,32 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
               />
             </div>
           </div>
+
+          {/* Statuses (Space defaults vs Custom) */}
+          {initialWorkstream && (
+            <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowStatuses((v) => !v)}
+                className="w-full min-h-11 md:min-h-9 px-3 flex items-center justify-between text-xs font-bold text-[var(--cu-text-primary)] cursor-pointer hover:bg-[var(--cu-bg-surface-hover)]"
+              >
+                <span>{dir === 'rtl' ? 'حالات المهام' : 'Task statuses'}</span>
+                <span className="text-[10.5px] font-semibold text-[var(--cu-text-muted)]">
+                  {statusConfig.mode === 'custom' ? (dir === 'rtl' ? 'مخصصة' : 'Custom') : (dir === 'rtl' ? 'افتراضية' : 'Default')}
+                </span>
+              </button>
+              {showStatuses && (
+                <div className="p-3 border-t border-[var(--cu-border)] bg-[var(--cu-bg-surface)]">
+                  <WorkStatusesEditor
+                    dir={dir}
+                    inheritLabel={dir === 'rtl' ? 'استخدام الحالات الافتراضية' : 'Use Workspace defaults'}
+                    value={statusConfig}
+                    onChange={setStatusConfig}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Make Private toggle */}
           <div className="pt-2 border-t border-[var(--cu-border)] flex items-center justify-between gap-3">

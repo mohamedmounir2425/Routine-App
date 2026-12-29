@@ -17,7 +17,9 @@ import {
   ListTree,
   Maximize2,
   Minimize2,
+  PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
   PanelRightOpen,
   Plus,
   RotateCcw,
@@ -107,7 +109,7 @@ interface GanttToolbarProps {
   onDiscardView: () => void;
   onOpenCustomize: () => void;
   onOpenCreate: () => void;
-  onExpandSidebar: () => void;
+  onToggleSidebar: () => void;
 }
 
 export const GanttToolbar: React.FC<GanttToolbarProps> = ({
@@ -139,7 +141,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
   onDiscardView,
   onOpenCustomize,
   onOpenCreate,
-  onExpandSidebar,
+  onToggleSidebar,
 }) => {
   const isMobile = useIsMobile(768);
   const isPortfolio = dataSource === 'plans-portfolio';
@@ -186,7 +188,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
           <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
-              onClick={onOpenMobileTasks ?? onExpandSidebar}
+              onClick={onOpenMobileTasks ?? onToggleSidebar}
               className="h-8 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] active:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
             >
               <ListTree className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
@@ -313,21 +315,26 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
     >
       {/* Start cluster: Sidebar toggle, Today, Zoom, Auto-fit, Export, Critical path */}
       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-        {config.sidebarCollapsed && (
-          <button
-            type="button"
-            onClick={onExpandSidebar}
-            title="إظهار قائمة المهام"
-            className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer transition-colors"
-          >
-            {effectiveDirection === 'ltr' ? (
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          title={config.sidebarCollapsed ? 'إظهار قائمة المهام' : 'إخفاء قائمة المهام'}
+          aria-label={config.sidebarCollapsed ? 'إظهار قائمة المهام' : 'إخفاء قائمة المهام'}
+          className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer transition-colors"
+        >
+          {effectiveDirection === 'ltr' ? (
+            config.sidebarCollapsed ? (
               <PanelLeftOpen className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
             ) : (
-              <PanelRightOpen className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
-            )}
-            <span className="hidden sm:inline">المهام</span>
-          </button>
-        )}
+              <PanelLeftClose className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" />
+            )
+          ) : config.sidebarCollapsed ? (
+            <PanelRightOpen className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+          ) : (
+            <PanelRightClose className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" />
+          )}
+          <span className="hidden sm:inline">المهام</span>
+        </button>
 
         <button
           type="button"

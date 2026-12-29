@@ -6,6 +6,15 @@ import { Textarea } from '../../../components/ui/textarea';
 import type { WorkFolder, Workstream } from '../../../types';
 import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
 import { WorkCompactSelect } from './WorkCompactSelect';
+import { WorkStatusesEditor } from './WorkStatusesEditor';
+import {
+  DEFAULT_WORKSPACE_STATUSES,
+  cloneStatuses,
+  getNodeStatusConfig,
+  makeNodeKey,
+  saveNodeStatusConfig,
+  type WorkNodeStatusConfig,
+} from './workStatusConfig';
 
 interface WorkFolderModalProps {
   dir?: 'ltr' | 'rtl';
@@ -41,12 +50,22 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
   const [color, setColor] = useState(WORKSTREAM_SWATCHES[0]);
   const [isPrivate, setIsPrivate] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showStatuses, setShowStatuses] = useState(false);
+  const [statusConfig, setStatusConfig] = useState<WorkNodeStatusConfig>({
+    mode: 'inherit',
+    statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES),
+  });
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setConfirmDeleteOpen(false);
+    setShowStatuses(false);
     if (initialFolder) {
+      const savedStatus = getNodeStatusConfig(makeNodeKey('folder', initialFolder.id));
+      setStatusConfig(
+        savedStatus ?? { mode: 'inherit', statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES) }
+      );
       setName(initialFolder.name);
       setDescription(initialFolder.description || '');
       setWorkstreamId(initialFolder.workstreamId);
@@ -58,6 +77,7 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
       setWorkstreamId(defaultWorkstreamId || workstreams[0]?.id || '');
       setColor(WORKSTREAM_SWATCHES[0]);
       setIsPrivate(false);
+      setStatusConfig({ mode: 'inherit', statuses: cloneStatuses(DEFAULT_WORKSPACE_STATUSES) });
     }
   }, [isOpen, initialFolder, defaultWorkstreamId, workstreams]);
 
@@ -83,6 +103,9 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
         color,
         isPrivate,
       });
+      if (initialFolder?.id) {
+        saveNodeStatusConfig(makeNodeKey('folder', initialFolder.id), statusConfig);
+      }
       onClose();
     } finally {
       setSaving(false);
@@ -222,6 +245,32 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
               ))}
             </div>
           </div>
+
+          {/* Statuses (Inherit from Space vs Custom) */}
+          {initialFolder && (
+            <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowStatuses((v) => !v)}
+                className="w-full min-h-11 md:min-h-9 px-3 flex items-center justify-between text-xs font-bold text-[var(--cu-text-primary)] cursor-pointer hover:bg-[var(--cu-bg-surface-hover)]"
+              >
+                <span>{dir === 'rtl' ? 'حالات المهام' : 'Task statuses'}</span>
+                <span className="text-[10.5px] font-semibold text-[var(--cu-text-muted)]">
+                  {statusConfig.mode === 'custom' ? (dir === 'rtl' ? 'مخصصة' : 'Custom') : (dir === 'rtl' ? 'وراثة' : 'Inherit')}
+                </span>
+              </button>
+              {showStatuses && (
+                <div className="p-3 border-t border-[var(--cu-border)] bg-[var(--cu-bg-surface)]">
+                  <WorkStatusesEditor
+                    dir={dir}
+                    inheritLabel={dir === 'rtl' ? 'وراثة من المساحة' : 'Inherit from Space'}
+                    value={statusConfig}
+                    onChange={setStatusConfig}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Make private toggle */}
           <div className="pt-2 border-t border-[var(--cu-border)] flex items-center justify-between gap-3">
