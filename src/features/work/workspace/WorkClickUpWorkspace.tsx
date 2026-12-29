@@ -546,6 +546,17 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     };
   }, [loadSharing]);
 
+  useEffect(() => {
+    const handleSyncPulled = () => {
+      void loadData();
+      bumpCalendarRefresh();
+    };
+    window.addEventListener('lifeos:sync-pulled', handleSyncPulled);
+    return () => {
+      window.removeEventListener('lifeos:sync-pulled', handleSyncPulled);
+    };
+  }, [loadData, bumpCalendarRefresh]);
+
   const sharedOwnerIdsKey = useMemo(() => {
     const ids = [...new Set(sharingState.sharedBundles.map((b) => b.grant.invitedByUserId).filter(Boolean))].sort();
     return ids.join(',');

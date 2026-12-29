@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   Cloud,
@@ -271,8 +272,10 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   const {
     user,
     syncStatus,
+    syncError,
     lastSyncedAt,
     pendingCount,
+    conflictCount,
     isOfflineWorkspace,
     openAuthModal,
     triggerSync,
@@ -340,8 +343,21 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
     : syncStatus === 'error'
     ? {
         dotClass: 'bg-rose-500',
-        label: isRtl ? 'تعذرت المزامنة' : 'Sync error',
+        label:
+          conflictCount > 0
+            ? isRtl
+              ? `${conflictCount} تعارض مزامنة`
+              : `${conflictCount} sync conflicts`
+            : isRtl
+            ? 'تعذرت المزامنة'
+            : 'Sync error',
         textClass: 'text-rose-600 dark:text-rose-400',
+      }
+    : conflictCount > 0
+    ? {
+        dotClass: 'bg-amber-500',
+        label: isRtl ? `${conflictCount} تعارض مزامنة` : `${conflictCount} sync conflicts`,
+        textClass: 'text-amber-600 dark:text-amber-400',
       }
     : pendingCount > 0
     ? {
@@ -462,6 +478,44 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
       </div>
 
       <div className="h-px bg-[var(--cu-border)] my-1" />
+
+      {(conflictCount > 0 || syncStatus === 'error') && (
+        <div
+          className={cn(
+            'mx-1 my-1.5 rounded-lg border px-2.5 py-2 space-y-2',
+            conflictCount > 0
+              ? 'border-warning-border bg-warning-soft text-warning-text'
+              : 'border-danger-border bg-danger-soft text-danger-text'
+          )}
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={2} />
+            <p dir="auto" className="text-[11.5px] leading-relaxed font-medium break-words text-start">
+              {conflictCount > 0
+                ? isRtl
+                  ? syncError || `يوجد ${conflictCount} تعارض يحتاج مراجعة لاختيار النسخة الصحيحة.`
+                  : `${conflictCount} sync conflict(s) need review.`
+                : syncError || (isRtl ? 'تعذرت المزامنة الأخيرة.' : 'Last sync failed.')}
+            </p>
+          </div>
+          {conflictCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                navigate('/settings?tab=data&focus=conflicts');
+              }}
+              className="w-full min-h-11 md:min-h-8 px-2.5 rounded-md border border-warning-border bg-bg-surface/75 hover:bg-bg-surface text-warning-text font-bold text-[12px] tabular-nums inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <span>
+                {isRtl
+                  ? `مراجعة وحل التعارضات (${conflictCount})`
+                  : `Review & resolve conflicts (${conflictCount})`}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
 
       {user ? (
         <>

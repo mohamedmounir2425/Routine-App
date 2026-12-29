@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Check, Sliders, LayoutGrid, Calendar, BarChart2, Palette, Bell, PlaySquare, ShieldCheck } from 'lucide-react';
 import { UserSettings, TodayPreferences } from '../../types';
 import type { PwaSpaceId } from '../../config/pwaSpaces';
@@ -49,11 +50,46 @@ export const SettingsView: React.FC<Props> = ({
   isTvMode = false,
   onToggleTvMode,
 }) => {
-  const [activeSection, setActiveSection] = useState<SettingsSection>('all');
+  const [searchParams] = useSearchParams();
+  const [activeSection, setActiveSection] = useState<SettingsSection>(() =>
+    searchParams.get('tab') === 'data' ? 'data' : 'all'
+  );
   const [notificationStatus, setNotificationStatus] = useState<string>(
     getNotificationPermission()
   );
   const [savedAlert, setSavedAlert] = useState(false);
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    const focus = searchParams.get('focus');
+    if (tab === 'data') {
+      setActiveSection('data');
+    }
+    if (focus === 'conflicts') {
+      let rafId = 0;
+      let attempts = 0;
+      const tryScroll = () => {
+        const el = document.getElementById('sync-conflicts-section');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        attempts += 1;
+        if (attempts < 10) {
+          timer = window.setTimeout(() => {
+            rafId = requestAnimationFrame(tryScroll);
+          }, 120);
+        }
+      };
+      let timer = window.setTimeout(() => {
+        rafId = requestAnimationFrame(tryScroll);
+      }, 120);
+      return () => {
+        window.clearTimeout(timer);
+        if (rafId) cancelAnimationFrame(rafId);
+      };
+    }
+  }, [searchParams]);
 
   const handleRequestNotification = async () => {
     const permission = await requestNotificationPermission();
@@ -71,8 +107,8 @@ export const SettingsView: React.FC<Props> = ({
     }
   };
 
-  const handleToggle = (key: keyof UserSettings, val: any) => {
-    const updated = { ...settings, [key]: val };
+  const handleToggle = (key: keyof UserSettings, val: unknown) => {
+    const updated = { ...settings, [key]: val } as UserSettings;
     onUpdateSettings(updated);
     showSavedNotification();
   };

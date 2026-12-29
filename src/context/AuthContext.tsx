@@ -18,6 +18,7 @@ import { canOpenCachedWorkspace } from '../db/workspaceOffline';
 import { captureUnversionedRows } from '../db/versionedSync';
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+export type TriggerSyncResult = { status: 'synced' | 'skipped' | 'error'; error?: string };
 export type AuthModalMode = 'signin' | 'signup' | 'forgot';
 
 interface AuthContextType {
@@ -30,6 +31,7 @@ interface AuthContextType {
   lastSyncedAt: Date | null;
   syncError: string | null;
   pendingCount: number;
+  conflictCount: number;
   isAuthModalOpen: boolean;
   authModalMode: AuthModalMode;
   openAuthModal: (mode?: AuthModalMode) => void;
@@ -40,7 +42,7 @@ interface AuthContextType {
   signUpWithEmail: (email: string, password: string, fullName?: string) => Promise<{ error: { message: string } | null; data: Awaited<ReturnType<typeof supabase.auth.signUp>>['data'] | null }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: { message: string } | null }>;
-  triggerSync: () => Promise<void>;
+  triggerSync: () => Promise<TriggerSyncResult>;
 }
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -56,6 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
+  const [conflictCount, setConflictCount] = useState(0);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
   const userRef = useRef<User | null>(null);
@@ -75,8 +78,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => { mounted = false; };
   }, [workspaceError]);
 
-  const runSync = useCallback(async (userId: string, mode: 'full' | 'push' = 'full') => {
-    if (isSyncingRef.current || !isConfigured || readyScopeRef.current !== CURRENT_WORKSPACE) return;
+  const runSync = useCallback(async (userId: string, mode: 'full' | 'push' = 'full'): Promise<TriggerSyncResult> => {
+    if (isSyncingRef.current || !isConfigured || readyScopeRef.current !== CURRENT_WORKSPACE) {
+      return { status: 'skipped' };
+    }
     isSyncingRef.current = true;
     setSyncError(null);
     setSyncStatus('syncing');
@@ -96,19 +101,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? await pushPendingChangesToCloud(userId)
           : await syncAllWithCloud(userId);
       workspaceGuard.assertAccount(userId);
-      if (userRef.current?.id !== userId) return;
+      if (userRef.current?.id !== userId) return { status: 'skipped' };
       setSyncStatus(result.success ? 'synced' : 'error');
       if (result.success) {
         setLastSyncedAt(new Date());
-        if (mode === 'full') lastFullSyncAtRef.current = Date.now();
       } else {
         setSyncError(result.error ?? 'تعذرت المزامنة');
       }
+      if (mode === 'full') {
+        lastFullSyncAtRef.current = Date.now();
+        window.dispatchEvent(
+          new CustomEvent('lifeos:sync-pulled', { detail: { mode, success: result.success } })
+        );
+      }
+      return result.success
+        ? { status: 'synced' }
+        : { status: 'error', error: result.error ?? 'تعذرت المزامنة' };
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'تعذرت المزامنة';
       if (userRef.current?.id === userId && readyScopeRef.current === CURRENT_WORKSPACE) {
         setSyncStatus('error');
-        setSyncError(error instanceof Error ? error.message : 'تعذرت المزامنة');
+        setSyncError(message);
       }
+      return { status: 'error', error: message };
     } finally {
       isSyncingRef.current = false;
       if (userRef.current?.id === userId && readyScopeRef.current === CURRENT_WORKSPACE) {
@@ -119,17 +134,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isConfigured]);
 
-  const triggerSync = useCallback(async () => {
+  const triggerSync = useCallback(async (): Promise<TriggerSyncResult> => {
     const id = userRef.current?.id;
-    if (!id || isSyncingRef.current) return;
+    if (!id || isSyncingRef.current) return { status: 'skipped' };
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return { status: 'skipped' };
     try {
       workspaceGuard.assertAccount(id);
       claimedShareGrantsUserRef.current = null;
       await retryFailedMutations(id);
-      await runSync(id, 'full');
+      return await runSync(id, 'full');
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'تعذرت المزامنة';
       setSyncStatus('error');
-      setSyncError(error instanceof Error ? error.message : 'تعذرت المزامنة');
+      setSyncError(message);
+      return { status: 'error', error: message };
     }
   }, [runSync]);
 
@@ -167,6 +185,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSyncStatus('idle');
         setSyncError(null);
         setPendingCount(0);
+        setConflictCount(0);
         setLastSyncedAt(null);
         const needsReload = persistWorkspaceForSession(id);
         const changedAt = new Date();
@@ -331,12 +350,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (Date.now() - lastFullSyncAtRef.current < FULL_SYNC_INTERVAL_MS) return;
       void runSync(user.id, 'full');
     }, FULL_SYNC_INTERVAL_MS);
+    const VISIBILITY_SYNC_COOLDOWN_MS = 45 * 1000;
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (isSyncingRef.current) return;
+      if (Date.now() - lastFullSyncAtRef.current < VISIBILITY_SYNC_COOLDOWN_MS) return;
+      void runSync(user.id, 'full');
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       clearTimeout(timer);
       window.clearInterval(periodicFullSync);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       subscription.unsubscribe();
     };
   }, [workspaceReady, user?.id, offlineWorkspace, runSync]);
+
+  useEffect(() => {
+    if (!workspaceReady) return;
+    const subscription = liveQuery(() => db.syncConflicts.count()).subscribe({
+      next: (count) => setConflictCount(count),
+      error: (err) => console.error('Failed to observe sync conflicts count:', err),
+    });
+    return () => subscription.unsubscribe();
+  }, [workspaceReady]);
 
   const openAuthModal = (mode: AuthModalMode = 'signin') => { setAuthModalMode(mode); setIsAuthModalOpen(true); };
   const closeAuthModal = () => setIsAuthModalOpen(false);
@@ -397,7 +435,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return <AuthContext.Provider value={{
-    user, session, isLoading, isConfigured, isOfflineWorkspace: offlineWorkspace, syncStatus, lastSyncedAt, syncError, pendingCount,
+    user, session, isLoading, isConfigured, isOfflineWorkspace: offlineWorkspace, syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount,
     isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal, setAuthModalMode,
     signInWithEmail, signInWithGoogle, signUpWithEmail, signOut, resetPassword, triggerSync,
   }}>

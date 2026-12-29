@@ -527,25 +527,44 @@ export async function mergeOwnerRealtimeRow(
 }
 
 export async function resolveSyncConflict(database: RoutineDatabase, uid: string, key: string, choice: 'local' | 'remote') {
+  const result = await resolveSyncConflictsBulk(database, uid, [key], choice);
+  if (result.errors.length > 0) throw new Error(result.errors[0]);
+}
+
+export async function resolveSyncConflictsBulk(
+  database: RoutineDatabase,
+  uid: string,
+  keys: string[],
+  choice: 'local' | 'remote'
+): Promise<{ resolved: number; errors: string[] }> {
+  let resolved = 0;
+  const errors: string[] = [];
   await database.transaction('rw', stores(database), async () => {
-    const conflict: SyncConflict | undefined = await database.syncConflicts.get(key);
-    if (!conflict) return;
-    const entity = SYNC_ENTITIES.find(item => item.cloud === conflict.table)!;
-    const baseline = await database.syncBaselines.get(key);
-    const localKey = keyFor(entity, conflict.entityId, conflict.local ? entity.fromCloud(conflict.local) : undefined, conflict.remote ?? undefined, baseline);
-    const current = localKey === undefined ? undefined : await database.table(entity.local).get(localKey) as SyncRow | undefined;
-    if (payloadFingerprint(current ? entity.toCloud(uid, current) : null) !== payloadFingerprint(conflict.local)) throw new Error('اتعدلت نسخة الجهاز بعد عرض التعارض. اعمل مزامنة وراجع النسخة الجديدة.');
-    const remoteLocal = conflict.remote ? entity.fromCloud(conflict.remote, current) : null;
-    if (choice === 'remote' && localKey !== undefined) {
-      if (remoteLocal) await database.table(entity.local).put(remoteLocal);
-      else await database.table(entity.local).delete(localKey);
+    for (const key of keys) {
+      const conflict: SyncConflict | undefined = await database.syncConflicts.get(key);
+      if (!conflict) continue;
+      const entity = SYNC_ENTITIES.find(item => item.cloud === conflict.table)!;
+      const baseline = await database.syncBaselines.get(key);
+      const localKey = keyFor(entity, conflict.entityId, conflict.local ? entity.fromCloud(conflict.local) : undefined, conflict.remote ?? undefined, baseline);
+      const current = localKey === undefined ? undefined : await database.table(entity.local).get(localKey) as SyncRow | undefined;
+      if (payloadFingerprint(current ? entity.toCloud(uid, current) : null) !== payloadFingerprint(conflict.local)) {
+        errors.push('اتعدلت نسخة الجهاز بعد عرض التعارض. اعمل مزامنة وراجع النسخة الجديدة.');
+        continue;
+      }
+      const remoteLocal = conflict.remote ? entity.fromCloud(conflict.remote, current) : null;
+      if (choice === 'remote' && localKey !== undefined) {
+        if (remoteLocal) await database.table(entity.local).put(remoteLocal);
+        else await database.table(entity.local).delete(localKey);
+      }
+      await database.syncBaselines.put({ key, table: conflict.table, entityId: conflict.entityId, localKey,
+        revision: conflict.remoteRevision, deleted: conflict.remoteDeleted,
+        allowRestore: choice === 'local' && conflict.remoteDeleted,
+        fingerprint: remoteLocal ? syncFingerprint(entity.toCloud(uid, remoteLocal)) : null });
+      const pending = await database.pendingSync.where('[userId+table+entityId]').equals([uid, conflict.table, conflict.entityId]).toArray();
+      for (const item of pending) await database.pendingSync.delete(item.id!);
+      await database.syncConflicts.delete(key);
+      resolved += 1;
     }
-    await database.syncBaselines.put({ key, table: conflict.table, entityId: conflict.entityId, localKey,
-      revision: conflict.remoteRevision, deleted: conflict.remoteDeleted,
-      allowRestore: choice === 'local' && conflict.remoteDeleted,
-      fingerprint: remoteLocal ? syncFingerprint(entity.toCloud(uid, remoteLocal)) : null });
-    const pending = await database.pendingSync.where('[userId+table+entityId]').equals([uid, conflict.table, conflict.entityId]).toArray();
-    for (const item of pending) await database.pendingSync.delete(item.id!);
-    await database.syncConflicts.delete(key);
   });
+  return { resolved, errors };
 }
