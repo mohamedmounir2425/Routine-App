@@ -29,36 +29,37 @@ export function Toaster({ theme, ...props }: ToasterProps) {
       position="top-center"
       duration={3200}
       visibleToasts={3}
+      closeButton={false}
       style={{ zIndex: 9999 }}
-      offset={{ top: 'max(14px, env(safe-area-inset-top))' }}
+      offset={{ top: 'max(12px, env(safe-area-inset-top))' }}
       className="toaster group font-['Tajawal']"
       icons={{
         success: (
-          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-emerald-500/18 text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 className="size-4" strokeWidth={2.25} />
+          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-emerald-500/14 text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="size-4" strokeWidth={2.1} />
           </span>
         ),
         error: (
-          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-rose-500/18 text-rose-600 dark:text-rose-400">
-            <XCircle className="size-4" strokeWidth={2.25} />
+          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-rose-500/14 text-rose-600 dark:text-rose-400">
+            <XCircle className="size-4" strokeWidth={2.1} />
           </span>
         ),
         warning: (
-          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-amber-500/18 text-amber-600 dark:text-amber-400">
-            <AlertTriangle className="size-4" strokeWidth={2.25} />
+          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-amber-500/14 text-amber-600 dark:text-amber-400">
+            <AlertTriangle className="size-4" strokeWidth={2.1} />
           </span>
         ),
         info: (
-          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-sky-500/18 text-sky-600 dark:text-sky-400">
-            <Info className="size-4" strokeWidth={2.25} />
+          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-sky-500/14 text-sky-600 dark:text-sky-400">
+            <Info className="size-4" strokeWidth={2.1} />
           </span>
         ),
       }}
       toastOptions={{
         classNames: {
           toast: 'font-["Tajawal"]',
-          title: 'text-[13px] font-bold leading-snug',
-          description: 'text-xs font-medium mt-0.5',
+          title: 'text-[13px] font-semibold leading-snug',
+          description: 'text-[11.5px] font-medium mt-0.5',
           icon: '!m-0 !w-6 !h-6 !shrink-0',
         },
       }}
