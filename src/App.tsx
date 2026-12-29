@@ -6,6 +6,8 @@ import { SpacePwaInstallModal } from './components/common/SpacePwaInstallModal';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
 import { getPwaSpaceConfig, getSpaceFaviconUrl, isPwaSpaceId, type PwaSpaceId } from './config/pwaSpaces';
 import { AuthModal } from './components/auth/AuthModal';
+import { useAuth } from './context/AuthContext';
+import { CURRENT_WORKSPACE } from './db/workspaceScope';
 import { DevThemeSwitcher } from './components/dev/DevThemeSwitcher';
 import { Toaster } from './components/ui/sonner';
 import { useHealthIntegration } from './features/health/public';
@@ -75,6 +77,11 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const location = useLocation();
   const isHomeSpace = location.pathname.startsWith('/home');
   const isWorkSpace = location.pathname.startsWith('/work');
+  const { user, isConfigured, isOfflineWorkspace } = useAuth();
+  const isBlockedOnWorkAuthGate =
+    isWorkSpace &&
+    isConfigured &&
+    (CURRENT_WORKSPACE === 'guest' || (!user && !isOfflineWorkspace));
   const isWorkClickUp =
     location.pathname.startsWith('/calendar') || isWorkSpace;
   const isPlansSpace = location.pathname.startsWith('/plans');
@@ -268,7 +275,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
       {/* Spaces First-Launch Onboarding Modal */}
       <SpacesOnboardingModal
-        isOpen={!settings.hasCompletedOnboarding}
+        isOpen={!settings.hasCompletedOnboarding && !isBlockedOnWorkAuthGate}
         onSave={handleCompleteOnboarding}
       />
 

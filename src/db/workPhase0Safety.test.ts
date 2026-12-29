@@ -24,6 +24,7 @@ import {
   addTaskNote,
   deleteTaskActivityEntry,
 } from '../features/work/workspace/taskActivityStore';
+import { canAccessWorkSpace } from '../features/work/workAuthGate';
 import type { LifeTask } from '../types';
 
 export interface Phase0TestResult {
@@ -462,6 +463,17 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
     'share_grants sync include excludes Work grants and keeps Home/Plans grants',
     homeGrantOk && planGrantOk && workWsExcluded && workFldExcluded && workProjExcluded,
     JSON.stringify({ homeGrantOk, planGrantOk, workWsExcluded, workFldExcluded, workProjExcluded })
+  );
+
+  // 16. Auth Gate: block guest scope whenever Supabase is configured, keep Offline-First for signed-in users
+  check(
+    'canAccessWorkSpace blocks guest and preserves offline cached account',
+    canAccessWorkSpace({ isConfigured: true, hasUser: false, isOfflineWorkspace: false, workspaceScope: 'guest' }) === false &&
+      canAccessWorkSpace({ isConfigured: true, hasUser: false, isOfflineWorkspace: true, workspaceScope: 'guest' }) === false &&
+      canAccessWorkSpace({ isConfigured: true, hasUser: true, isOfflineWorkspace: false, workspaceScope: 'guest' }) === false &&
+      canAccessWorkSpace({ isConfigured: true, hasUser: true, isOfflineWorkspace: false, workspaceScope: 'user:abc' }) === true &&
+      canAccessWorkSpace({ isConfigured: true, hasUser: false, isOfflineWorkspace: true, workspaceScope: 'user:abc' }) === true &&
+      canAccessWorkSpace({ isConfigured: false, hasUser: false, isOfflineWorkspace: false, workspaceScope: 'guest' }) === true
   );
 
   return results;

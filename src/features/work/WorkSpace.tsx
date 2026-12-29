@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { Lock, LogIn, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { CURRENT_WORKSPACE } from '../../db/workspaceScope';
+import { canAccessWorkSpace } from './workAuthGate';
 import { WorkOverview } from './WorkOverview';
 import { WorkTasksView } from './tasks/WorkTasksView';
 import { WorkProjectsView } from './projects/WorkProjectsView';
@@ -17,8 +18,12 @@ interface WorkSpaceProps {
 
 export const WorkSpace: React.FC<WorkSpaceProps> = ({ theme, onToggleTheme }) => {
   const { user, isLoading, isConfigured, isOfflineWorkspace, openAuthModal } = useAuth();
-  const canEnterWork =
-    !isConfigured || Boolean(user) || (isOfflineWorkspace && CURRENT_WORKSPACE !== 'guest');
+  const canEnterWork = canAccessWorkSpace({
+    isConfigured,
+    hasUser: Boolean(user),
+    isOfflineWorkspace,
+    workspaceScope: CURRENT_WORKSPACE,
+  });
 
   if (isConfigured && isLoading) {
     return (
