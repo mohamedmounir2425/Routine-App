@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Plus,
 } from 'lucide-react';
@@ -183,7 +184,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
 
   return (
     <div
-      dir="rtl"
+      dir={timelineDirection}
       style={{ width }}
       className={`relative flex flex-col shrink-0 min-h-0 h-full bg-[var(--cu-bg-surface)] ${
         isLtr ? 'border-r' : 'border-l'
@@ -237,7 +238,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content
-              dir="rtl"
+              dir={timelineDirection}
               align="end"
               sideOffset={6}
               className="z-[235] w-44 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-['Tajawal'] focus:outline-none"
@@ -297,7 +298,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                       className="w-5 h-5 -ms-1 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface)] cursor-pointer shrink-0"
                     >
                       {row.isCollapsed ? (
-                        <ChevronLeft className="w-3.5 h-3.5" />
+                        isLtr ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />
                       ) : (
                         <ChevronDown className="w-3.5 h-3.5" />
                       )}
@@ -391,6 +392,8 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                       >
                         {row.isExpanded ? (
                           <ChevronDown className="w-3 h-3" />
+                        ) : isLtr ? (
+                          <ChevronRight className="w-3 h-3" />
                         ) : (
                           <ChevronLeft className="w-3 h-3" />
                         )}
@@ -464,7 +467,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                         </Popover.Trigger>
                         <Popover.Portal>
                           <Popover.Content
-                            dir="rtl"
+                            dir={timelineDirection}
                             align="start"
                             sideOffset={6}
                             className="z-[245] w-[240px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-[var(--cu-shadow-popover)] p-2 font-['Tajawal'] space-y-1.5 focus:outline-none"

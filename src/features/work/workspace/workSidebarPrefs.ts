@@ -20,7 +20,7 @@ export const WORK_LOCAL_TEMPLATES: WorkLocalTemplate[] = [
     kind: 'space',
     name: 'الشركة الأساسية',
     description: 'مساحة عمل رئيسية لمشاريع الدوام الكامل',
-    icon: '🏢',
+    icon: 'building',
     color: '#3b82f6',
     engagementType: 'full_time',
   },
@@ -29,7 +29,7 @@ export const WORK_LOCAL_TEMPLATES: WorkLocalTemplate[] = [
     kind: 'space',
     name: 'شغل بارت تايم',
     description: 'تتبع الساعات والمهام الإضافية',
-    icon: '⏱️',
+    icon: 'clock',
     color: '#7b68ee',
     engagementType: 'part_time',
   },
@@ -38,7 +38,7 @@ export const WORK_LOCAL_TEMPLATES: WorkLocalTemplate[] = [
     kind: 'space',
     name: 'فريلانس / عملاء',
     description: 'تنظيم مشاريع العملاء والتسليمات',
-    icon: '💻',
+    icon: 'code',
     color: '#f59e0b',
     engagementType: 'freelance',
   },
@@ -47,7 +47,7 @@ export const WORK_LOCAL_TEMPLATES: WorkLocalTemplate[] = [
     kind: 'space',
     name: 'مشاريع خاصة',
     description: 'أفكار وتطبيقات جانبية خاصة',
-    icon: '🚀',
+    icon: 'rocket',
     color: '#10b981',
     engagementType: 'personal',
   },
@@ -56,7 +56,7 @@ export const WORK_LOCAL_TEMPLATES: WorkLocalTemplate[] = [
     kind: 'list',
     name: 'Sprint / Delivery',
     description: 'قائمة تنفيذ أسبوعية بخطوات أساسية',
-    icon: '⚡',
+    icon: 'zap',
     color: '#7b68ee',
     starterSteps: ['تحديد النطاق والأولويات', 'التنفيذ والمراجعة', 'الاختبار والتسليم'],
   },
@@ -65,7 +65,7 @@ export const WORK_LOCAL_TEMPLATES: WorkLocalTemplate[] = [
     kind: 'list',
     name: 'Client Project',
     description: 'قائمة متابعة عميل من التجهيز حتى الإطلاق',
-    icon: '🤝',
+    icon: 'handshake',
     color: '#3b82f6',
     starterSteps: ['جمع المتطلبات', 'إعداد النسخة الأولى', 'اعتماد العميل والإطلاق'],
   },
@@ -81,21 +81,21 @@ export const WORK_LIST_PRESETS: Array<{
   {
     id: 'delivery',
     label: 'Delivery / Sprint',
-    icon: '⚡',
+    icon: 'zap',
     color: '#7b68ee',
     description: 'تنفيذ ومتابعة المهام المرحلية السريعة',
   },
   {
     id: 'client',
     label: 'Client Project',
-    icon: '🤝',
+    icon: 'handshake',
     color: '#3b82f6',
     description: 'تسليمات وطلبات عميل مستقل',
   },
   {
     id: 'personal',
     label: 'Personal / Side',
-    icon: '🚀',
+    icon: 'rocket',
     color: '#10b981',
     description: 'مشروع جانبي أو تجربة شخصية',
   },
@@ -111,6 +111,7 @@ export const WORK_SIDEBAR_PREF_KEYS = {
   scope: 'work_clickup_scope_v1',
   viewMode: 'work_clickup_view_mode',
   dir: 'work_clickup_dir_v1',
+  projectOrder: 'work_clickup_project_order_v1',
 } as const;
 
 function readWithLegacyFallback(key: string): string | null {
@@ -201,4 +202,22 @@ export function loadSidebarOpen(): boolean {
 
 export function saveSidebarOpen(value: boolean): void {
   writeScoped(WORK_SIDEBAR_PREF_KEYS.sidebarOpen, value ? 'true' : 'false');
+}
+
+export function loadProjectOrderIds(): string[] {
+  const raw = readWithLegacyFallback(WORK_SIDEBAR_PREF_KEYS.projectOrder);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((id): id is string => typeof id === 'string' && id.length > 0);
+    }
+  } catch {
+    // ignore malformed JSON
+  }
+  return [];
+}
+
+export function saveProjectOrderIds(ids: string[]): void {
+  writeScoped(WORK_SIDEBAR_PREF_KEYS.projectOrder, JSON.stringify(ids));
 }

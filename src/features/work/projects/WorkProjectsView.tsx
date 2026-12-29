@@ -7,6 +7,7 @@ import { getWorkstreams } from '../../../db/workstreamQueries';
 import { SpaceShell } from '../../../components/layout/SpaceShell';
 import { WorkProjectModal } from './WorkProjectModal';
 import { ProjectHubModal } from './ProjectHubModal';
+import { getContrastInkClass } from '../workspace/workStatusConfig';
 
 export const WorkProjectsView: React.FC = () => {
   const navigate = useNavigate();
@@ -171,18 +172,18 @@ export const WorkProjectsView: React.FC = () => {
                 title="فتح لوحة المشروع (Project Hub)"
               >
                 <span className="truncate">{project.title}</span>
-                <span className="text-xs px-2 py-0.5 rounded-lg bg-space-soft text-space-text opacity-85 group-hover:opacity-100 font-normal shrink-0">
-                  Hub ⚡
+                <span className="text-xs px-2 py-0.5 rounded-md bg-space-soft text-space-text opacity-85 group-hover:opacity-100 font-semibold shrink-0">
+                  Hub
                 </span>
               </button>
               <span
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${
                   project.status === 'completed'
                     ? 'bg-success-soft text-success-text border-success-border'
                     : 'bg-space-soft text-space-text border-space-border'
                 }`}
               >
-                {project.status === 'completed' ? 'مكتمل ✓' : 'قيد التنفيذ 🚀'}
+                {project.status === 'completed' ? 'مكتمل' : 'قيد التنفيذ'}
               </span>
             </div>
 
@@ -376,7 +377,7 @@ export const WorkProjectsView: React.FC = () => {
                 : 'border-transparent text-text-muted hover:bg-bg-subtle hover:text-text-primary'
             }`}
           >
-            قيد التنفيذ ({projects.filter((p) => p.status !== 'completed').length}) 🚀
+            قيد التنفيذ ({projects.filter((p) => p.status !== 'completed').length})
           </button>
           <button
             type="button"
@@ -387,7 +388,7 @@ export const WorkProjectsView: React.FC = () => {
                 : 'border-transparent text-text-muted hover:bg-bg-subtle hover:text-text-primary'
             }`}
           >
-            المكتملة ({projects.filter((p) => p.status === 'completed').length}) ✓
+            المكتملة ({projects.filter((p) => p.status === 'completed').length})
           </button>
         </div>
 
@@ -462,7 +463,7 @@ export const WorkProjectsView: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="w-6 h-6 rounded-lg text-xs flex items-center justify-center text-white font-bold shrink-0"
+                      className={`w-6 h-6 rounded-lg text-xs flex items-center justify-center font-bold shrink-0 ${getContrastInkClass(section.color)}`}
                       style={{ backgroundColor: section.color }}
                     >
                       {section.icon || <Folder className="w-3.5 h-3.5" />}

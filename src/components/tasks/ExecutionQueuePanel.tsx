@@ -309,28 +309,28 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
     <section
       dir="rtl"
       aria-label={title}
-      className={`rounded-2xl border border-border-default bg-bg-surface text-text-primary shadow-xs overflow-hidden ${className}`}
+      className={`rounded-lg border border-border-default bg-bg-surface text-text-primary shadow-xs overflow-hidden ${className}`}
     >
       {/* Header */}
-      <div className="flex flex-col gap-2.5 px-3.5 py-3 border-b border-border-default bg-bg-surface">
+      <div className="flex flex-col gap-2 px-3 py-2.5 border-b border-border-default bg-bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-space-primary/12 text-space-primary">
-              <ListOrdered size={16} strokeWidth={2.2} />
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-space-primary/12 text-space-primary">
+              <ListOrdered size={15} strokeWidth={2} />
             </span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="m-0 text-sm font-black text-text-primary truncate">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h3 className="m-0 text-xs font-extrabold text-text-primary truncate">
                   {title}
                 </h3>
                 {queue.allActiveCount > 0 && (
-                  <span className="inline-flex items-center rounded-full bg-bg-subtle px-2 py-0.5 text-[10.5px] font-bold text-text-secondary tabular-nums">
+                  <span className="inline-flex items-center rounded-sm bg-bg-subtle border border-border-default px-1.5 py-0.5 text-[10px] font-bold text-text-secondary tabular-nums">
                     {queue.allActiveCount} نشطة
                   </span>
                 )}
               </div>
               {subtitle && (
-                <p className="m-0 mt-0.5 text-[11px] leading-snug text-text-muted">
+                <p className="m-0 mt-0.5 text-[10.5px] leading-snug text-text-muted">
                   {subtitle}
                 </p>
               )}
@@ -339,16 +339,16 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
 
           <div className="flex items-center gap-1.5 shrink-0">
             {collapsed && (
-              <div className="hidden sm:flex items-center gap-1 text-[10.5px] font-bold tabular-nums">
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
+              <div className="hidden sm:flex items-center gap-1 text-[10px] font-bold tabular-nums">
+                <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-500/12 px-1.5 py-0.5 text-emerald-700 dark:text-emerald-300">
                   <span className="size-1.5 rounded-full bg-emerald-500" />
                   {countsByBucket.ready}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/12 px-2 py-0.5 text-sky-700 dark:text-sky-300">
+                <span className="inline-flex items-center gap-1 rounded-sm bg-sky-500/12 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
                   <span className="size-1.5 rounded-full bg-sky-500" />
                   {countsByBucket.up_next}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+                <span className="inline-flex items-center gap-1 rounded-sm bg-amber-500/12 px-1.5 py-0.5 text-amber-700 dark:text-amber-300">
                   <span className="size-1.5 rounded-full bg-amber-500" />
                   {countsByBucket.blocked}
                 </span>
@@ -360,9 +360,9 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                 onClick={() => setCollapsed((prev) => !prev)}
                 aria-expanded={!collapsed}
                 aria-label={collapsed ? 'إظهار ترتيب التنفيذ' : 'طي ترتيب التنفيذ'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border-default bg-bg-subtle/60 text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary cursor-pointer"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border-default bg-bg-subtle/60 text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary cursor-pointer"
               >
-                {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+                {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
               </button>
             )}
           </div>
@@ -371,11 +371,11 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
         {/* Controls row when expanded */}
         {!collapsed && (
           <div className="flex flex-col gap-2">
-            {/* 3 Bucket Tabs */}
+            {/* 3 Bucket Tabs (crisp ClickUp segmented strip) */}
             <div
               role="tablist"
               aria-label="تصنيفات ترتيب التنفيذ"
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]"
+              className="grid grid-cols-3 gap-1 p-1 rounded-md bg-bg-subtle/70 border border-border-default"
             >
               {BUCKET_CONFIGS.map((bucket) => {
                 const isActive = activeBucket === bucket.id;
@@ -387,16 +387,16 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => setActiveBucket(bucket.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex h-8 md:h-7 items-center justify-center gap-1.5 rounded-sm border px-2 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap min-w-0 ${
                       isActive
                         ? bucket.activeTabClass
-                        : 'border-border-default bg-bg-subtle/50 text-text-secondary hover:border-border-strong hover:text-text-primary'
+                        : 'border-transparent bg-transparent text-text-secondary hover:bg-bg-surface/70 hover:text-text-primary'
                     }`}
                   >
-                    <span className={`size-2 rounded-full ${bucket.dotClass}`} />
-                    <span>{bucket.label}</span>
+                    <span className={`size-1.5 rounded-full shrink-0 ${bucket.dotClass}`} />
+                    <span className="truncate">{bucket.label}</span>
                     <span
-                      className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[10.5px] font-black tabular-nums ${
+                      className={`inline-flex min-w-[18px] h-4 items-center justify-center rounded-sm px-1 text-[10px] font-bold tabular-nums shrink-0 ${
                         isActive
                           ? bucket.activeCountClass
                           : 'bg-bg-surface text-text-muted'
@@ -413,21 +413,21 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
             {showProjectFilter && projects.length > 0 && (
               <div
                 aria-label="تصفية حسب المشروع"
-                className="flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-0.5 [scrollbar-width:none]"
+                className="flex items-center gap-1 overflow-x-auto pt-0.5 pb-0.5 [scrollbar-width:none]"
               >
                 <button
                   type="button"
                   aria-pressed={selectedProjectId === 'all'}
                   onClick={() => setSelectedProjectId('all')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-sm border px-2 py-0.5 text-[10.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     selectedProjectId === 'all'
-                      ? 'border-space-primary bg-space-primary text-on-accent shadow-2xs'
+                      ? 'border-space-primary bg-space-primary text-on-accent'
                       : 'border-border-default bg-bg-subtle/50 text-text-secondary hover:border-border-strong hover:text-text-primary'
                   }`}
                 >
                   <span>الكل</span>
                   <span
-                    className={`tabular-nums text-[10px] ${
+                    className={`tabular-nums text-[9.5px] ${
                       selectedProjectId === 'all' ? 'opacity-90' : 'text-text-muted'
                     }`}
                   >
@@ -443,15 +443,15 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                       type="button"
                       aria-pressed={active}
                       onClick={() => setSelectedProjectId(project.id)}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-sm border px-2 py-0.5 text-[10.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                         active
-                          ? 'border-space-primary bg-space-primary text-on-accent shadow-2xs'
+                          ? 'border-space-primary bg-space-primary text-on-accent'
                           : 'border-border-default bg-bg-subtle/50 text-text-secondary hover:border-border-strong hover:text-text-primary'
                       }`}
                     >
-                      <span className="max-w-[160px] truncate">{project.title}</span>
+                      <span dir="auto" className="max-w-[140px] truncate">{project.title}</span>
                       <span
-                        className={`tabular-nums text-[10px] ${
+                        className={`tabular-nums text-[9.5px] ${
                           active ? 'opacity-90' : 'text-text-muted'
                         }`}
                       >
@@ -477,7 +477,7 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
             transition={{ duration: 0.18, ease: 'easeOut' }}
             className="overflow-hidden"
           >
-            <div className="p-3 bg-bg-subtle/35">
+            <div className="p-2.5 bg-bg-subtle/30">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={`${activeBucket}:${selectedProjectId}`}
@@ -487,14 +487,14 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                   transition={{ duration: 0.15, ease: 'easeOut' }}
                   role="tabpanel"
                   aria-label={currentConfig.label}
-                  className="flex flex-col gap-2"
+                  className="flex flex-col gap-1.5"
                 >
                   {visibleItems.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-default bg-bg-surface/70 px-4 py-7 text-center">
-                      <span className="grid size-9 place-items-center rounded-xl bg-bg-subtle text-text-muted">
-                        <Sparkles size={16} />
+                    <div className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-default bg-bg-surface/70 px-4 py-6 text-center">
+                      <span className="grid size-8 place-items-center rounded-md bg-bg-subtle text-text-muted">
+                        <Sparkles size={15} />
                       </span>
-                      <p className="m-0 text-xs font-extrabold text-text-primary">
+                      <p className="m-0 text-xs font-bold text-text-primary">
                         {currentConfig.emptyTitle}
                       </p>
                       <p className="m-0 max-w-sm text-[11px] text-text-muted">
@@ -515,7 +515,7 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                       return (
                         <article
                           key={task.id}
-                          className="group rounded-xl border border-border-default bg-bg-surface p-3 transition-colors hover:border-border-strong flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                          className="group rounded-lg border border-border-default bg-bg-surface p-2.5 transition-colors hover:border-border-strong flex flex-col gap-2"
                         >
                           {/* Start side: status + title + badges + blocker chips */}
                           <div className="min-w-0 flex-1 flex flex-col gap-1.5">
@@ -526,15 +526,15 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                                 aria-hidden="true"
                               >
                                 {item.isInProgress ? (
-                                  <span className="relative flex size-2.5">
+                                  <span className="relative flex size-2">
                                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                                    <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
+                                    <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
                                   </span>
                                 ) : item.hasCycle ? (
-                                  <span className="size-2.5 rounded-full bg-rose-500" />
+                                  <span className="size-2 rounded-full bg-rose-500" />
                                 ) : (
                                   <span
-                                    className={`size-2.5 rounded-full ${currentConfig.dotClass}`}
+                                    className={`size-2 rounded-full ${currentConfig.dotClass}`}
                                   />
                                 )}
                               </span>
@@ -543,19 +543,20 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                                 {onOpenTask ? (
                                   <button
                                     type="button"
+                                    dir="auto"
                                     onClick={() => onOpenTask(task)}
-                                    className="text-start text-[13px] font-extrabold text-text-primary hover:text-space-primary transition-colors cursor-pointer break-words leading-snug"
+                                    className="text-start text-[12.5px] font-bold text-text-primary hover:text-space-primary transition-colors cursor-pointer break-words leading-snug"
                                   >
                                     {task.title}
                                   </button>
                                 ) : (
-                                  <span className="text-[13px] font-extrabold text-text-primary break-words leading-snug">
+                                  <span dir="auto" className="text-[12.5px] font-bold text-text-primary break-words leading-snug">
                                     {task.title}
                                   </span>
                                 )}
 
                                 {item.isInProgress && (
-                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-emerald-500/30 bg-emerald-500/12 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-700 dark:text-emerald-300">
                                     <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
                                     <span>جاري الآن</span>
                                   </span>
@@ -564,43 +565,43 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                             </div>
 
                             {/* Badges row */}
-                            <div className="flex flex-wrap items-center gap-1.5 ps-4">
+                            <div className="flex flex-wrap items-center gap-1 ps-4">
                               {showProjectBadge && project && (
-                                <span className="inline-flex max-w-[160px] items-center rounded-md border border-border-default bg-bg-subtle px-1.5 py-0.5 text-[10px] font-bold text-text-secondary">
-                                  <span className="truncate">{project.title}</span>
+                                <span className="inline-flex max-w-[150px] items-center rounded-sm border border-border-default bg-bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-text-secondary">
+                                  <span dir="auto" className="truncate">{project.title}</span>
                                 </span>
                               )}
 
                               {showSpaceBadge && spaceMeta && (
                                 <span
-                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${spaceMeta.className}`}
+                                  className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold ${spaceMeta.className}`}
                                 >
                                   {spaceMeta.label}
                                 </span>
                               )}
 
                               {item.isCritical && (
-                                <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-700 dark:text-rose-300">
+                                <span className="inline-flex items-center gap-1 rounded-sm border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
                                   <span>مسار حرج</span>
                                 </span>
                               )}
 
                               {item.unblocksCount > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-md border border-space-primary/25 bg-space-primary/10 px-1.5 py-0.5 text-[10px] font-extrabold text-space-primary tabular-nums">
+                                <span className="inline-flex items-center gap-1 rounded-sm border border-space-primary/25 bg-space-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-space-primary tabular-nums">
                                   <GitBranch size={10} />
                                   <span>يفتح +{item.unblocksCount}</span>
                                 </span>
                               )}
 
                               {item.hasCycle && (
-                                <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-700 dark:text-rose-300">
+                                <span className="inline-flex items-center gap-1 rounded-sm border border-rose-500/35 bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
                                   <AlertTriangle size={10} />
                                   <span>اعتمادية دائرية</span>
                                 </span>
                               )}
 
                               <span
-                                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${priorityMeta.badgeClass}`}
+                                className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold ${priorityMeta.badgeClass}`}
                               >
                                 <Flag size={10} className={priorityMeta.iconClass} />
                                 <span>{priorityMeta.label}</span>
@@ -608,7 +609,7 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
 
                               {dueInfo.label && (
                                 <span
-                                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                  className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
                                     dueInfo.isOverdue
                                       ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
                                       : dueInfo.isToday
@@ -624,7 +625,7 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
 
                             {/* Blocker Chips for Up Next / Blocked */}
                             {item.blockers.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1.5 ps-4 pt-0.5">
+                              <div className="flex flex-wrap items-center gap-1 ps-4 pt-0.5">
                                 {item.blockers.map((blocker) => {
                                   const canClickBlocker =
                                     Boolean(onOpenTask) && taskById.has(blocker.id);
@@ -638,15 +639,15 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                                         key={blocker.id}
                                         type="button"
                                         onClick={() => handleOpenBlocker(blocker.id)}
-                                        className={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition-colors cursor-pointer ${chipClass}`}
+                                        className={`inline-flex max-w-full items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${chipClass}`}
                                         title={`فتح المهمة المانعة: ${blocker.title}`}
                                       >
                                         {blocker.isInProgress ? (
-                                          <Clock size={10.5} className="shrink-0" />
+                                          <Clock size={10} className="shrink-0" />
                                         ) : (
-                                          <Lock size={10.5} className="shrink-0" />
+                                          <Lock size={10} className="shrink-0" />
                                         )}
-                                        <span className="truncate max-w-[210px]">
+                                        <span dir="auto" className="truncate max-w-[190px]">
                                           بانتظار: {blocker.title}
                                         </span>
                                       </button>
@@ -656,14 +657,14 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                                   return (
                                     <span
                                       key={blocker.id}
-                                      className={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-bold ${chipClass}`}
+                                      className={`inline-flex max-w-full items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold ${chipClass}`}
                                     >
                                       {blocker.isInProgress ? (
-                                        <Clock size={10.5} className="shrink-0" />
+                                        <Clock size={10} className="shrink-0" />
                                       ) : (
-                                        <Lock size={10.5} className="shrink-0" />
+                                        <Lock size={10} className="shrink-0" />
                                       )}
-                                      <span className="truncate max-w-[210px]">
+                                      <span dir="auto" className="truncate max-w-[190px]">
                                         بانتظار: {blocker.title}
                                       </span>
                                     </span>
@@ -675,26 +676,27 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
 
                           {/* End side: quick actions (hidden in readOnly mode) */}
                           {(canStart || canComplete) && (
-                            <div className="flex shrink-0 items-center justify-end gap-1.5 ps-4 sm:ps-0">
+                            <div className="flex shrink-0 items-center justify-end gap-1.5 pt-1 border-t border-border-default/60">
                               {canStart && !item.isInProgress && (
                                 <button
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => void handleStart(item)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-border-default bg-bg-subtle px-2.5 text-[11px] font-extrabold text-text-primary transition-colors hover:border-space-primary/50 hover:bg-space-primary/10 hover:text-space-primary disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                  className="inline-flex h-8 md:h-7 items-center gap-1 rounded-md border border-border-default bg-bg-subtle px-2.5 text-[11px] font-bold text-text-primary transition-colors hover:border-space-primary/50 hover:bg-space-primary/10 hover:text-space-primary disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                 >
-                                  <Play size={12} />
+                                  <Play size={11} />
                                   <span>بدء</span>
                                 </button>
                               )}
                               {canComplete && (
                                 <button
                                   type="button"
+                                  data-preserve-white
                                   disabled={isBusy}
                                   onClick={() => void handleComplete(item)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-extrabold text-on-accent shadow-2xs transition-colors hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                  className="inline-flex h-8 md:h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11px] font-bold text-white text-on-accent shadow-2xs transition-colors hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                 >
-                                  <CheckCircle2 size={12.5} />
+                                  <CheckCircle2 size={12} />
                                   <span>إنجاز</span>
                                 </button>
                               )}
@@ -716,7 +718,7 @@ export const ExecutionQueuePanel: React.FC<ExecutionQueuePanelProps> = ({
                             [activeBucket]: !prev[activeBucket],
                           }))
                         }
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-bg-surface px-3 py-1.5 text-[11px] font-bold text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border border-border-default bg-bg-surface px-2.5 py-1 text-[11px] font-bold text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary cursor-pointer"
                       >
                         {isExpanded ? (
                           <>

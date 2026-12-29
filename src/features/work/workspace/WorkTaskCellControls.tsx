@@ -33,6 +33,7 @@ import {
 import {
   resolveTaskStatusKey,
   type WorkCustomStatus,
+  getContrastInkClass,
 } from './workStatusConfig';
 import type { WorkColumnId } from './workViewPrefs';
 import {
@@ -123,22 +124,33 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
     );
   };
 
+  const isActive = activeCustom ? activeCustom.category === 'active' : status === 'IN_PROGRESS' || status === 'WAITING' || status === 'IN_REVIEW';
+
+  const renderSquare = (extraClass = '') => (
+    <span
+      className={cn(
+        'w-4 h-4 rounded-[4px] flex items-center justify-center shrink-0 transition-transform hover:scale-105',
+        extraClass
+      )}
+      style={
+        isDone || isActive
+          ? { backgroundColor: color, border: `1.5px solid ${color}` }
+          : { backgroundColor: 'transparent', border: `1.5px dashed ${color}` }
+      }
+    >
+      {isDone && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
+      {!isDone && isActive && (
+        <span className="w-1.5 h-1.5 rounded-[1.5px] bg-white/95" />
+      )}
+    </span>
+  );
+
   if (readOnly) {
-    return (
-      <span
-        className="w-4 h-4 rounded-[4px] flex items-center justify-center shrink-0"
-        style={{
-          backgroundColor: isDone ? color : 'transparent',
-          border: `2px solid ${color}`,
-        }}
-      >
-        {isDone && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
-      </span>
-    );
+    return renderSquare();
   }
 
   return (
-    <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+    <div onClick={(e) => e.stopPropagation()} className="shrink-0 flex items-center justify-center">
       <WorkCompactSelect
         dir={dir}
         value={activeValue}
@@ -147,21 +159,8 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
         searchable={false}
         menuWidth={184}
         ariaLabel={dir === 'rtl' ? 'الحالة' : 'Status'}
-        className="min-w-11 min-h-11 md:min-w-6 md:min-h-6 w-auto p-0 bg-transparent hover:bg-transparent border-0"
-        renderTrigger={() => (
-          <span
-            className="w-4 h-4 rounded-[4px] flex items-center justify-center transition-transform hover:scale-110 mx-auto"
-            style={{
-              backgroundColor: isDone ? color : 'transparent',
-              border: `2px solid ${color}`,
-            }}
-          >
-            {isDone && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
-            {!isDone && (activeCustom ? activeCustom.category === 'active' : status === 'IN_PROGRESS') && (
-              <span className="w-1.5 h-1.5 rounded-[1px]" style={{ backgroundColor: color }} />
-            )}
-          </span>
-        )}
+        className="w-7 h-7 md:w-6 md:h-6 p-0 bg-transparent hover:bg-transparent border-0 flex items-center justify-center"
+        renderTrigger={() => renderSquare('mx-auto')}
       />
     </div>
   );
@@ -269,7 +268,7 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
           className="min-h-11 md:min-h-6 md:h-6 px-1.5 border-0 bg-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
           renderTrigger={() => (
             <span
-              className="h-5 px-2 rounded-[4px] text-[10.5px] font-bold text-white inline-flex items-center gap-1 truncate max-w-full"
+              className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-bold inline-flex items-center gap-1 truncate max-w-full', getContrastInkClass(color))}
               style={{ backgroundColor: color }}
             >
               <span className="truncate">{label}</span>
@@ -305,6 +304,7 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
     return (
       <div onClick={(e) => e.stopPropagation()} className="min-w-0 w-full flex items-center justify-center md:justify-start">
         <ClickUpDateRangePicker
+          dir={dir}
           compact
           startDate={task.startDate}
           dueDate={task.dueDate}
@@ -616,6 +616,7 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
     return (
       <button
         type="button"
+        dir={dir}
         onClick={() => {
           setIsEditing(true);
           requestAnimationFrame(() => inputRef.current?.focus());
@@ -653,7 +654,7 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
         <input
           ref={inputRef}
           type="text"
-          dir="auto"
+          dir={title ? 'auto' : dir}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder={isRtl ? 'اكتب اسم المهمة واضغط Enter...' : 'Task Name...'}
@@ -665,7 +666,10 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
               reset();
             }
           }}
-          className="flex-1 min-w-0 min-h-9 md:min-h-7 bg-transparent text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
+          className={cn(
+            'flex-1 min-w-0 min-h-9 md:min-h-7 bg-transparent text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none',
+            isRtl ? 'text-right' : 'text-left'
+          )}
         />
       </div>
 
@@ -694,6 +698,7 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
         />
 
         <ClickUpDateRangePicker
+          dir={dir}
           compact
           startDate={startDate}
           dueDate={dueDate}

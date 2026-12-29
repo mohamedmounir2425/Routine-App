@@ -161,7 +161,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
           <input
             ref={searchInputRef}
             type="text"
-            dir="auto"
+            dir={query ? 'auto' : dir}
             autoFocus={!isMobile}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -300,6 +300,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
         data-work-popover="true"
         dir={dir}
         align={align}
+        collisionPadding={12}
         style={{ width: menuWidth }}
         className="max-w-[calc(100vw-24px)] p-1.5 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg z-[var(--z-popover)]"
       >

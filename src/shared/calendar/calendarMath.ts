@@ -770,7 +770,7 @@ export function createDefaultCalendarViewConfig(
     showWeekends: true,
     timeFormat: '12h',
     colorBy: mode === 'global' ? 'space' : 'status',
-    monthRowHeight: 'auto',
+    monthRowHeight: 'compact',
     showWeekNumbers: false,
     stackFields: false,
     showSubtasks: false,

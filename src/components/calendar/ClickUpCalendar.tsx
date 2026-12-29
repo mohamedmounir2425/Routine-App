@@ -154,14 +154,16 @@ export interface ClickUpCalendarProps {
   onOpenTask?: (task: LifeTask) => boolean | void;
   onTaskCreated?: (task: LifeTask) => void;
   onTasksChanged?: () => void;
+  dir?: 'ltr' | 'rtl';
   className?: string;
 }
 
 const ReadOnlySharedTaskDialog: React.FC<{
   task: LifeTask | null;
   badgeLabel?: string;
+  dir?: 'ltr' | 'rtl';
   onClose: () => void;
-}> = ({ task, badgeLabel, onClose }) => {
+}> = ({ task, badgeLabel, dir = 'rtl', onClose }) => {
   if (!task) return null;
   const range = getTaskDateRange(task);
   const status = normalizeCalStatus(task);
@@ -183,7 +185,7 @@ const ReadOnlySharedTaskDialog: React.FC<{
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-[2px]" />
         <Dialog.Content
-          dir="rtl"
+          dir={dir}
           className="fixed left-1/2 top-1/2 z-[205] w-[min(440px,calc(100vw-24px))] max-h-[85vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal'] focus:outline-none"
         >
           <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cu-border)]">
@@ -596,6 +598,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   onOpenTask,
   onTaskCreated,
   onTasksChanged,
+  dir = 'rtl',
   className = '',
 }) => {
   const computedScopeKey = useMemo(() => {
@@ -1406,12 +1409,14 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       onDragEnd={handleDragEnd}
     >
       <div
-        dir="rtl"
+        dir={dir}
         className={`flex flex-col w-full h-[calc(100dvh-168px)] md:h-[calc(100vh-124px)] min-h-[480px] rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-primary)] overflow-hidden shadow-sm font-['Tajawal'] ${className}`}
       >
         <CalendarToolbar
           mode={mode}
           periodTitle={periodTitle}
+          anchorDateStr={anchorDateStr}
+          dir={dir}
           config={draftConfig}
           isDirty={isDirty}
           readOnly={readOnly}
@@ -1422,6 +1427,11 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           assigneeCounts={assigneeCounts}
           onNavigate={(dir) => {
             setAnchorDateStr((prev) => navigateAnchorDate(prev, draftConfig.viewMode, dir));
+            setNavigationNonce((n) => n + 1);
+          }}
+          onJumpToDate={(dateStr) => {
+            setAnchorDateStr(dateStr);
+            setSelectedMobileDate(dateStr);
             setNavigationNonce((n) => n + 1);
           }}
           onGoToday={() => {
@@ -1525,6 +1535,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               anchorDateStr={anchorDateStr}
               navigationNonce={navigationNonce}
               todayStr={todayStr}
+              dir={dir}
               tasks={filteredTasks}
               config={draftConfig}
               mode={mode}
@@ -1539,6 +1550,10 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               onToggleFocus={hasExternalData || readOnly ? undefined : handleToggleFocus}
               onToggleRestDay={readOnly ? undefined : handleToggleRestDay}
               onVisibleMonthChange={handleVisibleMonthChange}
+              onNavigateMonth={(dir) => {
+                setAnchorDateStr((prev) => navigateAnchorDate(prev, 'month', dir));
+                setNavigationNonce((n) => n + 1);
+              }}
               onQuickCreateAt={handleQuickCreateAtDay}
               onOpenTask={handleOpenTaskInternal}
               onTaskContextMenu={handleContextMenuInternal}
@@ -1574,6 +1589,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
               tasks={tasks}
               mode={mode}
               todayStr={todayStr}
+              dir={dir}
               excludeRecurring={excludeRecurring}
               excludeLegacyShopping={excludeLegacyShopping}
               homeCategoryFilter={homeCategoryFilter}
@@ -1743,7 +1759,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           >
             {activeDragTask ? (
               <div
-                dir="rtl"
+                dir={dir}
                 style={{
                   backgroundColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 24%, var(--cu-bg-elevated))`,
                   borderColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 68%, transparent)`,
@@ -1841,6 +1857,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       <ReadOnlySharedTaskDialog
         task={viewingSharedTask?.task ?? null}
         badgeLabel={viewingSharedTask?.badgeLabel}
+        dir={dir}
         onClose={() => setViewingSharedTask(null)}
       />
     </DndContext>

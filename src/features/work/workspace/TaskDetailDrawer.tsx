@@ -9,6 +9,7 @@ import {
   Calendar,
   Check,
   CheckSquare,
+  ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
@@ -31,7 +32,6 @@ import {
   MoreHorizontal,
   PanelRight,
   Paperclip,
-  Play,
   Plus,
   Search,
   Send,
@@ -61,6 +61,7 @@ import type {
   LifeProject,
   LifeTask,
   TaskAttachment,
+  TaskFocusSession,
   TaskPriority,
   TaskStatus,
   TaskSubtask,
@@ -76,8 +77,9 @@ import {
   formatMinutesCompact,
   getEffectiveHourlyRate,
 } from '../design/clickupTokens';
-import { normalizeTaskStatus } from '../focus/focusEngine';
+import { deriveActualMinutesFromSessions, normalizeTaskStatus } from '../focus/focusEngine';
 import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
+import { ClickUpTrackTimePopover } from './ClickUpTrackTimePopover';
 import {
   addTaskNote,
   deleteTaskActivityEntry,
@@ -106,7 +108,9 @@ import {
 import {
   resolveTaskStatusKey,
   type WorkCustomStatus,
+  getContrastInkClass,
 } from './workStatusConfig';
+import { WorkEntityIcon } from '../design/workIconRegistry';
 
 type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
 type ComposerPopover = 'emoji' | 'task' | 'person' | null;
@@ -144,14 +148,6 @@ function loadBoolKey(key: string, fallback: boolean): boolean {
     // ignore
   }
   return fallback;
-}
-
-function formatHmsTimer(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const h = Math.floor(safe / 3600);
-  const m = Math.floor((safe % 3600) / 60);
-  const s = safe % 60;
-  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 function formatRelativeTime(iso: string): string {
@@ -276,10 +272,11 @@ const AttachmentItem: React.FC<{
   attachment: TaskAttachment;
   mode: 'list' | 'grid';
   readOnly: boolean;
+  dir?: 'ltr' | 'rtl';
   onPreview: (url: string) => void;
   onToggleCover: () => void;
   onDelete: () => void;
-}> = ({ attachment, mode, readOnly, onPreview, onToggleCover, onDelete }) => {
+}> = ({ attachment, mode, readOnly, dir = 'ltr', onPreview, onToggleCover, onDelete }) => {
   const [url, setUrl] = useState<string | null>(null);
   const isImg = isImageMimeType(attachment.mimeType);
 
@@ -413,7 +410,7 @@ const AttachmentItem: React.FC<{
           </button>
         )}
 
-        <DropdownMenu dir="ltr">
+        <DropdownMenu dir={dir}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -456,6 +453,7 @@ const AttachmentItem: React.FC<{
 };
 
 export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
+  dir = 'ltr',
   task,
   allTasks,
   projects,
@@ -595,10 +593,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       workstreams.map((ws) => ({
         value: ws.id,
         label: ws.name,
-        color: ws.color,
-        icon: ws.icon ? (
-          <span className="text-[11px] leading-none">{ws.icon}</span>
-        ) : undefined,
+        icon: (
+          <span
+            className={`w-4 h-4 rounded-[4px] inline-flex items-center justify-center shrink-0 ${getContrastInkClass(ws.color)}`}
+            style={{ backgroundColor: ws.color }}
+          >
+            <WorkEntityIcon
+              icon={ws.icon}
+              fallbackLetter={ws.name.slice(0, 1)}
+              className="w-2.5 h-2.5"
+              strokeWidth={2.2}
+            />
+          </span>
+        ),
       })),
     [workstreams]
   );
@@ -739,7 +746,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const checklists = task.checklists ?? [];
   const trackedMins = getTaskTrackedMinutes(task);
   const liveTotalMins = isFocused ? trackedMins + Math.round(elapsedSeconds / 60) : trackedMins;
-  const hasAnySession = (task.focusSessions?.length ?? 0) > 0;
   const rateInfo = getEffectiveHourlyRate(task, projectMap, workstreamMap);
   const billable = rateInfo ? computeBillableAmount(liveTotalMins, rateInfo.rate) : 0;
 
@@ -826,15 +832,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     );
   };
 
-  const handleAdvanceStatus = () => {
+  const handleStepStatus = (delta: -1 | 1) => {
     if (statusList && statusList.length > 0 && activeCustomStatus) {
       const idx = statusList.findIndex((s) => s.id === activeCustomStatus.id);
-      const next = statusList[(idx + 1) % statusList.length];
+      const next = statusList[(idx + delta + statusList.length) % statusList.length];
       void handleSetStatus(next.coreStatus, next);
       return;
     }
     const idx = STATUS_SEQUENCE.indexOf(status);
-    void handleSetStatus(STATUS_SEQUENCE[(idx + 1) % STATUS_SEQUENCE.length]);
+    void handleSetStatus(STATUS_SEQUENCE[(idx + delta + STATUS_SEQUENCE.length) % STATUS_SEQUENCE.length]);
   };
 
   const handleSaveTitle = () => {
@@ -901,6 +907,29 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     if (readOnly) return;
     const next = currentTags.filter((t) => t !== tagToRemove);
     void patchAndLog({ tags: next.length > 0 ? next : undefined }, `Removed tag #${tagToRemove}`);
+  };
+
+  const handleLogManualSession = async (session: TaskFocusSession) => {
+    if (readOnly) return;
+    const nextSessions = [...(task.focusSessions ?? []), session];
+    const nextActual = deriveActualMinutesFromSessions(nextSessions);
+    await patchAndLog(
+      { focusSessions: nextSessions, actualMinutes: nextActual },
+      `Logged ${formatMinutesCompact(session.durationMinutes)}${session.note ? `: ${session.note}` : ''}`
+    );
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    if (readOnly) return;
+    const existing = (task.focusSessions ?? []).find((s) => s.id === sessionId);
+    const nextSessions = (task.focusSessions ?? []).filter((s) => s.id !== sessionId);
+    const nextActual = deriveActualMinutesFromSessions(nextSessions);
+    await patchAndLog(
+      { focusSessions: nextSessions, actualMinutes: nextActual },
+      existing
+        ? `Deleted time entry (${existing.durationMinutes > 0 ? formatMinutesCompact(existing.durationMinutes) : '<1m'})`
+        : 'Deleted time entry'
+    );
   };
 
   const toggleDependency = (depId: string) => {
@@ -1214,11 +1243,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <input
                   type="text"
                   autoFocus
-                  dir="auto"
+                  dir={taskMentionQuery ? 'auto' : dir}
                   value={taskMentionQuery}
                   onChange={(e) => setTaskMentionQuery(e.target.value)}
-                  placeholder="Link a task..."
-                  className="w-full h-8 pl-8 pr-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[12.5px] focus:outline-none focus:border-[#7b68ee]"
+                  placeholder={dir === 'rtl' ? 'ربط مهمة...' : 'Link a task...'}
+                  className="w-full h-8 ps-8 pe-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[12.5px] focus:outline-none focus:border-[#7b68ee]"
                 />
               </div>
               <div className="max-h-48 overflow-y-auto space-y-0.5">
@@ -1307,7 +1336,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
             <textarea
               ref={commentTextareaRef}
-              dir="auto"
+              dir={noteDraft ? 'auto' : dir}
               rows={2}
               value={noteDraft}
               onChange={(e) => setNoteDraft(e.target.value)}
@@ -1319,7 +1348,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   setComposerPopover('task');
                 }
               }}
-              placeholder="Write a comment..."
+              placeholder={dir === 'rtl' ? 'اكتب تعليقاً...' : 'Write a comment...'}
               className="w-full px-2.5 pt-2 pb-1 bg-transparent text-[13px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none resize-none leading-snug"
             />
 
@@ -1411,7 +1440,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   const drawerContent = (
     <div
-      dir="ltr"
+      dir={dir}
       className={wrapperClass}
       onClick={() => {
         if (!standalone && layout !== 'fullscreen') onClose();
@@ -1430,7 +1459,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 onClick={onExitStandalone ?? onClose}
                 className="h-7 px-2.5 rounded-[var(--cu-radius-sm)] border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[12px] font-semibold text-[var(--cu-text-primary)] flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
               >
-                <ChevronRight className="w-3.5 h-3.5 rotate-180" />
+                <ChevronRight className={`w-3.5 h-3.5 ${dir === 'rtl' ? '' : 'rotate-180'}`} />
                 <span>Back to Workspace</span>
               </button>
             )}
@@ -1461,10 +1490,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {workstream && (
                 <span className="flex items-center gap-1.5 min-w-0">
                   <span
-                    className="w-4 h-4 rounded-[4px] text-[9px] text-white font-bold flex items-center justify-center shrink-0"
+                    className={`w-4 h-4 rounded-[4px] text-[9px] font-bold flex items-center justify-center shrink-0 ${getContrastInkClass(workstream.color)}`}
                     style={{ backgroundColor: workstream.color }}
                   >
-                    {workstream.icon || workstream.name.slice(0, 1)}
+                    <WorkEntityIcon
+                      icon={workstream.icon}
+                      fallbackLetter={workstream.name.slice(0, 1)}
+                      className="w-2.5 h-2.5"
+                      strokeWidth={2.2}
+                    />
                   </span>
                   <span dir="auto" className="truncate font-semibold text-[var(--cu-text-secondary)]">
                     {workstream.name}
@@ -1555,7 +1589,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <PopoverContent
                 ref={layoutMenuRef}
                 data-work-popover="true"
-                dir="ltr"
+                dir={dir}
                 align="end"
                 className="w-60 p-2 rounded-lg shadow-lg"
               >
@@ -1656,7 +1690,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
               <input
                 type="text"
-                dir="auto"
+                dir={titleDraft ? 'auto' : dir}
                 readOnly={readOnly}
                 value={titleDraft}
                 onChange={(e) => setTitleDraft(e.target.value)}
@@ -1688,7 +1722,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     type="button"
                     disabled={readOnly}
                     onClick={() => setStatusMenuOpen((prev) => !prev)}
-                    className="h-[26px] px-2.5 rounded-md text-white text-[12px] font-semibold flex items-center cursor-pointer disabled:cursor-default"
+                    className={`h-[26px] px-2.5 rounded-md text-[12px] font-semibold flex items-center cursor-pointer disabled:cursor-default ${getContrastInkClass(activeStatusColor)}`}
                     style={{ backgroundColor: activeStatusColor }}
                   >
                     <span>{activeStatusLabel}</span>
@@ -1697,11 +1731,29 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     <>
                       <button
                         type="button"
-                        onClick={handleAdvanceStatus}
+                        onClick={() => handleStepStatus(-1)}
                         className="w-6 h-[26px] rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
-                        title="Next status"
+                        title={dir === 'rtl' ? 'الحالة السابقة' : 'Previous status'}
+                        aria-label={dir === 'rtl' ? 'الحالة السابقة' : 'Previous status'}
                       >
-                        <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        {dir === 'rtl' ? (
+                          <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        ) : (
+                          <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStepStatus(1)}
+                        className="w-6 h-[26px] rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
+                        title={dir === 'rtl' ? 'الحالة التالية' : 'Next status'}
+                        aria-label={dir === 'rtl' ? 'الحالة التالية' : 'Next status'}
+                      >
+                        {dir === 'rtl' ? (
+                          <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        )}
                       </button>
                       <button
                         type="button"
@@ -1721,7 +1773,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     <div
                       ref={statusMenuRef}
                       data-work-popover="true"
-                      className="absolute top-8 left-0 z-30 w-44 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 space-y-0.5"
+                      className="absolute top-8 start-0 z-30 w-44 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 space-y-0.5"
                     >
                       {statusList && statusList.length > 0
                         ? statusList.map((s) => {
@@ -1774,8 +1826,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   <Flag className="w-3.5 h-3.5" style={{ color: currentPriorityMeta.color }} strokeWidth={1.75} />
                   <span>Priority</span>
                 </span>
-                <div className="flex-1 min-w-0 max-w-[210px]">
+                <div className="inline-flex min-w-0">
                   <WorkCompactSelect
+                    dir={dir}
                     value={task.priority || 'medium'}
                     onChange={(val) =>
                       void patchAndLog(
@@ -1785,8 +1838,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     }
                     options={priorityOptions}
                     searchable={false}
-                    menuWidth={180}
+                    menuWidth={168}
                     disabled={readOnly}
+                    className="w-fit min-w-[96px] gap-2"
                     ariaLabel="Priority"
                   />
                 </div>
@@ -1800,6 +1854,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </span>
                 <div className="flex-1 min-w-0">
                   <ClickUpDateRangePicker
+                    dir={dir}
                     startDate={task.startDate}
                     dueDate={task.dueDate}
                     disabled={readOnly}
@@ -1841,7 +1896,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   {!readOnly && (
                     <input
                       type="text"
-                      dir="auto"
+                      dir={tagDraft ? 'auto' : dir}
                       value={tagDraft}
                       onChange={(e) => setTagDraft(e.target.value)}
                       onKeyDown={(e) => {
@@ -1850,7 +1905,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           handleAddTag();
                         }
                       }}
-                      placeholder="Empty"
+                      placeholder={dir === 'rtl' ? 'إضافة وسم...' : 'Empty'}
                       className="h-[26px] w-20 px-1.5 rounded-md bg-transparent text-[12.5px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] focus:border-[var(--cu-border-strong)] focus:bg-[var(--cu-bg-input)] focus:outline-none transition-colors"
                     />
                   )}
@@ -1864,45 +1919,31 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   <span>Track time</span>
                 </span>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => void onToggleFocus(task.id)}
-                    className="h-[26px] px-1.5 -mx-1.5 rounded-md flex items-center gap-1.5 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors"
-                    title={isFocused ? 'Click to stop & save session' : 'Start tracking time'}
-                  >
-                    {isFocused ? (
-                      <>
-                        <span className="w-[18px] h-[18px] rounded-full bg-red-500 flex items-center justify-center shrink-0">
-                          <span className="w-[7px] h-[7px] rounded-[1.5px] bg-white block" />
-                        </span>
-                        <span className="text-[13px] font-mono font-semibold text-[var(--cu-text-primary)] tabular-nums">
-                          {formatHmsTimer(elapsedSeconds)}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="w-[18px] h-[18px] rounded-full bg-black/[0.08] dark:bg-white/[0.12] flex items-center justify-center shrink-0 text-[var(--cu-text-secondary)]">
-                          <Play className="w-2.5 h-2.5 fill-current ml-0.5" strokeWidth={1.75} />
-                        </span>
-                        <span className="text-[13px] font-medium text-[var(--cu-text-secondary)] tabular-nums">
-                          {liveTotalMins > 0
-                            ? formatMinutesCompact(liveTotalMins)
-                            : hasAnySession
-                            ? '<1m'
-                            : 'Start'}
-                        </span>
-                      </>
+                  <ClickUpTrackTimePopover
+                    task={task}
+                    dir={dir}
+                    isFocused={isFocused}
+                    elapsedSeconds={elapsedSeconds}
+                    readOnly={readOnly}
+                    availableTags={Array.from(
+                      new Set(allTasks.flatMap((t) => t.tags ?? []).filter(Boolean))
                     )}
-                  </button>
+                    onToggleFocus={onToggleFocus}
+                    onLogManualSession={handleLogManualSession}
+                    onDeleteSession={handleDeleteSession}
+                  />
                   {!readOnly && (
                     <input
                       type="number"
                       min={0}
+                      dir={estimateDraft ? 'ltr' : dir}
                       value={estimateDraft}
                       onChange={(e) => setEstimateDraft(e.target.value)}
                       onBlur={handleSaveEstimate}
-                      placeholder="Est (m)"
-                      className="h-[26px] w-16 px-1.5 rounded-md bg-transparent border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] focus:border-[var(--cu-border-strong)] focus:bg-[var(--cu-bg-input)] focus:outline-none text-[12px] font-mono placeholder:text-[var(--cu-text-muted)]"
+                      placeholder={dir === 'rtl' ? 'التقدير (دقيقة)' : 'Estimate (min)'}
+                      aria-label={dir === 'rtl' ? 'الوقت المتوقع بالدقائق' : 'Estimated minutes'}
+                      title={dir === 'rtl' ? 'الوقت المتوقع بالدقائق' : 'Time estimate (minutes)'}
+                      className="h-[28px] w-28 px-2.5 rounded-md bg-transparent border border-[var(--cu-border)]/70 hover:border-[var(--cu-border-strong)] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] focus:border-[var(--cu-accent)] focus:bg-[var(--cu-bg-input)] focus:outline-none text-[12px] font-medium tabular-nums text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] transition-colors"
                     />
                   )}
                 </div>
@@ -1916,6 +1957,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </span>
                 <div className="flex-1 min-w-0 grid grid-cols-2 gap-1">
                   <WorkCompactSelect
+                    dir={dir}
                     value={task.workstreamId || ''}
                     onChange={(val) =>
                       void patchAndLog(
@@ -1931,6 +1973,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     ariaLabel="Space"
                   />
                   <WorkCompactSelect
+                    dir={dir}
                     value={task.projectId || ''}
                     onChange={(val) =>
                       void patchAndLog(
@@ -2008,13 +2051,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
             {/* Borderless Description */}
             <textarea
-              dir="auto"
+              dir={descDraft ? 'auto' : dir}
               readOnly={readOnly}
               rows={3}
               value={descDraft}
               onChange={(e) => setDescDraft(e.target.value)}
               onBlur={handleSaveDesc}
-              placeholder="Add description..."
+              placeholder={dir === 'rtl' ? 'أضف وصفاً...' : 'Add description...'}
               className="w-full px-2 py-1.5 -mx-2 rounded-md border border-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] focus:border-[var(--cu-border)] focus:bg-[var(--cu-bg-input)] focus:outline-none bg-transparent text-[13px] leading-relaxed text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-y transition-colors"
             />
 
@@ -2080,6 +2123,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
                         <div className="flex justify-center">
                           <WorkCompactSelect
+                            dir={dir}
                             value={stPriority}
                             onChange={(val) =>
                               void onUpdateSubtask?.(task.id, st.id, {
@@ -2098,6 +2142,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
                         <div className="flex justify-center">
                           <ClickUpDateRangePicker
+                            dir={dir}
                             compact
                             dueDate={st.dueDate}
                             disabled={readOnly || !onUpdateSubtask}
@@ -2130,7 +2175,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       <input
                         type="text"
                         autoFocus
-                        dir="auto"
+                        dir={subtaskDraft ? 'auto' : dir}
                         value={subtaskDraft}
                         onChange={(e) => setSubtaskDraft(e.target.value)}
                         onKeyDown={(e) => {
@@ -2141,7 +2186,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                             setAddingSubtask(false);
                           }
                         }}
-                        placeholder="Subtask name..."
+                        placeholder={dir === 'rtl' ? 'اسم المهمة الفرعية...' : 'Subtask name...'}
                         className="flex-1 min-w-0 bg-transparent text-[13px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
                       />
                       <button
@@ -2162,6 +2207,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         />
                       </button>
                       <ClickUpDateRangePicker
+                        dir={dir}
                         compact
                         dueDate={subtaskDue}
                         onChange={({ dueDate }) => setSubtaskDue(dueDate)}
@@ -2251,6 +2297,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {!readOnly && depOptions.length > 0 && (
                 <div className="max-w-[300px]">
                   <WorkCompactSelect
+                    dir={dir}
                     value=""
                     onChange={(val) => {
                       if (val) toggleDependency(val);
@@ -2295,7 +2342,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       <input
                         type="text"
                         autoFocus
-                        dir="auto"
+                        dir={checklistTitleDraft ? 'auto' : dir}
                         value={checklistTitleDraft}
                         onChange={(e) => setChecklistTitleDraft(e.target.value)}
                         onBlur={() => {
@@ -2392,7 +2439,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       <Plus className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
                       <input
                         type="text"
-                        dir="auto"
+                        dir={(checklistItemDrafts[cl.id] ?? '') ? 'auto' : dir}
                         value={checklistItemDrafts[cl.id] ?? ''}
                         onChange={(e) =>
                           setChecklistItemDrafts((prev) => ({ ...prev, [cl.id]: e.target.value }))
@@ -2403,7 +2450,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                             handleAddChecklistItem(cl.id);
                           }
                         }}
-                        placeholder="Add item"
+                        placeholder={dir === 'rtl' ? 'إضافة عنصر...' : 'Add item'}
                         className="flex-1 h-7 bg-transparent text-[12.5px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
                       />
                     </div>
@@ -2526,8 +2573,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
                     <div className="h-7 px-2.5 grid grid-cols-[1fr_64px_76px_54px] gap-2 items-center border-b border-[var(--cu-border)] text-[11px] font-semibold text-[var(--cu-text-muted)] bg-[var(--cu-bg-app)]/60">
                       <span>Name</span>
-                      <span className="text-right">Size</span>
-                      <span className="text-right">Modified</span>
+                      <span className="text-end">Size</span>
+                      <span className="text-end">Modified</span>
                       <span />
                     </div>
                     {attachments.map((att) => (
@@ -2536,6 +2583,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         attachment={att}
                         mode="list"
                         readOnly={readOnly}
+                        dir={dir}
                         onPreview={(url) => setLightboxUrl(url)}
                         onToggleCover={() => handleToggleCover(att.id)}
                         onDelete={() => handleDeleteAttachment(att)}
@@ -2554,6 +2602,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                               attachment={att}
                               mode="grid"
                               readOnly={readOnly}
+                              dir={dir}
                               onPreview={(url) => setLightboxUrl(url)}
                               onToggleCover={() => handleToggleCover(att.id)}
                               onDelete={() => handleDeleteAttachment(att)}
@@ -2569,6 +2618,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           attachment={att}
                           mode="list"
                           readOnly={readOnly}
+                          dir={dir}
                           onPreview={() => {}}
                           onToggleCover={() => {}}
                           onDelete={() => handleDeleteAttachment(att)}
@@ -2587,9 +2637,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
           {/* Collapsible Right Icon Rail + Panel (Modal & Fullscreen) */}
           {!isSideLayout && (
-            <div className="flex shrink-0 border-t md:border-t-0 md:border-l border-[var(--cu-border)] h-[280px] md:h-full">
+            <div className="flex shrink-0 border-t md:border-t-0 md:border-s border-[var(--cu-border)] h-[280px] md:h-full">
               {/* Thin Icon Rail */}
-              <div className="hidden md:flex flex-col items-center gap-1 w-[38px] py-2 border-r border-[var(--cu-border)] bg-[var(--cu-bg-surface)] shrink-0">
+              <div className="hidden md:flex flex-col items-center gap-1 w-[38px] py-2 border-e border-[var(--cu-border)] bg-[var(--cu-bg-surface)] shrink-0">
                 <button
                   type="button"
                   onClick={togglePanelCollapsed}
@@ -2597,10 +2647,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   title={panelCollapsed ? 'Expand panel' : 'Collapse panel'}
                   aria-label={panelCollapsed ? 'Expand panel' : 'Collapse panel'}
                 >
-                  {panelCollapsed ? (
-                    <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} />
-                  ) : (
+                  {(dir === 'rtl' ? panelCollapsed : !panelCollapsed) ? (
                     <ChevronsRight className="w-4 h-4" strokeWidth={1.75} />
+                  ) : (
+                    <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} />
                   )}
                 </button>
                 <div className="w-4 h-px bg-[var(--cu-border)] my-0.5" />
@@ -2659,7 +2709,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           <button
             type="button"
             onClick={() => setLightboxUrl(null)}
-            className="fixed top-4 right-4 w-9 h-9 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            className="fixed top-4 end-4 w-9 h-9 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
             aria-label="Close preview"
           >
             <X className="w-5 h-5" strokeWidth={1.75} />

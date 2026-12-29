@@ -113,28 +113,28 @@ export const ENGAGEMENT_TYPES: EngagementTypeMeta[] = [
     key: 'full_time',
     labelAr: 'دوام كامل / شركة',
     shortAr: 'شركة',
-    defaultIcon: '🏢',
+    defaultIcon: 'building',
     defaultColor: '#3b82f6',
   },
   {
     key: 'part_time',
     labelAr: 'بارت تايم',
     shortAr: 'بارت تايم',
-    defaultIcon: '⏱️',
+    defaultIcon: 'clock',
     defaultColor: '#7b68ee',
   },
   {
     key: 'freelance',
     labelAr: 'فريلانس / عميل',
     shortAr: 'فريلانس',
-    defaultIcon: '💻',
+    defaultIcon: 'code',
     defaultColor: '#f59e0b',
   },
   {
     key: 'personal',
     labelAr: 'مشروع شخصي',
     shortAr: 'شخصي',
-    defaultIcon: '🚀',
+    defaultIcon: 'rocket',
     defaultColor: '#10b981',
   },
 ];
@@ -158,7 +158,18 @@ export const WORKSTREAM_SWATCHES = [
   '#e53935',
 ];
 
-export const WORKSTREAM_ICONS = ['🏢', '⏱️', '💻', '🚀', '🎯', '⚡', '🛠️', '📦', '🎨', '📊'];
+export const WORKSTREAM_ICONS = [
+  'building',
+  'briefcase',
+  'rocket',
+  'code',
+  'zap',
+  'clock',
+  'target',
+  'wrench',
+  'package',
+  'palette',
+];
 
 export const CURRENCY_OPTIONS = ['EGP', 'USD', 'SAR', 'AED', 'EUR'] as const;
 

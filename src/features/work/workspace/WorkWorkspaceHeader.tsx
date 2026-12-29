@@ -1,35 +1,55 @@
 import React, { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Calendar,
   CheckCircle2,
+  Cloud,
+  Crosshair,
+  Filter,
   Folder,
   GanttChartSquare,
-  Kanban,
   Layers,
   LayoutDashboard,
+  LayoutGrid,
+  Leaf,
   List,
   ListOrdered,
   ListTree,
   Lock,
+  Moon,
+  MoonStar,
+  MoreHorizontal,
+  Orbit,
   PanelLeftOpen,
   PanelRightOpen,
+  Palette,
   Pause,
   Pin,
   Plus,
+  RefreshCw,
   Search,
   SlidersHorizontal,
+  Snowflake,
+  Sparkles,
   Star,
+  Sun,
   Table2,
+  Trophy,
   Users,
+  Wind,
   X,
   Zap,
 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
+import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { useAuth } from '../../../context/AuthContext';
+import { useIsMobile } from '../../../hooks/useIsMobile';
+import { cn } from '../../../lib/utils';
 import { WorkCompactSelect } from './WorkCompactSelect';
-import { WorkFilterPopover } from './WorkFilterBuilder';
+import { WorkFilterBuilderBody, WorkFilterPopover } from './WorkFilterBuilder';
 import { WorkViewToolbarControls } from './WorkViewToolbarControls';
 import type { WorkAssigneeOption } from './WorkAssigneePopover';
-import type { WorkCustomStatus } from './workStatusConfig';
+import { getContrastInkClass, type WorkCustomStatus } from './workStatusConfig';
 import type { WorkViewConfig } from './workViewPrefs';
 import type { LifeProject, LifeTask, WorkFolder, Workstream } from '../../../types';
 import {
@@ -37,7 +57,37 @@ import {
   formatElapsedTimer,
   formatMinutesCompact,
 } from '../design/clickupTokens';
+import { WorkEntityIcon } from '../design/workIconRegistry';
 import {
+  WORK_ATMOSPHERES,
+  WORK_MOOD_BUNDLES,
+  WORK_THEMES,
+  type WorkAtmosphereId,
+  type WorkThemeId,
+} from '../design/workThemes';
+
+function renderAtmosphereIcon(id: WorkAtmosphereId, className = 'w-3.5 h-3.5'): React.ReactNode {
+  switch (id) {
+    case 'winter':
+      return <Snowflake className={className} />;
+    case 'aurora':
+      return <Wind className={className} />;
+    case 'cosmic':
+      return <Orbit className={className} />;
+    case 'ramadan':
+      return <MoonStar className={className} />;
+    case 'championship':
+      return <Trophy className={className} />;
+    case 'tactical':
+      return <Crosshair className={className} />;
+    case 'botanical':
+      return <Leaf className={className} />;
+    default:
+      return <Sparkles className={className} />;
+  }
+}
+import {
+  getActiveFilterCount,
   getAllowedBoardGroupBy,
   getAllowedListGroupBy,
   type WorkBoardCardFields,
@@ -47,9 +97,33 @@ import {
   type WorkViewMode,
 } from './workWorkspaceEngine';
 
+export const ClickUpBoardIcon: React.FC<{
+  className?: string;
+  strokeWidth?: number | string;
+  size?: number | string;
+}> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg
+    viewBox="0 0 16 16"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect x="1.5" y="1.5" width="13" height="13" rx="3" stroke="currentColor" strokeWidth="1.5" />
+    <rect x="4.5" y="4.25" width="2.75" height="7.5" rx="0.85" fill="currentColor" />
+    <rect x="8.75" y="4.25" width="2.75" height="4.6" rx="0.85" fill="currentColor" />
+  </svg>
+);
+
 interface WorkWorkspaceHeaderProps {
   dir?: 'ltr' | 'rtl';
   onToggleDir?: () => void;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
+  workTheme?: WorkThemeId;
+  onChangeWorkTheme?: (themeId: WorkThemeId) => void;
+  workAtmosphere?: WorkAtmosphereId;
+  onChangeWorkAtmosphere?: (atmosphereId: WorkAtmosphereId) => void;
   scope: WorkScope;
   workstreams: Workstream[];
   folders?: WorkFolder[];
@@ -131,6 +205,12 @@ const CARD_FIELD_TOGGLES: Array<{ key: keyof WorkBoardCardFields; labelAr: strin
 export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   dir = 'ltr',
   onToggleDir,
+  theme,
+  onToggleTheme,
+  workTheme = 'studio',
+  onChangeWorkTheme,
+  workAtmosphere = 'none',
+  onChangeWorkAtmosphere,
   scope,
   workstreams,
   folders = [],
@@ -181,8 +261,15 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   executionQueueCount,
 }) => {
   const isRtl = dir === 'rtl';
+  const isMobile = useIsMobile();
+  const navigate = useNavigate();
+  const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
   const [searchOpen, setSearchOpen] = useState(Boolean(filters.searchQuery));
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileBoardFilterOpen, setMobileBoardFilterOpen] = useState(false);
+  const [mobileBoardOptionsOpen, setMobileBoardOptionsOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const activeFilterCount = getActiveFilterCount(filters);
 
   const activeProject =
     scope.type === 'project' ? projects.find((p) => p.id === scope.projectId) : undefined;
@@ -216,9 +303,9 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
   const tabs: Array<{ key: WorkViewMode; label: string; icon: React.ReactNode }> = [
     { key: 'list', label: isRtl ? 'قائمة' : 'List', icon: <List className="w-3.5 h-3.5" /> },
-    { key: 'board', label: isRtl ? 'بورد' : 'Board', icon: <Kanban className="w-3.5 h-3.5" /> },
+    { key: 'board', label: isRtl ? 'بورد' : 'Board', icon: <ClickUpBoardIcon className="w-3.5 h-3.5" /> },
     { key: 'table', label: isRtl ? 'جدول' : 'Table', icon: <Table2 className="w-3.5 h-3.5" /> },
-    { key: 'calendar', label: isRtl ? 'كالندر' : 'Calendar', icon: <Calendar className="w-3.5 h-3.5" /> },
+    { key: 'calendar', label: 'Calendar', icon: <Calendar className="w-3.5 h-3.5" /> },
     { key: 'gantt', label: 'Gantt', icon: <GanttChartSquare className="w-3.5 h-3.5" /> },
     { key: 'dashboard', label: isRtl ? 'لوحة التحكم' : 'Dashboard', icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
   ];
@@ -228,11 +315,50 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
     requestAnimationFrame(() => searchInputRef.current?.focus());
   };
 
+  const mobileActiveTitle = sharedBanner
+    ? sharedBanner.title
+    : activeProject
+    ? activeProject.title
+    : activeFolder
+    ? activeFolder.name
+    : activeWorkstream
+    ? activeWorkstream.name
+    : isRtl
+    ? 'كل المهام'
+    : 'All Tasks';
+
+  const clearAllFilters =
+    onClearFilters ??
+    (() =>
+      onChangeFilters({
+        priority: 'all',
+        statuses: [],
+        priorities: [],
+        tags: [],
+        dueFilter: 'all',
+        assigneeIds: [],
+        meMode: false,
+        showArchived: false,
+        rules: [],
+        rulesMatch: 'and',
+      }));
+
   return (
     <header className="bg-[var(--cu-bg-surface)] border-b border-[var(--cu-border)] shrink-0">
-      {/* Row 1: Breadcrumb Row */}
-      <div className="min-h-[40px] px-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+      {/* Row 1: Space-Native Header (Desktop & Mobile — replaces global system Navbar) */}
+      <div className="h-12 md:h-11 px-2.5 md:px-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          {/* Desktop: Back to Spaces */}
+          <button
+            type="button"
+            onClick={() => navigate('/spaces')}
+            className="hidden lg:flex w-7 h-7 rounded-md items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
+            title={isRtl ? 'كل المساحات' : 'All Spaces'}
+            aria-label={isRtl ? 'كل المساحات' : 'All Spaces'}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+          </button>
+
           {!sidebarOpen && (
             <button
               type="button"
@@ -251,7 +377,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenMobileSidebar ?? onToggleSidebar}
-            className="lg:hidden min-w-11 min-h-11 md:min-w-7 md:min-h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
+            className="lg:hidden min-w-9 min-h-9 rounded-md flex items-center justify-center text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
             title="القائمة الجانبية"
             aria-label="القائمة الجانبية"
           >
@@ -262,8 +388,40 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             )}
           </button>
 
-          {/* Clickable Breadcrumbs */}
-          <div className="flex items-center gap-1.5 text-xs min-w-0">
+          {/* Mobile: Clean Single-Item Title */}
+          <div className="flex md:hidden items-center gap-2 min-w-0 flex-1">
+            {activeProject ? (
+              activeProject.icon ? (
+                <WorkEntityIcon icon={activeProject.icon} className="w-4 h-4 shrink-0 text-[var(--cu-accent)]" />
+              ) : (
+                <List
+                  className="w-4 h-4 shrink-0"
+                  style={{ color: activeProject.color || activeWorkstream?.color || 'var(--cu-accent)' }}
+                />
+              )
+            ) : activeFolder ? (
+              <Folder className="w-4 h-4 shrink-0" style={{ color: activeFolder.color }} />
+            ) : activeWorkstream ? (
+              <span
+                className={cn('w-5 h-5 rounded-sm flex items-center justify-center shrink-0', getContrastInkClass(activeWorkstream.color))}
+                style={{ backgroundColor: activeWorkstream.color }}
+              >
+                <WorkEntityIcon
+                  icon={activeWorkstream.icon}
+                  fallbackLetter={activeWorkstream.name.slice(0, 1)}
+                  className="w-3 h-3"
+                />
+              </span>
+            ) : (
+              <Layers className="w-4 h-4 text-[var(--cu-accent)] shrink-0" />
+            )}
+            <span dir="auto" className="text-[14px] font-extrabold text-[var(--cu-text-primary)] truncate">
+              {mobileActiveTitle}
+            </span>
+          </div>
+
+          {/* Desktop: Full Clickable Breadcrumbs */}
+          <div className="hidden md:flex items-center gap-1.5 text-xs min-w-0">
             {scope.type === 'all' && !sharedBanner && (
               <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
                 <Layers className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
@@ -295,20 +453,28 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   className="flex items-center gap-1.5 min-w-0 text-[var(--cu-text-secondary)] hover:text-[var(--cu-accent)] hover:underline font-semibold cursor-pointer transition-colors"
                 >
                   <span
-                    className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white font-bold shrink-0"
+                    className={cn('w-4 h-4 rounded text-[9px] flex items-center justify-center font-bold shrink-0', getContrastInkClass(activeWorkstream.color))}
                     style={{ backgroundColor: activeWorkstream.color }}
                   >
-                    {activeWorkstream.icon || activeWorkstream.name.slice(0, 1)}
+                    <WorkEntityIcon
+                      icon={activeWorkstream.icon}
+                      fallbackLetter={activeWorkstream.name.slice(0, 1)}
+                      className="w-2.5 h-2.5"
+                    />
                   </span>
                   <span dir="auto" className="truncate">{activeWorkstream.name}</span>
                 </button>
               ) : (
                 <span className="flex items-center gap-1.5 min-w-0">
                   <span
-                    className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white font-bold shrink-0"
+                    className={cn('w-4 h-4 rounded text-[9px] flex items-center justify-center font-bold shrink-0', getContrastInkClass(activeWorkstream.color))}
                     style={{ backgroundColor: activeWorkstream.color }}
                   >
-                    {activeWorkstream.icon || activeWorkstream.name.slice(0, 1)}
+                    <WorkEntityIcon
+                      icon={activeWorkstream.icon}
+                      fallbackLetter={activeWorkstream.name.slice(0, 1)}
+                      className="w-2.5 h-2.5"
+                    />
                   </span>
                   <span dir="auto" className="truncate text-[var(--cu-text-primary)] font-extrabold">
                     {activeWorkstream.name}
@@ -346,7 +512,10 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 )}
                 <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
                   {activeProject.icon ? (
-                    <span className="text-xs leading-none shrink-0">{activeProject.icon}</span>
+                    <WorkEntityIcon
+                      icon={activeProject.icon}
+                      className="w-3.5 h-3.5 shrink-0"
+                    />
                   ) : (
                     <List
                       className="w-3.5 h-3.5 shrink-0"
@@ -426,41 +595,44 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         </div>
 
-        {/* Far end: Live focus timer + Share + LTR/RTL toggle */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Far end: Desktop controls + Mobile compact controls */}
+        <div className="flex items-center gap-1 shrink-0">
           {!sharedBanner && onOpenShare && (activeWorkstream || activeFolder || activeProject) && (
             <button
               type="button"
               onClick={onOpenShare}
-              className="h-6 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+              className="hidden md:flex h-7 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] items-center gap-1 cursor-pointer transition-colors shrink-0"
               title="Sharing & Permissions"
             >
               <Users className="w-3 h-3" />
-              <span className="hidden sm:inline">Share</span>
+              <span>Share</span>
             </button>
           )}
           {focusedTask && (
-            <div className="flex items-center gap-1.5 h-7 px-2 rounded-md border border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-text-primary)] shrink-0">
-              <span className="w-2 h-2 rounded-full bg-[var(--cu-status-done)] animate-pulse shrink-0" />
+            <div className="flex items-center gap-1.5 h-7 ps-2.5 pe-1 rounded-full border border-rose-500/45 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-200 shadow-[0_0_0_2px_rgba(244,63,94,0.1)] shrink-0">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
+              </span>
               <button
                 type="button"
                 onClick={onOpenFocusedTask}
                 dir="auto"
-                className="text-[11px] font-bold max-w-[120px] sm:max-w-[160px] truncate hover:underline cursor-pointer"
+                className="hidden sm:inline text-[11px] font-bold max-w-[140px] truncate hover:underline cursor-pointer"
                 title={focusedTask.title}
               >
                 {focusedTask.title}
               </button>
-              <span className="font-mono text-[11px] font-extrabold text-[var(--cu-status-done)] tabular-nums">
+              <span className="font-mono text-[11px] font-extrabold text-rose-600 dark:text-rose-300 tabular-nums tracking-tight">
                 {formatElapsedTimer(elapsedSeconds)}
               </span>
               <button
                 type="button"
                 onClick={onPauseFocus}
-                className="w-5 h-5 rounded flex items-center justify-center hover:bg-black/15 cursor-pointer transition-colors"
+                className="w-5 h-5 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
                 title="إيقاف التركيز مؤقتاً"
               >
-                <Pause className="w-3 h-3" />
+                <Pause className="w-2.5 h-2.5 fill-current" />
               </button>
             </div>
           )}
@@ -470,11 +642,260 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               onClick={onToggleDir}
               title="تبديل اتجاه مساحة العمل (LTR / RTL)"
               aria-label="تبديل اتجاه مساحة العمل"
-              className="h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[10px] font-mono font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-colors shrink-0"
+              className="hidden md:flex h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[10px] font-mono font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] items-center cursor-pointer transition-colors shrink-0"
             >
               {dir.toUpperCase()}
             </button>
           )}
+
+          {/* Cloud Sync / Auth */}
+          <button
+            type="button"
+            onClick={() => (user ? void triggerSync() : openAuthModal())}
+            className="hidden md:flex w-7 h-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-colors shrink-0"
+            title={user ? (syncStatus === 'syncing' ? 'جارٍ المزامنة...' : 'مزامنة السحابة') : 'تسجيل الدخول للمزامنة'}
+            aria-label={user ? 'مزامنة' : 'تسجيل الدخول'}
+          >
+            {syncStatus === 'syncing' ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--cu-accent)]" />
+            ) : (
+              <Cloud className={cn('w-3.5 h-3.5', user && 'text-emerald-500')} />
+            )}
+          </button>
+
+          {/* Favorite star on mobile */}
+          {(activeProject || activeWorkstream) && (
+            <button
+              type="button"
+              onClick={handleToggleFavorite}
+              aria-label={isCurrentFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+              className={cn(
+                'md:hidden min-w-9 min-h-9 rounded-md flex items-center justify-center cursor-pointer transition-colors shrink-0',
+                isCurrentFavorite ? 'text-amber-400' : 'text-[var(--cu-text-muted)]'
+              )}
+            >
+              <Star className={cn('w-4 h-4', isCurrentFavorite && 'fill-amber-400')} />
+            </button>
+          )}
+
+          {/* Cohesive Full-Space Theme & Atmosphere Studio (Desktop) */}
+          {onChangeWorkTheme && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  title={isRtl ? 'الثيم وأجواء المساحة' : 'Workspace theme & atmosphere'}
+                  aria-label={isRtl ? 'تغيير ثيم وأجواء المساحة' : 'Change workspace theme'}
+                  className="hidden md:flex w-7 h-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] items-center justify-center text-[var(--cu-accent)] cursor-pointer transition-colors shrink-0 relative"
+                >
+                  <Palette className="w-3.5 h-3.5" />
+                  {workAtmosphere !== 'none' && (
+                    <span className="absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full bg-[var(--cu-accent)] ring-1 ring-[var(--cu-bg-surface)]" />
+                  )}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                dir={dir}
+                align="end"
+                className="w-[348px] max-h-[76vh] overflow-y-auto p-3 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-xl space-y-3"
+              >
+                {/* 1-Click Mood Bundles */}
+                {onChangeWorkAtmosphere && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--cu-text-muted)]">
+                      {isRtl ? 'أجواء جاهزة بضغطة واحدة' : 'Quick Mood Bundles'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {WORK_MOOD_BUNDLES.map((b) => {
+                        const active = workTheme === b.themeId && workAtmosphere === b.atmosphereId;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => {
+                              onChangeWorkTheme(b.themeId);
+                              onChangeWorkAtmosphere(b.atmosphereId);
+                            }}
+                            className={cn(
+                              'h-8 px-2 rounded-md border flex items-center gap-1.5 text-[11px] font-bold cursor-pointer transition-colors',
+                              active
+                                ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                                : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                            )}
+                          >
+                            <span style={{ color: b.swatch }}>
+                              {renderAtmosphereIcon(b.atmosphereId, 'w-3.5 h-3.5')}
+                            </span>
+                            <span className="truncate">{isRtl ? b.nameAr : b.nameEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Energetic High-Clarity Palettes */}
+                <div className="space-y-1.5">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--cu-text-muted)]">
+                    {isRtl ? 'ثيمات نشيطة ومحفّزة' : 'Energetic & Crisp'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {WORK_THEMES.filter((p) => p.category === 'energetic').map((preset) => {
+                      const active = workTheme === preset.id;
+                      const isDark = theme === 'dark';
+                      const bg = isDark ? preset.darkPreviewBg : preset.previewBg;
+                      const side = isDark ? preset.darkPreviewSidebar : preset.previewSidebar;
+                      const card = isDark ? preset.darkPreviewCard : preset.previewCard;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => onChangeWorkTheme(preset.id)}
+                          className={cn(
+                            'p-1.5 rounded-lg border flex flex-col gap-1.5 text-start cursor-pointer transition-all',
+                            active
+                              ? 'border-[var(--cu-accent)] ring-1 ring-[var(--cu-accent)]/30 bg-[var(--cu-accent-soft)]/50'
+                              : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
+                          )}
+                        >
+                          <div
+                            className="w-full h-9 rounded-md border overflow-hidden flex"
+                            style={{ backgroundColor: bg, borderColor: isDark ? 'rgba(255,255,255,0.1)' : preset.previewBorder }}
+                          >
+                            <div className="w-1/4 h-full border-e" style={{ backgroundColor: side, borderColor: isDark ? 'rgba(255,255,255,0.08)' : preset.previewBorder }} />
+                            <div className="flex-1 p-1 flex flex-col justify-between">
+                              <div className="h-1.5 w-8 rounded-full" style={{ backgroundColor: preset.swatch }} />
+                              <div className="grid grid-cols-2 gap-1">
+                                <div className="h-3 rounded-[3px]" style={{ backgroundColor: card, border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : preset.previewBorder}` }} />
+                                <div className="h-3 rounded-[3px]" style={{ backgroundColor: card, border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : preset.previewBorder}` }} />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 px-0.5">
+                            <span className="text-[11px] font-bold text-[var(--cu-text-primary)] truncate">
+                              {isRtl ? preset.nameAr : preset.nameEn}
+                            </span>
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: preset.swatch }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Calm Eye-Friendly Palettes */}
+                <div className="space-y-1.5">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--cu-text-muted)]">
+                    {isRtl ? 'ثيمات هادئة للتركيز' : 'Calm & Restful'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {WORK_THEMES.filter((p) => p.category === 'calm').map((preset) => {
+                      const active = workTheme === preset.id;
+                      const isDark = theme === 'dark';
+                      const bg = isDark ? preset.darkPreviewBg : preset.previewBg;
+                      const side = isDark ? preset.darkPreviewSidebar : preset.previewSidebar;
+                      const card = isDark ? preset.darkPreviewCard : preset.previewCard;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => onChangeWorkTheme(preset.id)}
+                          className={cn(
+                            'p-1.5 rounded-lg border flex flex-col gap-1.5 text-start cursor-pointer transition-all',
+                            active
+                              ? 'border-[var(--cu-accent)] ring-1 ring-[var(--cu-accent)]/30 bg-[var(--cu-accent-soft)]/50'
+                              : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
+                          )}
+                        >
+                          <div
+                            className="w-full h-9 rounded-md border overflow-hidden flex"
+                            style={{ backgroundColor: bg, borderColor: isDark ? 'rgba(255,255,255,0.1)' : preset.previewBorder }}
+                          >
+                            <div className="w-1/4 h-full border-e" style={{ backgroundColor: side, borderColor: isDark ? 'rgba(255,255,255,0.08)' : preset.previewBorder }} />
+                            <div className="flex-1 p-1 flex flex-col justify-between">
+                              <div className="h-1.5 w-8 rounded-full" style={{ backgroundColor: preset.swatch }} />
+                              <div className="grid grid-cols-2 gap-1">
+                                <div className="h-3 rounded-[3px]" style={{ backgroundColor: card, border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : preset.previewBorder}` }} />
+                                <div className="h-3 rounded-[3px]" style={{ backgroundColor: card, border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : preset.previewBorder}` }} />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 px-0.5">
+                            <span className="text-[11px] font-bold text-[var(--cu-text-primary)] truncate">
+                              {isRtl ? preset.nameAr : preset.nameEn}
+                            </span>
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: preset.swatch }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Ambient / Seasonal Edge Atmospheres */}
+                {onChangeWorkAtmosphere && (
+                  <div className="space-y-1.5 pt-2 border-t border-[var(--cu-border)]">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--cu-text-muted)]">
+                      {isRtl ? 'مؤثرات الحواف وركن السايدبار' : 'Ambient & Corner Art'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {WORK_ATMOSPHERES.map((atmo) => {
+                        const active = workAtmosphere === atmo.id;
+                        return (
+                          <button
+                            key={atmo.id}
+                            type="button"
+                            onClick={() => onChangeWorkAtmosphere(atmo.id)}
+                            title={atmo.descAr}
+                            className={cn(
+                              'h-8 px-2 rounded-md border flex items-center gap-1.5 text-[10.5px] font-semibold cursor-pointer transition-colors',
+                              active
+                                ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                                : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                            )}
+                          >
+                            <span style={{ color: active ? 'var(--cu-accent)' : atmo.accentHint }}>
+                              {renderAtmosphereIcon(atmo.id, 'w-3 h-3')}
+                            </span>
+                            <span className="truncate">{isRtl ? atmo.nameAr : atmo.nameEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </PopoverContent>
+            </Popover>
+          )}
+
+          {/* Theme toggle (Desktop & Mobile) */}
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}
+              aria-label="تبديل المظهر"
+              className="min-w-9 min-h-9 md:min-w-7 md:min-h-7 md:w-7 md:h-7 rounded-md md:border md:border-[var(--cu-border)] md:bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center justify-center text-[var(--cu-text-secondary)] cursor-pointer transition-colors shrink-0"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4 md:w-3.5 md:h-3.5" /> : <Moon className="w-4 h-4 md:w-3.5 md:h-3.5" />}
+            </button>
+          )}
+
+          {/* Mobile: Overflow Space Actions Sheet trigger */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label={isRtl ? 'المزيد من الخيارات' : 'Space options'}
+            className="md:hidden min-w-9 min-h-9 rounded-md flex items-center justify-center text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer shrink-0"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
@@ -495,10 +916,14 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   className="min-h-8 md:min-h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                 >
                   <span
-                    className="w-3.5 h-3.5 rounded text-[9px] text-white flex items-center justify-center shrink-0"
+                    className={cn('w-3.5 h-3.5 rounded text-[9px] flex items-center justify-center shrink-0', getContrastInkClass(ws.color))}
                     style={{ backgroundColor: ws.color }}
                   >
-                    {ws.icon || ws.name.slice(0, 1)}
+                    <WorkEntityIcon
+                      icon={ws.icon}
+                      fallbackLetter={ws.name.slice(0, 1)}
+                      className="w-2.5 h-2.5"
+                    />
                   </span>
                   <span dir="auto" className="truncate max-w-[140px]">{ws.name}</span>
                 </button>
@@ -526,7 +951,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   className="min-h-8 md:min-h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                 >
                   {proj.icon ? (
-                    <span className="text-[11px] leading-none shrink-0">{proj.icon}</span>
+                    <WorkEntityIcon icon={proj.icon} className="w-3 h-3 shrink-0" />
                   ) : (
                     <List className="w-3 h-3 shrink-0" style={{ color: proj.color || 'var(--cu-accent)' }} />
                   )}
@@ -546,8 +971,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         )}
 
-      {/* Row 2: View Switcher Bar */}
-      <nav className="min-h-11 md:min-h-9 md:h-9 px-3 flex items-center gap-1 border-b border-[var(--cu-border)] overflow-x-auto no-scrollbar">
+      {/* Row 2: View Switcher Bar (Desktop only — mobile uses dedicated Work BottomNavBar) */}
+      <nav className="hidden md:flex min-h-9 h-9 px-3 items-center gap-1 border-b border-[var(--cu-border)] overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const active = viewMode === tab.key;
           return (
@@ -601,8 +1026,75 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         </div>
       )}
 
-      {/* Row 3: Existing Board Toolbar (Phase 2B will overhaul Board) */}
-      {viewMode === 'board' && (
+      {/* Row 3: Board Toolbar (Sleek single-row on mobile, full controls on desktop) */}
+      {viewMode === 'board' && isMobile && (
+        <div className="px-2.5 py-1.5 flex items-center gap-1.5 bg-[var(--cu-bg-surface)]">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              dir={filters.searchQuery ? 'auto' : dir}
+              value={filters.searchQuery}
+              onChange={(e) => onChangeFilters({ searchQuery: e.target.value })}
+              placeholder={isRtl ? 'بحث في البورد...' : 'Search board...'}
+              className={cn(
+                'w-full h-9 ps-8 pe-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]',
+                isRtl ? 'text-right' : 'text-left'
+              )}
+            />
+            {filters.searchQuery && (
+              <button
+                type="button"
+                onClick={() => onChangeFilters({ searchQuery: '' })}
+                className="w-6 h-6 flex items-center justify-center text-[var(--cu-text-muted)] absolute end-1 top-1/2 -translate-y-1/2 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileBoardFilterOpen(true)}
+            className={cn(
+              'h-9 px-2.5 rounded-md border text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0',
+              activeFilterCount > 0
+                ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)]'
+            )}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            {activeFilterCount > 0 && (
+              <span className="px-1 py-0.5 rounded-sm bg-[var(--cu-accent)] text-white text-[9.5px] font-bold tabular-nums leading-none">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileBoardOptionsOpen(true)}
+            className="h-9 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+            aria-label={isRtl ? 'خيارات البورد' : 'Board options'}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+          </button>
+
+          {!sharedBanner && (
+            <button
+              type="button"
+              data-preserve-white
+              onClick={onOpenNewTask}
+              className="h-9 w-9 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-on-accent flex items-center justify-center cursor-pointer shrink-0 shadow-xs"
+              aria-label={isRtl ? 'مهمة جديدة' : 'Add Task'}
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {viewMode === 'board' && !isMobile && (
         <div className="min-h-[40px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--cu-bg-surface)]">
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1 min-h-11 md:min-h-7 md:h-7 px-1.5 rounded-md bg-[var(--cu-accent-soft)]/70 border border-[var(--cu-accent-border)]/60 text-[11px] font-bold text-[var(--cu-accent)]">
@@ -804,6 +1296,270 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         </div>
       )}
+      {/* Mobile Space Actions Bottom Sheet */}
+      <ResponsiveOverlay
+        open={mobileMenuOpen}
+        onOpenChange={setMobileMenuOpen}
+        dir={dir}
+        kind="details"
+        title={mobileActiveTitle}
+        bodyClassName="py-3"
+      >
+        <div className="space-y-1">
+          {activeProject && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenProjectHub(activeProject);
+              }}
+              className="w-full min-h-11 px-3 rounded-md flex items-center gap-2.5 text-sm font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+            >
+              <Zap className="w-4 h-4" />
+              <span>{isRtl ? 'لوحة المشروع (Project Hub)' : 'Project Hub'}</span>
+            </button>
+          )}
+          {!sharedBanner && onOpenShare && (activeWorkstream || activeFolder || activeProject) && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenShare();
+              }}
+              className="w-full min-h-11 px-3 rounded-md flex items-center gap-2.5 text-sm font-semibold text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+            >
+              <Users className="w-4 h-4 text-[var(--cu-accent)]" />
+              <span>{isRtl ? 'المشاركة والصلاحيات' : 'Sharing & Permissions'}</span>
+            </button>
+          )}
+          {onToggleDir && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleDir();
+                setMobileMenuOpen(false);
+              }}
+              className="w-full min-h-11 px-3 rounded-md flex items-center justify-between text-sm font-semibold text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+            >
+              <span>{isRtl ? 'اتجاه الواجهة' : 'Layout direction'}</span>
+              <span className="px-2 py-0.5 rounded-sm bg-[var(--cu-bg-column)] border border-[var(--cu-border)] font-mono text-xs">
+                {dir === 'ltr' ? 'LTR' : 'RTL'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              if (user) void triggerSync();
+              else openAuthModal();
+            }}
+            className="w-full min-h-11 px-3 rounded-md flex items-center gap-2.5 text-sm font-semibold text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+          >
+            <Cloud className={cn('w-4 h-4', user ? 'text-emerald-500' : 'text-[var(--cu-text-muted)]')} />
+            <span>{user ? (isRtl ? 'مزامنة السحابة الآن' : 'Sync now') : (isRtl ? 'تسجيل الدخول للمزامنة' : 'Sign in to sync')}</span>
+          </button>
+          <div className="my-1 h-px bg-[var(--cu-border)]" />
+          {onChangeWorkTheme && (
+            <div className="px-2 py-1.5 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--cu-text-muted)]">
+                <Palette className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+                <span>{isRtl ? 'ثيم مساحة العمل' : 'Workspace theme'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {WORK_THEMES.map((preset) => {
+                  const active = workTheme === preset.id;
+                  const isDark = theme === 'dark';
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => onChangeWorkTheme(preset.id)}
+                      className={cn(
+                        'min-h-11 px-2 py-1.5 rounded-lg border flex items-center gap-2 text-[11px] font-semibold cursor-pointer',
+                        active
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-text-primary)]'
+                          : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)]'
+                      )}
+                    >
+                      <span
+                        className="w-5 h-5 rounded-md border shrink-0 flex overflow-hidden"
+                        style={{
+                          backgroundColor: isDark ? preset.darkPreviewBg : preset.previewBg,
+                          borderColor: isDark ? 'rgba(255,255,255,0.15)' : preset.previewBorder,
+                        }}
+                      >
+                        <span className="w-2 h-full" style={{ backgroundColor: preset.swatch }} />
+                      </span>
+                      <span className="truncate">{isRtl ? preset.nameAr : preset.nameEn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {onChangeWorkAtmosphere && (
+                <div className="space-y-1.5 pt-2 border-t border-[var(--cu-border)]">
+                  <div className="text-[11px] font-bold text-[var(--cu-text-muted)]">
+                    {isRtl ? 'مؤثرات الحواف والمواسم' : 'Ambient Edge Effects'}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {WORK_ATMOSPHERES.map((atmo) => {
+                      const active = workAtmosphere === atmo.id;
+                      return (
+                        <button
+                          key={atmo.id}
+                          type="button"
+                          onClick={() => onChangeWorkAtmosphere(atmo.id)}
+                          className={cn(
+                            'min-h-10 px-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer',
+                            active
+                              ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                              : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)]'
+                          )}
+                        >
+                          <span style={{ color: active ? 'var(--cu-accent)' : atmo.accentHint }}>
+                            {renderAtmosphereIcon(atmo.id, 'w-3.5 h-3.5')}
+                          </span>
+                          <span className="truncate max-w-full">{isRtl ? atmo.nameAr.split(' ')[0] : atmo.nameEn.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <div className="my-1 h-px bg-[var(--cu-border)]" />
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              navigate('/spaces');
+            }}
+            className="w-full min-h-11 px-3 rounded-md flex items-center gap-2.5 text-sm font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <span>{isRtl ? 'العودة لكل المساحات' : 'All Spaces'}</span>
+          </button>
+        </div>
+      </ResponsiveOverlay>
+
+      {/* Mobile Board Filter Bottom Sheet */}
+      <ResponsiveOverlay
+        open={mobileBoardFilterOpen}
+        onOpenChange={setMobileBoardFilterOpen}
+        dir={dir}
+        kind="details"
+        title={isRtl ? 'فلترة البورد' : 'Filter Board'}
+        bodyClassName="py-3"
+      >
+        <WorkFilterBuilderBody
+          dir={dir}
+          filters={filters}
+          onChangeFilters={onChangeFilters}
+          onClearFilters={clearAllFilters}
+          statusList={statusList}
+          availableTags={availableTags}
+          assigneeOptions={assigneeOptions}
+        />
+      </ResponsiveOverlay>
+
+      {/* Mobile Board Options Bottom Sheet */}
+      <ResponsiveOverlay
+        open={mobileBoardOptionsOpen}
+        onOpenChange={setMobileBoardOptionsOpen}
+        dir={dir}
+        kind="details"
+        title={isRtl ? 'خيارات البورد' : 'Board Options'}
+        bodyClassName="py-3"
+      >
+        <div className="space-y-3 text-xs">
+          <div className="space-y-1.5">
+            <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+              {isRtl ? 'تجميع الأعمدة حسب' : 'Group by'}
+            </span>
+            <WorkCompactSelect
+              dir={dir}
+              value={boardGroupBy}
+              onChange={(val) => onChangeBoardGroupBy(val as WorkBoardGroupBy)}
+              options={(isRtl ? BOARD_GROUP_OPTIONS_AR : BOARD_GROUP_OPTIONS_EN).filter((opt) =>
+                getAllowedBoardGroupBy(scope).includes(opt.value as WorkBoardGroupBy)
+              )}
+              searchable={false}
+              className="h-10 px-3 text-xs font-semibold w-full"
+              ariaLabel={isRtl ? 'تجميع البورد حسب' : 'Group board by'}
+            />
+          </div>
+          <div className="space-y-1.5 border-t border-[var(--cu-border)] pt-2.5">
+            <button
+              type="button"
+              onClick={onToggleBoardExpandSubtasks}
+              className="w-full min-h-11 px-2.5 rounded-md border border-[var(--cu-border)] flex items-center justify-between cursor-pointer"
+            >
+              <span className="font-semibold">{isRtl ? 'توسيع المهام الفرعية' : 'Expand subtasks'}</span>
+              <span className={cn('text-xs font-bold', boardExpandSubtasks ? 'text-[var(--cu-accent)]' : 'text-[var(--cu-text-muted)]')}>
+                {boardExpandSubtasks ? (isRtl ? 'مفعّل' : 'On') : (isRtl ? 'مغلق' : 'Off')}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeFilters({ showCompleted: !filters.showCompleted })}
+              className="w-full min-h-11 px-2.5 rounded-md border border-[var(--cu-border)] flex items-center justify-between cursor-pointer"
+            >
+              <span className="font-semibold">{isRtl ? 'إظهار المهام المنجزة' : 'Show closed tasks'}</span>
+              <span className={cn('text-xs font-bold', filters.showCompleted ? 'text-[var(--cu-status-done)]' : 'text-[var(--cu-text-muted)]')}>
+                {filters.showCompleted ? (isRtl ? 'مفعّل' : 'On') : (isRtl ? 'مخفي' : 'Off')}
+              </span>
+            </button>
+            {onToggleExecutionQueue && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleExecutionQueue();
+                  setMobileBoardOptionsOpen(false);
+                }}
+                className="w-full min-h-11 px-2.5 rounded-md border border-[var(--cu-border)] flex items-center justify-between cursor-pointer"
+              >
+                <span className="font-semibold flex items-center gap-1.5">
+                  <ListOrdered className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+                  <span>{isRtl ? 'ترتيب التنفيذ' : 'Execution Queue'}</span>
+                </span>
+                <span className={cn('text-xs font-bold', showExecutionQueue ? 'text-[var(--cu-accent)]' : 'text-[var(--cu-text-muted)]')}>
+                  {showExecutionQueue ? (isRtl ? 'مفتوح' : 'Open') : (isRtl ? 'مغلق' : 'Closed')}
+                </span>
+              </button>
+            )}
+          </div>
+          <div className="space-y-1.5 border-t border-[var(--cu-border)] pt-2.5">
+            <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+              {isRtl ? 'حقول كارت البورد' : 'Card fields'}
+            </span>
+            {CARD_FIELD_TOGGLES.map((item) => {
+              const checked = boardCardFields[item.key];
+              return (
+                <div key={item.key} className="flex items-center justify-between min-h-10 px-1">
+                  <span className="font-semibold text-[var(--cu-text-secondary)]">
+                    {isRtl ? item.labelAr : item.labelEn}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={checked}
+                    onClick={() => onChangeBoardCardFields({ [item.key]: !checked })}
+                    className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
+                      checked
+                        ? 'bg-[var(--cu-accent)] justify-end'
+                        : 'bg-[var(--cu-border-strong)] justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white shadow-xs block" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </ResponsiveOverlay>
     </header>
   );
 };

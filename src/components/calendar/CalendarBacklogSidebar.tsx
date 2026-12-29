@@ -122,6 +122,7 @@ interface CalendarBacklogSidebarProps {
   tasks: LifeTask[];
   mode: 'space' | 'global';
   todayStr: string;
+  dir?: 'ltr' | 'rtl';
   excludeRecurring?: boolean;
   excludeLegacyShopping?: boolean;
   homeCategoryFilter?: HomeCalendarCategoryFilter;
@@ -141,6 +142,7 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
   tasks,
   mode,
   todayStr,
+  dir = 'rtl',
   excludeRecurring = false,
   excludeLegacyShopping = false,
   homeCategoryFilter = 'all',
@@ -162,7 +164,7 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
 
   const panelBody = (
     <div
-      dir="rtl"
+      dir={dir}
       className="flex flex-col h-full w-full bg-[var(--cu-bg-sidebar)] text-[var(--cu-text-primary)] font-['Tajawal']"
     >
       {/* Header */}

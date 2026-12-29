@@ -217,7 +217,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
           <Route path="/health/*" element={<HealthSpace />} />
 
           {/* 💼 Work Space */}
-          <Route path="/work/*" element={<WorkSpace />} />
+          <Route path="/work/*" element={<WorkSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
 
           {/* 🏠 Home Space */}
           <Route path="/home/*" element={<HomeSpace theme={theme} onToggleTheme={handleToggleTheme} />} />

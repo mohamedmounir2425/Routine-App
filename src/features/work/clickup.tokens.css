@@ -1,48 +1,48 @@
 /* ClickUp 3.0 Design Tokens — CSS custom properties ONLY (enforced by check-boundaries.mjs).
-   Decoupled from generic space accents so /work renders crisp, vibrant ClickUp 3.0 colors. */
+   Full cohesive eye-friendly workspace palettes for Light & Dark modes. */
 
 :root,
 html.light {
-  --cu-bg-app: #ffffff;
-  --cu-bg-sidebar: #f7f8fc;
+  --cu-bg-app: #f7f8fa;
+  --cu-bg-sidebar: #eff1f5;
   --cu-bg-surface: #ffffff;
-  --cu-bg-surface-hover: #f3f4f9;
-  --cu-bg-column: #f4f5f9;
+  --cu-bg-surface-hover: #f0f2f6;
+  --cu-bg-column: #f2f4f8;
   --cu-bg-elevated: #ffffff;
   --cu-bg-input: #ffffff;
-  --cu-border: #e8ebf0;
-  --cu-border-strong: #d3d8e2;
-  --cu-text-primary: #1d2129;
-  --cu-text-secondary: #4e5669;
-  --cu-text-muted: #7b8499;
-  --cu-accent: #5f55ee;
-  --cu-accent-hover: #4c42d9;
-  --cu-accent-soft: rgba(95, 85, 238, 0.1);
-  --cu-accent-border: rgba(95, 85, 238, 0.3);
+  --cu-border: #e2e6ec;
+  --cu-border-strong: #cdd4de;
+  --cu-text-primary: #1a1f28;
+  --cu-text-secondary: #4c5567;
+  --cu-text-muted: #788296;
+  --cu-accent: #5e6ad2;
+  --cu-accent-hover: #4d58bf;
+  --cu-accent-soft: rgba(94, 106, 210, 0.11);
+  --cu-accent-border: rgba(94, 106, 210, 0.3);
 
-  /* ClickUp 5-Status Colors (Vibrant Light) */
-  --cu-status-todo: #8c92a4;
-  --cu-status-todo-soft: rgba(140, 146, 164, 0.13);
+  /* ClickUp 5-Status Colors (Balanced Light) */
+  --cu-status-todo: #838b9e;
+  --cu-status-todo-soft: rgba(131, 139, 158, 0.13);
   --cu-status-in-progress: #2b7fff;
-  --cu-status-in-progress-soft: rgba(43, 127, 255, 0.13);
-  --cu-status-waiting: #f5b800;
-  --cu-status-waiting-soft: rgba(245, 184, 0, 0.16);
-  --cu-status-in-review: #9b51e0;
-  --cu-status-in-review-soft: rgba(155, 81, 224, 0.13);
-  --cu-status-done: #00b87c;
-  --cu-status-done-soft: rgba(0, 184, 124, 0.14);
+  --cu-status-in-progress-soft: rgba(43, 127, 255, 0.12);
+  --cu-status-waiting: #d99b00;
+  --cu-status-waiting-soft: rgba(217, 155, 0, 0.14);
+  --cu-status-in-review: #8b5cf6;
+  --cu-status-in-review-soft: rgba(139, 92, 246, 0.12);
+  --cu-status-done: #0ca678;
+  --cu-status-done-soft: rgba(12, 166, 120, 0.13);
 
   /* ClickUp Board Column Soft Tints (Light) */
-  --cu-col-todo-bg: #f5f6f9;
-  --cu-col-in-progress-bg: #eef5ff;
-  --cu-col-waiting-bg: #fff9e6;
-  --cu-col-in-review-bg: #f6f0ff;
-  --cu-col-done-bg: #e9faf3;
+  --cu-col-todo-bg: #f1f3f7;
+  --cu-col-in-progress-bg: #edf4ff;
+  --cu-col-waiting-bg: #fbf6e6;
+  --cu-col-in-review-bg: #f4effd;
+  --cu-col-done-bg: #eaf7f2;
 
   /* ClickUp Priority Flag Colors */
-  --cu-priority-high: #e53935;
-  --cu-priority-medium: #f5b800;
-  --cu-priority-low: #38bdf8;
+  --cu-priority-high: #dc2626;
+  --cu-priority-medium: #d97706;
+  --cu-priority-low: #0284c7;
 
   /* ClickUp Crisp Border Radii */
   --cu-radius-xs: 4px;
@@ -56,62 +56,61 @@ html.light {
   --cu-header-height: 44px;
   --cu-sidebar-width: 248px;
   --cu-drawer-width: 560px;
-  --cu-shadow-card: 0 1px 2px rgba(29, 33, 41, 0.06);
-  --cu-shadow-card-hover: 0 4px 14px rgba(95, 85, 238, 0.11), 0 1px 3px rgba(29, 33, 41, 0.06);
-  --cu-shadow-popover: 0 12px 30px rgba(29, 33, 41, 0.14), 0 1px 3px rgba(29, 33, 41, 0.08);
+  --cu-shadow-card: 0 1px 2px rgba(26, 31, 40, 0.05);
+  --cu-shadow-card-hover: 0 4px 14px rgba(26, 31, 40, 0.08), 0 1px 3px rgba(26, 31, 40, 0.05);
+  --cu-shadow-popover: 0 12px 30px rgba(26, 31, 40, 0.13), 0 1px 3px rgba(26, 31, 40, 0.07);
 }
 
 html.dark,
 .dark {
-  --cu-bg-app: #12131a;
-  --cu-bg-sidebar: #171923;
-  --cu-bg-surface: #1d202b;
-  --cu-bg-surface-hover: #252938;
-  --cu-bg-column: #171924;
-  --cu-bg-elevated: #232736;
-  --cu-bg-input: #141620;
-  --cu-border: rgba(255, 255, 255, 0.09);
-  --cu-border-strong: rgba(255, 255, 255, 0.16);
-  --cu-text-primary: #eef0f6;
-  --cu-text-secondary: #a8b0c4;
-  --cu-text-muted: #767f96;
-  --cu-accent: #7b68ee;
-  --cu-accent-hover: #907ff5;
-  --cu-accent-soft: rgba(123, 104, 238, 0.18);
-  --cu-accent-border: rgba(123, 104, 238, 0.38);
+  --cu-bg-app: #111318;
+  --cu-bg-sidebar: #151820;
+  --cu-bg-surface: #181b22;
+  --cu-bg-surface-hover: #21252f;
+  --cu-bg-column: #14171e;
+  --cu-bg-elevated: #1e222b;
+  --cu-bg-input: #12151b;
+  --cu-border: rgba(255, 255, 255, 0.08);
+  --cu-border-strong: rgba(255, 255, 255, 0.15);
+  --cu-text-primary: #eceef4;
+  --cu-text-secondary: #a4adc0;
+  --cu-text-muted: #747e93;
+  --cu-accent: #737ee6;
+  --cu-accent-hover: #8992ed;
+  --cu-accent-soft: rgba(115, 126, 230, 0.18);
+  --cu-accent-border: rgba(115, 126, 230, 0.38);
 
-  /* ClickUp 5-Status Colors (Vivid Dark) */
-  --cu-status-todo: #98a0b3;
-  --cu-status-todo-soft: rgba(152, 160, 179, 0.2);
-  --cu-status-in-progress: #3b8bff;
-  --cu-status-in-progress-soft: rgba(59, 139, 255, 0.2);
-  --cu-status-waiting: #ffc107;
-  --cu-status-waiting-soft: rgba(255, 193, 7, 0.2);
-  --cu-status-in-review: #b06cff;
-  --cu-status-in-review-soft: rgba(176, 108, 255, 0.2);
-  --cu-status-done: #00d18c;
-  --cu-status-done-soft: rgba(0, 209, 140, 0.2);
+  /* ClickUp 5-Status Colors (Balanced Dark) */
+  --cu-status-todo: #929bb0;
+  --cu-status-todo-soft: rgba(146, 155, 176, 0.18);
+  --cu-status-in-progress: #4c94ff;
+  --cu-status-in-progress-soft: rgba(76, 148, 255, 0.18);
+  --cu-status-waiting: #eab308;
+  --cu-status-waiting-soft: rgba(234, 179, 8, 0.18);
+  --cu-status-in-review: #a78bfa;
+  --cu-status-in-review-soft: rgba(167, 139, 250, 0.18);
+  --cu-status-done: #10b981;
+  --cu-status-done-soft: rgba(16, 185, 129, 0.18);
 
   /* ClickUp Board Column Soft Tints (Dark) */
-  --cu-col-todo-bg: rgba(152, 160, 179, 0.09);
-  --cu-col-in-progress-bg: rgba(59, 139, 255, 0.11);
-  --cu-col-waiting-bg: rgba(255, 193, 7, 0.1);
-  --cu-col-in-review-bg: rgba(176, 108, 255, 0.11);
-  --cu-col-done-bg: rgba(0, 209, 140, 0.1);
+  --cu-col-todo-bg: rgba(146, 155, 176, 0.08);
+  --cu-col-in-progress-bg: rgba(76, 148, 255, 0.09);
+  --cu-col-waiting-bg: rgba(234, 179, 8, 0.08);
+  --cu-col-in-review-bg: rgba(167, 139, 250, 0.09);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.08);
 
   /* ClickUp Priority Flag Colors */
-  --cu-priority-high: #ff6b6b;
-  --cu-priority-medium: #ffc107;
+  --cu-priority-high: #f87171;
+  --cu-priority-medium: #fbbf24;
   --cu-priority-low: #38bdf8;
 
   /* ClickUp Elevation Shadows (Dark) */
-  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.34);
-  --cu-shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.45);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --cu-shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.42);
   --cu-shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.56), 0 1px 4px rgba(0, 0, 0, 0.36);
 }
 
-/* Override Tailwind radius tokens inside /work ONLY (specificity 0,2,1 beats html.light / html.dark 0,1,1 in src/index.css)
-   so headers, List, Table, Board, Calendar, Gantt, and portaled menus share ClickUp crisp radii. */
+/* Override Tailwind radius tokens inside /work ONLY */
 :root[data-space="work"],
 html.light[data-space="work"],
 html.dark[data-space="work"],
@@ -122,4 +121,481 @@ html.dark[data-space="work"],
   --radius-lg: 8px;
   --radius-xl: 10px;
   --radius-2xl: 12px;
+}
+
+/* ===== 1. Warm Linen (ورق دافئ مريح للعين) ===== */
+:root[data-space="work"][data-work-theme="warm-paper"],
+html.light[data-space="work"][data-work-theme="warm-paper"] {
+  --cu-bg-app: #f5f1e8;
+  --cu-bg-sidebar: #efeae0;
+  --cu-bg-surface: #fcf9f2;
+  --cu-bg-surface-hover: #eee7da;
+  --cu-bg-column: #efeae0;
+  --cu-bg-elevated: #fdfbf6;
+  --cu-bg-input: #fcfaf4;
+  --cu-border: #e3dacb;
+  --cu-border-strong: #cfc2ae;
+  --cu-text-primary: #2c241e;
+  --cu-text-secondary: #5c4f44;
+  --cu-text-muted: #8a7b6d;
+  --cu-accent: #b85d3b;
+  --cu-accent-hover: #9f4d2e;
+  --cu-accent-soft: rgba(184, 93, 59, 0.12);
+  --cu-accent-border: rgba(184, 93, 59, 0.32);
+  --cu-col-todo-bg: #eee8dc;
+  --cu-col-in-progress-bg: #ebeef2;
+  --cu-col-waiting-bg: #f6eed9;
+  --cu-col-in-review-bg: #f2eaf0;
+  --cu-col-done-bg: #e7efe9;
+  --cu-shadow-card: 0 1px 2px rgba(44, 36, 30, 0.05);
+  --cu-shadow-card-hover: 0 4px 14px rgba(44, 36, 30, 0.09);
+}
+html.dark[data-space="work"][data-work-theme="warm-paper"] {
+  --cu-bg-app: #171411;
+  --cu-bg-sidebar: #1c1814;
+  --cu-bg-surface: #211d18;
+  --cu-bg-surface-hover: #2b2620;
+  --cu-bg-column: #1b1713;
+  --cu-bg-elevated: #27221c;
+  --cu-bg-input: #181411;
+  --cu-border: rgba(245, 232, 214, 0.09);
+  --cu-border-strong: rgba(245, 232, 214, 0.16);
+  --cu-text-primary: #f2ece3;
+  --cu-text-secondary: #bbb0a2;
+  --cu-text-muted: #8b7f71;
+  --cu-accent: #d9825b;
+  --cu-accent-hover: #e59976;
+  --cu-accent-soft: rgba(217, 130, 91, 0.18);
+  --cu-accent-border: rgba(217, 130, 91, 0.38);
+  --cu-col-todo-bg: rgba(245, 232, 214, 0.05);
+  --cu-col-in-progress-bg: rgba(96, 165, 250, 0.08);
+  --cu-col-waiting-bg: rgba(234, 179, 8, 0.08);
+  --cu-col-in-review-bg: rgba(192, 132, 252, 0.08);
+  --cu-col-done-bg: rgba(52, 211, 153, 0.08);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --cu-shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.48);
+}
+
+/* ===== 2. Nordic Mist (ضباب شمالي) ===== */
+:root[data-space="work"][data-work-theme="nordic-mist"],
+html.light[data-space="work"][data-work-theme="nordic-mist"] {
+  --cu-bg-app: #f0f4f8;
+  --cu-bg-sidebar: #e7eef4;
+  --cu-bg-surface: #f9fbfd;
+  --cu-bg-surface-hover: #e6eef5;
+  --cu-bg-column: #e9f0f6;
+  --cu-bg-elevated: #fcfdfe;
+  --cu-bg-input: #f8fbfd;
+  --cu-border: #d6e0ea;
+  --cu-border-strong: #bdcddc;
+  --cu-text-primary: #182534;
+  --cu-text-secondary: #425468;
+  --cu-text-muted: #6e8196;
+  --cu-accent: #2b6cb0;
+  --cu-accent-hover: #215790;
+  --cu-accent-soft: rgba(43, 108, 176, 0.11);
+  --cu-accent-border: rgba(43, 108, 176, 0.32);
+  --cu-col-todo-bg: #e7edf3;
+  --cu-col-in-progress-bg: #e3eefb;
+  --cu-col-waiting-bg: #f6f2e2;
+  --cu-col-in-review-bg: #eceaf8;
+  --cu-col-done-bg: #e4f3ef;
+  --cu-shadow-card: 0 1px 2px rgba(24, 37, 52, 0.05);
+  --cu-shadow-card-hover: 0 4px 14px rgba(43, 108, 176, 0.1);
+}
+html.dark[data-space="work"][data-work-theme="nordic-mist"] {
+  --cu-bg-app: #0e1520;
+  --cu-bg-sidebar: #111a28;
+  --cu-bg-surface: #151f2d;
+  --cu-bg-surface-hover: #1d2a3d;
+  --cu-bg-column: #111926;
+  --cu-bg-elevated: #1b2738;
+  --cu-bg-input: #0f1722;
+  --cu-border: rgba(186, 214, 245, 0.09);
+  --cu-border-strong: rgba(186, 214, 245, 0.17);
+  --cu-text-primary: #e8f0f8;
+  --cu-text-secondary: #9bb1c9;
+  --cu-text-muted: #6c839c;
+  --cu-accent: #5299e5;
+  --cu-accent-hover: #70adef;
+  --cu-accent-soft: rgba(82, 153, 229, 0.19);
+  --cu-accent-border: rgba(82, 153, 229, 0.38);
+  --cu-col-todo-bg: rgba(148, 180, 216, 0.07);
+  --cu-col-in-progress-bg: rgba(82, 153, 229, 0.1);
+  --cu-col-waiting-bg: rgba(234, 179, 8, 0.08);
+  --cu-col-in-review-bg: rgba(167, 139, 250, 0.09);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.09);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.38);
+  --cu-shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+/* ===== 3. Botanical Sage (أخضر مريح للعين) ===== */
+:root[data-space="work"][data-work-theme="matcha-calm"],
+html.light[data-space="work"][data-work-theme="matcha-calm"] {
+  --cu-bg-app: #f1f5f0;
+  --cu-bg-sidebar: #e7efe6;
+  --cu-bg-surface: #fafcfa;
+  --cu-bg-surface-hover: #e6efe5;
+  --cu-bg-column: #e9f0e8;
+  --cu-bg-elevated: #fcfefd;
+  --cu-bg-input: #f8fbf8;
+  --cu-border: #d5e0d3;
+  --cu-border-strong: #bacab8;
+  --cu-text-primary: #1b2821;
+  --cu-text-secondary: #43584d;
+  --cu-text-muted: #6e8579;
+  --cu-accent: #2d7a5e;
+  --cu-accent-hover: #23614a;
+  --cu-accent-soft: rgba(45, 122, 94, 0.11);
+  --cu-accent-border: rgba(45, 122, 94, 0.32);
+  --cu-col-todo-bg: #e7eee7;
+  --cu-col-in-progress-bg: #e5eff5;
+  --cu-col-waiting-bg: #f6f2df;
+  --cu-col-in-review-bg: #eef0f6;
+  --cu-col-done-bg: #e0f1e8;
+  --cu-shadow-card: 0 1px 2px rgba(27, 40, 33, 0.05);
+  --cu-shadow-card-hover: 0 4px 14px rgba(45, 122, 94, 0.1);
+}
+html.dark[data-space="work"][data-work-theme="matcha-calm"] {
+  --cu-bg-app: #101714;
+  --cu-bg-sidebar: #131c18;
+  --cu-bg-surface: #17211c;
+  --cu-bg-surface-hover: #1f2d26;
+  --cu-bg-column: #131b17;
+  --cu-bg-elevated: #1c2822;
+  --cu-bg-input: #111815;
+  --cu-border: rgba(188, 224, 204, 0.09);
+  --cu-border-strong: rgba(188, 224, 204, 0.16);
+  --cu-text-primary: #e8f1ec;
+  --cu-text-secondary: #9cb5a8;
+  --cu-text-muted: #6d8578;
+  --cu-accent: #3fb287;
+  --cu-accent-hover: #58c79d;
+  --cu-accent-soft: rgba(63, 178, 135, 0.18);
+  --cu-accent-border: rgba(63, 178, 135, 0.38);
+  --cu-col-todo-bg: rgba(188, 224, 204, 0.06);
+  --cu-col-in-progress-bg: rgba(56, 189, 248, 0.08);
+  --cu-col-waiting-bg: rgba(234, 179, 8, 0.08);
+  --cu-col-in-review-bg: rgba(167, 139, 250, 0.08);
+  --cu-col-done-bg: rgba(63, 178, 135, 0.11);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --cu-shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.48);
+}
+
+/* ===== 4. Velvet Dusk (بنفسجي مخملي هادئ) ===== */
+:root[data-space="work"][data-work-theme="midnight-dusk"],
+html.light[data-space="work"][data-work-theme="midnight-dusk"] {
+  --cu-bg-app: #f4f2f8;
+  --cu-bg-sidebar: #ece8f4;
+  --cu-bg-surface: #fcfbfe;
+  --cu-bg-surface-hover: #ece8f5;
+  --cu-bg-column: #eeeaf6;
+  --cu-bg-elevated: #fdfcff;
+  --cu-bg-input: #faf9fd;
+  --cu-border: #ddd7eb;
+  --cu-border-strong: #c8bfe0;
+  --cu-text-primary: #221d33;
+  --cu-text-secondary: #514a6a;
+  --cu-text-muted: #7f779a;
+  --cu-accent: #6b53d6;
+  --cu-accent-hover: #5740bf;
+  --cu-accent-soft: rgba(107, 83, 214, 0.11);
+  --cu-accent-border: rgba(107, 83, 214, 0.32);
+  --cu-col-todo-bg: #ece9f3;
+  --cu-col-in-progress-bg: #e9f0fd;
+  --cu-col-waiting-bg: #f6f1e4;
+  --cu-col-in-review-bg: #efe8fc;
+  --cu-col-done-bg: #e7f4f0;
+  --cu-shadow-card: 0 1px 2px rgba(34, 29, 51, 0.05);
+  --cu-shadow-card-hover: 0 4px 14px rgba(107, 83, 214, 0.1);
+}
+html.dark[data-space="work"][data-work-theme="midnight-dusk"] {
+  --cu-bg-app: #13111c;
+  --cu-bg-sidebar: #171423;
+  --cu-bg-surface: #1c1829;
+  --cu-bg-surface-hover: #27223a;
+  --cu-bg-column: #161321;
+  --cu-bg-elevated: #231e33;
+  --cu-bg-input: #14121e;
+  --cu-border: rgba(210, 198, 245, 0.09);
+  --cu-border-strong: rgba(210, 198, 245, 0.17);
+  --cu-text-primary: #efecf8;
+  --cu-text-secondary: #aea5c9;
+  --cu-text-muted: #7d749a;
+  --cu-accent: #9580f2;
+  --cu-accent-hover: #ab99f7;
+  --cu-accent-soft: rgba(149, 128, 242, 0.19);
+  --cu-accent-border: rgba(149, 128, 242, 0.39);
+  --cu-col-todo-bg: rgba(210, 198, 245, 0.06);
+  --cu-col-in-progress-bg: rgba(96, 165, 250, 0.09);
+  --cu-col-waiting-bg: rgba(234, 179, 8, 0.08);
+  --cu-col-in-review-bg: rgba(149, 128, 242, 0.12);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.09);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.38);
+  --cu-shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+/* ===== 5. Carbon Precision (جرافيت تكتيكي) ===== */
+:root[data-space="work"][data-work-theme="cyber-slate"],
+html.light[data-space="work"][data-work-theme="cyber-slate"] {
+  --cu-bg-app: #eef2f5;
+  --cu-bg-sidebar: #e3e9ef;
+  --cu-bg-surface: #f9fbfd;
+  --cu-bg-surface-hover: #e4ebf1;
+  --cu-bg-column: #e6ecf1;
+  --cu-bg-elevated: #fcfdfe;
+  --cu-bg-input: #f6f9fb;
+  --cu-border: #ced8e2;
+  --cu-border-strong: #b4c2cf;
+  --cu-text-primary: #141c24;
+  --cu-text-secondary: #404f5e;
+  --cu-text-muted: #6a7c8e;
+  --cu-accent: #0e7c86;
+  --cu-accent-hover: #0a636b;
+  --cu-accent-soft: rgba(14, 124, 134, 0.11);
+  --cu-accent-border: rgba(14, 124, 134, 0.32);
+  --cu-col-todo-bg: #e5ebf0;
+  --cu-col-in-progress-bg: #e2eff3;
+  --cu-col-waiting-bg: #f5f1e0;
+  --cu-col-in-review-bg: #ebeaf5;
+  --cu-col-done-bg: #e1f2ed;
+  --cu-shadow-card: 0 1px 2px rgba(20, 28, 36, 0.05);
+  --cu-shadow-card-hover: 0 4px 14px rgba(14, 124, 134, 0.11);
+}
+html.dark[data-space="work"][data-work-theme="cyber-slate"] {
+  --cu-bg-app: #0d1117;
+  --cu-bg-sidebar: #10161f;
+  --cu-bg-surface: #141b24;
+  --cu-bg-surface-hover: #1c2633;
+  --cu-bg-column: #10161e;
+  --cu-bg-elevated: #19222e;
+  --cu-bg-input: #0e141b;
+  --cu-border: rgba(180, 220, 235, 0.09);
+  --cu-border-strong: rgba(180, 220, 235, 0.17);
+  --cu-text-primary: #e6eef4;
+  --cu-text-secondary: #93a8ba;
+  --cu-text-muted: #61778a;
+  --cu-accent: #22b8cf;
+  --cu-accent-hover: #3bc9db;
+  --cu-accent-soft: rgba(34, 184, 207, 0.16);
+  --cu-accent-border: rgba(34, 184, 207, 0.38);
+  --cu-col-todo-bg: rgba(148, 180, 200, 0.06);
+  --cu-col-in-progress-bg: rgba(34, 184, 207, 0.1);
+  --cu-col-waiting-bg: rgba(234, 179, 8, 0.08);
+  --cu-col-in-review-bg: rgba(167, 139, 250, 0.09);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.09);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --cu-shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.54);
+}
+
+/* ===== 6. Electric Cobalt (كوبالت نشيط — عالي الوضوح) ===== */
+:root[data-space="work"][data-work-theme="electric-cobalt"],
+html.light[data-space="work"][data-work-theme="electric-cobalt"] {
+  --cu-bg-app: #f4f7fc;
+  --cu-bg-sidebar: #ebf2ff;
+  --cu-bg-surface: #ffffff;
+  --cu-bg-surface-hover: #e8f0fe;
+  --cu-bg-column: #edf3fc;
+  --cu-bg-elevated: #ffffff;
+  --cu-bg-input: #ffffff;
+  --cu-border: #d5e0f2;
+  --cu-border-strong: #b6c9e8;
+  --cu-text-primary: #0f172a;
+  --cu-text-secondary: #334155;
+  --cu-text-muted: #64748b;
+  --cu-accent: #2563eb;
+  --cu-accent-hover: #1d4ed8;
+  --cu-accent-soft: rgba(37, 99, 235, 0.11);
+  --cu-accent-border: rgba(37, 99, 235, 0.34);
+  --cu-col-todo-bg: #eef2f9;
+  --cu-col-in-progress-bg: #e3efff;
+  --cu-col-waiting-bg: #fff8e1;
+  --cu-col-in-review-bg: #f1ecff;
+  --cu-col-done-bg: #e4f8f0;
+  --cu-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --cu-shadow-card-hover: 0 6px 16px rgba(37, 99, 235, 0.12);
+}
+html.dark[data-space="work"][data-work-theme="electric-cobalt"] {
+  --cu-bg-app: #0b1120;
+  --cu-bg-sidebar: #0f172a;
+  --cu-bg-surface: #141e33;
+  --cu-bg-surface-hover: #1d2b47;
+  --cu-bg-column: #0f1829;
+  --cu-bg-elevated: #19253f;
+  --cu-bg-input: #0c1322;
+  --cu-border: rgba(148, 187, 255, 0.11);
+  --cu-border-strong: rgba(148, 187, 255, 0.2);
+  --cu-text-primary: #f8fafc;
+  --cu-text-secondary: #cbd5e1;
+  --cu-text-muted: #8295b3;
+  --cu-accent: #3b82f6;
+  --cu-accent-hover: #60a5fa;
+  --cu-accent-soft: rgba(59, 130, 246, 0.22);
+  --cu-accent-border: rgba(59, 130, 246, 0.44);
+  --cu-col-todo-bg: rgba(148, 163, 184, 0.08);
+  --cu-col-in-progress-bg: rgba(59, 130, 246, 0.13);
+  --cu-col-waiting-bg: rgba(250, 204, 21, 0.1);
+  --cu-col-in-review-bg: rgba(167, 139, 250, 0.11);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.11);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.42);
+  --cu-shadow-card-hover: 0 6px 20px rgba(37, 99, 235, 0.22);
+}
+
+/* ===== 7. Solar Pulse (طاقة برتقالية — نشيط ومشرق) ===== */
+:root[data-space="work"][data-work-theme="solar-pulse"],
+html.light[data-space="work"][data-work-theme="solar-pulse"] {
+  --cu-bg-app: #faf8f5;
+  --cu-bg-sidebar: #fff3e8;
+  --cu-bg-surface: #ffffff;
+  --cu-bg-surface-hover: #ffedd8;
+  --cu-bg-column: #f6f1ea;
+  --cu-bg-elevated: #ffffff;
+  --cu-bg-input: #ffffff;
+  --cu-border: #eddac4;
+  --cu-border-strong: #dfc19e;
+  --cu-text-primary: #18181b;
+  --cu-text-secondary: #44403c;
+  --cu-text-muted: #78716c;
+  --cu-accent: #f97316;
+  --cu-accent-hover: #ea580c;
+  --cu-accent-soft: rgba(249, 115, 22, 0.12);
+  --cu-accent-border: rgba(249, 115, 22, 0.36);
+  --cu-col-todo-bg: #f4f1ec;
+  --cu-col-in-progress-bg: #eaf3ff;
+  --cu-col-waiting-bg: #fff3e0;
+  --cu-col-in-review-bg: #f5efff;
+  --cu-col-done-bg: #e7f8ef;
+  --cu-shadow-card: 0 1px 2px rgba(24, 24, 27, 0.05);
+  --cu-shadow-card-hover: 0 6px 16px rgba(249, 115, 22, 0.14);
+}
+html.dark[data-space="work"][data-work-theme="solar-pulse"] {
+  --cu-bg-app: #140f0c;
+  --cu-bg-sidebar: #1c140f;
+  --cu-bg-surface: #241a14;
+  --cu-bg-surface-hover: #30221a;
+  --cu-bg-column: #1a130e;
+  --cu-bg-elevated: #2c2018;
+  --cu-bg-input: #17110d;
+  --cu-border: rgba(255, 212, 178, 0.1);
+  --cu-border-strong: rgba(255, 212, 178, 0.19);
+  --cu-text-primary: #fafaf9;
+  --cu-text-secondary: #d6ccc2;
+  --cu-text-muted: #9e8f82;
+  --cu-accent: #fb923c;
+  --cu-accent-hover: #fdba74;
+  --cu-accent-soft: rgba(251, 146, 60, 0.22);
+  --cu-accent-border: rgba(251, 146, 60, 0.44);
+  --cu-col-todo-bg: rgba(255, 237, 213, 0.05);
+  --cu-col-in-progress-bg: rgba(59, 130, 246, 0.11);
+  --cu-col-waiting-bg: rgba(251, 146, 60, 0.12);
+  --cu-col-in-review-bg: rgba(167, 139, 250, 0.11);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.11);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.42);
+  --cu-shadow-card-hover: 0 6px 20px rgba(249, 115, 22, 0.2);
+}
+
+/* ===== 8. Momentum Mint (زخم زمردي — منتعش ونشيط) ===== */
+:root[data-space="work"][data-work-theme="vivid-emerald"],
+html.light[data-space="work"][data-work-theme="vivid-emerald"] {
+  --cu-bg-app: #f3faf7;
+  --cu-bg-sidebar: #e6f7f0;
+  --cu-bg-surface: #ffffff;
+  --cu-bg-surface-hover: #ddf3e9;
+  --cu-bg-column: #ebf6f1;
+  --cu-bg-elevated: #ffffff;
+  --cu-bg-input: #ffffff;
+  --cu-border: #cbe7da;
+  --cu-border-strong: #a2d6be;
+  --cu-text-primary: #0f1f18;
+  --cu-text-secondary: #2e4d3f;
+  --cu-text-muted: #5b7f6e;
+  --cu-accent: #059669;
+  --cu-accent-hover: #047857;
+  --cu-accent-soft: rgba(5, 150, 105, 0.12);
+  --cu-accent-border: rgba(5, 150, 105, 0.36);
+  --cu-col-todo-bg: #eef4f1;
+  --cu-col-in-progress-bg: #e5f2ff;
+  --cu-col-waiting-bg: #fff9e3;
+  --cu-col-in-review-bg: #f1edff;
+  --cu-col-done-bg: #dcf7ea;
+  --cu-shadow-card: 0 1px 2px rgba(15, 31, 24, 0.05);
+  --cu-shadow-card-hover: 0 6px 16px rgba(5, 150, 105, 0.14);
+}
+html.dark[data-space="work"][data-work-theme="vivid-emerald"] {
+  --cu-bg-app: #081310;
+  --cu-bg-sidebar: #0b1a15;
+  --cu-bg-surface: #11241e;
+  --cu-bg-surface-hover: #17322a;
+  --cu-bg-column: #0c1d17;
+  --cu-bg-elevated: #152d25;
+  --cu-bg-input: #091612;
+  --cu-border: rgba(110, 231, 183, 0.11);
+  --cu-border-strong: rgba(110, 231, 183, 0.2);
+  --cu-text-primary: #f0fdf8;
+  --cu-text-secondary: #b4dbd0;
+  --cu-text-muted: #72a192;
+  --cu-accent: #10b981;
+  --cu-accent-hover: #34d399;
+  --cu-accent-soft: rgba(16, 185, 129, 0.22);
+  --cu-accent-border: rgba(16, 185, 129, 0.44);
+  --cu-col-todo-bg: rgba(167, 243, 208, 0.05);
+  --cu-col-in-progress-bg: rgba(56, 189, 248, 0.11);
+  --cu-col-waiting-bg: rgba(250, 204, 21, 0.09);
+  --cu-col-in-review-bg: rgba(167, 139, 250, 0.1);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.14);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.42);
+  --cu-shadow-card-hover: 0 6px 20px rgba(16, 185, 129, 0.2);
+}
+
+/* ===== 9. ClickUp Vivid (بنفسجي حيوي — أيقوني وواضح) ===== */
+:root[data-space="work"][data-work-theme="royal-violet"],
+html.light[data-space="work"][data-work-theme="royal-violet"] {
+  --cu-bg-app: #f7f5fd;
+  --cu-bg-sidebar: #efeaff;
+  --cu-bg-surface: #ffffff;
+  --cu-bg-surface-hover: #ebe4ff;
+  --cu-bg-column: #f2eefc;
+  --cu-bg-elevated: #ffffff;
+  --cu-bg-input: #ffffff;
+  --cu-border: #ddd4f6;
+  --cu-border-strong: #c4b5ee;
+  --cu-text-primary: #18132b;
+  --cu-text-secondary: #433a63;
+  --cu-text-muted: #716699;
+  --cu-accent: #6d28d9;
+  --cu-accent-hover: #5b21b6;
+  --cu-accent-soft: rgba(109, 40, 217, 0.11);
+  --cu-accent-border: rgba(109, 40, 217, 0.34);
+  --cu-col-todo-bg: #f1eff8;
+  --cu-col-in-progress-bg: #e7f0ff;
+  --cu-col-waiting-bg: #fff8e2;
+  --cu-col-in-review-bg: #efe8ff;
+  --cu-col-done-bg: #e5f7f0;
+  --cu-shadow-card: 0 1px 2px rgba(24, 19, 43, 0.05);
+  --cu-shadow-card-hover: 0 6px 16px rgba(109, 40, 217, 0.14);
+}
+html.dark[data-space="work"][data-work-theme="royal-violet"] {
+  --cu-bg-app: #0e0b1a;
+  --cu-bg-sidebar: #141224;
+  --cu-bg-surface: #1b1830;
+  --cu-bg-surface-hover: #262142;
+  --cu-bg-column: #131024;
+  --cu-bg-elevated: #221d3b;
+  --cu-bg-input: #100d1f;
+  --cu-border: rgba(196, 181, 253, 0.11);
+  --cu-border-strong: rgba(196, 181, 253, 0.2);
+  --cu-text-primary: #f5f3ff;
+  --cu-text-secondary: #c9c0ea;
+  --cu-text-muted: #8b80b5;
+  --cu-accent: #8b7bff;
+  --cu-accent-hover: #a598ff;
+  --cu-accent-soft: rgba(139, 123, 255, 0.22);
+  --cu-accent-border: rgba(139, 123, 255, 0.44);
+  --cu-col-todo-bg: rgba(196, 181, 253, 0.06);
+  --cu-col-in-progress-bg: rgba(59, 130, 246, 0.12);
+  --cu-col-waiting-bg: rgba(250, 204, 21, 0.09);
+  --cu-col-in-review-bg: rgba(139, 123, 255, 0.15);
+  --cu-col-done-bg: rgba(16, 185, 129, 0.11);
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.44);
+  --cu-shadow-card-hover: 0 6px 20px rgba(139, 123, 255, 0.22);
 }

@@ -26,12 +26,11 @@ import {
 import { getColumnWidthClass } from './workTaskCellHelpers';
 import { WorkColumnsPopover } from './WorkViewToolbarControls';
 import { WORK_COLUMN_MAP, type WorkColumnId, type WorkViewConfig } from './workViewPrefs';
-import type { WorkCustomStatus } from './workStatusConfig';
+import { getContrastInkClass, type WorkCustomStatus } from './workStatusConfig';
+import { WorkMobileTaskCard } from './WorkMobileTaskCard';
 import {
   buildProjectMap,
   buildWorkstreamMap,
-  computeTaskAutoProgress,
-  formatRelativeDueDate,
   type WorkListGroupBy,
   type WorkTaskGroup,
 } from './workWorkspaceEngine';
@@ -103,7 +102,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   const renderTitleInput = (task: LifeTask) => (
     <input
       type="text"
-      dir="auto"
+      dir={renameDraft ? 'auto' : dir}
       autoFocus
       value={renameDraft}
       onFocus={() => {
@@ -130,7 +129,10 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           onCancelRename?.();
         }
       }}
-      className="flex-1 min-w-0 h-7 px-2 rounded-[var(--cu-radius-xs)] border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[12.5px] font-semibold text-[var(--cu-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cu-accent)]/25"
+      className={cn(
+        'flex-1 min-w-0 h-7 px-2 rounded-[var(--cu-radius-xs)] border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[12.5px] font-semibold text-[var(--cu-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cu-accent)]/25',
+        isRtl ? 'text-right' : 'text-left'
+      )}
     />
   );
 
@@ -240,87 +242,22 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           }
           if (row.kind !== 'task') return null;
           const task = row.task;
-          const isDone = normalizeTaskStatus(task) === 'DONE';
-          const relDue = formatRelativeDueDate(task.dueDate, dir, isDone);
-          const prog = computeTaskAutoProgress(task);
           return (
-            <div
+            <WorkMobileTaskCard
               key={row.key}
-              className="p-3 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] space-y-2"
-            >
-              <div className="flex items-start gap-2">
-                <WorkTaskStatusSquare task={task} dir={dir} readOnly={readOnly} onPatchTask={onPatchTask} />
-                <button
-                  type="button"
-                  dir="auto"
-                  onClick={() => onSelectTask(task.id)}
-                  className={cn(
-                    'flex-1 text-start text-sm font-semibold pt-2 cursor-pointer',
-                    isDone ? 'line-through text-[var(--cu-text-muted)]' : 'text-[var(--cu-text-primary)]'
-                  )}
-                >
-                  {task.title}
-                </button>
-                <span className="text-[10.5px] font-mono tabular-nums text-[var(--cu-text-muted)] pt-3">
-                  #{row.index}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 ps-2">
-                <WorkTaskFieldCell
-                  colId="status"
-                  task={task}
-                  dir={dir}
-                  readOnly={readOnly}
-                  projectMap={projectMap}
-                  workstreamMap={workstreamMap}
-                  taskMap={taskMap}
-                  assigneeOptions={assigneeOptions}
-                  availableTags={availableTags}
-                  onPatchTask={onPatchTask}
-                />
-                <WorkTaskFieldCell
-                  colId="priority"
-                  task={task}
-                  dir={dir}
-                  readOnly={readOnly}
-                  projectMap={projectMap}
-                  workstreamMap={workstreamMap}
-                  taskMap={taskMap}
-                  assigneeOptions={assigneeOptions}
-                  availableTags={availableTags}
-                  onPatchTask={onPatchTask}
-                />
-                <WorkTaskFieldCell
-                  colId="assignee"
-                  task={task}
-                  dir={dir}
-                  readOnly={readOnly}
-                  projectMap={projectMap}
-                  workstreamMap={workstreamMap}
-                  taskMap={taskMap}
-                  assigneeOptions={assigneeOptions}
-                  availableTags={availableTags}
-                  onPatchTask={onPatchTask}
-                />
-                {relDue.label && (
-                  <span
-                    className={cn(
-                      'px-2 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums',
-                      relDue.tone === 'overdue'
-                        ? 'bg-danger-soft border-danger-border text-danger-text'
-                        : 'bg-[var(--cu-bg-app)] border-[var(--cu-border)] text-[var(--cu-text-secondary)]'
-                    )}
-                  >
-                    {relDue.label}
-                  </span>
-                )}
-                {prog.total > 0 && (
-                  <span className="text-[10.5px] font-mono tabular-nums text-[var(--cu-text-muted)]">
-                    {prog.percent}%
-                  </span>
-                )}
-              </div>
-            </div>
+              task={task}
+              dir={dir}
+              readOnly={readOnly}
+              rowIndex={row.index}
+              assigneeOptions={assigneeOptions}
+              availableTags={availableTags}
+              statusList={statusList}
+              taskStatusOverrides={taskStatusOverrides}
+              onChangeTaskStatus={onChangeTaskStatus}
+              onSelectTask={onSelectTask}
+              onPatchTask={onPatchTask}
+              onOpenTaskMenu={onOpenTaskMenu}
+            />
           );
         })}
 
@@ -382,7 +319,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
             )}
           </button>
           <span
-            className="h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold text-white inline-flex items-center shrink-0"
+            className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold inline-flex items-center shrink-0', getContrastInkClass(row.group.color))}
             style={{ backgroundColor: row.group.color }}
           >
             <span dir="auto">{row.group.label}</span>
@@ -468,8 +405,8 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
         className="group flex items-stretch min-h-11 md:min-h-9 border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] transition-colors"
       >
         {/* Sticky Name Column */}
-        <div className="sticky start-0 z-[var(--z-sticky)] w-[196px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 bg-[var(--cu-bg-surface)] group-hover:bg-[var(--cu-bg-surface-hover)] border-e border-[var(--cu-border)] min-w-0">
-          <span className="w-6 text-center text-[10.5px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
+        <div className="sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 bg-[var(--cu-bg-surface)] group-hover:bg-[var(--cu-bg-surface-hover)] border-e border-[var(--cu-border)] min-w-0">
+          <span className="w-4 md:w-6 text-center text-[10px] md:text-[10.5px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
             {index}
           </span>
           <WorkTaskStatusSquare
@@ -504,9 +441,9 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
             type="button"
             onClick={() => onSelectTask(task.id)}
             aria-label={isRtl ? 'فتح المهمة' : 'Open task'}
-            className="min-w-11 min-h-11 md:min-w-6 md:min-h-6 rounded md:opacity-0 md:group-hover:opacity-100 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer transition-opacity"
+            className="hidden md:flex md:w-6 md:h-6 rounded md:opacity-0 md:group-hover:opacity-100 items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer transition-opacity"
           >
-            <Maximize2 className="w-3.5 h-3.5 md:w-3 md:h-3" />
+            <Maximize2 className="w-3 h-3" />
           </button>
           {onOpenTaskMenu && (
             <button
@@ -517,7 +454,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                 onOpenTaskMenu(task, { x: rect.left, y: rect.bottom + 4 });
               }}
               aria-label={isRtl ? 'خيارات المهمة' : 'Task options'}
-              className="min-w-11 min-h-11 md:min-w-6 md:min-h-6 rounded md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer transition-opacity"
+              className="w-7 h-7 md:w-6 md:h-6 rounded md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer transition-opacity"
             >
               <MoreHorizontal className="w-3.5 h-3.5" />
             </button>

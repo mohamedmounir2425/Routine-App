@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import * as Popover from '@radix-ui/react-popover';
 import {
   Calendar,
   CalendarDays,
@@ -30,6 +31,7 @@ import type {
 import type { LifeSpaceId } from '../../types/spaces';
 import type { CalendarItemType } from '../../types/tasks';
 import {
+  AR_MONTHS,
   CAL_ITEM_TYPE_LIST,
   SPACE_META,
   SPACE_ORDER,
@@ -58,6 +60,8 @@ const ALL_VIEW_MODES: CalendarViewMode[] = ['day', 'week', '4days', 'month', 'sc
 interface CalendarToolbarProps {
   mode: 'space' | 'global';
   periodTitle: string;
+  anchorDateStr?: string;
+  dir?: 'ltr' | 'rtl';
   config: CalendarViewConfig;
   isDirty: boolean;
   readOnly?: boolean;
@@ -67,6 +71,7 @@ interface CalendarToolbarProps {
   availableTags: string[];
   assigneeCounts: { all: number; me: number; unassigned: number };
   onNavigate: (direction: -1 | 1) => void;
+  onJumpToDate?: (dateStr: string) => void;
   onGoToday: () => void;
   onChangeViewMode: (viewMode: CalendarViewMode) => void;
   onSaveView: () => void;
@@ -86,6 +91,8 @@ interface CalendarToolbarProps {
 export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
   mode,
   periodTitle,
+  anchorDateStr,
+  dir = 'rtl',
   config,
   isDirty,
   readOnly = false,
@@ -95,6 +102,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
   availableTags,
   assigneeCounts,
   onNavigate,
+  onJumpToDate,
   onGoToday,
   onChangeViewMode,
   onSaveView,
@@ -112,7 +120,101 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
 }) => {
   const isMobile = useIsMobile(768);
   const [searchOpen, setSearchOpen] = useState(Boolean(config.filters.searchQuery));
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const now = new Date();
+  const parsedAnchor = anchorDateStr ? anchorDateStr.split('-').map(Number) : [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+  const anchorYear = parsedAnchor[0] || now.getFullYear();
+  const anchorMonthIdx = Math.max(0, Math.min(11, (parsedAnchor[1] || now.getMonth() + 1) - 1));
+  const [pickerYear, setPickerYear] = useState(anchorYear);
   const ActiveViewIcon = VIEW_MODE_ICONS[config.viewMode] ?? CalendarDays;
+  const PrevChevron = dir === 'ltr' ? ChevronLeft : ChevronRight;
+  const NextChevron = dir === 'ltr' ? ChevronRight : ChevronLeft;
+
+  const handleOpenMonthPicker = (open: boolean) => {
+    setMonthPickerOpen(open);
+    if (open) setPickerYear(anchorYear);
+  };
+
+  const renderMonthJumpPopover = (className: string) => (
+    <Popover.Root open={monthPickerOpen} onOpenChange={handleOpenMonthPicker}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className={className}
+          title="الانتقال السريع إلى شهر وسنة"
+        >
+          <span className="truncate">{periodTitle}</span>
+          <ChevronDown className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          dir={dir}
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="z-[185] w-64 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2.5 font-['Tajawal']"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--cu-border)]">
+            <button
+              type="button"
+              onClick={() => setPickerYear((y) => y - 1)}
+              className="w-7 h-7 rounded-md border border-[var(--cu-border)] flex items-center justify-center hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+              aria-label="السنة السابقة"
+            >
+              <PrevChevron className="w-4 h-4" />
+            </button>
+            <span className="text-sm font-black tabular-nums">{pickerYear}</span>
+            <button
+              type="button"
+              onClick={() => setPickerYear((y) => y + 1)}
+              className="w-7 h-7 rounded-md border border-[var(--cu-border)] flex items-center justify-center hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+              aria-label="السنة التالية"
+            >
+              <NextChevron className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {AR_MONTHS.map((label, idx) => {
+              const isSelected = pickerYear === anchorYear && idx === anchorMonthIdx;
+              const isThisMonth = pickerYear === now.getFullYear() && idx === now.getMonth();
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  data-preserve-white={isSelected || undefined}
+                  onClick={() => {
+                    const iso = `${pickerYear}-${String(idx + 1).padStart(2, '0')}-01`;
+                    onJumpToDate?.(iso);
+                    setMonthPickerOpen(false);
+                  }}
+                  className={`h-8 rounded-md text-xs font-bold cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--cu-accent)] text-white text-on-accent'
+                      : isThisMonth
+                      ? 'border border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                      : 'hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-primary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onGoToday();
+              setMonthPickerOpen(false);
+            }}
+            className="w-full h-8 mt-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-xs font-bold text-[var(--cu-accent)] cursor-pointer"
+          >
+            العودة لليوم
+          </button>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
 
   const toggleQuickSpace = (spId: LifeSpaceId) => {
     const exists = config.filters.spaces.includes(spId);
@@ -141,7 +243,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
                   aria-label="السابق"
                   className="w-7 h-7 flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
                 >
-                  <ChevronRight className="w-4 h-4" />
+                  <PrevChevron className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
@@ -149,17 +251,23 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
                   aria-label="التالي"
                   className="w-7 h-7 flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer border-s border-[var(--cu-border)] transition-colors"
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  <NextChevron className="w-4 h-4" />
                 </button>
               </div>
-              <h2 className="text-sm font-extrabold text-[var(--cu-text-primary)] truncate px-1">
-                {periodTitle}
-              </h2>
+              {onJumpToDate
+                ? renderMonthJumpPopover(
+                    'h-8 px-1.5 rounded-md flex items-center gap-1 text-sm font-extrabold text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] min-w-0 cursor-pointer'
+                  )
+                : (
+                  <h2 className="text-sm font-extrabold text-[var(--cu-text-primary)] truncate px-1">
+                    {periodTitle}
+                  </h2>
+                )}
             </div>
 
             {/* End side: View Switcher dropdown + Today text button */}
             <div className="flex items-center gap-1.5 shrink-0">
-              <DropdownMenu.Root modal={false} dir="rtl">
+              <DropdownMenu.Root modal={false} dir={dir}>
                 <DropdownMenu.Trigger asChild>
                   <button
                     type="button"
@@ -256,7 +364,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
         <div className="min-h-[46px] px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
         {/* Navigation cluster */}
         <div className="flex items-center gap-1.5 min-w-0">
-          {/* In RTL: right chevron = previous, left chevron = next */}
+          {/* In LTR: left chevron = previous, right chevron = next. In RTL: reversed. */}
           <div className="flex items-center rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden shrink-0">
             <button
               type="button"
@@ -264,7 +372,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
               aria-label="السابق"
               className="w-7 h-7 flex items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
             >
-              <ChevronRight className="w-4 h-4" />
+              <PrevChevron className="w-4 h-4" />
             </button>
             <button
               type="button"
@@ -272,7 +380,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
               aria-label="التالي"
               className="w-7 h-7 flex items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer border-s border-[var(--cu-border)] transition-colors"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <NextChevron className="w-4 h-4" />
             </button>
           </div>
 
@@ -284,12 +392,18 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
             اليوم
           </button>
 
-          <h2 className="text-sm sm:text-[15px] font-extrabold text-[var(--cu-text-primary)] truncate px-1">
-            {periodTitle}
-          </h2>
+          {onJumpToDate
+            ? renderMonthJumpPopover(
+                'h-7 px-2 rounded-md flex items-center gap-1 text-sm sm:text-[15px] font-extrabold text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] truncate cursor-pointer'
+              )
+            : (
+              <h2 className="text-sm sm:text-[15px] font-extrabold text-[var(--cu-text-primary)] truncate px-1">
+                {periodTitle}
+              </h2>
+            )}
 
           {/* View Mode Dropdown */}
-          <DropdownMenu.Root modal={false} dir="rtl">
+          <DropdownMenu.Root modal={false} dir={dir}>
             <DropdownMenu.Trigger asChild>
               <button
                 type="button"
@@ -477,7 +591,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span className="hidden sm:inline">إضافة مهمة</span>
               </button>
-              <DropdownMenu.Root modal={false} dir="rtl">
+              <DropdownMenu.Root modal={false} dir={dir}>
                 <DropdownMenu.Trigger asChild>
                   <button
                     type="button"

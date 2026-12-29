@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { X } from 'lucide-react';
+import {
+  Calendar,
+  GanttChartSquare,
+  LayoutDashboard,
+  LayoutGrid,
+  List,
+  Table2,
+  X,
+} from 'lucide-react';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import type {
@@ -28,11 +36,13 @@ import {
 import {
   loadFavoritePinPlacement,
   loadHiddenWorkstreamIds,
+  loadProjectOrderIds,
   loadShowAllSpaces,
   loadShowArchived,
   loadSidebarOpen,
   saveFavoritePinPlacement,
   saveHiddenWorkstreamIds,
+  saveProjectOrderIds,
   saveShowAllSpaces,
   saveShowArchived,
   saveSidebarOpen,
@@ -65,12 +75,21 @@ import {
   type ActiveFocusState,
 } from '../focus/focusEngine';
 import { sounds } from '../../../utils/audio';
-import { WorkOverview } from '../WorkOverview';
+import { WorkDashboardView } from './WorkDashboardView';
 import { ProjectHubModal } from '../projects/ProjectHubModal';
 import { WorkProjectModal } from '../projects/WorkProjectModal';
 import { WorkTaskModal } from '../tasks/WorkTaskModal';
 import { WorkHierarchySidebar } from './WorkHierarchySidebar';
-import { WorkWorkspaceHeader } from './WorkWorkspaceHeader';
+import { ClickUpBoardIcon, WorkWorkspaceHeader } from './WorkWorkspaceHeader';
+import { WorkAtmosphereLayer } from '../design/WorkAtmosphereLayer';
+import {
+  loadWorkAtmosphere,
+  loadWorkTheme,
+  saveWorkAtmosphere,
+  saveWorkTheme,
+  type WorkAtmosphereId,
+  type WorkThemeId,
+} from '../design/workThemes';
 import { WorkListView } from './WorkListView';
 import { WorkTableView } from './WorkTableView';
 import { WorkKanbanView, type BoardQuickAddPayload } from './WorkKanbanView';
@@ -166,11 +185,47 @@ const DEFAULT_FILTERS: WorkFilterState = {
 
 interface WorkClickUpWorkspaceProps {
   initialViewMode?: WorkViewMode;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
 }
 
-export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ initialViewMode }) => {
+export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
+  initialViewMode,
+  theme,
+  onToggleTheme,
+}) => {
   const isMobile = useIsMobile();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [workTheme, setWorkTheme] = useState<WorkThemeId>(() => loadWorkTheme());
+  const [workAtmosphere, setWorkAtmosphere] = useState<WorkAtmosphereId>(() =>
+    loadWorkAtmosphere()
+  );
+  const [mobileMoreViewsOpen, setMobileMoreViewsOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.workTheme = workTheme;
+    return () => {
+      delete document.documentElement.dataset.workTheme;
+    };
+  }, [workTheme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.workAtmosphere = workAtmosphere;
+    return () => {
+      delete document.documentElement.dataset.workAtmosphere;
+    };
+  }, [workAtmosphere]);
+
+  const handleChangeWorkTheme = (next: WorkThemeId) => {
+    setWorkTheme(next);
+    saveWorkTheme(next);
+  };
+
+  const handleChangeWorkAtmosphere = (next: WorkAtmosphereId) => {
+    setWorkAtmosphere(next);
+    saveWorkAtmosphere(next);
+  };
   const [tasks, setTasks] = useState<LifeTask[]>([]);
   const [projects, setProjects] = useState<LifeProject[]>([]);
   const [folders, setFolders] = useState<WorkFolder[]>([]);
@@ -367,8 +422,18 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       getWorkFolders(showArchived),
       getWorkstreams(showArchived),
     ]);
+    const savedOrder = loadProjectOrderIds();
+    const orderIdx = new Map(savedOrder.map((id, i) => [id, i]));
+    const sortedProjects =
+      savedOrder.length > 0
+        ? [...projectList].sort((a, b) => {
+            const ia = orderIdx.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+            const ib = orderIdx.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+            return ia - ib;
+          })
+        : projectList;
     setTasks(taskList);
-    setProjects(projectList);
+    setProjects(sortedProjects);
     setFolders(folderList);
     setWorkstreams(wsList);
     setActiveFocus(getPersistedActiveFocusState());
@@ -1423,6 +1488,106 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     toast.success('Folder moved');
   };
 
+  const handleReorderWorkstreams = async (orderedIds: string[]) => {
+    const orderMap = new Map(orderedIds.map((id, idx) => [id, (idx + 1) * 1000]));
+    const updatedList = workstreams
+      .map((ws) => ({ ...ws, sortOrder: orderMap.get(ws.id) ?? ws.sortOrder }))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    setWorkstreams(updatedList);
+    try {
+      await Promise.all(
+        updatedList
+          .filter((ws) => {
+            const prev = workstreams.find((p) => p.id === ws.id);
+            return prev && prev.sortOrder !== ws.sortOrder;
+          })
+          .map((ws) => saveWorkstream(ws))
+      );
+    } catch (err) {
+      console.error('Failed to reorder spaces:', err);
+      toast.error('تعذر حفظ ترتيب المساحات');
+      await loadData();
+    }
+  };
+
+  const handleReorderOrMoveFolder = async (
+    folderId: string,
+    targetWorkstreamId: string,
+    orderedFolderIdsInTarget: string[]
+  ) => {
+    const existing = folders.find((f) => f.id === folderId);
+    if (!existing) return;
+    const orderMap = new Map(orderedFolderIdsInTarget.map((id, idx) => [id, (idx + 1) * 1000]));
+    const nextFolders = folders
+      .map((f) => {
+        if (f.id === folderId) {
+          return {
+            ...f,
+            workstreamId: targetWorkstreamId,
+            sortOrder: orderMap.get(f.id) ?? f.sortOrder,
+          };
+        }
+        if (orderMap.has(f.id)) {
+          return { ...f, sortOrder: orderMap.get(f.id)! };
+        }
+        return f;
+      })
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    setFolders(nextFolders);
+    try {
+      await Promise.all(
+        nextFolders
+          .filter((f) => {
+            const prev = folders.find((p) => p.id === f.id);
+            return (
+              prev &&
+              (prev.workstreamId !== f.workstreamId || prev.sortOrder !== f.sortOrder)
+            );
+          })
+          .map((f) => saveWorkFolder(f))
+      );
+      if (existing.workstreamId !== targetWorkstreamId) {
+        bumpCalendarRefresh();
+        toast.success('Folder moved');
+      }
+    } catch (err) {
+      console.error('Failed to move/reorder folder:', err);
+      toast.error('تعذر نقل أو ترتيب المجلد');
+      await loadData();
+    }
+  };
+
+  const handleReorderOrMoveProject = async (
+    projectId: string,
+    targetWorkstreamId: string | undefined,
+    targetFolderId: string | null,
+    orderedProjectIds: string[]
+  ) => {
+    const existing = projects.find((p) => p.id === projectId);
+    if (!existing) return;
+    saveProjectOrderIds(orderedProjectIds);
+    const orderIdx = new Map(orderedProjectIds.map((id, i) => [id, i]));
+    const movedLocation =
+      existing.workstreamId !== targetWorkstreamId ||
+      (existing.folderId ?? null) !== targetFolderId;
+    setProjects((prev) =>
+      prev
+        .map((p) =>
+          p.id === projectId
+            ? { ...p, workstreamId: targetWorkstreamId, folderId: targetFolderId }
+            : p
+        )
+        .sort(
+          (a, b) =>
+            (orderIdx.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+            (orderIdx.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+        )
+    );
+    if (movedLocation) {
+      await handleMoveProjectToLocation(projectId, targetWorkstreamId, targetFolderId);
+    }
+  };
+
   const handleDuplicateFolder = async (folderId: string) => {
     const cloned = await duplicateWorkFolder(folderId);
     if (!cloned) {
@@ -1736,7 +1901,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     return (
       <div
         dir={workspaceDir}
-        className="flex h-[calc(100dvh-64px)] max-md:h-[calc(100dvh-120px)] min-h-[520px] w-full rounded-none border-t border-[var(--cu-border)] bg-[var(--cu-bg-elevated)] overflow-hidden"
+        className="flex h-[100dvh] max-md:h-[calc(100dvh-64px)] min-h-[480px] w-full rounded-none bg-[var(--cu-bg-elevated)] overflow-hidden"
       >
         {selectedTask ? (
           <TaskDetailDrawer
@@ -1812,11 +1977,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   return (
     <div
       dir={workspaceDir}
-      className="flex h-[calc(100dvh-64px)] max-md:h-[calc(100dvh-120px)] min-h-[520px] w-full rounded-none border-t border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden"
+      className="relative flex h-[100dvh] max-md:h-[calc(100dvh-58px-env(safe-area-inset-bottom))] min-h-[480px] w-full rounded-none bg-[var(--cu-bg-app)] overflow-hidden"
     >
+      <WorkAtmosphereLayer atmosphere={workAtmosphere} />
       {/* Hierarchy Sidebar */}
       <WorkHierarchySidebar
         dir={workspaceDir}
+        workAtmosphere={workAtmosphere}
         isOpen={sidebarOpen}
         isMobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -1889,6 +2056,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         onRenameProject={(id, title) => void handleRenameProject(id, title)}
         onQuickAppearanceProject={(id, patch) => void handleQuickAppearanceProject(id, patch)}
         onMoveProjectToLocation={(id, wsId, fldId) => void handleMoveProjectToLocation(id, wsId, fldId)}
+        onReorderWorkstreams={(ids) => void handleReorderWorkstreams(ids)}
+        onReorderOrMoveFolder={(fid, wsId, ids) => void handleReorderOrMoveFolder(fid, wsId, ids)}
+        onReorderOrMoveProject={(pid, wsId, fid, ids) => void handleReorderOrMoveProject(pid, wsId, fid, ids)}
         onDuplicateProject={(id, includeTasks) => void handleDuplicateProject(id, includeTasks)}
         onToggleArchiveProject={(id, archived) => void handleToggleArchiveProject(id, archived)}
         onDeleteProject={(id) => void handleDeleteProject(id)}
@@ -1902,6 +2072,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         <WorkWorkspaceHeader
           dir={workspaceDir}
           onToggleDir={handleToggleWorkspaceDir}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          workTheme={workTheme}
+          onChangeWorkTheme={handleChangeWorkTheme}
+          workAtmosphere={workAtmosphere}
+          onChangeWorkAtmosphere={handleChangeWorkAtmosphere}
           scope={scope}
           workstreams={workstreams}
           folders={folders}
@@ -2063,6 +2239,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         ) : viewMode === 'calendar' ? (
           <div className="flex-1 min-h-0 p-0 overflow-hidden flex">
             <ClickUpCalendar
+              dir={workspaceDir}
               mode="space"
               spaceId="work"
               projectId={!isSharedView && scope.type === 'project' ? scope.projectId : undefined}
@@ -2096,6 +2273,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           <div className="flex-1 min-h-0 p-2 overflow-hidden flex">
             <ClickUpGantt
               dir={workspaceDir}
+              onDirectionChange={(nextDir) => {
+                setWorkspaceDir(nextDir);
+                saveWorkspaceDir(nextDir);
+              }}
               scopeKey={`work:${scope.type}:${scope.type === 'project' ? scope.projectId : scope.type === 'workstream' ? scope.workstreamId : scope.type === 'folder' ? scope.folderId : isSharedView ? activeSharedBundle?.grant.id ?? 'shared' : 'all'}`}
               spaceId="work"
               projectId={!isSharedView && scope.type === 'project' ? scope.projectId : undefined}
@@ -2133,7 +2314,39 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
             />
           </div>
         ) : viewMode === 'dashboard' ? (
-          <WorkOverview embedded />
+          <WorkDashboardView
+            dir={workspaceDir}
+            scopeKey={
+              scope.type === 'project'
+                ? `project:${scope.projectId}`
+                : scope.type === 'folder'
+                ? `folder:${scope.folderId}`
+                : scope.type === 'workstream'
+                ? `ws:${scope.workstreamId}`
+                : isSharedView
+                ? `shared:${activeSharedBundle?.grant.id ?? 'x'}`
+                : 'all'
+            }
+            scopeLabel={
+              activeSharedBundle?.title ||
+              (scope.type === 'project'
+                ? projects.find((p) => p.id === scope.projectId)?.title
+                : scope.type === 'folder'
+                ? folders.find((f) => f.id === scope.folderId)?.name
+                : scope.type === 'workstream'
+                ? workstreams.find((w) => w.id === scope.workstreamId)?.name
+                : undefined) ||
+              (workspaceDir === 'rtl' ? 'كل المهام' : 'All Tasks')
+            }
+            tasks={activeTasks}
+            projects={activeProjects}
+            workstreams={activeWorkstreams}
+            statusList={activeScopeStatuses}
+            assigneeOptions={assigneeOptions}
+            readOnly={isSharedReadOnly}
+            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+            onOpenNewTask={() => setNewTaskModalOpen(true)}
+          />
         ) : (
           <WorkKanbanView
             dir={workspaceDir}
@@ -2581,6 +2794,147 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           setDeleteConfirmTask(null);
         }}
       />
+
+      {/* Sleek Work Mobile Bottom Nav (5 balanced tabs, no giant center + FAB) */}
+      <nav
+        aria-label={workspaceDir === 'rtl' ? 'التنقل داخل مساحة العمل' : 'Work views navigation'}
+        dir={workspaceDir}
+        className="md:hidden fixed bottom-0 inset-x-0 z-[var(--z-sticky)] bg-[var(--cu-bg-surface)]/95 backdrop-blur-md border-t border-[var(--cu-border)] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="grid grid-cols-5 items-center gap-0.5">
+          {(
+            [
+              {
+                id: 'list',
+                label: workspaceDir === 'rtl' ? 'قائمة' : 'List',
+                icon: List,
+                active: viewMode === 'list',
+              },
+              {
+                id: 'board',
+                label: workspaceDir === 'rtl' ? 'بورد' : 'Board',
+                icon: ClickUpBoardIcon,
+                active: viewMode === 'board',
+              },
+              {
+                id: 'table',
+                label: workspaceDir === 'rtl' ? 'جدول' : 'Table',
+                icon: Table2,
+                active: viewMode === 'table',
+              },
+              {
+                id: 'calendar',
+                label: workspaceDir === 'rtl' ? 'تقويم' : 'Calendar',
+                icon: Calendar,
+                active: viewMode === 'calendar',
+              },
+              {
+                id: 'more',
+                label: workspaceDir === 'rtl' ? 'المزيد' : 'More',
+                icon: LayoutGrid,
+                active: viewMode === 'gantt' || viewMode === 'dashboard',
+              },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  if (tab.id === 'more') {
+                    setMobileMoreViewsOpen(true);
+                    return;
+                  }
+                  handleChangeViewMode(tab.id);
+                }}
+                aria-current={tab.active ? 'page' : undefined}
+                className="min-h-[46px] flex flex-col items-center justify-center gap-0.5 rounded-lg cursor-pointer transition-colors"
+              >
+                <span
+                  className={`px-3 py-1 rounded-full flex items-center justify-center transition-colors ${
+                    tab.active
+                      ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                      : 'text-[var(--cu-text-muted)]'
+                  }`}
+                >
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={tab.active ? 2.2 : 1.75} />
+                </span>
+                <span
+                  className={`text-[10.5px] leading-none truncate max-w-full ${
+                    tab.active
+                      ? 'font-bold text-[var(--cu-accent)]'
+                      : 'font-medium text-[var(--cu-text-muted)]'
+                  }`}
+                >
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Mobile "More Views" Sheet (Gantt, Dashboard, All Spaces) */}
+      <ResponsiveOverlay
+        open={mobileMoreViewsOpen}
+        onOpenChange={setMobileMoreViewsOpen}
+        dir={workspaceDir}
+        kind="details"
+        title={workspaceDir === 'rtl' ? 'عروض أخرى' : 'More Views'}
+        bodyClassName="py-3"
+      >
+        <div className="space-y-1">
+          {(
+            [
+              { key: 'gantt' as WorkViewMode, label: 'Gantt', icon: GanttChartSquare },
+              {
+                key: 'dashboard' as WorkViewMode,
+                label: workspaceDir === 'rtl' ? 'لوحة التحكم (Dashboard)' : 'Dashboard',
+                icon: LayoutDashboard,
+              },
+            ]
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = viewMode === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  handleChangeViewMode(item.key);
+                  setMobileMoreViewsOpen(false);
+                }}
+                className={`w-full min-h-11 px-3 rounded-md flex items-center justify-between text-sm font-semibold cursor-pointer ${
+                  active
+                    ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                    : 'text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </span>
+                {active && (
+                  <span className="w-2 h-2 rounded-full bg-[var(--cu-accent)]" />
+                )}
+              </button>
+            );
+          })}
+          <div className="my-1.5 h-px bg-[var(--cu-border)]" />
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMoreViewsOpen(false);
+              navigate('/spaces');
+            }}
+            className="w-full min-h-11 px-3 rounded-md flex items-center gap-2.5 text-sm font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <span>{workspaceDir === 'rtl' ? 'العودة لكل المساحات' : 'All Spaces'}</span>
+          </button>
+        </div>
+      </ResponsiveOverlay>
     </div>
   );
 };

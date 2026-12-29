@@ -26,6 +26,7 @@ import {
 } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import type { WorkAssigneeOption } from './WorkAssigneePopover';
+import { WorkMobileTaskCard } from './WorkMobileTaskCard';
 import {
   WorkQuickAddRow,
   WorkTaskFieldCell,
@@ -34,12 +35,10 @@ import {
 } from './WorkTaskCellControls';
 import { getColumnWidthClass } from './workTaskCellHelpers';
 import { WORK_COLUMN_MAP, type WorkViewConfig } from './workViewPrefs';
-import type { WorkCustomStatus } from './workStatusConfig';
+import { getContrastInkClass, type WorkCustomStatus } from './workStatusConfig';
 import {
   buildProjectMap,
   buildWorkstreamMap,
-  computeTaskAutoProgress,
-  formatRelativeDueDate,
   getChecklistStats,
   getSubtaskStats,
   type WorkListGroupBy,
@@ -123,7 +122,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
   const renderTitleInput = (task: LifeTask) => (
     <input
       type="text"
-      dir="auto"
+      dir={renameDraft ? 'auto' : dir}
       autoFocus
       value={renameDraft}
       onFocus={() => {
@@ -150,7 +149,10 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
           onCancelRename?.();
         }
       }}
-      className="flex-1 min-w-0 h-7 px-2 rounded-[var(--cu-radius-xs)] border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[12.5px] font-semibold text-[var(--cu-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cu-accent)]/25"
+      className={cn(
+        'flex-1 min-w-0 h-7 px-2 rounded-[var(--cu-radius-xs)] border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[12.5px] font-semibold text-[var(--cu-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cu-accent)]/25',
+        isRtl ? 'text-right' : 'text-left'
+      )}
     />
   );
 
@@ -262,7 +264,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
 
           {groupBy === 'status' ? (
             <span
-              className="h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold text-white tracking-wide inline-flex items-center shrink-0"
+              className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold tracking-wide inline-flex items-center shrink-0', getContrastInkClass(group.color))}
               style={{ backgroundColor: group.color }}
             >
               {group.label}
@@ -308,135 +310,31 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
     const subStats = getSubtaskStats(task);
     const clStats = getChecklistStats(task);
     const expanded = isTaskExpanded(task);
-    const relDue = formatRelativeDueDate(task.dueDate, dir, isDone);
-    const autoProg = computeTaskAutoProgress(task);
 
-    // Mobile (< md) stacked card layout (zero horizontal scroll, zero hover-only controls)
+    // Mobile (< md) unified ClickUp Board-style card
     if (isMobile) {
       return (
-        <div
-          dir={dir}
-          onContextMenu={(e) => {
-            if (!onOpenTaskMenu) return;
-            e.preventDefault();
-            onOpenTaskMenu(task, { x: e.clientX, y: e.clientY });
-          }}
-          className={cn(
-            'p-3 border-b border-[var(--cu-border)] space-y-2 transition-colors',
-            isFocused ? 'bg-[var(--cu-status-done-soft)]/50' : 'bg-[var(--cu-bg-surface)]'
-          )}
-        >
-          <div className="flex items-start gap-2 min-w-0">
-            <WorkTaskStatusSquare task={task} dir={dir} readOnly={readOnly} onPatchTask={onPatchTask} />
-            {renamingTaskId === task.id ? (
-              renderTitleInput(task)
-            ) : (
-              <button
-                type="button"
-                dir="auto"
-                onClick={() => onSelectTask(task.id)}
-                className={cn(
-                  'flex-1 min-w-0 text-start text-sm font-semibold leading-snug pt-2 cursor-pointer',
-                  viewConfig.wrapText ? 'whitespace-normal break-words' : 'truncate',
-                  isDone ? 'line-through text-[var(--cu-text-muted)]' : 'text-[var(--cu-text-primary)]'
-                )}
-              >
-                {task.title}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void onPatchTask(task.id, { isFavorite: !task.isFavorite })}
-              disabled={readOnly}
-              aria-label={isRtl ? 'مفضلة' : 'Favorite'}
-              className={cn(
-                'min-w-11 min-h-11 rounded-md flex items-center justify-center shrink-0 cursor-pointer',
-                task.isFavorite ? 'text-amber-400' : 'text-[var(--cu-text-muted)]'
-              )}
-            >
-              <Star className={cn('w-4 h-4', task.isFavorite && 'fill-amber-400')} />
-            </button>
-            {onOpenTaskMenu && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  onOpenTaskMenu(task, { x: rect.left, y: rect.bottom + 4 });
-                }}
-                aria-label={isRtl ? 'خيارات المهمة' : 'Task options'}
-                className="min-w-11 min-h-11 rounded-md flex items-center justify-center shrink-0 text-[var(--cu-text-muted)] cursor-pointer"
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 ps-2">
-            {relDue.label && (
-              <span
-                className={cn(
-                  'px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums border',
-                  relDue.tone === 'overdue'
-                    ? 'bg-danger-soft border-danger-border text-danger-text'
-                    : relDue.tone === 'today'
-                    ? 'bg-warning-soft border-warning-border text-warning-text'
-                    : 'bg-[var(--cu-bg-app)] border-[var(--cu-border)] text-[var(--cu-text-secondary)]'
-                )}
-              >
-                {relDue.label}
-              </span>
-            )}
-            <WorkTaskFieldCell
-              colId="priority"
-              task={task}
-              dir={dir}
-              readOnly={readOnly}
-              projectMap={projectMap}
-              workstreamMap={workstreamMap}
-              taskMap={taskMap}
-              assigneeOptions={assigneeOptions}
-              availableTags={availableTags}
-              showTaskLocations={viewConfig.showTaskLocations}
-              onPatchTask={onPatchTask}
-            />
-            {autoProg.total > 0 && (
-              <span className="px-2 py-0.5 rounded-md bg-[var(--cu-bg-app)] border border-[var(--cu-border)] text-[11px] font-mono tabular-nums text-[var(--cu-text-muted)]">
-                {autoProg.percent}%
-              </span>
-            )}
-            {subStats.total > 0 && viewConfig.subtasksMode !== 'separate' && (
-              <button
-                type="button"
-                onClick={() => toggleTaskExpand(task.id)}
-                className="min-h-11 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[11px] font-mono tabular-nums flex items-center gap-1 text-[var(--cu-text-secondary)] cursor-pointer"
-              >
-                <ListTree className="w-3.5 h-3.5" />
-                <span>
-                  {subStats.completed}/{subStats.total}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void onToggleFocus(task.id)}
-              className={cn(
-                'ms-auto min-h-11 min-w-11 px-2.5 rounded-md border flex items-center justify-center gap-1 text-[11px] font-mono font-bold cursor-pointer',
-                isFocused
-                  ? 'bg-[var(--cu-status-done)] border-[var(--cu-status-done)] text-white'
-                  : 'bg-[var(--cu-bg-app)] border-[var(--cu-border)] text-[var(--cu-text-secondary)]'
-              )}
-              aria-label={isFocused ? 'Pause focus' : 'Start focus'}
-            >
-              {isFocused ? (
-                <>
-                  <Pause className="w-3.5 h-3.5" />
-                  <span className="tabular-nums">{formatElapsedTimer(elapsedSeconds)}</span>
-                </>
-              ) : (
-                <Play className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
+        <div className="mx-2 my-1.5">
+          <WorkMobileTaskCard
+            task={task}
+            dir={dir}
+            readOnly={readOnly}
+            wrapText={viewConfig.wrapText}
+            showSubtaskToggle={viewConfig.subtasksMode !== 'separate'}
+            assigneeOptions={assigneeOptions}
+            availableTags={availableTags}
+            statusList={statusList}
+            taskStatusOverrides={taskStatusOverrides}
+            onChangeTaskStatus={onChangeTaskStatus}
+            onSelectTask={onSelectTask}
+            onPatchTask={onPatchTask}
+            onOpenTaskMenu={onOpenTaskMenu}
+            onToggleExpandSubtasks={() => toggleTaskExpand(task.id)}
+            isFocused={isFocused}
+            elapsedSeconds={elapsedSeconds}
+            onToggleFocus={onToggleFocus}
+            renamingContent={renamingTaskId === task.id ? renderTitleInput(task) : undefined}
+          />
         </div>
       );
     }
@@ -560,17 +458,23 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
               void onToggleFocus(task.id);
             }}
             className={cn(
-              'h-5 px-1.5 rounded flex items-center gap-1 text-[10px] font-mono font-bold shrink-0 cursor-pointer transition-opacity',
+              'h-[22px] rounded-full border inline-flex items-center gap-1 text-[10.5px] font-mono font-extrabold tracking-tight shrink-0 cursor-pointer transition-all',
               isFocused
-                ? 'bg-[var(--cu-status-done)] text-white opacity-100'
-                : 'opacity-0 group-hover:opacity-100 bg-[var(--cu-bg-app)] border border-[var(--cu-border)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-status-done)]'
+                ? 'ps-1.5 pe-0.5 bg-rose-50 dark:bg-rose-500/15 border-rose-500/45 text-rose-600 dark:text-rose-300 shadow-[0_0_0_2px_rgba(244,63,94,0.1)] opacity-100'
+                : 'px-1.5 rounded opacity-0 group-hover:opacity-100 bg-[var(--cu-bg-app)] border-[var(--cu-border)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-status-done)]'
             )}
             title={isFocused ? (isRtl ? 'إيقاف' : 'Pause') : isRtl ? 'تركيز' : 'Focus'}
           >
             {isFocused ? (
               <>
-                <Pause className="w-2.5 h-2.5" />
+                <span className="relative flex h-1.5 w-1.5 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-rose-500" />
+                </span>
                 <span className="tabular-nums">{formatElapsedTimer(elapsedSeconds)}</span>
+                <span className="w-3.5 h-3.5 rounded-full bg-rose-500 text-white inline-flex items-center justify-center shrink-0">
+                  <Pause className="w-2 h-2 fill-current" />
+                </span>
               </>
             ) : (
               <Play className="w-2.5 h-2.5" />
@@ -773,7 +677,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                                 <Plus className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
                                 <input
                                   type="text"
-                                  dir="auto"
+                                  dir={(subtaskDrafts[task.id] ?? '') ? 'auto' : dir}
                                   value={subtaskDrafts[task.id] ?? ''}
                                   onChange={(e) =>
                                     setSubtaskDrafts((prev) => ({
@@ -791,7 +695,10 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                                     }
                                   }}
                                   placeholder={isRtl ? 'إضافة مهمة فرعية...' : 'Add subtask (Enter)...'}
-                                  className="flex-1 min-h-9 md:min-h-7 bg-transparent text-xs md:text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
+                                  className={cn(
+                                    'flex-1 min-h-9 md:min-h-7 bg-transparent text-xs md:text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none',
+                                    isRtl ? 'text-right' : 'text-left'
+                                  )}
                                 />
                               </div>
                             )}

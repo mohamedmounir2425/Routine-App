@@ -2,21 +2,18 @@ import React, {
   memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import * as Popover from '@radix-ui/react-popover';
-import { CheckSquare, Flag, Palmtree, Pause, Play, Plus, Repeat, Users, Wrench } from 'lucide-react';
+import { CheckSquare, Dumbbell, Flag, Palmtree, Pause, Play, Plus, Repeat, Users, Wrench } from 'lucide-react';
 import {
-  addDaysStr,
   buildWeekSpanLanes,
   expandRecurringTasksForRange,
-  getContinuousMonthWeeks,
+  getMonthGridWeeks,
   getTaskDateRange,
-  getWeekStartDateStr,
   resizeAllDayTaskEnd,
 } from '../../shared/calendar/calendarMath';
 import type {
@@ -97,7 +94,7 @@ const MonthDayCell = memo<MonthDayCellProps>(
           readOnly ? 'cursor-default' : 'cursor-pointer'
         } transition-colors ${
           isOver ? 'ring-2 ring-inset ring-[var(--cu-cal-drop-border)] z-[2]' : ''
-        }`}
+        } ${!day.isCurrentMonth ? 'opacity-45' : ''}`}
       >
         <div className="flex items-center justify-between gap-1 h-6 shrink-0">
           <div className="flex items-center gap-1 min-w-0">
@@ -254,23 +251,31 @@ const MonthSpanBar = memo<SpanBarProps>(
 
     // Opaque color-mix so diagonal weekend stripes NEVER wash out multi-day bars!
     const bgMix = isMultiDay
-      ? `color-mix(in srgb, ${accent} 24%, var(--cu-bg-surface))`
-      : `color-mix(in srgb, ${accent} 17%, var(--cu-bg-surface))`;
+      ? `color-mix(in srgb, ${accent} 22%, var(--cu-bg-surface))`
+      : `color-mix(in srgb, ${accent} 16%, var(--cu-bg-surface))`;
+    const bgHoverMix = isMultiDay
+      ? `color-mix(in srgb, ${accent} 38%, var(--cu-bg-surface))`
+      : `color-mix(in srgb, ${accent} 32%, var(--cu-bg-surface))`;
     const borderMix = isMultiDay
-      ? `color-mix(in srgb, ${accent} 58%, transparent)`
-      : `color-mix(in srgb, ${accent} 42%, transparent)`;
+      ? `color-mix(in srgb, ${accent} 54%, transparent)`
+      : `color-mix(in srgb, ${accent} 38%, transparent)`;
+    const borderHoverMix = `color-mix(in srgb, ${accent} 82%, transparent)`;
 
     return (
       <div
         ref={setNodeRef}
         {...listeners}
         {...attributes}
-        style={{
-          gridColumn: `${startCol + 1} / span ${spanCols}`,
-          backgroundColor: bgMix,
-          borderColor: borderMix,
-          borderInlineStartColor: continuesBefore ? borderMix : accent,
-        }}
+        style={
+          {
+            gridColumn: `${startCol + 1} / span ${spanCols}`,
+            '--bar-bg': bgMix,
+            '--bar-bg-hover': bgHoverMix,
+            '--bar-border': borderMix,
+            '--bar-border-hover': borderHoverMix,
+            borderInlineStartColor: continuesBefore ? borderMix : accent,
+          } as React.CSSProperties
+        }
         onClick={(e) => {
           e.stopPropagation();
           onOpenTask(task);
@@ -280,7 +285,7 @@ const MonthSpanBar = memo<SpanBarProps>(
           e.stopPropagation();
           if (!isTaskReadOnly) onTaskContextMenu(task, e.clientX, e.clientY);
         }}
-        className={`group/bar relative pointer-events-auto min-w-0 px-2 py-1 border text-[11px] cursor-pointer select-none transition-shadow hover:shadow-md hover:z-10 ${
+        className={`group/bar relative pointer-events-auto min-w-0 px-2 py-1 border text-[11px] cursor-pointer select-none [background-color:var(--bar-bg)] hover:[background-color:var(--bar-bg-hover)] [border-color:var(--bar-border)] hover:[border-color:var(--bar-border-hover)] transition-[background-color,border-color,box-shadow] duration-150 hover:shadow-md hover:z-10 ${
           isMultiDay ? 'shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : ''
         } ${
           continuesBefore
@@ -445,12 +450,13 @@ interface OverflowDayButtonProps {
   count: number;
   dayTasks: LifeTask[];
   colorBy: CalendarViewConfig['colorBy'];
+  dir?: 'ltr' | 'rtl';
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
 }
 
 const OverflowDayButton = memo<OverflowDayButtonProps>(
-  ({ dateStr, count, dayTasks, colorBy, onOpenTask, onTaskContextMenu }) => {
+  ({ dateStr, count, dayTasks, colorBy, dir = 'rtl', onOpenTask, onTaskContextMenu }) => {
     const [open, setOpen] = useState(false);
 
     return (
@@ -459,14 +465,15 @@ const OverflowDayButton = memo<OverflowDayButtonProps>(
           <button
             type="button"
             onClick={(e) => e.stopPropagation()}
-            className="pointer-events-auto w-full h-5 px-1.5 rounded text-[10px] font-bold text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] text-start cursor-pointer transition-colors"
+            className="pointer-events-auto inline-flex items-center w-fit h-5 px-1.5 rounded-sm text-[10.5px] font-bold tabular-nums bg-[var(--cu-bg-column)] hover:bg-[var(--cu-accent-soft)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-accent)] border border-transparent hover:border-[var(--cu-accent-border)] cursor-pointer transition-colors"
+            title={`${count} more tasks`}
           >
-            +{count} أكثر
+            +{count}
           </button>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
-            dir="rtl"
+            dir={dir}
             align="start"
             sideOffset={4}
             collisionPadding={12}
@@ -496,7 +503,7 @@ const OverflowDayButton = memo<OverflowDayButtonProps>(
                       className="w-2 h-2 rounded-full shrink-0"
                       style={{ backgroundColor: color }}
                     />
-                    <span className="text-[11px] font-bold line-clamp-2 flex-1">
+                    <span dir="auto" className="text-[11px] font-bold line-clamp-2 flex-1">
                       {t.title}
                     </span>
                   </button>
@@ -521,6 +528,7 @@ interface MonthWeekRowProps {
   readOnly?: boolean;
   sharedBadgeByTaskId?: Map<string, string>;
   todayStr: string;
+  dir?: 'ltr' | 'rtl';
   resizingTaskId: string | null;
   isOverlayOpen: boolean;
   focusedTaskId: string | null;
@@ -545,6 +553,7 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
     readOnly = false,
     sharedBadgeByTaskId,
     todayStr,
+    dir = 'rtl',
     resizingTaskId,
     isOverlayOpen,
     focusedTaskId,
@@ -629,7 +638,9 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
       <div
         data-week-start={week.weekKey}
         data-month-key={refMonthKey}
-        className="relative flex shrink-0 border-b border-[var(--cu-border)] min-h-[124px]"
+        className={`relative flex border-b border-[var(--cu-border)] last:border-b-0 ${
+          config.monthRowHeight === 'compact' ? 'flex-1 min-h-[104px]' : 'shrink-0 min-h-[124px]'
+        }`}
       >
         {config.showWeekNumbers && (
           <div className="w-8 shrink-0 border-e border-[var(--cu-border)] bg-[var(--cu-bg-column)]/60 flex items-start justify-center pt-2 text-[10px] font-mono font-bold text-[var(--cu-text-muted)]">
@@ -729,9 +740,10 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
                         <div
                           key={wo.id}
                           title={`تمرين مجدول: ${wo.title}`}
-                          className="px-1.5 py-0.5 rounded text-[9px] font-bold truncate border border-dashed border-teal-500/50 text-teal-500 bg-teal-500/10"
+                          className="px-1.5 py-0.5 rounded text-[9px] font-bold truncate border border-dashed border-teal-500/50 text-teal-500 bg-teal-500/10 flex items-center gap-1"
                         >
-                          🏋️ {wo.title}
+                          <Dumbbell className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate">{wo.title}</span>
                         </div>
                       ))}
                     </div>
@@ -754,6 +766,7 @@ const MonthWeekRow = memo<MonthWeekRowProps>(
                       count={overflowByCol[colIdx]}
                       dayTasks={getDayTasks(day.dateStr)}
                       colorBy={config.colorBy}
+                      dir={dir}
                       onOpenTask={onOpenTask}
                       onTaskContextMenu={onTaskContextMenu}
                     />
@@ -789,19 +802,16 @@ interface CalendarMonthGridProps {
   onToggleFocus?: (task: LifeTask) => void;
   onToggleRestDay?: (dateStr: string) => void;
   onVisibleMonthChange?: (monthAnchorDateStr: string) => void;
+  onNavigateMonth?: (delta: -1 | 1) => void;
   onQuickCreateAt: (dateStr: string, x: number, y: number) => void;
   onOpenTask: (task: LifeTask) => void;
   onTaskContextMenu: (task: LifeTask, x: number, y: number) => void;
   onResizeTaskEnd: (taskId: string, patch: Partial<LifeTask>, commit: boolean) => void;
+  dir?: 'ltr' | 'rtl';
 }
-
-const INITIAL_WEEK_COUNT = 18;
-const EXPAND_WEEKS = 6;
-const MAX_WEEKS = 72;
 
 export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   anchorDateStr,
-  navigationNonce,
   todayStr,
   tasks,
   config,
@@ -816,96 +826,60 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   contextData = null,
   onToggleFocus,
   onToggleRestDay,
-  onVisibleMonthChange,
+  onNavigateMonth,
   onQuickCreateAt,
   onOpenTask,
   onTaskContextMenu,
   onResizeTaskEnd,
+  dir = 'rtl',
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const prependAdjustRef = useRef<number | null>(null);
-  const scrollTargetWeekRef = useRef<string | null>(
-    getWeekStartDateStr(anchorDateStr, config.weekStartsOn)
-  );
-  const lastReportedMonthRef = useRef<string>(anchorDateStr.slice(0, 7));
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const [windowState, setWindowState] = useState<{ startWeek: string; count: number }>(() => {
-    const anchorWeek = getWeekStartDateStr(anchorDateStr, config.weekStartsOn);
-    return {
-      startWeek: addDaysStr(anchorWeek, -4 * 7),
-      count: INITIAL_WEEK_COUNT,
-    };
-  });
-
-  // Recenter or scroll smoothly when explicit Toolbar nav (<, >, Today) is triggered
-  useEffect(() => {
-    const targetWeek = getWeekStartDateStr(anchorDateStr, config.weekStartsOn);
-    const windowEnd = addDaysStr(windowState.startWeek, windowState.count * 7);
-    const bufferStart = addDaysStr(windowState.startWeek, 14);
-    const bufferEnd = addDaysStr(windowEnd, -21);
-
-    scrollTargetWeekRef.current = targetWeek;
-    lastReportedMonthRef.current = anchorDateStr.slice(0, 7);
-
-    if (targetWeek < bufferStart || targetWeek > bufferEnd) {
-      setWindowState({
-        startWeek: addDaysStr(targetWeek, -4 * 7),
-        count: INITIAL_WEEK_COUNT,
-      });
-    } else if (scrollRef.current) {
-      const el = scrollRef.current.querySelector<HTMLElement>(
-        `[data-week-start="${targetWeek}"]`
-      );
-      if (el) {
-        el.scrollIntoView({ block: 'start', behavior: navigationNonce > 0 ? 'smooth' : 'auto' });
-        scrollTargetWeekRef.current = null;
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigationNonce, config.weekStartsOn]);
-
-  // Adjust scrollTop immediately after prepending weeks at the top (zero jump!)
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    if (prependAdjustRef.current !== null) {
-      const prevHeight = prependAdjustRef.current;
-      prependAdjustRef.current = null;
-      const delta = el.scrollHeight - prevHeight;
-      if (delta > 0) el.scrollTop += delta;
-    }
-
-    if (scrollTargetWeekRef.current) {
-      const target = el.querySelector<HTMLElement>(
-        `[data-week-start="${scrollTargetWeekRef.current}"]`
-      );
-      if (target) {
-        el.scrollTop = Math.max(0, target.offsetTop - 32);
-        scrollTargetWeekRef.current = null;
-      }
-    }
-  }, [windowState.startWeek, windowState.count]);
-
+  // Single-Month Viewport Lock (replaces infinite vertical scroll)
   const weeks = useMemo(
     () =>
-      getContinuousMonthWeeks(
-        windowState.startWeek,
-        windowState.count,
+      getMonthGridWeeks(
+        anchorDateStr,
         config.weekStartsOn,
         config.showWeekends,
         config.weekendDays,
         todayStr
       ),
     [
-      windowState.startWeek,
-      windowState.count,
+      anchorDateStr,
       config.weekStartsOn,
       config.showWeekends,
       config.weekendDays,
       todayStr,
     ]
   );
+
+  // Keyboard month jump (ArrowLeft/ArrowRight or [ / ]) when not typing inside an input
+  useEffect(() => {
+    if (!onNavigateMonth || isOverlayOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const prevKey = dir === 'ltr' ? 'ArrowLeft' : 'ArrowRight';
+      const nextKey = dir === 'ltr' ? 'ArrowRight' : 'ArrowLeft';
+      if (e.key === '[' || e.key === prevKey) {
+        onNavigateMonth(-1);
+      } else if (e.key === ']' || e.key === nextKey) {
+        onNavigateMonth(1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onNavigateMonth, isOverlayOpen, dir]);
 
   const allVisibleDates = useMemo(
     () => weeks.flatMap((w) => w.days.map((d) => d.dateStr)),
@@ -924,47 +898,25 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
     [tasks, allVisibleDates, todayStr, config.weekendDays]
   );
 
-  const handleScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
 
-    // 1. Expand bottom lazily
-    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distFromBottom < 260 && windowState.count < MAX_WEEKS) {
-      setWindowState((prev) =>
-        prev.count < MAX_WEEKS ? { ...prev, count: prev.count + EXPAND_WEEKS } : prev
-      );
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!onNavigateMonth || !swipeStartRef.current) return;
+    const touch = e.changedTouches[0];
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) >= 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      // Respect layout direction: in LTR swipe right -> prev month; in RTL swipe right -> next month
+      onNavigateMonth(dir === 'ltr' ? (dx > 0 ? -1 : 1) : dx > 0 ? 1 : -1);
     }
-
-    // 2. Expand top lazily with scrollTop preservation
-    if (el.scrollTop < 200 && prependAdjustRef.current === null && windowState.count < MAX_WEEKS) {
-      prependAdjustRef.current = el.scrollHeight;
-      setWindowState((prev) =>
-        prev.count < MAX_WEEKS
-          ? {
-              startWeek: addDaysStr(prev.startWeek, -EXPAND_WEEKS * 7),
-              count: prev.count + EXPAND_WEEKS,
-            }
-          : prev
-      );
-    }
-
-    // 3. Report live visible month back to Toolbar header
-    if (onVisibleMonthChange) {
-      const rows = el.querySelectorAll<HTMLElement>('[data-month-key]');
-      const probeY = el.scrollTop + Math.min(120, el.clientHeight * 0.25);
-      for (const row of rows) {
-        if (row.offsetTop + row.offsetHeight >= probeY) {
-          const monthKey = row.getAttribute('data-month-key');
-          if (monthKey && monthKey !== lastReportedMonthRef.current) {
-            lastReportedMonthRef.current = monthKey;
-            onVisibleMonthChange(`${monthKey}-01`);
-          }
-          break;
-        }
-      }
-    }
-  }, [windowState.count, onVisibleMonthChange]);
+  };
 
   const headerDays = weeks[0]?.days ?? [];
   const resizeRef = useRef<{ task: LifeTask; lastDate: string | null; didMove: boolean } | null>(
@@ -1023,11 +975,12 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
   return (
     <div
       ref={scrollRef}
-      onScroll={handleScroll}
-      className="flex-1 min-h-0 overflow-auto bg-[var(--cu-bg-surface)]"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="flex-1 min-h-0 overflow-auto bg-[var(--cu-bg-surface)] flex flex-col"
     >
       {/* ONE shared min-w-[640px] container so Weekday Header & Day Columns ALWAYS align on mobile! */}
-      <div className="min-w-[640px] flex flex-col">
+      <div className="min-w-[640px] flex-1 flex flex-col">
         {/* Sticky Weekday Header */}
         <div className="sticky top-0 z-20 flex bg-[var(--cu-bg-column)] border-b border-[var(--cu-border)] shrink-0 shadow-[0_1px_0_var(--cu-border)]">
           {config.showWeekNumbers && (
@@ -1054,8 +1007,8 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
           </div>
         </div>
 
-        {/* Continuous Weeks */}
-        <div className="flex flex-col">
+        {/* Single-Month Weeks (fills viewport cleanly) */}
+        <div className="flex-1 flex flex-col">
           {weeks.map((week) => (
             <MonthWeekRow
               key={week.weekKey}
@@ -1068,6 +1021,7 @@ export const CalendarMonthGrid: React.FC<CalendarMonthGridProps> = ({
               readOnly={readOnly}
               sharedBadgeByTaskId={sharedBadgeByTaskId}
               todayStr={todayStr}
+              dir={dir}
               resizingTaskId={resizingTaskId}
               isOverlayOpen={isOverlayOpen}
               focusedTaskId={focusedTaskId}

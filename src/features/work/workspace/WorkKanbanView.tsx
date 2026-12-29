@@ -3,7 +3,7 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   closestCorners,
   pointerWithin,
@@ -35,6 +35,7 @@ import {
   CornerDownRight,
   Eye,
   Flag,
+  GripVertical,
   Hourglass,
   MoreHorizontal,
   PanelLeftClose,
@@ -53,6 +54,8 @@ import { WorkCompactSelect } from './WorkCompactSelect';
 import { WorkTagsPopover } from './WorkTagsPopover';
 import { Input } from '../../../components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
+import { useIsMobile } from '../../../hooks/useIsMobile';
+import { cn } from '../../../lib/utils';
 import type { LifeProject, LifeTask, TaskPriority, Workstream } from '../../../types';
 import {
   CLICKUP_PRIORITIES,
@@ -192,6 +195,9 @@ interface CardContentProps {
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
   isOverlay?: boolean;
+  isMobile?: boolean;
+  dragHandleListeners?: ReturnType<typeof useSortable>['listeners'];
+  dragHandleAttributes?: ReturnType<typeof useSortable>['attributes'];
 }
 
 const KanbanCardBody: React.FC<CardContentProps> = ({
@@ -216,6 +222,9 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
   onCommitRename,
   onCancelRename,
   isOverlay = false,
+  isMobile = false,
+  dragHandleListeners,
+  dragHandleAttributes,
 }) => {
   const isRtl = dir === 'rtl';
   const [subtasksExpanded, setSubtasksExpanded] = useState(defaultExpandSubtasks);
@@ -283,7 +292,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
   return (
     <div
       onContextMenu={(e) => {
-        if (isOverlay || !onOpenTaskMenu) return;
+        if (isOverlay || isMobile || !onOpenTaskMenu) return;
         e.preventDefault();
         e.stopPropagation();
         onOpenTaskMenu(task, { x: e.clientX, y: e.clientY });
@@ -294,7 +303,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
           : isRecentlyUpdated
           ? 'border-[var(--cu-accent)] ring-2 ring-[var(--cu-accent)]/40 bg-[var(--cu-bg-surface)] shadow-[var(--cu-shadow-card-hover)]'
           : isFocused
-          ? 'border-[var(--cu-status-done)]/60 bg-[var(--cu-bg-surface)] shadow-[var(--cu-shadow-card)]'
+          ? 'border-rose-500/45 bg-rose-50/35 dark:bg-rose-500/[0.06] shadow-[var(--cu-shadow-card)]'
           : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:border-[var(--cu-border-strong)] shadow-[var(--cu-shadow-card)] hover:shadow-[var(--cu-shadow-card-hover)]'
       }`}
     >
@@ -310,10 +319,10 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
       )}
 
       <div className="p-2.5 space-y-1.5 relative">
-      {/* Hover Quick Actions (✓ + ⋯) */}
+      {/* Quick Actions (✓ + ⋯ — always visible on mobile touch, hover on desktop) */}
       {!isOverlay && (
         <div
-          className="absolute top-2 end-2 flex items-center gap-0.5 opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 transition-opacity bg-[var(--cu-bg-surface)]/95 rounded-lg p-0.5 border border-[var(--cu-border)] shadow-xs z-[2]"
+          className="absolute top-2 end-2 flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover/card:opacity-100 focus-within:opacity-100 transition-opacity bg-[var(--cu-bg-surface)]/95 rounded-lg p-0.5 border border-[var(--cu-border)] shadow-xs z-[2]"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
@@ -397,20 +406,34 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
           className="w-full h-7 px-1.5 rounded-[var(--cu-radius-xs)] border border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[12.5px] font-bold text-[var(--cu-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cu-accent)]/25"
         />
       ) : (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelectTask(task.id);
-          }}
-          className={`w-full flex items-center justify-start text-start text-[12.5px] font-bold leading-snug cursor-pointer hover:text-[var(--cu-accent)] transition-colors ${
-            !cardFields.showContext ? 'pe-12' : ''
-          } ${isDone ? 'line-through text-[var(--cu-text-muted)]' : 'text-[var(--cu-text-primary)]'}`}
-        >
-          <span dir="auto" className="line-clamp-3 break-words">
-            {task.title}
-          </span>
-        </button>
+        <div className="flex items-start gap-1">
+          {!isOverlay && isMobile && (
+            <button
+              type="button"
+              {...dragHandleAttributes}
+              {...dragHandleListeners}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={isRtl ? 'اسحب لتحريك المهمة' : 'Drag task'}
+              className="md:hidden -ms-1 mt-0.5 w-6 h-6 rounded flex items-center justify-center text-[var(--cu-text-muted)] active:text-[var(--cu-accent)] active:bg-[var(--cu-accent-soft)] touch-none cursor-grab active:cursor-grabbing shrink-0"
+            >
+              <GripVertical className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectTask(task.id);
+            }}
+            className={`flex-1 min-w-0 flex items-center justify-start text-start text-[12.5px] font-bold leading-snug cursor-pointer hover:text-[var(--cu-accent)] transition-colors ${
+              !cardFields.showContext ? 'pe-12' : ''
+            } ${isDone ? 'line-through text-[var(--cu-text-muted)]' : 'text-[var(--cu-text-primary)]'}`}
+          >
+            <span dir="auto" className="line-clamp-3 break-words">
+              {task.title}
+            </span>
+          </button>
+        </div>
       )}
 
       {/* Subtle Indicator Row: Description / Blocked / Checklist / Attachments / Waiting */}
@@ -686,20 +709,25 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
                 e.stopPropagation();
                 void onToggleFocus(task.id);
               }}
-              data-preserve-white={isFocused ? true : undefined}
-              className={`h-[26px] rounded-[var(--cu-radius-sm)] border inline-flex items-center justify-center gap-1 text-[10.5px] font-mono font-semibold shrink-0 cursor-pointer transition-colors ${
+              className={`h-[26px] border inline-flex items-center justify-center gap-1.5 text-[11px] font-mono font-extrabold tracking-tight shrink-0 cursor-pointer transition-all ${
                 isFocused
-                  ? 'px-1.5 bg-[var(--cu-status-done)] border-[var(--cu-status-done)] text-white text-on-accent'
+                  ? 'ps-2 pe-1 rounded-full bg-rose-50 dark:bg-rose-500/15 border-rose-500/45 text-rose-600 dark:text-rose-300 shadow-[0_0_0_2px_rgba(244,63,94,0.1)] hover:bg-rose-100/80 dark:hover:bg-rose-500/25'
                   : trackedMins > 0 || task.estimatedMinutes
-                  ? 'px-1.5 bg-[var(--cu-bg-surface)] border-[var(--cu-border)] text-[var(--cu-text-muted)] hover:text-[var(--cu-status-done)] hover:border-[var(--cu-status-done)]/40 hover:bg-[var(--cu-bg-surface-hover)]'
-                  : 'w-[26px] bg-[var(--cu-bg-surface)] border-[var(--cu-border)] text-[var(--cu-text-muted)] hover:text-[var(--cu-status-done)] hover:border-[var(--cu-status-done)]/40 hover:bg-[var(--cu-bg-surface-hover)]'
+                  ? 'px-1.5 rounded-[var(--cu-radius-sm)] bg-[var(--cu-bg-surface)] border-[var(--cu-border)] text-[var(--cu-text-muted)] hover:text-[var(--cu-status-done)] hover:border-[var(--cu-status-done)]/40 hover:bg-[var(--cu-bg-surface-hover)] text-[10.5px] font-semibold'
+                  : 'w-[26px] rounded-[var(--cu-radius-sm)] bg-[var(--cu-bg-surface)] border-[var(--cu-border)] text-[var(--cu-text-muted)] hover:text-[var(--cu-status-done)] hover:border-[var(--cu-status-done)]/40 hover:bg-[var(--cu-bg-surface-hover)]'
               }`}
               title={isFocused ? 'إيقاف جلسة التركيز' : 'بدء جلسة تركيز'}
             >
               {isFocused ? (
                 <>
-                  <Pause className="w-3 h-3 shrink-0" />
+                  <span className="relative flex h-2 w-2 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
+                  </span>
                   <span className="tabular-nums">{formatElapsedTimer(elapsedSeconds)}</span>
+                  <span className="w-4 h-4 rounded-full bg-rose-500 text-white inline-flex items-center justify-center shrink-0">
+                    <Pause className="w-2.5 h-2.5 fill-current" />
+                  </span>
                 </>
               ) : (
                 <>
@@ -795,6 +823,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
 type SortableCardProps = CardContentProps;
 
 const SortableKanbanCard: React.FC<SortableCardProps> = (props) => {
+  const isMobile = useIsMobile();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: props.task.id,
   });
@@ -811,9 +840,14 @@ const SortableKanbanCard: React.FC<SortableCardProps> = (props) => {
       style={style}
       {...attributes}
       {...listeners}
-      className="cursor-grab active:cursor-grabbing touch-manipulation"
+      className="cursor-grab active:cursor-grabbing touch-manipulation select-none"
     >
-      <KanbanCardBody {...props} />
+      <KanbanCardBody
+        {...props}
+        isMobile={isMobile}
+        dragHandleAttributes={attributes}
+        dragHandleListeners={listeners}
+      />
     </div>
   );
 };
@@ -997,7 +1031,8 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
     <div
       ref={setNodeRef}
       style={colBgStyle}
-      className={`w-[288px] sm:w-[300px] shrink-0 flex flex-col max-h-full rounded-[var(--cu-radius-lg)] border transition-colors ${
+      data-board-col={group.key}
+      className={`w-[86vw] max-w-[336px] md:w-[300px] shrink-0 snap-center md:snap-align-none flex flex-col max-h-full rounded-[var(--cu-radius-lg)] border transition-colors ${
         isOver || isActiveDropTarget
           ? 'border-[var(--cu-accent)] ring-1 ring-[var(--cu-accent)]/40'
           : 'border-[var(--cu-border)]'
@@ -1315,6 +1350,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
   readOnly = false,
 }) => {
   const isRtl = dir === 'rtl';
+  const isMobile = useIsMobile();
   const [collapsedCols, setCollapsedCols] = useState<Set<string>>(() => loadCollapsedCols());
   const [dragState, setDragState] = useState<{
     activeTaskId: string | null;
@@ -1344,20 +1380,25 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
     const onPointerMove = (e: PointerEvent) => {
       pointerXRef.current = e.clientX;
     };
+    const onTouchMove = (e: TouchEvent) => {
+      const x = e.touches[0]?.clientX;
+      if (typeof x === 'number') pointerXRef.current = x;
+    };
     window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
     let rafId = 0;
     const step = () => {
       const el = boardScrollRef.current;
       const clientX = pointerXRef.current;
       if (el && clientX !== null) {
         const rect = el.getBoundingClientRect();
-        const edge = 96;
+        const edge = 72;
         if (clientX > rect.right - edge) {
           const ratio = Math.min(1, (clientX - (rect.right - edge)) / edge);
-          el.scrollLeft += Math.ceil(6 + ratio * 18);
+          el.scrollLeft += Math.ceil(6 + ratio * 16);
         } else if (clientX < rect.left + edge) {
           const ratio = Math.min(1, (rect.left + edge - clientX) / edge);
-          el.scrollLeft -= Math.ceil(6 + ratio * 18);
+          el.scrollLeft -= Math.ceil(6 + ratio * 16);
         }
       }
       rafId = requestAnimationFrame(step);
@@ -1365,6 +1406,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
     rafId = requestAnimationFrame(step);
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('touchmove', onTouchMove);
       cancelAnimationFrame(rafId);
     };
   }, [dragState.activeTaskId]);
@@ -1393,11 +1435,29 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
   const workstreamMap = useMemo(() => buildWorkstreamMap(workstreams), [workstreams]);
   const taskMap = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
 
+  // Use MouseSensor + long-press TouchSensor so PointerSensor never fights touch dragging!
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
+
+  const jumpToMobileColumn = (colKey: string) => {
+    const container = boardScrollRef.current;
+    if (!container) return;
+    if (collapsedCols.has(colKey)) {
+      setCollapsedCols((prev) => {
+        const next = new Set(prev);
+        next.delete(colKey);
+        saveCollapsedCols(next);
+        return next;
+      });
+    }
+    requestAnimationFrame(() => {
+      const target = container.querySelector<HTMLElement>(`[data-board-col="${colKey}"]`);
+      target?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+  };
 
   const toggleCollapseCol = (key: string) => {
     setCollapsedCols((prev) => {
@@ -1528,10 +1588,60 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <div
-        ref={boardScrollRef}
-        className="flex-1 overflow-x-auto overflow-y-hidden bg-[var(--cu-bg-app)] p-2.5 sm:p-3"
-      >
+      <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[var(--cu-bg-app)]">
+        {/* Mobile Status Quick-Jump Strip */}
+        {isMobile && displayGroups.length > 0 && (
+          <div
+            dir={dir}
+            className="shrink-0 px-2.5 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)]"
+          >
+            {displayGroups.map((g) => (
+              <button
+                key={`jump-${g.key}`}
+                type="button"
+                onClick={() => jumpToMobileColumn(g.key)}
+                className="h-7 px-2.5 rounded-sm border border-[var(--cu-border)] bg-[var(--cu-bg-app)] active:bg-[var(--cu-accent-soft)] flex items-center gap-1.5 text-[11px] font-bold text-[var(--cu-text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span
+                  className="w-2 h-2 rounded-sm shrink-0"
+                  style={{ backgroundColor: g.color }}
+                />
+                <span dir="auto">{g.label}</span>
+                <span className="text-[10px] font-mono text-[var(--cu-text-muted)] tabular-nums">
+                  {g.tasks.length}
+                </span>
+              </button>
+            ))}
+            {!readOnly &&
+              (groupBy === 'status'
+                ? Boolean(onQuickCreateStatus)
+                : groupBy === 'project' || groupBy === 'workstream') && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    addStatusWrapRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      inline: 'center',
+                      block: 'nearest',
+                    })
+                  }
+                  className="h-7 px-2.5 rounded-sm border border-dashed border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)]/50 text-[var(--cu-accent)] flex items-center gap-1 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                  aria-label={isRtl ? 'إضافة مجموعة' : 'Add group'}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isRtl ? 'مجموعة' : 'Group'}</span>
+                </button>
+              )}
+          </div>
+        )}
+
+        <div
+          ref={boardScrollRef}
+          className={cn(
+            'flex-1 overflow-x-auto overflow-y-hidden bg-[var(--cu-bg-app)] p-2.5 sm:p-3 scroll-px-2.5',
+            dragState.activeTaskId ? 'snap-none' : 'snap-x snap-mandatory md:snap-none'
+          )}
+        >
         <div className="flex items-start gap-2.5 h-full min-w-max pb-2">
           {displayGroups.map((group) => (
             <KanbanColumn
@@ -1572,7 +1682,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
 
           {/* End-of-board action: Inline ClickUp "+ Add group" status creator OR Add List/Space */}
           {!readOnly && (groupBy === 'status' ? Boolean(onQuickCreateStatus) : groupBy === 'project' || groupBy === 'workstream') && (
-            <div ref={addStatusWrapRef} className="w-[248px] shrink-0 space-y-2">
+            <div ref={addStatusWrapRef} className="w-[82vw] max-w-[280px] md:w-[248px] shrink-0 snap-center md:snap-align-none space-y-2">
               {groupBy === 'status' ? (
                 <>
                   {!addingStatus ? (
@@ -1727,6 +1837,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
             </div>
           )}
         </div>
+      </div>
       </div>
 
       <DragOverlay>

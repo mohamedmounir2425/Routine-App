@@ -1,5 +1,18 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCenter,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import {
   Archive,
   ArchiveRestore,
   ChevronDown,
@@ -40,12 +53,95 @@ import {
   type MenuAnchorPosition,
 } from './WorkSidebarMenus';
 import { WorkMenuTriggerContext } from './workMenuTriggerContext';
+import { WorkEntityIcon } from '../design/workIconRegistry';
+import { getContrastInkClass } from './workStatusConfig';
+import { WorkSidebarCornerArt } from '../design/WorkAtmosphereLayer';
+import type { WorkAtmosphereId } from '../design/workThemes';
 import {
   loadCollapsedIds,
   saveCollapsedIds,
   type FavoritePinPlacement,
   type WorkLocalTemplate,
 } from './workSidebarPrefs';
+
+interface SidebarDragData {
+  kind: 'space' | 'folder' | 'project';
+  id: string;
+  workstreamId?: string;
+  folderId?: string | null;
+  label: string;
+  color: string;
+  icon?: string;
+}
+
+const isValidSidebarDrop = (active: SidebarDragData | null, over: SidebarDragData | null): boolean => {
+  if (!active || !over) return false;
+  if (active.kind === over.kind && active.id === over.id) return false;
+  if (active.kind === 'space') return over.kind === 'space';
+  if (active.kind === 'folder') return over.kind === 'space' || over.kind === 'folder';
+  return true; // project can drop onto space, folder, or project
+};
+
+const SidebarDndRow: React.FC<{
+  data: SidebarDragData;
+  enabled: boolean;
+  isDropTarget: boolean;
+  dropMode: 'nest' | 'reorder' | null;
+  children: React.ReactNode;
+}> = ({ data, enabled, isDropTarget, dropMode, children }) => {
+  const dragId = `${data.kind}:${data.id}`;
+  const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({
+    id: dragId,
+    data,
+    disabled: !enabled,
+  });
+  const { setNodeRef: setDropRef } = useDroppable({
+    id: dragId,
+    data,
+    disabled: !enabled,
+  });
+  const setRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      setDragRef(node);
+      setDropRef(node);
+    },
+    [setDragRef, setDropRef]
+  );
+
+  return (
+    <div
+      ref={setRefs}
+      {...(enabled ? attributes : {})}
+      {...(enabled ? listeners : {})}
+      className={cn(
+        'relative rounded-md transition-colors',
+        isDragging && 'opacity-35',
+        isDropTarget && dropMode === 'nest' && 'bg-[var(--cu-accent-soft)]/35'
+      )}
+    >
+      {/* ClickUp-style horizontal drop line with leading anchor dot (no rectangle border) */}
+      {isDropTarget && dropMode === 'reorder' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-1 -top-[1px] z-20 flex items-center"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--cu-accent)] shrink-0" />
+          <span className="flex-1 h-[2px] bg-[var(--cu-accent)] rounded-full" />
+        </div>
+      )}
+      {isDropTarget && dropMode === 'nest' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute start-5 end-1 -bottom-[1px] z-20 flex items-center"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--cu-accent)] shrink-0" />
+          <span className="flex-1 h-[2px] bg-[var(--cu-accent)] rounded-full" />
+        </div>
+      )}
+      {children}
+    </div>
+  );
+};
 
 async function copyText(text: string, label: string) {
   try {
@@ -58,6 +154,7 @@ async function copyText(text: string, label: string) {
 
 interface WorkHierarchySidebarProps {
   dir?: 'ltr' | 'rtl';
+  workAtmosphere?: WorkAtmosphereId;
   isOpen: boolean;
   isMobileOpen?: boolean;
   onCloseMobile: () => void;
@@ -111,6 +208,14 @@ interface WorkHierarchySidebarProps {
   onRenameProject: (projectId: string, title: string) => void;
   onQuickAppearanceProject: (projectId: string, patch: { color?: string; icon?: string }) => void;
   onMoveProjectToLocation: (projectId: string, workstreamId: string | undefined, folderId: string | null) => void;
+  onReorderWorkstreams?: (orderedIds: string[]) => void;
+  onReorderOrMoveFolder?: (folderId: string, targetWorkstreamId: string, orderedFolderIdsInTarget: string[]) => void;
+  onReorderOrMoveProject?: (
+    projectId: string,
+    targetWorkstreamId: string | undefined,
+    targetFolderId: string | null,
+    orderedProjectIds: string[]
+  ) => void;
   onDuplicateProject: (projectId: string, includeTasks: boolean) => void;
   onToggleArchiveProject: (projectId: string, archived: boolean) => void;
   onDeleteProject: (projectId: string) => void;
@@ -144,6 +249,7 @@ type PendingDelete =
 
 export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   dir = 'ltr',
+  workAtmosphere = 'none',
   isOpen,
   isMobileOpen = false,
   onCloseMobile,
@@ -192,6 +298,9 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   onRenameProject,
   onQuickAppearanceProject,
   onMoveProjectToLocation,
+  onReorderWorkstreams,
+  onReorderOrMoveFolder,
+  onReorderOrMoveProject,
   onDuplicateProject,
   onToggleArchiveProject,
   onDeleteProject,
@@ -213,6 +322,88 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
     id: string;
     draft: string;
   } | null>(null);
+  const [activeDrag, setActiveDrag] = useState<SidebarDragData | null>(null);
+  const [overDrag, setOverDrag] = useState<SidebarDragData | null>(null);
+
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+  );
+
+  const handleTreeDragStart = (event: DragStartEvent) => {
+    const data = event.active.data.current as SidebarDragData | undefined;
+    if (data) setActiveDrag(data);
+  };
+
+  const handleTreeDragOver = (event: DragOverEvent) => {
+    const data = event.over?.data.current as SidebarDragData | undefined;
+    setOverDrag(data ?? null);
+  };
+
+  const handleTreeDragEnd = (event: DragEndEvent) => {
+    const activeData = event.active.data.current as SidebarDragData | undefined;
+    const overData = event.over?.data.current as SidebarDragData | undefined;
+    setActiveDrag(null);
+    setOverDrag(null);
+    if (!activeData || !overData || !isValidSidebarDrop(activeData, overData)) return;
+
+    if (activeData.kind === 'space' && overData.kind === 'space' && onReorderWorkstreams) {
+      const ids = workstreams.map((w) => w.id);
+      const fromIdx = ids.indexOf(activeData.id);
+      const toIdx = ids.indexOf(overData.id);
+      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+      const next = [...ids];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      onReorderWorkstreams(next);
+      return;
+    }
+
+    if (activeData.kind === 'folder' && onReorderOrMoveFolder) {
+      const targetWsId =
+        overData.kind === 'space' ? overData.id : overData.workstreamId || activeData.workstreamId;
+      if (!targetWsId) return;
+      const targetFolders = folders
+        .filter((f) => f.workstreamId === targetWsId && f.id !== activeData.id)
+        .map((f) => f.id);
+      if (overData.kind === 'folder') {
+        const toIdx = targetFolders.indexOf(overData.id);
+        if (toIdx >= 0) targetFolders.splice(toIdx, 0, activeData.id);
+        else targetFolders.push(activeData.id);
+      } else {
+        targetFolders.push(activeData.id);
+      }
+      onReorderOrMoveFolder(activeData.id, targetWsId, targetFolders);
+      return;
+    }
+
+    if (activeData.kind === 'project') {
+      let targetWsId: string | undefined;
+      let targetFolderId: string | null = null;
+      if (overData.kind === 'space') {
+        targetWsId = overData.id;
+        targetFolderId = null;
+      } else if (overData.kind === 'folder') {
+        targetWsId = overData.workstreamId;
+        targetFolderId = overData.id;
+      } else {
+        targetWsId = overData.workstreamId;
+        targetFolderId = overData.folderId ?? null;
+      }
+      const ids = projects.map((p) => p.id).filter((id) => id !== activeData.id);
+      if (overData.kind === 'project') {
+        const toIdx = ids.indexOf(overData.id);
+        if (toIdx >= 0) ids.splice(toIdx, 0, activeData.id);
+        else ids.push(activeData.id);
+      } else {
+        ids.push(activeData.id);
+      }
+      if (onReorderOrMoveProject) {
+        onReorderOrMoveProject(activeData.id, targetWsId, targetFolderId, ids);
+      } else {
+        onMoveProjectToLocation(activeData.id, targetWsId, targetFolderId);
+      }
+    }
+  };
 
   const counts = useMemo(() => computeSidebarCounts(tasks, projects), [tasks, projects]);
 
@@ -481,7 +672,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
               className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer min-h-10 md:min-h-0"
             >
               {project.icon ? (
-                <span className="text-[11px] shrink-0 leading-none">{project.icon}</span>
+                <WorkEntityIcon icon={project.icon} className="w-3.5 h-3.5 shrink-0" />
               ) : (
                 <List
                   className="w-3.5 h-3.5 shrink-0"
@@ -697,10 +888,17 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                 className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer min-h-10 md:min-h-0"
               >
                 <span
-                  className="w-5 h-5 rounded-md text-[10px] flex items-center justify-center shrink-0 text-white font-bold shadow-xs"
+                  className={cn(
+                    'w-5 h-5 rounded-md text-[10px] flex items-center justify-center shrink-0 font-bold shadow-xs',
+                    getContrastInkClass(ws.color)
+                  )}
                   style={{ backgroundColor: ws.color }}
                 >
-                  {ws.icon || ws.name.slice(0, 1)}
+                  <WorkEntityIcon
+                    icon={ws.icon}
+                    fallbackLetter={ws.name.slice(0, 1).toUpperCase()}
+                    className="w-3 h-3"
+                  />
                 </span>
                 <span dir="auto" className="text-xs font-bold truncate">{ws.name}</span>
                 {isHidden && (
@@ -757,12 +955,15 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
     <aside
       dir={dir}
       className={cn(
-        'flex flex-col h-full bg-[var(--cu-bg-sidebar)] text-[var(--cu-text-primary)] select-none',
+        'relative overflow-hidden flex flex-col h-full bg-[var(--cu-bg-sidebar)] text-[var(--cu-text-primary)] select-none',
         mobileSheet ? 'w-full' : 'w-[252px] shrink-0 border-e border-[var(--cu-border)]'
       )}
     >
+      {/* Decorative Corner Artwork (non-interactive, tucked into empty bottom corner) */}
+      <WorkSidebarCornerArt atmosphere={workAtmosphere} dir={dir} />
+
       {/* Header: Spaces + (...) + Search + Collapse + (+) */}
-      <div className="min-h-[44px] px-3 flex items-center justify-between border-b border-[var(--cu-border)] shrink-0">
+      <div className="relative z-10 min-h-[44px] px-3 flex items-center justify-between border-b border-[var(--cu-border)] shrink-0">
         <span className="text-xs font-extrabold tracking-tight truncate">
           {isRtl ? 'المساحات' : 'Spaces'}
         </span>
@@ -823,7 +1024,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
 
       {/* Inline Client-Side Search (zero Supabase calls) */}
       {(searchOpen || searchQuery) && (
-        <div className="px-2 pt-2 shrink-0">
+        <div className="relative z-10 px-2 pt-2 shrink-0">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -857,7 +1058,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
       )}
 
       {/* Tree Body */}
-      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1">
+      <div className="relative z-10 flex-1 overflow-y-auto px-2 py-2 space-y-1">
         {/* Aggregate All Tasks row */}
         <button
           type="button"
@@ -923,12 +1124,12 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                       name: 'الشركة الأساسية',
                       engagementType: 'full_time',
                       color: '#3b82f6',
-                      icon: '🏢',
+                      icon: 'building',
                     })
                   }
                   className="min-h-10 md:min-h-7 md:h-7 px-2 rounded-md text-[11px] font-semibold text-start flex items-center gap-1.5 border border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
                 >
-                  <span>🏢</span>
+                  <WorkEntityIcon icon="building" className="w-3.5 h-3.5 text-[#3b82f6]" />
                   <span>+ الشركة الأساسية</span>
                 </button>
                 <button
@@ -938,12 +1139,12 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                       name: 'شغل بارت تايم',
                       engagementType: 'part_time',
                       color: '#7b68ee',
-                      icon: '⏱️',
+                      icon: 'clock',
                     })
                   }
                   className="min-h-10 md:min-h-7 md:h-7 px-2 rounded-md text-[11px] font-semibold text-start flex items-center gap-1.5 border border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
                 >
-                  <span>⏱️</span>
+                  <WorkEntityIcon icon="clock" className="w-3.5 h-3.5 text-[#7b68ee]" />
                   <span>+ بارت تايم</span>
                 </button>
                 <button
@@ -953,71 +1154,218 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                       name: 'مشاريع خاصة',
                       engagementType: 'personal',
                       color: '#10b981',
-                      icon: '🚀',
+                      icon: 'rocket',
                     })
                   }
                   className="min-h-10 md:min-h-7 md:h-7 px-2 rounded-md text-[11px] font-semibold text-start flex items-center gap-1.5 border border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
                 >
-                  <span>🚀</span>
+                  <WorkEntityIcon icon="rocket" className="w-3.5 h-3.5 text-[#10b981]" />
                   <span>+ مشاريع خاصة</span>
                 </button>
               </div>
             </div>
           )}
 
-          {filteredTreeWorkstreams.map((ws) => {
-            const isCollapsed = !normalizedQuery && collapsedIds.has(ws.id);
-            const wsMatches = matchesQuery(ws.name);
-            const wsFolders = folders.filter(
-              (f) => f.workstreamId === ws.id && (showArchived || !f.isArchived)
-            );
-            const visibleFolders = normalizedQuery && !wsMatches
-              ? wsFolders.filter(
-                  (f) =>
-                    matchesQuery(f.name) ||
-                    projects.some((p) => p.folderId === f.id && matchesQuery(p.title))
-                )
-              : wsFolders;
-            const wsFolderIds = new Set(wsFolders.map((f) => f.id));
-            const directProjects = projects.filter(
-              (p) =>
-                p.workstreamId === ws.id &&
-                (showArchived || !p.isArchived) &&
-                (!p.folderId || !wsFolderIds.has(p.folderId)) &&
-                (wsMatches || matchesQuery(p.title))
-            );
+          <DndContext
+            sensors={dndSensors}
+            collisionDetection={closestCenter}
+            onDragStart={handleTreeDragStart}
+            onDragOver={handleTreeDragOver}
+            onDragEnd={handleTreeDragEnd}
+          >
+            {filteredTreeWorkstreams.map((ws) => {
+              const isCollapsed = !normalizedQuery && collapsedIds.has(ws.id);
+              const wsMatches = matchesQuery(ws.name);
+              const wsFolders = folders.filter(
+                (f) => f.workstreamId === ws.id && (showArchived || !f.isArchived)
+              );
+              const visibleFolders = normalizedQuery && !wsMatches
+                ? wsFolders.filter(
+                    (f) =>
+                      matchesQuery(f.name) ||
+                      projects.some((p) => p.folderId === f.id && matchesQuery(p.title))
+                  )
+                : wsFolders;
+              const wsFolderIds = new Set(wsFolders.map((f) => f.id));
+              const directProjects = projects.filter(
+                (p) =>
+                  p.workstreamId === ws.id &&
+                  (showArchived || !p.isArchived) &&
+                  (!p.folderId || !wsFolderIds.has(p.folderId)) &&
+                  (wsMatches || matchesQuery(p.title))
+              );
+              const dndEnabled = !mobileSheet && !renaming && !normalizedQuery;
+              const wsDropValid =
+                isValidSidebarDrop(activeDrag, {
+                  kind: 'space',
+                  id: ws.id,
+                  label: ws.name,
+                  color: ws.color,
+                  icon: ws.icon,
+                }) &&
+                overDrag?.kind === 'space' &&
+                overDrag.id === ws.id;
 
-            return (
-              <div key={ws.id} className="space-y-0.5">
-                {renderSpaceRow(ws)}
+              return (
+                <div key={ws.id} className="space-y-0.5">
+                  <SidebarDndRow
+                    data={{
+                      kind: 'space',
+                      id: ws.id,
+                      label: ws.name,
+                      color: ws.color,
+                      icon: ws.icon,
+                    }}
+                    enabled={dndEnabled}
+                    isDropTarget={wsDropValid}
+                    dropMode={wsDropValid ? (activeDrag?.kind === 'space' ? 'reorder' : 'nest') : null}
+                  >
+                    {renderSpaceRow(ws)}
+                  </SidebarDndRow>
 
-                {!isCollapsed && (visibleFolders.length > 0 || directProjects.length > 0) && (
-                  <div className="ms-4 ps-2 border-s border-[var(--cu-border)] space-y-0.5">
-                    {visibleFolders.map((folder) => {
-                      const folderCollapsed = !normalizedQuery && collapsedIds.has(`fld:${folder.id}`);
-                      const folderProjects = projects.filter(
-                        (p) =>
-                          p.folderId === folder.id &&
-                          (showArchived || !p.isArchived) &&
-                          (wsMatches || matchesQuery(folder.name) || matchesQuery(p.title))
-                      );
-                      return (
-                        <div key={folder.id} className="space-y-0.5">
-                          {renderFolderRow(folder)}
-                          {!folderCollapsed && folderProjects.length > 0 && (
-                            <div className="ms-4 ps-2 border-s border-[var(--cu-border)] space-y-0.5">
-                              {folderProjects.map((project) => renderProjectRow(project, folder.color))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                    {directProjects.map((project) => renderProjectRow(project, ws.color))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                  {!isCollapsed && (visibleFolders.length > 0 || directProjects.length > 0) && (
+                    <div className="ms-4 ps-2 border-s border-[var(--cu-border)] space-y-0.5">
+                      {visibleFolders.map((folder) => {
+                        const folderCollapsed = !normalizedQuery && collapsedIds.has(`fld:${folder.id}`);
+                        const folderProjects = projects.filter(
+                          (p) =>
+                            p.folderId === folder.id &&
+                            (showArchived || !p.isArchived) &&
+                            (wsMatches || matchesQuery(folder.name) || matchesQuery(p.title))
+                        );
+                        const fldDropValid =
+                          isValidSidebarDrop(activeDrag, {
+                            kind: 'folder',
+                            id: folder.id,
+                            workstreamId: folder.workstreamId,
+                            label: folder.name,
+                            color: folder.color,
+                          }) &&
+                          overDrag?.kind === 'folder' &&
+                          overDrag.id === folder.id;
+
+                        return (
+                          <div key={folder.id} className="space-y-0.5">
+                            <SidebarDndRow
+                              data={{
+                                kind: 'folder',
+                                id: folder.id,
+                                workstreamId: folder.workstreamId,
+                                label: folder.name,
+                                color: folder.color,
+                              }}
+                              enabled={dndEnabled}
+                              isDropTarget={fldDropValid}
+                              dropMode={fldDropValid ? (activeDrag?.kind === 'folder' ? 'reorder' : 'nest') : null}
+                            >
+                              {renderFolderRow(folder)}
+                            </SidebarDndRow>
+                            {!folderCollapsed && folderProjects.length > 0 && (
+                              <div className="ms-4 ps-2 border-s border-[var(--cu-border)] space-y-0.5">
+                                {folderProjects.map((project) => {
+                                  const projDropValid =
+                                    isValidSidebarDrop(activeDrag, {
+                                      kind: 'project',
+                                      id: project.id,
+                                      workstreamId: project.workstreamId,
+                                      folderId: project.folderId ?? null,
+                                      label: project.title,
+                                      color: project.color || folder.color,
+                                      icon: project.icon,
+                                    }) &&
+                                    overDrag?.kind === 'project' &&
+                                    overDrag.id === project.id;
+                                  return (
+                                    <SidebarDndRow
+                                      key={project.id}
+                                      data={{
+                                        kind: 'project',
+                                        id: project.id,
+                                        workstreamId: project.workstreamId,
+                                        folderId: project.folderId ?? null,
+                                        label: project.title,
+                                        color: project.color || folder.color,
+                                        icon: project.icon,
+                                      }}
+                                      enabled={dndEnabled}
+                                      isDropTarget={projDropValid}
+                                      dropMode={projDropValid ? 'reorder' : null}
+                                    >
+                                      {renderProjectRow(project, folder.color)}
+                                    </SidebarDndRow>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {directProjects.map((project) => {
+                        const projDropValid =
+                          isValidSidebarDrop(activeDrag, {
+                            kind: 'project',
+                            id: project.id,
+                            workstreamId: project.workstreamId,
+                            folderId: project.folderId ?? null,
+                            label: project.title,
+                            color: project.color || ws.color,
+                            icon: project.icon,
+                          }) &&
+                          overDrag?.kind === 'project' &&
+                          overDrag.id === project.id;
+                        return (
+                          <SidebarDndRow
+                            key={project.id}
+                            data={{
+                              kind: 'project',
+                              id: project.id,
+                              workstreamId: project.workstreamId,
+                              folderId: project.folderId ?? null,
+                              label: project.title,
+                              color: project.color || ws.color,
+                              icon: project.icon,
+                            }}
+                            enabled={dndEnabled}
+                            isDropTarget={projDropValid}
+                            dropMode={projDropValid ? 'reorder' : null}
+                          >
+                            {renderProjectRow(project, ws.color)}
+                          </SidebarDndRow>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            <DragOverlay>
+              {activeDrag ? (
+                <div className="px-2.5 py-1.5 rounded-md border border-[var(--cu-accent)] bg-[var(--cu-bg-elevated)] shadow-lg flex items-center gap-1.5 text-xs font-semibold text-[var(--cu-text-primary)] opacity-95">
+                  {activeDrag.kind === 'folder' ? (
+                    <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: activeDrag.color }} />
+                  ) : activeDrag.kind === 'project' ? (
+                    activeDrag.icon ? (
+                      <WorkEntityIcon icon={activeDrag.icon} className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <List className="w-3.5 h-3.5 shrink-0" style={{ color: activeDrag.color }} />
+                    )
+                  ) : (
+                    <span
+                      className={cn(
+                        'w-4 h-4 rounded-sm flex items-center justify-center shrink-0',
+                        getContrastInkClass(activeDrag.color)
+                      )}
+                      style={{ backgroundColor: activeDrag.color }}
+                    >
+                      <WorkEntityIcon icon={activeDrag.icon} fallbackLetter={activeDrag.label.slice(0, 1)} className="w-2.5 h-2.5" />
+                    </span>
+                  )}
+                  <span dir="auto" className="truncate max-w-[180px]">{activeDrag.label}</span>
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
 
           {/* Unassigned Lists */}
           {legacyProjects.length > 0 && (
@@ -1115,10 +1463,17 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                         <List className="w-3.5 h-3.5 shrink-0" style={{ color: bundle.color }} />
                       ) : (
                         <span
-                          className="w-4 h-4 rounded text-[9px] font-bold text-white flex items-center justify-center shrink-0"
+                          className={cn(
+                            'w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center shrink-0',
+                            getContrastInkClass(bundle.color)
+                          )}
                           style={{ backgroundColor: bundle.color }}
                         >
-                          {bundle.icon || bundle.title.slice(0, 1)}
+                          <WorkEntityIcon
+                            icon={bundle.icon}
+                            fallbackLetter={bundle.title.slice(0, 1)}
+                            className="w-2.5 h-2.5"
+                          />
                         </span>
                       )}
                       <span dir="auto" className="text-[11px] font-semibold truncate">
@@ -1426,7 +1781,10 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="w-6 h-6 rounded-md text-xs flex items-center justify-center text-white shrink-0"
+                      className={cn(
+                        'w-6 h-6 rounded-md text-xs flex items-center justify-center shrink-0',
+                        getContrastInkClass(ws.color)
+                      )}
                       style={{ backgroundColor: ws.color }}
                     >
                       {ws.icon || ws.name.slice(0, 1)}

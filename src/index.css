@@ -956,7 +956,7 @@ html.light .border-slate-700\/60 {
 }
 
 /* High-Contrast Typography in Light Mode (protect colored/gradient accents) */
-html.light .text-white:where(:not(.bg-primary):not(.bg-destructive):not(.bg-space-primary):not([class*="bg-[var(--cu-accent)]"]):not([class*="bg-[var(--cu-status-"]):not([class*="bg-emerald-500"]):not([class*="bg-emerald-600"]):not([class*="bg-teal-500"]):not([class*="bg-teal-600"]):not([class*="bg-cyan-500"]):not([class*="bg-cyan-600"]):not([class*="bg-sky-500"]):not([class*="bg-sky-600"]):not([class*="bg-blue-500"]):not([class*="bg-blue-600"]):not([class*="bg-indigo-500"]):not([class*="bg-indigo-600"]):not([class*="bg-violet-500"]):not([class*="bg-violet-600"]):not([class*="bg-purple-500"]):not([class*="bg-purple-600"]):not([class*="bg-rose-500"]):not([class*="bg-rose-600"]):not([class*="bg-red-500"]):not([class*="bg-red-600"]):not([class*="bg-amber-500"]):not([class*="bg-amber-600"]):not([class*="bg-orange-500"]):not([class*="bg-gradient-to-"]):not([data-preserve-white]):not(.text-on-accent)),
+html.light:not([data-space="work"]) .text-white:where(:not(.bg-primary):not(.bg-destructive):not(.bg-space-primary):not([class*="bg-[var(--cu-accent)]"]):not([class*="bg-[var(--cu-status-"]):not([class*="bg-emerald-500"]):not([class*="bg-emerald-600"]):not([class*="bg-teal-500"]):not([class*="bg-teal-600"]):not([class*="bg-cyan-500"]):not([class*="bg-cyan-600"]):not([class*="bg-sky-500"]):not([class*="bg-sky-600"]):not([class*="bg-blue-500"]):not([class*="bg-blue-600"]):not([class*="bg-indigo-500"]):not([class*="bg-indigo-600"]):not([class*="bg-violet-500"]):not([class*="bg-violet-600"]):not([class*="bg-purple-500"]):not([class*="bg-purple-600"]):not([class*="bg-rose-500"]):not([class*="bg-rose-600"]):not([class*="bg-red-500"]):not([class*="bg-red-600"]):not([class*="bg-amber-500"]):not([class*="bg-amber-600"]):not([class*="bg-orange-500"]):not([class*="bg-gradient-to-"]):not([data-preserve-white]):not(.text-on-accent)),
 html.light .text-slate-100,
 html.light .text-slate-200 {
   color: var(--text-primary) !important;
@@ -1115,23 +1115,23 @@ html.light .liquid-glass-pill {
 }
 
 /* Inputs & Form Elements in Light Mode */
-html.light input[type="text"],
-html.light input[type="number"],
-html.light input[type="url"],
-html.light input[type="time"],
-html.light input[type="search"],
-html.light input[type="email"],
-html.light input[type="password"],
-html.light input[type="date"],
-html.light select,
-html.light textarea {
+html.light:not([data-space="work"]) input[type="text"],
+html.light:not([data-space="work"]) input[type="number"],
+html.light:not([data-space="work"]) input[type="url"],
+html.light:not([data-space="work"]) input[type="time"],
+html.light:not([data-space="work"]) input[type="search"],
+html.light:not([data-space="work"]) input[type="email"],
+html.light:not([data-space="work"]) input[type="password"],
+html.light:not([data-space="work"]) input[type="date"],
+html.light:not([data-space="work"]) select,
+html.light:not([data-space="work"]) textarea {
   background-color: var(--bg-surface) !important;
   color: var(--text-primary) !important;
   border-color: var(--border-strong) !important;
 }
 
-html.light input::placeholder,
-html.light textarea::placeholder {
+html.light:not([data-space="work"]) input::placeholder,
+html.light:not([data-space="work"]) textarea::placeholder {
   color: var(--text-muted) !important;
 }
 
@@ -1924,7 +1924,14 @@ html.light [data-sonner-toast] {
   .marsa-one-sec-orb,
   .marsa-spotlight-in,
   .marsa-letter-paper-rising,
-  .marsa-quote-enter {
+  .marsa-quote-enter,
+  .work-atmo-snow,
+  .work-atmo-sway,
+  .work-atmo-twinkle,
+  .work-atmo-hud-sweep,
+  .work-atmo-drift,
+  .work-atmo-corner-float,
+  .work-atmo-aurora {
     animation: none !important;
     transform: none !important;
   }
@@ -1935,4 +1942,139 @@ html.light [data-sonner-toast] {
     animation: none !important;
     opacity: 0 !important;
   }
+}
+
+/* ===== /work Ambient & Seasonal Edge Atmospheres ===== */
+@keyframes work-atmo-snow-fall {
+  0% {
+    transform: translate3d(0, -16px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.4;
+  }
+  88% {
+    opacity: 0.34;
+  }
+  100% {
+    transform: translate3d(14px, 102vh, 0) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+@keyframes work-atmo-sway {
+  0%,
+  100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes work-atmo-twinkle {
+  0%,
+  100% {
+    opacity: 0.18;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes work-atmo-hud-sweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.65;
+  }
+  80% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+
+@keyframes work-atmo-drift {
+  0% {
+    transform: translate3d(0, -20px, 0) rotate(-18deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.32;
+  }
+  50% {
+    transform: translate3d(18px, 48vh, 0) rotate(22deg);
+    opacity: 0.28;
+  }
+  85% {
+    opacity: 0.22;
+  }
+  100% {
+    transform: translate3d(-10px, 102vh, 0) rotate(56deg);
+    opacity: 0;
+  }
+}
+
+.work-atmo-snow {
+  animation-name: work-atmo-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.work-atmo-sway {
+  transform-origin: top center;
+  animation: work-atmo-sway 5.5s ease-in-out infinite;
+}
+
+.work-atmo-twinkle {
+  animation: work-atmo-twinkle 4.2s ease-in-out infinite;
+}
+
+.work-atmo-hud-sweep {
+  animation: work-atmo-hud-sweep 9s ease-in-out infinite;
+}
+
+.work-atmo-drift {
+  animation-name: work-atmo-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes work-atmo-corner-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(4px, -7px, 0) scale(1.06);
+    opacity: 0.85;
+  }
+}
+
+@keyframes work-atmo-aurora-shift {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: translateX(-4%) scaleY(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: translateX(4%) scaleY(1.08);
+  }
+}
+
+.work-atmo-corner-float {
+  animation: work-atmo-corner-float 6.5s ease-in-out infinite;
+}
+
+.work-atmo-aurora {
+  animation: work-atmo-aurora-shift 11s ease-in-out infinite;
 }

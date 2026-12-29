@@ -46,6 +46,10 @@ export interface TaskFocusSession {
   startedAt: string;        // ISO timestamp when focus began
   endedAt?: string;         // ISO timestamp when focus paused or completed (undefined if active)
   durationMinutes: number;  // Rounded elapsed duration in minutes
+  note?: string;            // Optional session note
+  tags?: string[];          // Optional session tags
+  billable?: boolean;       // Optional billable toggle
+  userName?: string;        // Optional display name of logger
   createdAt: string;        // ISO timestamp
 }
 

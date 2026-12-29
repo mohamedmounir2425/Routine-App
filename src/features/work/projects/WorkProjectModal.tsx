@@ -20,6 +20,7 @@ import { WORK_LIST_PRESETS } from '../workspace/workSidebarPrefs';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
+import { WorkEntityIcon } from '../design/workIconRegistry';
 
 interface WorkProjectModalProps {
   dir?: 'ltr' | 'rtl';
@@ -34,10 +35,10 @@ interface WorkProjectModalProps {
 }
 
 const PROJECT_STATUS_OPTIONS = [
-  { value: 'in_progress', label: 'قيد التنفيذ 🚀' },
-  { value: 'backlog', label: 'مؤجل / انتظار ⏳' },
+  { value: 'in_progress', label: 'قيد التنفيذ' },
+  { value: 'backlog', label: 'مؤجل / انتظار' },
   { value: 'waiting', label: 'في الانتظار' },
-  { value: 'completed', label: 'مكتمل ✓' },
+  { value: 'completed', label: 'مكتمل' },
 ];
 
 export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
@@ -136,7 +137,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
     () =>
       workstreams.map((ws) => ({
         value: ws.id,
-        label: ws.icon ? `${ws.icon} ${ws.name}` : ws.name,
+        label: ws.name,
       })),
     [workstreams]
   );
@@ -147,7 +148,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
         .filter((f) => !workstreamId || f.workstreamId === workstreamId)
         .map((f) => ({
           value: f.id,
-          label: f.icon ? `${f.icon} ${f.name}` : `📁 ${f.name}`,
+          label: f.name,
         })),
     [folders, workstreamId]
   );
@@ -314,7 +315,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                       : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
                   )}
                 >
-                  <span>{preset.icon}</span>
+                  <WorkEntityIcon icon={preset.icon} className="w-3.5 h-3.5 shrink-0" />
                   <span>{preset.label}</span>
                 </button>
               ))}

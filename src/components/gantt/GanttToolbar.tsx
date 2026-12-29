@@ -211,7 +211,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
 
           {/* End cluster: Zoom dropdown, Auto-fit, Customize, + Add */}
           <div className="flex items-center gap-1 shrink-0">
-            <DropdownMenu.Root modal={false} dir="rtl">
+            <DropdownMenu.Root modal={false} dir={effectiveDirection}>
               <DropdownMenu.Trigger asChild>
                 <button
                   type="button"
@@ -345,7 +345,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
         </button>
 
         {/* Zoom dropdown */}
-        <DropdownMenu.Root modal={false} dir="rtl">
+        <DropdownMenu.Root modal={false} dir={effectiveDirection}>
           <DropdownMenu.Trigger asChild>
             <button
               type="button"
@@ -390,7 +390,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
         </button>
 
         {/* Export dropdown */}
-        <DropdownMenu.Root modal={false} dir="rtl">
+        <DropdownMenu.Root modal={false} dir={effectiveDirection}>
           <DropdownMenu.Trigger asChild>
             <button
               type="button"
@@ -443,7 +443,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
 
         {/* Group By Dropdown (hidden in portfolio mode where plans are always groups) */}
         {!isPortfolio && (
-          <DropdownMenu.Root modal={false} dir="rtl">
+          <DropdownMenu.Root modal={false} dir={effectiveDirection}>
             <DropdownMenu.Trigger asChild>
               <button
                 type="button"
@@ -483,7 +483,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
         )}
 
         {/* Sort Dropdown */}
-        <DropdownMenu.Root modal={false} dir="rtl">
+        <DropdownMenu.Root modal={false} dir={effectiveDirection}>
           <DropdownMenu.Trigger asChild>
             <button
               type="button"
@@ -555,7 +555,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Content
-                dir="rtl"
+                dir={effectiveDirection}
                 align="start"
                 sideOffset={6}
                 collisionPadding={12}
@@ -686,7 +686,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Content
-                dir="rtl"
+                dir={effectiveDirection}
                 align="start"
                 sideOffset={6}
                 className="z-[235] w-[164px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal'] focus:outline-none"

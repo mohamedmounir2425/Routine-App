@@ -18,6 +18,7 @@ interface ClickUpDateRangePickerProps {
   className?: string;
   align?: 'start' | 'center' | 'end';
   displayLabel?: string;
+  dir?: 'ltr' | 'rtl';
 }
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -103,6 +104,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
   className = '',
   align = 'start',
   displayLabel,
+  dir = 'ltr',
 }) => {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
@@ -249,7 +251,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       ref={triggerRef}
       role="button"
       tabIndex={disabled ? -1 : 0}
-      dir="ltr"
+      dir={dir}
       aria-label={ariaLabel}
       onClick={isMobile ? () => handleOpenChange(!open) : undefined}
       onKeyDown={(e) => {
@@ -261,7 +263,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       className={cn(
         'group/date inline-flex items-center justify-between gap-1.5 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] data-[state=open]:bg-black/[0.05] dark:data-[state=open]:bg-white/[0.08] transition-colors cursor-pointer select-none',
         compact
-          ? 'min-h-11 md:min-h-6 md:h-6 px-1.5 text-[11px]'
+          ? 'h-[26px] min-h-0 px-1.5 text-[11px]'
           : 'min-h-11 md:min-h-[30px] md:h-[30px] px-2 text-[13px] w-full max-w-[260px]',
         disabled && 'pointer-events-none opacity-75',
         toneClass,
@@ -292,7 +294,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
   );
 
   const pickerBody = (
-    <div dir="ltr" className="space-y-3">
+    <div dir={dir} className="space-y-3">
       {/* Top Start | Due Input Row */}
       <div className="grid grid-cols-2 gap-2 pb-3 border-b border-[var(--cu-border)]">
         <div
@@ -493,7 +495,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
         <ResponsiveOverlay
           open={open}
           onOpenChange={handleOpenChange}
-          dir="ltr"
+          dir={dir}
           kind="details"
           title={ariaLabel}
           bodyClassName="pt-3"
@@ -511,7 +513,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       <PopoverContent
         ref={contentRef}
         data-work-popover="true"
-        dir="ltr"
+        dir={dir}
         align={align}
         className="w-[496px] max-w-[calc(100vw-24px)] p-3 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-xl text-[var(--cu-text-primary)] z-[var(--z-popover)]"
       >

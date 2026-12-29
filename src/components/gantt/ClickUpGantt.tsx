@@ -101,6 +101,7 @@ export interface ClickUpGanttProps {
   onOpenMilestone?: (planId: string, milestone: PlanMilestone) => void;
   onTasksChanged?: () => void;
   dir?: 'ltr' | 'rtl';
+  onDirectionChange?: (dir: 'ltr' | 'rtl') => void;
   className?: string;
 }
 
@@ -133,6 +134,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   onOpenMilestone,
   onTasksChanged,
   dir: dirProp,
+  onDirectionChange,
   className = '',
 }) => {
   const isMobile = useIsMobile();
@@ -146,6 +148,10 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
     createDefaultGanttViewConfig(scopeKey, resolvedDefaultGroup)
   );
   const effectiveDirection = dirProp ?? config.timelineDirection;
+  const effectiveConfig = useMemo<GanttViewConfig>(
+    () => ({ ...config, timelineDirection: effectiveDirection }),
+    [config, effectiveDirection]
+  );
   const [savedConfig, setSavedConfig] = useState<GanttViewConfig>(() =>
     createDefaultGanttViewConfig(scopeKey, resolvedDefaultGroup)
   );
@@ -361,12 +367,15 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       };
       configRef.current = next;
       setConfig(next);
+      if (patch.timelineDirection && onDirectionChange) {
+        onDirectionChange(patch.timelineDirection);
+      }
       if (next.autosave || forcePersist) {
         setSavedConfig(next);
         void saveGanttViewConfig(next);
       }
     },
-    []
+    [onDirectionChange]
   );
 
   const updateToggles = useCallback(
@@ -1708,7 +1717,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
 
   const ganttNode = (
     <div
-      dir="rtl"
+      dir={effectiveDirection}
       className={`flex flex-col min-w-0 min-h-0 text-[var(--cu-text-primary)] overflow-hidden font-['Tajawal'] ${
         isFullScreen
           ? 'fixed inset-0 z-[180] w-screen h-screen rounded-none border-0 shadow-none bg-[var(--cu-bg-app)]'
@@ -1718,7 +1727,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       <GanttToolbar
         spaceId={spaceId}
         dataSource={dataSource}
-        config={config}
+        config={effectiveConfig}
         isDirty={isDirty}
         readOnly={readOnly}
         isFullScreen={isFullScreen}
@@ -1830,7 +1839,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
           rows={rows}
           totalHeight={totalHeight}
           timelineWindow={timelineWindow}
-          config={config}
+          config={effectiveConfig}
           todayStr={todayStr}
           readOnly={readOnly}
           dataSource={dataSource}
@@ -1938,7 +1947,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
             {mobileTasksOpen && (
               <div
                 key="gantt-mobile-tasks-overlay"
-                dir="rtl"
+                dir={effectiveDirection}
                 data-gantt-export-ignore="true"
                 className="fixed inset-0 z-[225] flex justify-start font-['Tajawal']"
               >
@@ -1951,9 +1960,9 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
                   className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
                 />
                 <motion.aside
-                  initial={{ x: '100%' }}
+                  initial={{ x: effectiveDirection === 'rtl' ? '100%' : '-100%' }}
                   animate={{ x: 0 }}
-                  exit={{ x: '100%' }}
+                  exit={{ x: effectiveDirection === 'rtl' ? '100%' : '-100%' }}
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className="relative z-10 w-[88vw] max-w-[340px] h-full bg-[var(--cu-bg-surface)] text-[var(--cu-text-primary)] shadow-2xl border-e border-[var(--cu-border-strong)] flex flex-col overflow-hidden"
                 >
@@ -1987,7 +1996,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
                       totalHeight={totalHeight}
                       visibleColumns={config.visibleColumns}
                       todayStr={todayStr}
-                      timelineDirection="rtl"
+                      timelineDirection={effectiveDirection}
                       weekStartsOn={config.weekStartsOn}
                       readOnly={readOnly}
                       dataSource={dataSource}
@@ -2052,7 +2061,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
       <GanttCustomizeDrawer
         open={customizeOpen}
         onOpenChange={setCustomizeOpen}
-        config={config}
+        config={effectiveConfig}
         isFullScreen={isFullScreen}
         onToggleFullScreen={() => setIsFullScreen((v) => !v)}
         onUpdateConfig={(patch) => updateConfig(patch)}

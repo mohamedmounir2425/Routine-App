@@ -97,6 +97,7 @@ export const MobileDock: React.FC = () => {
     sessionActive ||
     isAzkarSessionActive() ||
     currentPath.startsWith('/home') ||
+    currentPath.startsWith('/work') ||
     currentPath.startsWith('/worship') ||
     currentPath.startsWith('/plans') ||
     currentPath.startsWith('/finance') ||

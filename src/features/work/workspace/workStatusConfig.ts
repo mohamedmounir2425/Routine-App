@@ -203,6 +203,10 @@ export function isLightStatusColor(hex: string): boolean {
   return luminance > 0.66;
 }
 
+export function getContrastInkClass(hex?: string): string {
+  return hex && isLightStatusColor(hex) ? 'text-[#1a1f28]' : 'text-white';
+}
+
 export function getTaskStatusOverrideMap(): Record<string, string> {
   return loadStatusConfigStore().taskOverrides;
 }

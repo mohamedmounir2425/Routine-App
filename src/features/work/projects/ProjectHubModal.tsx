@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Edit3,
   Copy,
+  Zap,
 } from 'lucide-react';
 import { LifeProject, LifeTask, TaskPriority } from '../../../types';
 import { getTasksByProject, saveTask, toggleTaskCompletion } from '../../../db/taskQueries';
@@ -179,7 +180,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                   : 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] border-[var(--cu-accent)]/30'
               }`}
             >
-              {project.status === 'completed' ? 'مكتمل ✓' : 'قيد التنفيذ 🚀'}
+              {project.status === 'completed' ? 'مكتمل' : 'قيد التنفيذ'}
             </span>
             {project.requiresVpn && (
               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-warning-soft text-warning-text border border-warning-border flex items-center gap-1 shrink-0">
@@ -300,7 +301,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                   className="p-2.5 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] hover:border-[var(--cu-border-strong)] flex items-center justify-between gap-2 text-[var(--cu-text-secondary)] transition-all group min-w-0"
                 >
                   <div className="flex items-center gap-2 truncate min-w-0">
-                    <span className="text-base shrink-0">⚡</span>
+                    <Zap className="w-4 h-4 text-amber-500 shrink-0" />
                     <div className="truncate min-w-0">
                       <span className="text-[10px] text-[var(--cu-text-muted)] block">
                         توثيق الواجهة (API / Swagger)
@@ -474,7 +475,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     options={[
                       { value: 'low', label: 'منخفضة' },
                       { value: 'medium', label: 'متوسطة' },
-                      { value: 'high', label: 'عالية ⚡' },
+                      { value: 'high', label: 'عالية' },
                     ]}
                     ariaLabel="الأولوية"
                     className="min-h-11 md:min-h-9 rounded-md bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)] text-xs"
@@ -556,7 +557,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     </span>
                     {task.priority === 'high' && (
                       <span className="px-1.5 py-0.5 rounded-md bg-danger-soft border border-danger-border text-danger-text text-[9px] font-bold shrink-0">
-                        عالية ⚡
+                        عالية
                       </span>
                     )}
                   </div>
@@ -573,7 +574,6 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                         title="بدء التركيز على هذه المهمة"
                       >
                         <span>تركيز</span>
-                        <span>⚡</span>
                       </button>
                     )}
                     {task.estimatedMinutes && (

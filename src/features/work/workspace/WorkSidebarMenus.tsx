@@ -36,9 +36,17 @@ import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
 import type { LifeProject, WorkFolder, Workstream } from '../../../types';
-import { CLICKUP_STATUSES, WORKSTREAM_ICONS, WORKSTREAM_SWATCHES } from '../design/clickupTokens';
+import { CLICKUP_STATUSES, WORKSTREAM_SWATCHES } from '../design/clickupTokens';
+import {
+  WORK_ICON_CATALOG,
+  WORK_ICON_CATEGORIES,
+  WorkEntityIcon,
+  resolveWorkIconEntry,
+  type WorkIconCategory,
+} from '../design/workIconRegistry';
 import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 import { WorkMenuTriggerContext } from './workMenuTriggerContext';
+import { getContrastInkClass } from './workStatusConfig';
 import { WORK_LOCAL_TEMPLATES, type FavoritePinPlacement, type WorkLocalTemplate } from './workSidebarPrefs';
 
 export interface MenuAnchorPosition {
@@ -399,11 +407,19 @@ const AppearancePanel: React.FC<{
   onPickIcon?: (icon: string) => void;
 }> = ({ color, icon, showIcons = true, onPickColor, onPickIcon }) => {
   const [iconQuery, setIconQuery] = useState('');
+  const [iconCategory, setIconCategory] = useState<WorkIconCategory>('all');
   const filteredIcons = useMemo(() => {
-    const q = iconQuery.trim();
-    if (!q) return WORKSTREAM_ICONS;
-    return WORKSTREAM_ICONS.filter((em) => em.includes(q));
-  }, [iconQuery]);
+    const q = iconQuery.trim().toLowerCase();
+    return WORK_ICON_CATALOG.filter((entry) => {
+      if (iconCategory !== 'all' && entry.category !== iconCategory) return false;
+      if (!q) return true;
+      return (
+        entry.keywords.toLowerCase().includes(q) ||
+        entry.label.toLowerCase().includes(q) ||
+        entry.key.includes(q)
+      );
+    });
+  }, [iconQuery, iconCategory]);
 
   return (
     <div className="p-1.5 space-y-2.5">
@@ -437,22 +453,45 @@ const AppearancePanel: React.FC<{
               className="w-full min-h-9 md:min-h-7 md:h-7 ps-7 pe-2 rounded-[var(--cu-radius-sm)] border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs focus:outline-none focus:border-[var(--cu-accent)] focus:ring-2 focus:ring-[var(--cu-accent)]/20"
             />
           </div>
-          <div className="flex items-center gap-1 flex-wrap">
-            {filteredIcons.map((em) => (
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+            {WORK_ICON_CATEGORIES.map((cat) => (
               <button
-                key={em}
+                key={cat.key}
                 type="button"
-                onClick={() => onPickIcon(em)}
+                onClick={() => setIconCategory(cat.key)}
                 className={cn(
-                  'min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-[var(--cu-radius-sm)] text-xs flex items-center justify-center border cursor-pointer',
-                  icon === em
-                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
-                    : 'border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)]'
+                  'px-1.5 py-0.5 rounded-[var(--cu-radius-xs)] text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors',
+                  iconCategory === cat.key
+                    ? 'bg-[var(--cu-accent)] text-white'
+                    : 'bg-[var(--cu-bg-column)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
                 )}
               >
-                {em}
+                {cat.labelEn}
               </button>
             ))}
+          </div>
+          <div className="grid grid-cols-6 gap-1 max-h-40 overflow-y-auto pe-0.5">
+            {filteredIcons.map((entry) => {
+              const EntryIcon = entry.Icon;
+              const active = resolveWorkIconEntry(icon)?.key === entry.key;
+              return (
+                <button
+                  key={entry.key}
+                  type="button"
+                  onClick={() => onPickIcon(entry.key)}
+                  title={entry.label}
+                  aria-label={entry.label}
+                  className={cn(
+                    'min-w-9 min-h-9 md:min-w-7 md:min-h-7 md:w-7 md:h-7 rounded-[var(--cu-radius-sm)] flex items-center justify-center border cursor-pointer transition-colors',
+                    active
+                      ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                      : 'border-[var(--cu-border)] text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
+                  )}
+                >
+                  <EntryIcon className="w-3.5 h-3.5" strokeWidth={1.9} />
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -643,10 +682,10 @@ export const GlobalQuickCreateMenu: React.FC<GlobalQuickCreateMenuProps> = ({
               key={tpl.id}
               icon={
                 <span
-                  className="w-5 h-5 rounded text-[11px] flex items-center justify-center text-white"
+                  className={`w-5 h-5 rounded flex items-center justify-center ${getContrastInkClass(tpl.color)}`}
                   style={{ backgroundColor: tpl.color }}
                 >
-                  {tpl.icon}
+                  <WorkEntityIcon icon={tpl.icon} className="w-3 h-3" />
                 </span>
               }
               label={tpl.name}
@@ -1256,7 +1295,7 @@ export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
                 key={ws.id}
                 icon={
                   <span
-                    className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white"
+                    className={`w-4 h-4 rounded text-[9px] flex items-center justify-center ${getContrastInkClass(ws.color)}`}
                     style={{ backgroundColor: ws.color }}
                   >
                     {ws.icon || ws.name.slice(0, 1)}
@@ -1620,7 +1659,7 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
                     <Folder className="w-3.5 h-3.5" style={{ color: dest.color }} />
                   ) : (
                     <span
-                      className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white"
+                      className={`w-4 h-4 rounded text-[9px] flex items-center justify-center ${getContrastInkClass(dest.color)}`}
                       style={{ backgroundColor: dest.color }}
                     >
                       {dest.label.slice(0, 1)}

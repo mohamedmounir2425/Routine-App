@@ -15,6 +15,9 @@ export function useWorkPopoverDismiss(
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target;
       if (!(target instanceof Node)) return;
+      if (target instanceof Element && target.closest('[data-work-nested-popover="true"]')) {
+        return;
+      }
       for (const ref of refs) {
         if (ref.current && ref.current.contains(target)) {
           return;

@@ -6,6 +6,7 @@ import { Input } from '../../../components/ui/input';
 import type { ShareGrant, SharePermission } from '../../../db/sharing/shareModel';
 import { isSupabaseConfigured } from '../../../lib/supabase';
 import { WorkCompactSelect } from '../workspace/WorkCompactSelect';
+import { getContrastInkClass } from '../workspace/workStatusConfig';
 import {
   getGrantsForWorkTarget,
   inviteWorkCollaborator,
@@ -159,7 +160,7 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
     }
     return (
       <span
-        className="w-4 h-4 rounded text-[9px] font-bold text-white flex items-center justify-center shrink-0"
+        className={`w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center shrink-0 ${getContrastInkClass(target.color || 'var(--cu-accent)')}`}
         style={{ backgroundColor: target.color || 'var(--cu-accent)' }}
       >
         {target.icon || target.name.slice(0, 1)}

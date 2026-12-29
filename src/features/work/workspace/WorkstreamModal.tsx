@@ -13,11 +13,19 @@ import {
   ENGAGEMENT_TYPES,
   WORKSTREAM_SWATCHES,
 } from '../design/clickupTokens';
+import {
+  WORK_ICON_CATALOG,
+  WORK_ICON_CATEGORIES,
+  WorkEntityIcon,
+  resolveWorkIconEntry,
+  type WorkIconCategory,
+} from '../design/workIconRegistry';
 import { WorkCompactSelect } from './WorkCompactSelect';
 import { WorkStatusesEditor } from './WorkStatusesEditor';
 import {
   DEFAULT_WORKSPACE_STATUSES,
   cloneStatuses,
+  getContrastInkClass,
   getNodeStatusConfig,
   makeNodeKey,
   saveNodeStatusConfig,
@@ -53,37 +61,6 @@ const PERMISSION_OPTIONS: Array<{ value: WorkDefaultPermission; label: string }>
   { value: 'view', label: 'View only' },
 ];
 
-const ICON_CATALOG: Array<{ icon: string; keywords: string }> = [
-  { icon: '🏢', keywords: 'company office building work corp' },
-  { icon: '💼', keywords: 'briefcase business job client' },
-  { icon: '🚀', keywords: 'rocket launch startup ship project' },
-  { icon: '💻', keywords: 'laptop code dev software engineering' },
-  { icon: '⚡', keywords: 'bolt fast sprint energy quick' },
-  { icon: '⏱️', keywords: 'timer clock part time hours' },
-  { icon: '🎯', keywords: 'target goal focus okr' },
-  { icon: '🛠️', keywords: 'tools fix maintenance ops infra' },
-  { icon: '📦', keywords: 'box product package release' },
-  { icon: '🎨', keywords: 'art design ui ux creative' },
-  { icon: '📊', keywords: 'chart analytics data metrics bi' },
-  { icon: '🧠', keywords: 'brain ai research study learning' },
-  { icon: '📝', keywords: 'note docs writing content blog' },
-  { icon: '📣', keywords: 'megaphone marketing growth sales' },
-  { icon: '🤝', keywords: 'handshake client partner freelance' },
-  { icon: '💰', keywords: 'money billing finance invoice' },
-  { icon: '🏠', keywords: 'home house personal family' },
-  { icon: '🌐', keywords: 'globe web remote internet cloud' },
-  { icon: '🔒', keywords: 'lock security private admin' },
-  { icon: '⚙️', keywords: 'gear settings system config' },
-  { icon: '📱', keywords: 'phone mobile app ios android' },
-  { icon: '🧪', keywords: 'lab test qa experiment' },
-  { icon: '📚', keywords: 'books library wiki docs' },
-  { icon: '🌟', keywords: 'star featured favorite top' },
-  { icon: '🧩', keywords: 'puzzle plugin integration api' },
-  { icon: '🔥', keywords: 'fire urgent hot priority' },
-  { icon: '🗂️', keywords: 'folder archive organize index' },
-  { icon: '🎧', keywords: 'support audio podcast helpdesk' },
-];
-
 export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
   dir = 'ltr',
   isOpen,
@@ -96,7 +73,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
   const [description, setDescription] = useState('');
   const [engagementType, setEngagementType] = useState<WorkstreamEngagementType>('full_time');
   const [color, setColor] = useState(WORKSTREAM_SWATCHES[0]);
-  const [icon, setIcon] = useState('🏢');
+  const [icon, setIcon] = useState('building');
   const [defaultPermission, setDefaultPermission] = useState<WorkDefaultPermission>('full_edit');
   const [isPrivate, setIsPrivate] = useState(false);
   const [hourlyRate, setHourlyRate] = useState('');
@@ -109,6 +86,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
   });
   const [showPicker, setShowPicker] = useState(false);
   const [iconQuery, setIconQuery] = useState('');
+  const [iconCategory, setIconCategory] = useState<WorkIconCategory>('all');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -123,7 +101,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
       setDescription(initialWorkstream.description || '');
       setEngagementType(initialWorkstream.engagementType);
       setColor(initialWorkstream.color);
-      setIcon(initialWorkstream.icon || '🏢');
+      setIcon(resolveWorkIconEntry(initialWorkstream.icon)?.key || initialWorkstream.icon || 'building');
       setDefaultPermission(initialWorkstream.defaultPermission || 'full_edit');
       setIsPrivate(Boolean(initialWorkstream.isPrivate));
       setHourlyRate(
@@ -148,7 +126,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
       setDescription('');
       setEngagementType('full_time');
       setColor(WORKSTREAM_SWATCHES[0]);
-      setIcon('🏢');
+      setIcon('building');
       setDefaultPermission('full_edit');
       setIsPrivate(false);
       setHourlyRate('');
@@ -162,11 +140,16 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
 
   const filteredIcons = useMemo(() => {
     const q = iconQuery.trim().toLowerCase();
-    if (!q) return ICON_CATALOG;
-    return ICON_CATALOG.filter(
-      (entry) => entry.keywords.includes(q) || entry.icon.includes(q)
-    );
-  }, [iconQuery]);
+    return WORK_ICON_CATALOG.filter((entry) => {
+      if (iconCategory !== 'all' && entry.category !== iconCategory) return false;
+      if (!q) return true;
+      return (
+        entry.keywords.toLowerCase().includes(q) ||
+        entry.label.toLowerCase().includes(q) ||
+        entry.key.includes(q)
+      );
+    });
+  }, [iconQuery, iconCategory]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,12 +256,12 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPicker((prev) => !prev)}
-                className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 md:w-9 md:h-9 rounded-lg flex items-center justify-center text-base shrink-0 border border-white/15 shadow-xs cursor-pointer hover:brightness-110 transition-all"
+                className={`min-w-11 min-h-11 md:min-w-9 md:min-h-9 md:w-9 md:h-9 rounded-lg flex items-center justify-center shrink-0 border border-white/15 shadow-xs cursor-pointer hover:brightness-110 transition-all ${getContrastInkClass(color)}`}
                 style={{ backgroundColor: color }}
                 title="Choose icon and color"
                 aria-label="Choose icon and color"
               >
-                {icon || '💼'}
+                <WorkEntityIcon icon={icon} className="w-4 h-4" />
               </button>
               <Input
                 required
@@ -334,22 +317,44 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-7 gap-1 max-h-36 overflow-y-auto">
-                  {filteredIcons.map((entry) => (
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                  {WORK_ICON_CATEGORIES.map((cat) => (
                     <button
-                      key={entry.icon}
+                      key={cat.key}
                       type="button"
-                      onClick={() => setIcon(entry.icon)}
-                      className={`min-h-10 md:min-h-8 md:h-8 rounded-md text-sm flex items-center justify-center border cursor-pointer transition-colors ${
-                        icon === entry.icon
-                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
-                          : 'border-transparent hover:bg-[var(--cu-bg-surface-hover)]'
+                      onClick={() => setIconCategory(cat.key)}
+                      className={`px-2 py-0.5 rounded-sm text-[10.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        iconCategory === cat.key
+                          ? 'bg-[var(--cu-accent)] text-white'
+                          : 'bg-[var(--cu-bg-column)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
                       }`}
-                      title={entry.keywords}
                     >
-                      {entry.icon}
+                      {dir === 'rtl' ? cat.labelAr : cat.labelEn}
                     </button>
                   ))}
+                </div>
+
+                <div className="grid grid-cols-7 sm:grid-cols-8 gap-1 max-h-44 overflow-y-auto pe-0.5">
+                  {filteredIcons.map((entry) => {
+                    const EntryIcon = entry.Icon;
+                    const active = resolveWorkIconEntry(icon)?.key === entry.key;
+                    return (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        onClick={() => setIcon(entry.key)}
+                        className={`min-h-10 md:min-h-8 md:h-8 rounded-md flex items-center justify-center border cursor-pointer transition-colors ${
+                          active
+                            ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                            : 'border-transparent text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
+                        }`}
+                        title={entry.label}
+                        aria-label={entry.label}
+                      >
+                        <EntryIcon className="w-4 h-4" strokeWidth={1.9} />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

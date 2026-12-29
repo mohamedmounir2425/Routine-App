@@ -304,6 +304,7 @@ export interface CalendarTimePickerControlProps {
   timeFormat?: '12h' | '24h';
   placeholder?: string;
   className?: string;
+  dir?: 'ltr' | 'rtl';
 }
 
 export const CalendarTimePickerControl: React.FC<CalendarTimePickerControlProps> = ({
@@ -312,6 +313,7 @@ export const CalendarTimePickerControl: React.FC<CalendarTimePickerControlProps>
   timeFormat = '12h',
   placeholder = 'الوقت',
   className = '',
+  dir = 'rtl',
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -364,7 +366,8 @@ export const CalendarTimePickerControl: React.FC<CalendarTimePickerControlProps>
 
       <Popover.Portal>
         <Popover.Content
-          dir="rtl"
+          data-work-nested-popover="true"
+          dir={dir}
           align="start"
           sideOffset={6}
           collisionPadding={12}
@@ -373,6 +376,7 @@ export const CalendarTimePickerControl: React.FC<CalendarTimePickerControlProps>
         >
           <input
             type="text"
+            dir={query ? 'auto' : dir}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -381,7 +385,7 @@ export const CalendarTimePickerControl: React.FC<CalendarTimePickerControlProps>
                 commitTyped();
               }
             }}
-            placeholder="مثال: 5:30pm أو 17:30"
+            placeholder={dir === 'rtl' ? 'مثال: 5:30pm أو 17:30' : 'e.g. 5:30pm or 17:30'}
             className="w-full h-7 px-2 mb-1.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[10px] font-mono text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
           />
           <div ref={listRef} className="max-h-52 overflow-y-auto space-y-0.5 pe-0.5">

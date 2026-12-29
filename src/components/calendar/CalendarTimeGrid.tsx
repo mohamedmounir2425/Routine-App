@@ -92,23 +92,31 @@ const AllDayBar = memo<AllDayBarProps>(
     const isRoutine = isHomeRoutineTask(task);
     const spaceMeta = SPACE_META[task.spaceId];
     const bgMix = isMultiDay
-      ? `color-mix(in srgb, ${accent} 24%, var(--cu-bg-surface))`
-      : `color-mix(in srgb, ${accent} 17%, var(--cu-bg-surface))`;
+      ? `color-mix(in srgb, ${accent} 22%, var(--cu-bg-surface))`
+      : `color-mix(in srgb, ${accent} 16%, var(--cu-bg-surface))`;
+    const bgHoverMix = isMultiDay
+      ? `color-mix(in srgb, ${accent} 38%, var(--cu-bg-surface))`
+      : `color-mix(in srgb, ${accent} 32%, var(--cu-bg-surface))`;
     const borderMix = isMultiDay
-      ? `color-mix(in srgb, ${accent} 58%, transparent)`
-      : `color-mix(in srgb, ${accent} 42%, transparent)`;
+      ? `color-mix(in srgb, ${accent} 54%, transparent)`
+      : `color-mix(in srgb, ${accent} 38%, transparent)`;
+    const borderHoverMix = `color-mix(in srgb, ${accent} 82%, transparent)`;
 
     return (
       <div
         ref={setNodeRef}
         {...listeners}
         {...attributes}
-        style={{
-          gridColumn: `${startCol + 1} / span ${spanCols}`,
-          backgroundColor: bgMix,
-          borderColor: borderMix,
-          borderInlineStartColor: continuesBefore ? borderMix : accent,
-        }}
+        style={
+          {
+            gridColumn: `${startCol + 1} / span ${spanCols}`,
+            '--bar-bg': bgMix,
+            '--bar-bg-hover': bgHoverMix,
+            '--bar-border': borderMix,
+            '--bar-border-hover': borderHoverMix,
+            borderInlineStartColor: continuesBefore ? borderMix : accent,
+          } as React.CSSProperties
+        }
         onClick={(e) => {
           e.stopPropagation();
           onOpenTask(task);
@@ -118,7 +126,7 @@ const AllDayBar = memo<AllDayBarProps>(
           e.stopPropagation();
           if (!isTaskReadOnly) onTaskContextMenu(task, e.clientX, e.clientY);
         }}
-        className={`pointer-events-auto min-w-0 px-2 py-0.5 border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer select-none hover:shadow-sm ${
+        className={`pointer-events-auto min-w-0 px-2 py-0.5 border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer select-none [background-color:var(--bar-bg)] hover:[background-color:var(--bar-bg-hover)] [border-color:var(--bar-border)] hover:[border-color:var(--bar-border-hover)] transition-[background-color,border-color,box-shadow] duration-150 hover:shadow-sm ${
           continuesBefore ? 'rounded-s-none border-s-0' : 'rounded-s border-s-[3.5px]'
         } ${continuesAfter ? 'rounded-e-none border-e-0' : 'rounded-e'} ${
           isPast ? 'opacity-60' : ''
@@ -281,8 +289,10 @@ const TimedEventCard = memo<TimedEventCardProps>(
     });
 
     const accent = getTaskAccentColor(task, config.colorBy);
-    const bgMix = `color-mix(in srgb, ${accent} 22%, var(--cu-bg-surface))`;
-    const borderMix = `color-mix(in srgb, ${accent} 52%, transparent)`;
+    const bgMix = `color-mix(in srgb, ${accent} 20%, var(--cu-bg-surface))`;
+    const bgHoverMix = `color-mix(in srgb, ${accent} 36%, var(--cu-bg-surface))`;
+    const borderMix = `color-mix(in srgb, ${accent} 48%, transparent)`;
+    const borderHoverMix = `color-mix(in srgb, ${accent} 80%, transparent)`;
     const isDone = normalizeCalStatus(task) === 'DONE';
     const isHomeMaint = task.spaceId === 'home' && isHomeMaintenanceTask(task);
     const isRoutine = isHomeRoutineTask(task);
@@ -299,15 +309,19 @@ const TimedEventCard = memo<TimedEventCardProps>(
         ref={setNodeRef}
         {...listeners}
         {...attributes}
-        style={{
-          top: topPx,
-          height: heightPx,
-          insetInlineStart: `calc(${startPct}% + 2px)`,
-          width: `calc(${widthPct}% - 4px)`,
-          backgroundColor: bgMix,
-          borderColor: borderMix,
-          borderInlineStartColor: accent,
-        }}
+        style={
+          {
+            top: topPx,
+            height: heightPx,
+            insetInlineStart: `calc(${startPct}% + 2px)`,
+            width: `calc(${widthPct}% - 4px)`,
+            '--bar-bg': bgMix,
+            '--bar-bg-hover': bgHoverMix,
+            '--bar-border': borderMix,
+            '--bar-border-hover': borderHoverMix,
+            borderInlineStartColor: accent,
+          } as React.CSSProperties
+        }
         onPointerDown={(e) => {
           // Stop time-slot drag selection when interacting with an existing card
           e.stopPropagation();
@@ -322,7 +336,7 @@ const TimedEventCard = memo<TimedEventCardProps>(
           e.stopPropagation();
           if (!isTaskReadOnly) onTaskContextMenu(task, e.clientX, e.clientY);
         }}
-        className={`group/event absolute rounded-md border border-[var(--cu-border)] border-s-[3px] px-1.5 py-1 overflow-hidden cursor-pointer select-none z-10 hover:z-20 hover:shadow-md transition-shadow ${
+        className={`group/event absolute rounded-md border border-s-[3px] px-1.5 py-1 overflow-hidden cursor-pointer select-none z-10 hover:z-20 [background-color:var(--bar-bg)] hover:[background-color:var(--bar-bg-hover)] [border-color:var(--bar-border)] hover:[border-color:var(--bar-border-hover)] transition-[background-color,border-color,box-shadow] duration-150 hover:shadow-md ${
           isPast ? 'opacity-60' : ''
         } ${isDragging ? 'opacity-30' : ''}`}
       >
