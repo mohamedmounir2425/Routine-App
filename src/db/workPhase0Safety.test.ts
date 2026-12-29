@@ -6,6 +6,8 @@ import {
 } from './taskAttachmentStorage';
 import {
   applyRealtimeEventToSharedBundles,
+  buildCloudTaskPatch,
+  findMatchingSharedScope,
   subscribeWorkSharingRealtime,
   WORK_SHARING_COLUMNS,
   WORK_SHARING_LIMITS,
@@ -16,8 +18,12 @@ import {
   pushVersionedChanges,
   type VersionedTransport,
 } from './versionedSync';
-import { entityKey, syncFingerprint } from './syncEntities';
+import { entityKey, SYNC_ENTITIES, syncFingerprint } from './syncEntities';
 import { taskToCloud } from './cloudMappers';
+import {
+  addTaskNote,
+  deleteTaskActivityEntry,
+} from '../features/work/workspace/taskActivityStore';
 import type { LifeTask } from '../types';
 
 export interface Phase0TestResult {
@@ -361,6 +367,101 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
       delPatch.bundles[0].tasks.length === 0 &&
       grantPatch.needsRefetch,
     `ins=${insPatch.bundles[0].tasks.length}, del=${delPatch.bundles[0].tasks.length}, grantRefetch=${grantPatch.needsRefetch}`
+  );
+
+  // 12. P1: buildCloudTaskPatch includes ONLY patched fields (+ updated_at, client_data_version)
+  const patchOut = buildCloudTaskPatch(
+    'owner_1',
+    {
+      ...p0Task,
+      status: 'IN_PROGRESS',
+      subtasks: [{ id: 'st1', title: 'Keep me', isCompleted: false, order: 0 }],
+      checklists: [{ id: 'cl1', title: 'CL', items: [] }],
+    },
+    { status: 'IN_PROGRESS' }
+  );
+  check(
+    'buildCloudTaskPatch sends only changed columns without subtasks/checklists',
+    patchOut.status === 'IN_PROGRESS' &&
+      patchOut.is_completed === false &&
+      'updated_at' in patchOut &&
+      patchOut.client_data_version === 5 &&
+      !('subtasks' in patchOut) &&
+      !('checklists' in patchOut) &&
+      !('title' in patchOut),
+    JSON.stringify(patchOut)
+  );
+
+  // 13. P1: findMatchingSharedScope matches workstream, folder, and project deep-links
+  const deepBundle: SharedWorkBundle = {
+    ...sampleBundle,
+    folders: [
+      {
+        id: 'fld_shared_1',
+        workstreamId: 'ws_shared_1',
+        name: 'Shared Folder',
+        color: '#7b68ee',
+        isFavorite: false,
+        isPrivate: false,
+        isArchived: false,
+        sortOrder: 0,
+        createdAt: '2026-12-29T00:00:00.000Z',
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ],
+    projects: [
+      {
+        id: 'proj_shared_1',
+        spaceId: 'work',
+        workstreamId: 'ws_shared_1',
+        folderId: 'fld_shared_1',
+        title: 'Shared List',
+        status: 'in_progress',
+        steps: [],
+        createdAt: '2026-12-29T00:00:00.000Z',
+      },
+    ],
+  };
+  const matchWs = findMatchingSharedScope([deepBundle], { kind: 'workstream', id: 'ws_shared_1' });
+  const matchFld = findMatchingSharedScope([deepBundle], { kind: 'folder', id: 'fld_shared_1' });
+  const matchProj = findMatchingSharedScope([deepBundle], { kind: 'project', id: 'proj_shared_1' });
+  const matchMiss = findMatchingSharedScope([deepBundle], { kind: 'project', id: 'proj_missing' });
+  check(
+    'findMatchingSharedScope resolves shared workstream/folder/project deep-links',
+    matchWs?.type === 'shared_workstream' &&
+      matchWs.grantId === 'sg_test_1' &&
+      matchWs.ownerId === 'partner_1' &&
+      matchFld?.type === 'shared_folder' &&
+      matchFld.grantId === 'sg_test_1' &&
+      matchProj?.type === 'shared_project' &&
+      matchProj.grantId === 'sg_test_1' &&
+      matchMiss === null
+  );
+
+  // 14. P1: taskActivityStore writes into account-scoped workspaceStorage (not raw localStorage)
+  const actTaskId = `task_act_scope_${Date.now()}`;
+  const rawBefore = typeof localStorage !== 'undefined' ? localStorage.getItem('work_task_activity_v1') : null;
+  const noteEntry = addTaskNote(actTaskId, 'Scoped note');
+  const rawAfter = typeof localStorage !== 'undefined' ? localStorage.getItem('work_task_activity_v1') : null;
+  if (noteEntry) deleteTaskActivityEntry(actTaskId, noteEntry.id);
+  check(
+    'taskActivityStore isolates entries inside workspaceStorage',
+    noteEntry !== null && rawAfter === rawBefore,
+    `rawBefore=${String(rawBefore)}, rawAfter=${String(rawAfter)}`
+  );
+
+  // 15. P2: share_grants include predicate excludes Work grants while preserving Home/Plans grants
+  const sgEntity = SYNC_ENTITIES.find((e) => e.cloud === 'share_grants');
+  const sgInc = sgEntity?.include;
+  const homeGrantOk = Boolean(sgInc?.({ userSpaceId: 'home', goalPlanId: null, workstreamId: null, folderId: null, projectId: null }));
+  const planGrantOk = Boolean(sgInc?.({ userSpaceId: null, goalPlanId: 'plan_1', workstreamId: null, folderId: null, projectId: null }));
+  const workWsExcluded = !sgInc?.({ userSpaceId: null, goalPlanId: null, workstreamId: 'ws_1', folderId: null, projectId: null });
+  const workFldExcluded = !sgInc?.({ userSpaceId: null, goalPlanId: null, workstreamId: null, folderId: 'fld_1', projectId: null });
+  const workProjExcluded = !sgInc?.({ userSpaceId: null, goalPlanId: null, workstreamId: null, folderId: null, projectId: 'proj_1' });
+  check(
+    'share_grants sync include excludes Work grants and keeps Home/Plans grants',
+    homeGrantOk && planGrantOk && workWsExcluded && workFldExcluded && workProjExcluded,
+    JSON.stringify({ homeGrantOk, planGrantOk, workWsExcluded, workFldExcluded, workProjExcluded })
   );
 
   return results;

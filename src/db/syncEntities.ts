@@ -362,6 +362,9 @@ export const SYNC_ENTITIES: SyncEntity[] = [
   {
     ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name'),
     optional: true,
+    // Work share_grants (workstream/folder/work-project) are managed exclusively via direct REST in workSharingService.ts
+    // to prevent duplicate sync conflicts; Home & Plans share_grants continue using versioned sync.
+    include: row => !(!row.userSpaceId && !row.goalPlanId && Boolean(row.workstreamId || row.folderId || row.projectId)),
     fromCloud: row => ({
       ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name').fromCloud(row),
       sharedWithUserId: row.shared_with_user_id ?? null,

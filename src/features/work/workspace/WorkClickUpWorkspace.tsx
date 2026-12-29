@@ -143,10 +143,12 @@ import {
   applyRealtimeEventToSharedBundles,
   deleteSharedWorkTask,
   fetchWorkSharingState,
+  findMatchingSharedScope,
   respondToWorkShareGrant,
   saveSharedWorkTask,
   subscribeWorkSharingRealtime,
   WORK_SHARING_LIMITS,
+  type SaveSharedWorkTaskOptions,
   type WorkRealtimeEvent,
   type WorkSharingState,
   type WorkShareTarget,
@@ -242,6 +244,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     participantNames: {},
   });
   const [hasLoadedData, setHasLoadedData] = useState(false);
+  const [hasLoadedSharing, setHasLoadedSharing] = useState(false);
+  const [pendingDeepLink, setPendingDeepLink] = useState<{
+    kind: 'workstream' | 'folder' | 'project';
+    id: string;
+    taskId?: string;
+    standalone?: boolean;
+  } | null>(null);
   const [activeFocus, setActiveFocus] = useState<ActiveFocusState>(getPersistedActiveFocusState());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
@@ -372,10 +381,28 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (!projectParam && !folderParam && !workstreamParam && !scopeParam && !taskParam) return;
 
     if (projectParam) {
+      setPendingDeepLink({
+        kind: 'project',
+        id: projectParam,
+        taskId: taskParam ?? undefined,
+        standalone: standaloneParam === '1',
+      });
       handleSelectScope({ type: 'project', projectId: projectParam });
     } else if (folderParam) {
+      setPendingDeepLink({
+        kind: 'folder',
+        id: folderParam,
+        taskId: taskParam ?? undefined,
+        standalone: standaloneParam === '1',
+      });
       handleSelectScope({ type: 'folder', folderId: folderParam });
     } else if (workstreamParam) {
+      setPendingDeepLink({
+        kind: 'workstream',
+        id: workstreamParam,
+        taskId: taskParam ?? undefined,
+        standalone: standaloneParam === '1',
+      });
       handleSelectScope({ type: 'workstream', workstreamId: workstreamParam });
     } else if (
       scopeParam === 'all' ||
@@ -406,14 +433,62 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     setSearchParams(nextParams, { replace: true });
   }, [searchParams, setSearchParams, handleSelectScope]);
 
+  // Resolve deep-links against local Dexie first, then sharedBundles (never fall back to All Tasks for shared links)
+  useEffect(() => {
+    if (!pendingDeepLink || !hasLoadedData) return;
+
+    const existsLocally =
+      pendingDeepLink.kind === 'project'
+        ? projects.some((p) => p.id === pendingDeepLink.id)
+        : pendingDeepLink.kind === 'folder'
+        ? folders.some((f) => f.id === pendingDeepLink.id)
+        : workstreams.some((w) => w.id === pendingDeepLink.id);
+
+    if (existsLocally) {
+      if (pendingDeepLink.kind === 'project') {
+        handleSelectScope({ type: 'project', projectId: pendingDeepLink.id });
+      } else if (pendingDeepLink.kind === 'folder') {
+        handleSelectScope({ type: 'folder', folderId: pendingDeepLink.id });
+      } else {
+        handleSelectScope({ type: 'workstream', workstreamId: pendingDeepLink.id });
+      }
+      setPendingDeepLink(null);
+      return;
+    }
+
+    if (!hasLoadedSharing) return;
+
+    const sharedMatch = findMatchingSharedScope(sharingState.sharedBundles, {
+      kind: pendingDeepLink.kind,
+      id: pendingDeepLink.id,
+    });
+    if (sharedMatch) {
+      handleSelectScope(sharedMatch);
+      if (pendingDeepLink.taskId) {
+        setSelectedTaskId(pendingDeepLink.taskId);
+        if (pendingDeepLink.standalone) setStandaloneTaskMode(true);
+      }
+    }
+    setPendingDeepLink(null);
+  }, [
+    pendingDeepLink,
+    hasLoadedData,
+    hasLoadedSharing,
+    workstreams,
+    folders,
+    projects,
+    sharingState.sharedBundles,
+    handleSelectScope,
+  ]);
+
   // Validate persisted scope once data has loaded from IndexedDB
   useEffect(() => {
-    if (!hasLoadedData || isSharedScope(scope)) return;
+    if (!hasLoadedData || pendingDeepLink !== null || isSharedScope(scope)) return;
     const valid = resolveValidWorkScope(scope, workstreams, projects, folders);
     if (valid.type !== scope.type) {
       handleSelectScope(valid);
     }
-  }, [hasLoadedData, scope, workstreams, projects, folders, handleSelectScope]);
+  }, [hasLoadedData, pendingDeepLink, scope, workstreams, projects, folders, handleSelectScope]);
 
   useEffect(() => {
     if (initialViewMode) setViewMode(initialViewMode);
@@ -445,8 +520,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   }, [showArchived]);
 
   const loadSharing = useCallback(async (force = false, claimPending = false) => {
-    const state = await fetchWorkSharingState({ force, claimPending });
-    setSharingState(state);
+    try {
+      const state = await fetchWorkSharingState({ force, claimPending });
+      setSharingState(state);
+    } finally {
+      setHasLoadedSharing(true);
+    }
   }, []);
 
   // Keep local data reload (depends on showArchived) strictly decoupled from cloud sharing fetches
@@ -1010,17 +1089,41 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       ? projects.find((p) => p.id === scope.projectId)?.workstreamId
       : undefined;
 
+  const upsertSharedTaskInState = (grantId: string, savedTask: LifeTask) => {
+    setSharingState((prev) => ({
+      ...prev,
+      sharedBundles: prev.sharedBundles.map((bundle) => {
+        if (bundle.grant.id !== grantId) return bundle;
+        const idx = bundle.tasks.findIndex((t) => t.id === savedTask.id);
+        const nextTasks =
+          idx === -1
+            ? [...bundle.tasks, savedTask]
+            : [...bundle.tasks.slice(0, idx), savedTask, ...bundle.tasks.slice(idx + 1)];
+        return { ...bundle, tasks: nextTasks };
+      }),
+    }));
+  };
+
   // Helper to persist a task either to local Dexie or direct to partner's Supabase row (in-memory isolated)
-  const persistWorkTask = async (updated: LifeTask): Promise<boolean> => {
+  const persistWorkTask = async (
+    updated: LifeTask,
+    options?: SaveSharedWorkTaskOptions
+  ): Promise<boolean> => {
     if (activeSharedBundle) {
       if (isSharedReadOnly) return false;
-      const res = await saveSharedWorkTask(activeSharedBundle.grant.invitedByUserId, updated);
+      const res = await saveSharedWorkTask(
+        activeSharedBundle.grant.invitedByUserId,
+        updated,
+        options
+      );
       if (!res.success) {
-        toast.error(res.error || 'Could not update shared task');
+        toast.error(res.error || 'تعذر حفظ تعديل المهمة المشتركة');
         await loadSharing(true);
         return false;
       }
-      await loadSharing(true);
+      if (res.task) {
+        upsertSharedTaskInState(activeSharedBundle.grant.id, res.task);
+      }
       return true;
     }
     const prevSnapshot = tasks;
@@ -1068,7 +1171,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       ...patch,
       updatedAt: new Date().toISOString(),
     };
-    const ok = await persistWorkTask(updated);
+    const ok = await persistWorkTask(updated, {
+      patch,
+      expectedUpdatedAt: existing.updatedAt ?? existing.createdAt,
+    });
     if (ok && patch.status !== undefined) {
       flashTaskUpdated(taskId);
     }
@@ -1113,7 +1219,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       createdAt: now,
       updatedAt: now,
     };
-    const saved = await persistWorkTask(cloned);
+    const saved = await persistWorkTask(cloned, { isCreate: true });
     if (saved) {
       toast.success('تم تكرار المهمة');
     }
@@ -1149,8 +1255,22 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
 
     if (activeSharedBundle) {
-      await saveSharedWorkTask(activeSharedBundle.grant.invitedByUserId, { ...task, ...patch });
-      await loadSharing();
+      const res = await saveSharedWorkTask(
+        activeSharedBundle.grant.invitedByUserId,
+        { ...task, ...patch },
+        {
+          patch,
+          expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+        }
+      );
+      if (!res.success) {
+        toast.error(res.error || 'تعذر نقل المهمة المشتركة');
+        await loadSharing(true);
+        return;
+      }
+      if (res.task) {
+        upsertSharedTaskInState(activeSharedBundle.grant.id, res.task);
+      }
       return;
     }
 
@@ -1314,7 +1434,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     };
 
     try {
-      await persistWorkTask(newTask);
+      await persistWorkTask(newTask, { isCreate: true });
       if (!isSharedView && status === 'WAITING') {
         setWaitingPromptTaskId(newTask.id);
       }
@@ -1334,7 +1454,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         taskId,
         paths
       );
-      if (ok) await loadSharing();
+      if (!ok) {
+        toast.error('تعذر حذف المهمة المشتركة');
+        return;
+      }
+      const grantId = activeSharedBundle.grant.id;
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((bundle) =>
+          bundle.grant.id === grantId
+            ? { ...bundle, tasks: bundle.tasks.filter((t) => t.id !== taskId) }
+            : bundle
+        ),
+      }));
       if (selectedTaskId === taskId) setSelectedTaskId(null);
       return;
     }
@@ -1369,7 +1501,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (isSharedReadOnly) return;
     const task = activeTasks.find((t) => t.id === taskId);
     if (!task) return;
-    await persistWorkTask(addSubtask(task, title, new Date(), meta));
+    const next = addSubtask(task, title, new Date(), meta);
+    await persistWorkTask(next, {
+      patch: { subtasks: next.subtasks },
+      expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+    });
   };
 
   const handleUpdateSubtask = async (
@@ -1380,21 +1516,33 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (isSharedReadOnly) return;
     const task = activeTasks.find((t) => t.id === taskId);
     if (!task) return;
-    await persistWorkTask(updateSubtask(task, subtaskId, patch));
+    const next = updateSubtask(task, subtaskId, patch);
+    await persistWorkTask(next, {
+      patch: { subtasks: next.subtasks },
+      expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+    });
   };
 
   const handleToggleSubtask = async (taskId: string, subtaskId: string) => {
     if (isSharedReadOnly) return;
     const task = activeTasks.find((t) => t.id === taskId);
     if (!task) return;
-    await persistWorkTask(toggleSubtask(task, subtaskId));
+    const next = toggleSubtask(task, subtaskId);
+    await persistWorkTask(next, {
+      patch: { subtasks: next.subtasks },
+      expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+    });
   };
 
   const handleDeleteSubtask = async (taskId: string, subtaskId: string) => {
     if (isSharedReadOnly) return;
     const task = activeTasks.find((t) => t.id === taskId);
     if (!task) return;
-    await persistWorkTask(deleteSubtask(task, subtaskId));
+    const next = deleteSubtask(task, subtaskId);
+    await persistWorkTask(next, {
+      patch: { subtasks: next.subtasks },
+      expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+    });
   };
 
   // ============================================================================

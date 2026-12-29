@@ -7,8 +7,42 @@ const MAX_IMAGE_DIMENSION = 1280;
 const IMAGE_QUALITY = 0.75;
 const SIGNED_URL_TTL_SECONDS = 3600;
 const SIGNED_URL_CACHE_MS = 50 * 60 * 1000;
+const SIGNED_URL_STORAGE_KEY = 'lifeos_task_att_signed_urls_v1';
+const SIGNED_URL_CACHE_MAX = 200;
 
-const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+interface CachedSignedUrl {
+  url: string;
+  expiresAt: number;
+}
+
+const signedUrlCache = new Map<string, CachedSignedUrl>();
+
+function readSignedUrlStorage(): Record<string, CachedSignedUrl> {
+  if (typeof sessionStorage === 'undefined') return {};
+  try {
+    const raw = sessionStorage.getItem(SIGNED_URL_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, CachedSignedUrl>;
+  } catch {
+    return {};
+  }
+}
+
+function writeSignedUrlStorage(map: Record<string, CachedSignedUrl>): void {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    const now = Date.now();
+    const entries = Object.entries(map)
+      .filter(([, entry]) => entry && typeof entry.url === 'string' && entry.expiresAt > now)
+      .sort((a, b) => b[1].expiresAt - a[1].expiresAt)
+      .slice(0, SIGNED_URL_CACHE_MAX);
+    sessionStorage.setItem(SIGNED_URL_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function isImageMimeType(mime: string): boolean {
   const lower = (mime || '').toLowerCase();
@@ -191,9 +225,17 @@ export async function uploadTaskAttachment(
 export async function getAttachmentSignedUrl(storagePath: string): Promise<string | null> {
   if (!storagePath || !isSupabaseConfigured()) return null;
 
+  const now = Date.now();
   const cached = signedUrlCache.get(storagePath);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (cached && cached.expiresAt > now) {
     return cached.url;
+  }
+
+  const persisted = readSignedUrlStorage();
+  const sessionEntry = persisted[storagePath];
+  if (sessionEntry && typeof sessionEntry.url === 'string' && sessionEntry.expiresAt > now) {
+    signedUrlCache.set(storagePath, sessionEntry);
+    return sessionEntry.url;
   }
 
   try {
@@ -202,10 +244,13 @@ export async function getAttachmentSignedUrl(storagePath: string): Promise<strin
       .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS);
     if (error || !data?.signedUrl) return null;
 
-    signedUrlCache.set(storagePath, {
+    const entry: CachedSignedUrl = {
       url: data.signedUrl,
       expiresAt: Date.now() + SIGNED_URL_CACHE_MS,
-    });
+    };
+    signedUrlCache.set(storagePath, entry);
+    persisted[storagePath] = entry;
+    writeSignedUrlStorage(persisted);
     return data.signedUrl;
   } catch {
     return null;
@@ -250,8 +295,17 @@ export async function removeTaskAttachmentFiles(
   const unique = [...new Set(storagePaths.filter((p) => typeof p === 'string' && p.trim().length > 0))];
   if (unique.length === 0) return { ok: true };
 
+  const persisted = readSignedUrlStorage();
+  let sessionDirty = false;
   for (const path of unique) {
     signedUrlCache.delete(path);
+    if (path in persisted) {
+      delete persisted[path];
+      sessionDirty = true;
+    }
+  }
+  if (sessionDirty) {
+    writeSignedUrlStorage(persisted);
   }
 
   if (!isSupabaseConfigured()) return { ok: true };

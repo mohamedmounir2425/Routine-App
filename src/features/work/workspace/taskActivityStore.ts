@@ -1,3 +1,5 @@
+import { workspaceStorage } from '../../../db/workspaceScope';
+
 export type TaskActivityKind = 'note' | 'event';
 
 export interface TaskActivityAttachmentRef {
@@ -23,7 +25,7 @@ type ActivityStoreMap = Record<string, TaskActivityEntry[]>;
 
 function readStore(): ActivityStoreMap {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = workspaceStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -35,7 +37,7 @@ function readStore(): ActivityStoreMap {
 
 function writeStore(store: ActivityStoreMap): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    workspaceStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
     // ignore storage quota errors
   }

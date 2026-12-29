@@ -25,6 +25,7 @@ interface AuthContextType {
   session: Session | null;
   isLoading: boolean;
   isConfigured: boolean;
+  isOfflineWorkspace: boolean;
   syncStatus: SyncStatus;
   lastSyncedAt: Date | null;
   syncError: string | null;
@@ -396,7 +397,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return <AuthContext.Provider value={{
-    user, session, isLoading, isConfigured, syncStatus, lastSyncedAt, syncError, pendingCount,
+    user, session, isLoading, isConfigured, isOfflineWorkspace: offlineWorkspace, syncStatus, lastSyncedAt, syncError, pendingCount,
     isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal, setAuthModalMode,
     signInWithEmail, signInWithGoogle, signUpWithEmail, signOut, resetPassword, triggerSync,
   }}>

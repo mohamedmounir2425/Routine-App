@@ -549,11 +549,132 @@ export async function respondToWorkShareGrant(
   return !error;
 }
 
+export interface SaveSharedWorkTaskOptions {
+  patch?: Partial<LifeTask>;
+  expectedUpdatedAt?: string;
+  isCreate?: boolean;
+}
+
+const TASK_FIELD_TO_CLOUD_COLUMNS: Record<string, string[]> = {
+  title: ['title'],
+  description: ['description'],
+  dueDate: ['due_date'],
+  scheduledTime: ['scheduled_time'],
+  estimatedMinutes: ['estimated_minutes'],
+  priority: ['priority'],
+  status: ['status', 'is_completed', 'completed_at'],
+  isCompleted: ['status', 'is_completed', 'completed_at'],
+  completedAt: ['completed_at'],
+  isRecurring: ['is_recurring'],
+  recurrenceRule: ['recurrence_rule'],
+  recurringCompletionDates: ['recurring_completion_dates'],
+  sourceType: ['source_type'],
+  sourceId: ['source_id'],
+  projectId: ['project_id'],
+  planId: ['plan_id'],
+  milestoneId: ['milestone_id'],
+  focusSessions: ['focus_sessions', 'actual_minutes'],
+  actualMinutes: ['actual_minutes'],
+  waitingContext: ['waiting_context'],
+  interruptionContext: ['interruption_context'],
+  deadlineAt: ['deadline_at'],
+  commitment: ['commitment'],
+  goalImpact: ['goal_impact'],
+  dependsOnTaskIds: ['depends_on_task_ids'],
+  availableFrom: ['available_from'],
+  isSomeday: ['is_someday'],
+  reviewDate: ['review_date'],
+  taskCategory: ['task_category'],
+  householdId: ['household_id'],
+  visibility: ['visibility'],
+  assignedUserId: ['assigned_user_id'],
+  completedByUserId: ['completed_by_user_id'],
+  workstreamId: ['workstream_id'],
+  startDate: ['start_date'],
+  boardOrder: ['board_order'],
+  subtasks: ['subtasks'],
+  isAllDay: ['is_all_day'],
+  startAt: ['start_at'],
+  endAt: ['end_at'],
+  calendarItemType: ['calendar_item_type'],
+  tags: ['tags'],
+  isFavorite: ['is_favorite'],
+  isArchived: ['is_archived'],
+  checklists: ['checklists'],
+  attachments: ['attachments'],
+};
+
+/**
+ * Builds a minimal snake_case column patch from changed LifeTask keys so concurrent
+ * teammate edits (e.g., subtasks/checklists vs status/priority) do not overwrite each other.
+ */
+export function buildCloudTaskPatch(
+  ownerId: string,
+  fullTask: LifeTask,
+  patch: Partial<LifeTask>
+): Record<string, unknown> {
+  const full = taskToCloud(ownerId, fullTask) as Record<string, unknown>;
+  const out: Record<string, unknown> = {
+    updated_at: full.updated_at,
+    client_data_version: full.client_data_version,
+  };
+  for (const key of Object.keys(patch)) {
+    const cols = TASK_FIELD_TO_CLOUD_COLUMNS[key];
+    if (!cols) continue;
+    for (const col of cols) {
+      if (col in full) {
+        out[col] = full[col];
+      }
+    }
+  }
+  return out;
+}
+
+export type MatchedSharedScope =
+  | { type: 'shared_workstream'; grantId: string; ownerId: string; workstreamId: string }
+  | { type: 'shared_folder'; grantId: string; ownerId: string; folderId: string }
+  | { type: 'shared_project'; grantId: string; ownerId: string; projectId: string };
+
+/**
+ * Matches a deep-link target (?workstream=, ?folder=, ?project=) against loaded sharedBundles.
+ */
+export function findMatchingSharedScope(
+  bundles: SharedWorkBundle[],
+  target: { kind: WorkShareTargetKind; id: string }
+): MatchedSharedScope | null {
+  for (const bundle of bundles) {
+    const ownerId = bundle.grant.invitedByUserId;
+    const grantId = bundle.grant.id;
+    if (target.kind === 'workstream') {
+      if (
+        (bundle.targetKind === 'workstream' && bundle.targetId === target.id) ||
+        bundle.workstreams.some((w) => w.id === target.id)
+      ) {
+        return { type: 'shared_workstream', grantId, ownerId, workstreamId: target.id };
+      }
+    } else if (target.kind === 'folder') {
+      if (
+        (bundle.targetKind === 'folder' && bundle.targetId === target.id) ||
+        bundle.folders.some((f) => f.id === target.id)
+      ) {
+        return { type: 'shared_folder', grantId, ownerId, folderId: target.id };
+      }
+    } else if (
+      (bundle.targetKind === 'project' && bundle.targetId === target.id) ||
+      bundle.projects.some((p) => p.id === target.id)
+    ) {
+      return { type: 'shared_project', grantId, ownerId, projectId: target.id };
+    }
+  }
+  return null;
+}
+
 /** Direct Supabase write for a shared editable work task (never touches local Dexie) */
 export async function saveSharedWorkTask(
   ownerId: string,
-  task: LifeTask
-): Promise<{ success: boolean; error?: string; task?: LifeTask }> {
+  task: LifeTask,
+  options?: SaveSharedWorkTaskOptions
+): Promise<{ success: boolean; conflict?: boolean; error?: string; task?: LifeTask }> {
   if (!isSupabaseConfigured()) {
     return { success: false, error: 'Offline' };
   }
@@ -562,14 +683,57 @@ export async function saveSharedWorkTask(
     spaceId: 'work',
     updatedAt: new Date().toISOString(),
   };
-  const payload = taskToCloud(ownerId, normalized);
-  const { data, error } = await supabase
+
+  if (options?.isCreate) {
+    const payload = taskToCloud(ownerId, normalized);
+    const { data, error } = await supabase
+      .from('life_tasks')
+      .insert(payload)
+      .select(WORK_SHARING_COLUMNS.life_tasks)
+      .single();
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return {
+      success: true,
+      task: taskFromCloud(data as unknown as Parameters<typeof taskFromCloud>[0]),
+    };
+  }
+
+  let updatePayload: Record<string, unknown>;
+  if (options?.patch && Object.keys(options.patch).length > 0) {
+    updatePayload = buildCloudTaskPatch(ownerId, normalized, options.patch);
+  } else {
+    const full = taskToCloud(ownerId, normalized) as Record<string, unknown>;
+    delete full.id;
+    delete full.user_id;
+    updatePayload = full;
+  }
+
+  let query = supabase
     .from('life_tasks')
-    .upsert(payload)
+    .update(updatePayload)
+    .eq('user_id', ownerId)
+    .eq('space_id', 'work')
+    .eq('id', task.id);
+
+  if (options?.expectedUpdatedAt) {
+    query = query.eq('updated_at', options.expectedUpdatedAt);
+  }
+
+  const { data, error } = await query
     .select(WORK_SHARING_COLUMNS.life_tasks)
-    .single();
+    .maybeSingle();
+
   if (error) {
     return { success: false, error: error.message };
+  }
+  if (!data) {
+    return {
+      success: false,
+      conflict: true,
+      error: 'تم تعديل المهمة من عضو آخر للتو؛ جارٍ تحديث أحدث نسخة.',
+    };
   }
   return {
     success: true,

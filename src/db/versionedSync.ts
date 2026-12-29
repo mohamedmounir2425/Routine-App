@@ -103,8 +103,23 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
       continue;
     }
     const localRows = new Map<string, SyncRow>((local.rows[name] as SyncRow[]).filter(row => !entity.include || entity.include(row)).map(row => [String(entity.toCloud(uid, row).id), row]));
-    const remoteRows = new Map(snapshot.tables[name].map(row => [String(row.id), row]));
-    const ids = new Set([...localRows.keys(), ...remoteRows.keys(), ...[...local.baselines.values()].filter(item => item.table === name).map(item => item.entityId), ...snapshot.versions.filter(item => item.entity_table === name).map(item => item.entity_id), ...[...local.pending.values()].filter(item => item.table === name).map(item => item.entityId)]);
+    const excludedRemoteIds = new Set<string>();
+    const remoteRows = new Map<string, SyncRow>();
+    for (const row of snapshot.tables[name]) {
+      const id = String(row.id);
+      if (entity.include && !entity.include(entity.fromCloud(row))) {
+        excludedRemoteIds.add(id);
+        continue;
+      }
+      remoteRows.set(id, row);
+    }
+    const ids = new Set([
+      ...localRows.keys(),
+      ...remoteRows.keys(),
+      ...[...local.baselines.values()].filter(item => item.table === name && !excludedRemoteIds.has(item.entityId)).map(item => item.entityId),
+      ...snapshot.versions.filter(item => item.entity_table === name && !excludedRemoteIds.has(item.entity_id)).map(item => item.entity_id),
+      ...[...local.pending.values()].filter(item => item.table === name && !excludedRemoteIds.has(item.entityId)).map(item => item.entityId),
+    ]);
     for (const id of ids) {
       const key = entityKey(name, id);
       const localRow = localRows.get(id);
