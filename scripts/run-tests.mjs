@@ -69,6 +69,10 @@ try {
   extraResults.push(...await financeEngine.runFinanceEngineTests());
   const marsaTests = await server.ssrLoadModule('/src/features/marsa/marsaModel.test.ts');
   extraResults.push(...await marsaTests.runMarsaTests());
+  const workPhase0 = await server.ssrLoadModule('/src/db/workPhase0Safety.test.ts');
+  extraResults.push(...await workPhase0.runWorkPhase0SafetyTests());
+  const workSidebarPrefs = await server.ssrLoadModule('/src/features/work/workspace/workSidebarPrefs.test.ts');
+  extraResults.push(...workSidebarPrefs.runWorkSidebarPrefsTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);

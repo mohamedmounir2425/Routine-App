@@ -1,16 +1,19 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { createPortal } from 'react-dom';
-import { X, Plus, Trash2, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
+import { toast } from 'sonner';
+import { Plus, Trash2, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { HomeProject, ProjectStep, WorkFolder, Workstream } from '../../../types';
 import { createWorkProject, updateProject } from '../../../db/projectQueries';
+import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { DatePicker } from '../../../components/ui/date-picker';
 import { WorkCompactSelect } from '../workspace/WorkCompactSelect';
+import { WORK_LIST_PRESETS } from '../workspace/workSidebarPrefs';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
 
 interface WorkProjectModalProps {
+  dir?: 'ltr' | 'rtl';
   isOpen: boolean;
   onClose: () => void;
   onProjectSaved: () => void;
@@ -29,6 +32,7 @@ const PROJECT_STATUS_OPTIONS = [
 ];
 
 export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
+  dir = 'rtl',
   isOpen,
   onClose,
   onProjectSaved,
@@ -47,6 +51,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
   const [folderId, setFolderId] = useState<string>('');
   const [color, setColor] = useState<string>('');
   const [hourlyRate, setHourlyRate] = useState<string>('');
+  const [saving, setSaving] = useState(false);
   const [steps, setSteps] = useState<Array<{ id: string; title: string; isCompleted: boolean; order: number }>>([]);
   const [newStepText, setNewStepText] = useState('');
 
@@ -107,11 +112,6 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
     }
   }, [initialProject, isOpen, defaultWorkstreamId, defaultFolderId]);
 
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   const workstreamOptions = useMemo(
     () =>
       workstreams.map((ws) => ({
@@ -158,7 +158,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || saving) return;
 
     const validSteps: ProjectStep[] = steps
       .filter((s) => s.title.trim().length > 0)
@@ -175,10 +175,16 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
     };
 
     const parsedRate = hourlyRate.trim() ? Number(hourlyRate.trim()) : undefined;
-    const validFolderId =
-      folderId && folders.some((f) => f.id === folderId && (!workstreamId || f.workstreamId === workstreamId))
-        ? folderId
-        : null;
+    // Preserve an existing archived folder link when unchanged even if showArchived is false
+    const unchangedExistingFolder =
+      Boolean(initialProject) &&
+      folderId === (initialProject?.folderId || '') &&
+      workstreamId === (initialProject?.workstreamId || '');
+    const validFolderId = unchangedExistingFolder
+      ? initialProject?.folderId ?? null
+      : folderId && folders.some((f) => f.id === folderId && (!workstreamId || f.workstreamId === workstreamId))
+      ? folderId
+      : null;
     const hierarchyMeta = {
       workstreamId: workstreamId || undefined,
       folderId: validFolderId,
@@ -190,30 +196,37 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           : undefined,
     };
 
-    if (initialProject) {
-      await updateProject(initialProject.id, {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        status,
-        targetDate: targetDate || undefined,
-        steps: validSteps,
-        ...hierarchyMeta,
-        ...devContext,
-      });
-    } else {
-      await createWorkProject({
-        title: title.trim(),
-        description: description.trim() || undefined,
-        status,
-        targetDate: targetDate || undefined,
-        steps: validSteps,
-        ...hierarchyMeta,
-        ...devContext,
-      });
+    setSaving(true);
+    try {
+      if (initialProject) {
+        await updateProject(initialProject.id, {
+          title: title.trim(),
+          description: description.trim() || undefined,
+          status,
+          targetDate: targetDate || undefined,
+          steps: validSteps,
+          ...hierarchyMeta,
+          ...devContext,
+        });
+      } else {
+        await createWorkProject({
+          title: title.trim(),
+          description: description.trim() || undefined,
+          status,
+          targetDate: targetDate || undefined,
+          steps: validSteps,
+          ...hierarchyMeta,
+          ...devContext,
+        });
+      }
+      onProjectSaved();
+      onClose();
+    } catch (err) {
+      console.error('Failed to save work project:', err);
+      toast.error(dir === 'rtl' ? 'تعذر حفظ المشروع' : 'Failed to save list');
+    } finally {
+      setSaving(false);
     }
-
-    onProjectSaved();
-    onClose();
   };
 
   const optionalFilledCount = [
@@ -223,51 +236,82 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
     repositoryUrl || devUrl || apiUrl || branch || runCommand || requiresVpn || setupNotes ? 'dev' : '',
   ].filter(Boolean).length;
 
-  const modalContent = (
-    <div
-      className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-sm animate-in fade-in duration-200"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+  const applyPreset = (preset: (typeof WORK_LIST_PRESETS)[number]) => {
+    setColor(preset.color);
+    if (!description.trim()) setDescription(preset.description);
+  };
+
+  return (
+    <ResponsiveOverlay
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
-    >
-      <div
-        className="relative z-[var(--z-modal)] w-full max-w-lg bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
-        dir="rtl"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xl shrink-0">📂</span>
-            <h2 className="text-base sm:text-lg font-black text-text-primary font-['Tajawal'] truncate">
-              {initialProject ? 'تعديل مشروع عمل' : 'إنشاء مشروع عمل جديد'}
-            </h2>
-          </div>
+      dir={dir}
+      kind="form"
+      title={initialProject ? 'تعديل مشروع عمل' : 'إنشاء مشروع / قائمة جديدة'}
+      icon={<span className="text-lg shrink-0">📂</span>}
+      desktopClassName="max-w-lg rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-lg"
+      bodyClassName="py-4"
+      footer={
+        <div className="flex w-full items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="min-w-11 min-h-11 p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="إغلاق"
+            className="min-h-11 md:min-h-8 md:h-8 px-3 rounded-md border border-[var(--cu-border-strong)] text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            إلغاء
+          </button>
+          <button
+            type="submit"
+            form="work-project-form"
+            disabled={saving || !title.trim()}
+            className="min-h-11 md:min-h-8 md:h-8 px-4 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-45"
+          >
+            {saving ? '...' : initialProject ? 'حفظ التعديلات' : 'إنشاء القائمة'}
           </button>
         </div>
+      }
+    >
+      {/* Form Body */}
+      <form onSubmit={handleSubmit} id="work-project-form" className="space-y-4">
+          {/* Category / Preset Pills (new Lists only) */}
+          {!initialProject && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {WORK_LIST_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset)}
+                  className={cn(
+                    'min-h-11 md:min-h-7 px-2.5 rounded-md border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors',
+                    color === preset.color
+                      ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                      : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                  )}
+                >
+                  <span>{preset.icon}</span>
+                  <span>{preset.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
-        {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} id="work-project-form" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           {/* Title */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
               <span>اسم المشروع</span>
               <span className="font-bold text-danger-base" aria-hidden="true">*</span>
-              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
+              <span className="rounded-md bg-danger-soft px-1.5 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
             </label>
             <Input
               required
+              autoFocus
               dir="auto"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="مثال: إطلاق النسخة التجريبية للمنصة"
-              className="bg-bg-subtle"
+              className="min-h-11 md:min-h-9 rounded-md bg-bg-subtle"
             />
           </div>
 
@@ -279,6 +323,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   المساحة (Workstream)
                 </label>
                 <WorkCompactSelect
+                  dir={dir}
                   value={workstreamId}
                   onChange={(next) => {
                     setWorkstreamId(next);
@@ -300,6 +345,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   المجلد (Folder)
                 </label>
                 <WorkCompactSelect
+                  dir={dir}
                   value={folderId}
                   onChange={setFolderId}
                   options={folderOptions}
@@ -340,19 +386,23 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                 لون المشروع
               </label>
-              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+              <div className="flex items-center gap-1 flex-wrap pt-1">
                 {WORKSTREAM_SWATCHES.map((swatch) => (
                   <button
                     key={swatch}
                     type="button"
                     onClick={() => setColor(color === swatch ? '' : swatch)}
-                    className={cn(
-                      'w-6 h-6 rounded-md cursor-pointer transition-transform',
-                      color === swatch && 'ring-2 ring-offset-2 ring-offset-bg-surface-elevated ring-text-primary scale-105'
-                    )}
-                    style={{ backgroundColor: swatch }}
+                    className="min-w-11 min-h-11 md:min-w-6 md:min-h-6 rounded-md flex items-center justify-center cursor-pointer"
                     aria-label={swatch}
-                  />
+                  >
+                    <span
+                      className={cn(
+                        'w-6 h-6 rounded-md transition-transform block',
+                        color === swatch && 'ring-2 ring-offset-2 ring-offset-bg-surface-elevated ring-text-primary scale-105'
+                      )}
+                      style={{ backgroundColor: swatch }}
+                    />
+                  </button>
                 ))}
               </div>
             </div>
@@ -466,6 +516,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                       حالة المشروع
                     </label>
                     <WorkCompactSelect
+                      dir={dir}
                       value={status}
                       onChange={(next) =>
                         setStatus(next as 'backlog' | 'in_progress' | 'waiting' | 'completed')
@@ -493,7 +544,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                 </div>
 
                 {/* Developer Work OS Setup Context */}
-                <div className="rounded-xl bg-bg-surface border border-border-default overflow-hidden text-right">
+                <div className="rounded-xl bg-bg-surface border border-border-default overflow-hidden text-start">
                   <button
                     type="button"
                     onClick={() => setIsDevSetupExpanded(!isDevSetupExpanded)}
@@ -614,27 +665,6 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
             )}
           </div>
         </form>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-border-default bg-bg-surface shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
-          >
-            إلغاء
-          </button>
-          <button
-            type="submit"
-            form="work-project-form"
-            className="min-h-11 px-5 py-2.5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black shadow-lg hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
-          >
-            {initialProject ? 'حفظ التعديلات' : 'إنشاء المشروع'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </ResponsiveOverlay>
   );
-
-  return !mounted || typeof document === 'undefined' ? null : createPortal(modalContent, document.body);
 };

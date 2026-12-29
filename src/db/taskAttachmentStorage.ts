@@ -212,19 +212,194 @@ export async function getAttachmentSignedUrl(storagePath: string): Promise<strin
   }
 }
 
-export async function removeTaskAttachmentFiles(storagePaths: string[]): Promise<void> {
+export interface OrphanAttachmentReconcileOptions {
+  dryRun?: boolean;
+  allowEmptyActiveSet?: boolean;
+  maxFolders?: number;
+  maxFilesPerFolder?: number;
+}
+
+export interface OrphanAttachmentReconcileResult {
+  scanned: number;
+  orphansFound: string[];
+  deletedCount: number;
+  failedFolders: string[];
+  truncated: boolean;
+  error?: string;
+  skippedReason?: 'unconfigured' | 'missing_owner' | 'empty_active_set';
+}
+
+export function collectTaskAttachmentPaths(
+  tasks: Array<{ attachments?: TaskAttachment[] }>
+): string[] {
+  const unique = new Set<string>();
+  for (const task of tasks) {
+    for (const att of task.attachments ?? []) {
+      if (typeof att.storagePath === 'string') {
+        const trimmed = att.storagePath.trim();
+        if (trimmed.length > 0) unique.add(trimmed);
+      }
+    }
+  }
+  return [...unique];
+}
+
+export async function removeTaskAttachmentFiles(
+  storagePaths: string[]
+): Promise<{ ok: boolean; error?: string }> {
   const unique = [...new Set(storagePaths.filter((p) => typeof p === 'string' && p.trim().length > 0))];
-  if (unique.length === 0) return;
+  if (unique.length === 0) return { ok: true };
 
   for (const path of unique) {
     signedUrlCache.delete(path);
   }
 
-  if (!isSupabaseConfigured()) return;
+  if (!isSupabaseConfigured()) return { ok: true };
 
   try {
-    await supabase.storage.from(TASK_ATTACHMENTS_BUCKET).remove(unique);
+    const { error } = await supabase.storage.from(TASK_ATTACHMENTS_BUCKET).remove(unique);
+    if (error) {
+      console.warn('Could not remove attachment files from storage:', error);
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown storage remove error';
     console.warn('Could not remove attachment files from storage:', err);
+    return { ok: false, error: message };
   }
+}
+
+/**
+ * 3-Layer Orphan Attachment Cleanup Strategy (Supabase Free Tier safe):
+ * 1. Client pre-delete collection via `collectTaskAttachmentPaths()` on task/project delete.
+ * 2. Owner-scoped manual/periodic reconciliation via `reconcileOrphanTaskAttachments()` (dry-run by default).
+ * 3. Future scale-up: server-side Edge Function / pg_cron sweeping objects omitted by `apply_sync_mutation` cascades.
+ */
+export async function reconcileOrphanTaskAttachments(
+  ownerUserId: string,
+  activeStoragePaths: Iterable<string>,
+  options: OrphanAttachmentReconcileOptions = {}
+): Promise<OrphanAttachmentReconcileResult> {
+  if (!ownerUserId) {
+    return {
+      scanned: 0,
+      orphansFound: [],
+      deletedCount: 0,
+      failedFolders: [],
+      truncated: false,
+      skippedReason: 'missing_owner',
+    };
+  }
+
+  const activeSet = new Set<string>();
+  for (const path of activeStoragePaths) {
+    if (typeof path === 'string' && path.trim().length > 0) {
+      activeSet.add(path.trim());
+    }
+  }
+
+  // Safety guard: never wipe Storage objects on an unsynced device with an empty local task list
+  if (activeSet.size === 0 && !options.allowEmptyActiveSet) {
+    return {
+      scanned: 0,
+      orphansFound: [],
+      deletedCount: 0,
+      failedFolders: [],
+      truncated: false,
+      skippedReason: 'empty_active_set',
+    };
+  }
+
+  if (!isSupabaseConfigured()) {
+    return {
+      scanned: 0,
+      orphansFound: [],
+      deletedCount: 0,
+      failedFolders: [],
+      truncated: false,
+      skippedReason: 'unconfigured',
+    };
+  }
+
+  const dryRun = options.dryRun ?? true;
+  const maxFolders = Math.max(1, options.maxFolders ?? 100);
+  const maxFilesPerFolder = Math.max(1, options.maxFilesPerFolder ?? 50);
+
+  const { data: topEntries, error: folderError } = await supabase.storage
+    .from(TASK_ATTACHMENTS_BUCKET)
+    .list(ownerUserId, { limit: maxFolders });
+
+  if (folderError || !Array.isArray(topEntries)) {
+    return {
+      scanned: 0,
+      orphansFound: [],
+      deletedCount: 0,
+      failedFolders: [ownerUserId],
+      truncated: false,
+      error: folderError?.message || 'Failed to list attachment folders',
+    };
+  }
+
+  let scanned = 0;
+  let truncated = topEntries.length >= maxFolders;
+  const failedFolders: string[] = [];
+  const orphansFound: string[] = [];
+
+  for (const entry of topEntries) {
+    if (!entry?.name || entry.name === '.emptyFolderPlaceholder') continue;
+    const entryPath = `${ownerUserId}/${entry.name}`;
+
+    // Supabase Storage returns id === null for virtual folders and a non-null id for actual objects
+    if (entry.id !== null) {
+      scanned += 1;
+      if (!activeSet.has(entryPath)) {
+        orphansFound.push(entryPath);
+      }
+      continue;
+    }
+
+    const { data: files, error: fileError } = await supabase.storage
+      .from(TASK_ATTACHMENTS_BUCKET)
+      .list(entryPath, { limit: maxFilesPerFolder });
+    if (fileError || !Array.isArray(files)) {
+      failedFolders.push(entryPath);
+      continue;
+    }
+    if (files.length >= maxFilesPerFolder) {
+      truncated = true;
+    }
+
+    for (const file of files) {
+      if (!file?.name || file.id === null || file.name === '.emptyFolderPlaceholder') continue;
+      const fullPath = `${entryPath}/${file.name}`;
+      scanned += 1;
+      if (!activeSet.has(fullPath)) {
+        orphansFound.push(fullPath);
+      }
+    }
+  }
+
+  let deletedCount = 0;
+  let removeError: string | undefined;
+  if (!dryRun && orphansFound.length > 0) {
+    for (let i = 0; i < orphansFound.length; i += 50) {
+      const chunk = orphansFound.slice(i, i + 50);
+      const result = await removeTaskAttachmentFiles(chunk);
+      if (result.ok) {
+        deletedCount += chunk.length;
+      } else {
+        removeError = result.error || 'Failed to delete one or more orphan batches';
+      }
+    }
+  }
+
+  return {
+    scanned,
+    orphansFound,
+    deletedCount,
+    failedFolders,
+    truncated,
+    ...(removeError ? { error: removeError } : {}),
+  };
 }

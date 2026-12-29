@@ -51,6 +51,37 @@ export interface WorkSharingState {
   participantNames: Record<string, string>;
 }
 
+export const WORK_SHARING_LIMITS = {
+  grants: 100,
+  workstreams: 50,
+  folders: 150,
+  projects: 200,
+  tasks: 500,
+  defaultDebounceMs: 800,
+} as const;
+
+export const WORK_SHARING_COLUMNS = {
+  share_grants:
+    'id,user_id,invited_by_user_id,shared_with_user_id,invited_email,user_space_id,task_id,project_id,goal_plan_id,workstream_id,folder_id,section_scope,permission,status,partner_display_name,invited_at,responded_at,revoked_at',
+  workstreams:
+    'id,user_id,name,description,engagement_type,color,icon,default_permission,is_private,hourly_rate,currency,weekly_target_hours,sort_order,is_favorite,is_archived,created_at,updated_at',
+  work_folders:
+    'id,user_id,workstream_id,name,description,color,icon,is_favorite,is_private,is_archived,sort_order,created_at,updated_at',
+  projects:
+    'id,user_id,space_id,title,description,status,steps,next_action_id,next_action_title,target_date,review_date,household_id,visibility,created_at,completed_at,workstream_id,folder_id,start_date,color,icon,hourly_rate,is_favorite,is_archived,repository_url,dev_url,api_url,branch,run_command,requires_vpn,setup_notes',
+  life_tasks:
+    'id,user_id,space_id,title,description,due_date,scheduled_time,estimated_minutes,priority,status,is_completed,completed_at,is_recurring,recurrence_rule,recurring_completion_dates,source_type,source_id,project_id,plan_id,milestone_id,focus_sessions,actual_minutes,waiting_context,interruption_context,deadline_at,commitment,goal_impact,depends_on_task_ids,available_from,is_someday,review_date,task_category,household_id,visibility,assigned_user_id,completed_by_user_id,workstream_id,start_date,board_order,subtasks,is_all_day,start_at,end_at,calendar_item_type,tags,is_favorite,is_archived,checklists,attachments,created_at,updated_at,client_data_version',
+} as const;
+
+let inFlightSharingFetch: Promise<WorkSharingState> | null = null;
+
+export interface WorkSharingRealtimeOptions {
+  currentUserId: string | null;
+  ownerIds: string[];
+  onChange: () => void;
+  debounceMs?: number;
+}
+
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function mapGrantRow(row: Record<string, unknown>): ShareGrant {
@@ -112,7 +143,20 @@ async function fetchParticipantProfiles(): Promise<Record<string, string>> {
   }
 }
 
-export async function fetchWorkSharingState(): Promise<WorkSharingState> {
+export function fetchWorkSharingState(options?: { force?: boolean }): Promise<WorkSharingState> {
+  if (!options?.force && inFlightSharingFetch) {
+    return inFlightSharingFetch;
+  }
+  const run = loadWorkSharingStateInternal().finally(() => {
+    if (inFlightSharingFetch === run) {
+      inFlightSharingFetch = null;
+    }
+  });
+  inFlightSharingFetch = run;
+  return run;
+}
+
+async function loadWorkSharingStateInternal(): Promise<WorkSharingState> {
   const empty: WorkSharingState = {
     currentUserId: null,
     outgoingGrants: [],
@@ -138,30 +182,32 @@ export async function fetchWorkSharingState(): Promise<WorkSharingState> {
     const [outgoingRes, incomingRes, participantNames] = await Promise.all([
       supabase
         .from('share_grants')
-        .select('*')
+        .select(WORK_SHARING_COLUMNS.share_grants)
         .eq('invited_by_user_id', currentUserId)
         .is('user_space_id', null)
         .is('goal_plan_id', null)
-        .order('invited_at', { ascending: false }),
+        .order('invited_at', { ascending: false })
+        .limit(WORK_SHARING_LIMITS.grants),
       supabase
         .from('share_grants')
-        .select('*')
+        .select(WORK_SHARING_COLUMNS.share_grants)
         .eq('shared_with_user_id', currentUserId)
         .neq('invited_by_user_id', currentUserId)
         .is('user_space_id', null)
         .is('goal_plan_id', null)
-        .order('invited_at', { ascending: false }),
+        .order('invited_at', { ascending: false })
+        .limit(WORK_SHARING_LIMITS.grants),
       fetchParticipantProfiles(),
     ]);
 
     const outgoingGrants =
       !outgoingRes.error && Array.isArray(outgoingRes.data)
-        ? (outgoingRes.data as Record<string, unknown>[]).map(mapGrantRow).filter(isWorkGrant)
+        ? (outgoingRes.data as unknown as Record<string, unknown>[]).map(mapGrantRow).filter(isWorkGrant)
         : [];
 
     const incomingGrants =
       !incomingRes.error && Array.isArray(incomingRes.data)
-        ? (incomingRes.data as Record<string, unknown>[]).map(mapGrantRow).filter(isWorkGrant)
+        ? (incomingRes.data as unknown as Record<string, unknown>[]).map(mapGrantRow).filter(isWorkGrant)
         : [];
 
     const incomingPendingGrants = incomingGrants.filter((g) => g.status === 'pending');
@@ -177,37 +223,58 @@ export async function fetchWorkSharingState(): Promise<WorkSharingState> {
       };
     }
 
+    const ownerIds = [...new Set(acceptedIncoming.map((g) => g.invitedByUserId).filter(Boolean))];
+
     // Fetch partner work rows strictly in memory (NEVER write to local Dexie)
     const [wsRes, fldRes, projRes, taskRes] = await Promise.all([
-      supabase.from('workstreams').select('*').neq('user_id', currentUserId),
-      supabase.from('work_folders').select('*').neq('user_id', currentUserId),
+      supabase
+        .from('workstreams')
+        .select(WORK_SHARING_COLUMNS.workstreams)
+        .in('user_id', ownerIds)
+        .order('id', { ascending: true })
+        .limit(WORK_SHARING_LIMITS.workstreams),
+      supabase
+        .from('work_folders')
+        .select(WORK_SHARING_COLUMNS.work_folders)
+        .in('user_id', ownerIds)
+        .order('id', { ascending: true })
+        .limit(WORK_SHARING_LIMITS.folders),
       supabase
         .from('projects')
-        .select('*')
+        .select(WORK_SHARING_COLUMNS.projects)
         .eq('space_id', 'work')
-        .neq('user_id', currentUserId),
+        .in('user_id', ownerIds)
+        .order('id', { ascending: true })
+        .limit(WORK_SHARING_LIMITS.projects),
       supabase
         .from('life_tasks')
-        .select('*')
+        .select(WORK_SHARING_COLUMNS.life_tasks)
         .eq('space_id', 'work')
-        .neq('user_id', currentUserId),
+        .in('user_id', ownerIds)
+        .order('id', { ascending: true })
+        .limit(WORK_SHARING_LIMITS.tasks),
     ]);
+
+    if (wsRes.error) console.warn('Shared workstreams fetch failed:', wsRes.error.message);
+    if (fldRes.error) console.warn('Shared folders fetch failed:', fldRes.error.message);
+    if (projRes.error) console.warn('Shared projects fetch failed:', projRes.error.message);
+    if (taskRes.error) console.warn('Shared tasks fetch failed:', taskRes.error.message);
 
     const partnerWorkstreams =
       !wsRes.error && Array.isArray(wsRes.data)
-        ? (wsRes.data as Array<Record<string, unknown>>)
+        ? (wsRes.data as unknown as Array<Record<string, unknown>>)
         : [];
     const partnerFolders =
       !fldRes.error && Array.isArray(fldRes.data)
-        ? (fldRes.data as Array<Record<string, unknown>>)
+        ? (fldRes.data as unknown as Array<Record<string, unknown>>)
         : [];
     const partnerProjects =
       !projRes.error && Array.isArray(projRes.data)
-        ? (projRes.data as Array<Record<string, unknown>>)
+        ? (projRes.data as unknown as Array<Record<string, unknown>>)
         : [];
     const partnerTasks =
       !taskRes.error && Array.isArray(taskRes.data)
-        ? (taskRes.data as Array<Record<string, unknown>>)
+        ? (taskRes.data as unknown as Array<Record<string, unknown>>)
         : [];
 
     const sharedBundles: SharedWorkBundle[] = [];
@@ -386,7 +453,7 @@ export async function inviteWorkCollaborator(
     const { data, error } = await supabase
       .from('share_grants')
       .insert(payload)
-      .select('*')
+      .select(WORK_SHARING_COLUMNS.share_grants)
       .single();
 
     if (error) {
@@ -395,7 +462,7 @@ export async function inviteWorkCollaborator(
 
     return {
       success: true,
-      grant: mapGrantRow(data as Record<string, unknown>),
+      grant: mapGrantRow(data as unknown as Record<string, unknown>),
     };
   } catch (err) {
     return {
@@ -473,14 +540,14 @@ export async function saveSharedWorkTask(
   const { data, error } = await supabase
     .from('life_tasks')
     .upsert(payload)
-    .select('*')
+    .select(WORK_SHARING_COLUMNS.life_tasks)
     .single();
   if (error) {
     return { success: false, error: error.message };
   }
   return {
     success: true,
-    task: taskFromCloud(data as Parameters<typeof taskFromCloud>[0]),
+    task: taskFromCloud(data as unknown as Parameters<typeof taskFromCloud>[0]),
   };
 }
 
@@ -503,38 +570,103 @@ export async function deleteSharedWorkTask(
   return !error;
 }
 
-export function subscribeWorkSharingRealtime(onChange: () => void): () => void {
-  if (!isSupabaseConfigured()) return () => {};
-  const channel = supabase
-    .channel(`work-sharing-${Date.now()}`)
+export function subscribeWorkSharingRealtime(
+  options: WorkSharingRealtimeOptions
+): () => void {
+  const {
+    currentUserId,
+    ownerIds,
+    onChange,
+    debounceMs = WORK_SHARING_LIMITS.defaultDebounceMs,
+  } = options;
+  if (!isSupabaseConfigured() || !currentUserId) return () => {};
+
+  const uniqueOwnerIds = [...new Set(ownerIds.filter((id) => Boolean(id) && id !== currentUserId))]
+    .sort()
+    .slice(0, 100);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleChange = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      onChange();
+    }, Math.max(100, debounceMs));
+  };
+  const scheduleWorkScopedChange = (payload: {
+    eventType?: string;
+    new?: Record<string, unknown> | null;
+  }) => {
+    if (
+      payload.eventType !== 'DELETE' &&
+      payload.new &&
+      typeof payload.new.space_id === 'string' &&
+      payload.new.space_id !== 'work'
+    ) {
+      return;
+    }
+    scheduleChange();
+  };
+
+  let channel = supabase
+    .channel(`work-sharing-${currentUserId}-${Date.now()}`)
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'share_grants' },
-      () => onChange()
+      {
+        event: '*',
+        schema: 'public',
+        table: 'share_grants',
+        filter: `shared_with_user_id=eq.${currentUserId}`,
+      },
+      scheduleChange
     )
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'workstreams' },
-      () => onChange()
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'work_folders' },
-      () => onChange()
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'projects', filter: 'space_id=eq.work' },
-      () => onChange()
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'life_tasks', filter: 'space_id=eq.work' },
-      () => onChange()
-    )
-    .subscribe();
+      {
+        event: '*',
+        schema: 'public',
+        table: 'share_grants',
+        filter: `invited_by_user_id=eq.${currentUserId}`,
+      },
+      scheduleChange
+    );
+
+  // Subscribe to partner work entity tables ONLY when active accepted shares exist, strictly scoped by owner user_id
+  if (uniqueOwnerIds.length > 0) {
+    const ownerFilter =
+      uniqueOwnerIds.length === 1
+        ? `user_id=eq.${uniqueOwnerIds[0]}`
+        : `user_id=in.(${uniqueOwnerIds.join(',')})`;
+
+    channel = channel
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'workstreams', filter: ownerFilter },
+        scheduleChange
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'work_folders', filter: ownerFilter },
+        scheduleChange
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'projects', filter: ownerFilter },
+        scheduleWorkScopedChange
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'life_tasks', filter: ownerFilter },
+        scheduleWorkScopedChange
+      );
+  }
+
+  channel.subscribe();
 
   return () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
     void supabase.removeChannel(channel);
   };
 }

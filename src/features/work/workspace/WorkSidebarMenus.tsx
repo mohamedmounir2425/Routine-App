@@ -1,14 +1,21 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
+  ArchiveRestore,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
   Folder,
   FolderPlus,
+  Hash,
+  Layers,
   Link2,
   List,
   Lock,
@@ -16,24 +23,35 @@ import {
   Pencil,
   Plus,
   Repeat2,
+  Search,
   Settings,
+  SlidersHorizontal,
   Star,
+  Tag,
   Trash2,
   Users,
   Zap,
 } from 'lucide-react';
+import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { useIsMobile } from '../../../hooks/useIsMobile';
+import { cn } from '../../../lib/utils';
 import type { LifeProject, WorkFolder, Workstream } from '../../../types';
-import { WORKSTREAM_ICONS, WORKSTREAM_SWATCHES } from '../design/clickupTokens';
+import { CLICKUP_STATUSES, WORKSTREAM_ICONS, WORKSTREAM_SWATCHES } from '../design/clickupTokens';
+import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
+import { WORK_LOCAL_TEMPLATES, type FavoritePinPlacement, type WorkLocalTemplate } from './workSidebarPrefs';
 
 export interface MenuAnchorPosition {
   x: number;
   y: number;
 }
 
+export const WorkMenuTriggerContext = React.createContext<React.RefObject<HTMLElement | null> | null>(null);
+
 interface FloatingMenuProps {
   dir?: 'ltr' | 'rtl';
   position: MenuAnchorPosition;
   width?: number;
+  title?: string;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -41,11 +59,14 @@ interface FloatingMenuProps {
 const FloatingMenu: React.FC<FloatingMenuProps> = ({
   dir = 'ltr',
   position,
-  width = 244,
+  width = 256,
+  title,
   onClose,
   children,
 }) => {
+  const isMobile = useIsMobile();
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = React.useContext(WorkMenuTriggerContext);
   const [coords, setCoords] = useState<{ left: number; top: number }>(() => ({
     left: position.x,
     top: position.y,
@@ -69,36 +90,36 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
   }, [position.x, position.y, width]);
 
   useLayoutEffect(() => {
-    clampPosition();
-  }, [clampPosition]);
+    if (!isMobile) clampPosition();
+  }, [isMobile, clampPosition]);
 
   useEffect(() => {
+    if (isMobile) return;
     const el = menuRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => clampPosition());
     observer.observe(el);
     return () => observer.disconnect();
-  }, [clampPosition]);
+  }, [isMobile, clampPosition]);
 
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    const handlePointerDown = (e: MouseEvent) => {
-      if (e.target instanceof Element && e.target.closest('[data-work-floating-menu="true"]')) {
-        return;
-      }
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    window.addEventListener('mousedown', handlePointerDown);
-    return () => {
-      window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('mousedown', handlePointerDown);
-    };
-  }, [onClose]);
+  useWorkPopoverDismiss(!isMobile, onClose, triggerRef ? [menuRef, triggerRef] : [menuRef]);
+
+  if (isMobile) {
+    return (
+      <ResponsiveOverlay
+        open
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        dir={dir}
+        kind="details"
+        title={title || (dir === 'rtl' ? 'خيارات' : 'Options')}
+        bodyClassName="py-3"
+      >
+        <div className="space-y-0.5 text-sm">{children}</div>
+      </ResponsiveOverlay>
+    );
+  }
 
   if (typeof document === 'undefined') return null;
 
@@ -107,8 +128,9 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
       ref={menuRef}
       dir={dir}
       data-work-floating-menu="true"
+      data-work-popover="true"
       style={{ left: coords.left, top: coords.top, width }}
-      className="fixed z-[var(--z-popover)] rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-lg p-1.5 text-[12.5px] select-none max-h-[80dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-[var(--z-popover)] rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-lg p-1.5 text-[12.5px] select-none max-h-[82dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-100"
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -119,12 +141,65 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
 };
 
 const MenuDivider: React.FC = () => (
-  <div className="my-1 mx-1 h-px bg-[var(--cu-border)]" role="separator" />
+  <div className="my-1.5 mx-1 h-px bg-[var(--cu-border)]" role="separator" />
 );
+
+const SubViewHeader: React.FC<{
+  dir: 'ltr' | 'rtl';
+  label: string;
+  onBack: () => void;
+}> = ({ dir, label, onBack }) => (
+  <button
+    type="button"
+    onClick={onBack}
+    className="w-full min-h-11 md:min-h-8 px-2 mb-1 rounded-md flex items-center gap-1.5 text-xs font-bold text-[var(--cu-text-secondary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer border-b border-[var(--cu-border)] pb-1.5"
+  >
+    {dir === 'ltr' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+    <span>{label}</span>
+  </button>
+);
+
+const QuickActionStrip: React.FC<{
+  dir: 'ltr' | 'rtl';
+  onCopyLink: () => void;
+  onCopyId: () => void;
+  onOpenNewTab: () => void;
+}> = ({ dir, onCopyLink, onCopyId, onOpenNewTab }) => {
+  const isRtl = dir === 'rtl';
+  return (
+    <div className="grid grid-cols-3 gap-1 p-1 mb-1 rounded-md bg-[var(--cu-bg-app)] border border-[var(--cu-border)]">
+      <button
+        type="button"
+        onClick={onCopyLink}
+        className="min-h-10 md:min-h-7 px-1 rounded flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-elevated)] cursor-pointer transition-colors"
+      >
+        <Link2 className="w-3 h-3 shrink-0" />
+        <span className="truncate">{isRtl ? 'رابط' : 'Copy link'}</span>
+      </button>
+      <button
+        type="button"
+        onClick={onCopyId}
+        className="min-h-10 md:min-h-7 px-1 rounded flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-elevated)] cursor-pointer transition-colors border-x border-[var(--cu-border)]"
+      >
+        <Hash className="w-3 h-3 shrink-0" />
+        <span className="truncate">{isRtl ? 'معرّف' : 'Copy ID'}</span>
+      </button>
+      <button
+        type="button"
+        onClick={onOpenNewTab}
+        className="min-h-10 md:min-h-7 px-1 rounded flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-elevated)] cursor-pointer transition-colors"
+      >
+        <ExternalLink className="w-3 h-3 shrink-0" />
+        <span className="truncate">{isRtl ? 'تبويب جديد' : 'New tab'}</span>
+      </button>
+    </div>
+  );
+};
 
 interface MenuItemProps {
   icon: React.ReactNode;
   label: string;
+  sublabel?: string;
   onClick: () => void;
   destructive?: boolean;
   trailing?: React.ReactNode;
@@ -134,6 +209,7 @@ interface MenuItemProps {
 const MenuItem: React.FC<MenuItemProps> = ({
   icon,
   label,
+  sublabel,
   onClick,
   destructive = false,
   trailing,
@@ -142,74 +218,378 @@ const MenuItem: React.FC<MenuItemProps> = ({
   <button
     type="button"
     onClick={onClick}
-    className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between gap-2 text-start font-medium cursor-pointer transition-colors ${
+    className={cn(
+      'w-full px-2.5 rounded-md flex items-center justify-between gap-2 text-start font-medium cursor-pointer transition-colors',
+      sublabel ? 'min-h-12 md:min-h-10 py-1.5' : 'min-h-11 md:min-h-8 md:h-8',
       destructive
-        ? 'text-red-500 hover:bg-red-500/10'
+        ? 'text-danger-text hover:bg-danger-soft'
         : active
         ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-        : 'text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
-    }`}
+        : 'text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+    )}
   >
     <span className="flex items-center gap-2 min-w-0">
       <span className="shrink-0 opacity-85">{icon}</span>
-      <span dir="auto" className="truncate">{label}</span>
+      <span className="min-w-0">
+        <span dir="auto" className="block truncate">{label}</span>
+        {sublabel && (
+          <span className="block text-[10.5px] font-normal text-[var(--cu-text-muted)] leading-tight truncate">
+            {sublabel}
+          </span>
+        )}
+      </span>
     </span>
-    {trailing && <span className="shrink-0 opacity-70">{trailing}</span>}
+    {trailing && <span className="shrink-0 opacity-75">{trailing}</span>}
+  </button>
+);
+
+const MenuToggleRow: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+}> = ({ icon, label, checked, onToggle }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    onClick={onToggle}
+    className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center justify-between gap-2 text-start font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors"
+  >
+    <span className="flex items-center gap-2 min-w-0">
+      <span className="shrink-0 opacity-85">{icon}</span>
+      <span className="truncate">{label}</span>
+    </span>
+    <span
+      className={cn(
+        'w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center',
+        checked ? 'bg-[var(--cu-accent)] justify-end' : 'bg-[var(--cu-border-strong)] justify-start'
+      )}
+    >
+      <span className="w-4 h-4 rounded-full bg-white shadow-xs block" />
+    </span>
   </button>
 );
 
 const AppearancePanel: React.FC<{
   color?: string;
   icon?: string;
+  showIcons?: boolean;
   onPickColor: (color: string) => void;
-  onPickIcon: (icon: string) => void;
-}> = ({ color, icon, onPickColor, onPickIcon }) => (
-  <div className="mx-1 my-1 p-2 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-2">
-    <div className="flex items-center gap-1.5 flex-wrap">
-      {WORKSTREAM_SWATCHES.map((swatch) => (
-        <button
-          key={swatch}
-          type="button"
-          onClick={() => onPickColor(swatch)}
-          className={`w-5 h-5 rounded-md cursor-pointer transition-transform ${
-            color === swatch
-              ? 'ring-2 ring-offset-1 ring-offset-[var(--cu-bg-app)] ring-[var(--cu-text-primary)] scale-105'
-              : 'hover:scale-105'
-          }`}
-          style={{ backgroundColor: swatch }}
-          aria-label={swatch}
-        />
-      ))}
-    </div>
-    <div className="flex items-center gap-1 flex-wrap">
-      {WORKSTREAM_ICONS.map((em) => (
-        <button
-          key={em}
-          type="button"
-          onClick={() => onPickIcon(em)}
-          className={`w-6 h-6 rounded-md text-xs flex items-center justify-center border cursor-pointer ${
-            icon === em
-              ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
-              : 'border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)]'
-          }`}
-        >
-          {em}
-        </button>
-      ))}
-    </div>
-  </div>
-);
+  onPickIcon?: (icon: string) => void;
+}> = ({ color, icon, showIcons = true, onPickColor, onPickIcon }) => {
+  const [iconQuery, setIconQuery] = useState('');
+  const filteredIcons = useMemo(() => {
+    const q = iconQuery.trim();
+    if (!q) return WORKSTREAM_ICONS;
+    return WORKSTREAM_ICONS.filter((em) => em.includes(q));
+  }, [iconQuery]);
 
-const SharingButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
+  return (
+    <div className="mx-1 my-1 p-2.5 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-2.5">
+      <div className="flex items-center gap-2 flex-wrap">
+        {WORKSTREAM_SWATCHES.map((swatch) => (
+          <button
+            key={swatch}
+            type="button"
+            onClick={() => onPickColor(swatch)}
+            className={cn(
+              'min-w-8 min-h-8 md:min-w-5 md:min-h-5 md:w-5 md:h-5 rounded-md cursor-pointer transition-transform',
+              color === swatch
+                ? 'ring-2 ring-offset-1 ring-offset-[var(--cu-bg-app)] ring-[var(--cu-text-primary)] scale-105'
+                : 'hover:scale-105'
+            )}
+            style={{ backgroundColor: swatch }}
+            aria-label={swatch}
+          />
+        ))}
+      </div>
+      {showIcons && onPickIcon && (
+        <div className="space-y-2">
+          <div className="relative">
+            <Search className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              dir="auto"
+              value={iconQuery}
+              onChange={(e) => setIconQuery(e.target.value)}
+              placeholder="Filter icon..."
+              className="w-full min-h-9 md:min-h-7 md:h-7 ps-7 pe-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs focus:outline-none focus:border-[var(--cu-accent)] focus:ring-2 focus:ring-[var(--cu-accent)]/20"
+            />
+          </div>
+          <div className="flex items-center gap-1 flex-wrap">
+            {filteredIcons.map((em) => (
+              <button
+                key={em}
+                type="button"
+                onClick={() => onPickIcon(em)}
+                className={cn(
+                  'min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md text-xs flex items-center justify-center border cursor-pointer',
+                  icon === em
+                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
+                    : 'border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)]'
+                )}
+              >
+                {em}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const FavoriteSubPanel: React.FC<{
+  dir: 'ltr' | 'rtl';
+  isFavorite: boolean;
+  pinPlacement: FavoritePinPlacement;
+  onToggleFavorite: () => void;
+  onChangePlacement: (placement: FavoritePinPlacement) => void;
+}> = ({ dir, isFavorite, pinPlacement, onToggleFavorite, onChangePlacement }) => {
+  const isRtl = dir === 'rtl';
+  return (
+    <div className="mx-1 my-1 p-2 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-2">
+      <MenuItem
+        icon={<Star className={cn('w-3.5 h-3.5', isFavorite && 'text-amber-400 fill-amber-400')} />}
+        label={
+          isFavorite
+            ? isRtl
+              ? 'إزالة من المفضلة'
+              : 'Remove from Favorites'
+            : isRtl
+            ? 'إضافة للمفضلة'
+            : 'Add to Favorites'
+        }
+        onClick={onToggleFavorite}
+      />
+      <div className="pt-1.5 border-t border-[var(--cu-border)] space-y-1">
+        <span className="block px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+          {isRtl ? 'مكان التثبيت' : 'Pin position'}
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {(['sidebar', 'top'] as FavoritePinPlacement[]).map((place) => {
+            const active = pinPlacement === place;
+            return (
+              <button
+                key={place}
+                type="button"
+                onClick={() => onChangePlacement(place)}
+                className={cn(
+                  'min-h-10 md:min-h-8 rounded-md border text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors',
+                  active
+                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-secondary)] hover:bg-black/[0.04]'
+                )}
+              >
+                {active && <Check className="w-3 h-3" />}
+                <span>{place === 'sidebar' ? (isRtl ? 'جانبي' : 'Sidebar') : isRtl ? 'أعلى' : 'Top'}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const SharingButton: React.FC<{ dir?: 'ltr' | 'rtl'; onClick: () => void }> = ({
+  dir = 'ltr',
+  onClick,
+}) => (
   <button
     type="button"
     onClick={onClick}
-    className="w-full h-8 mt-1.5 px-2.5 rounded-lg bg-[#7b68ee] hover:bg-[#6c5ce7] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+    className="w-full min-h-11 md:min-h-8 md:h-8 mt-1.5 px-2.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-xs"
   >
     <Users className="w-3.5 h-3.5" />
-    <span>Sharing &amp; Permissions</span>
+    <span>{dir === 'rtl' ? 'المشاركة والصلاحيات' : 'Sharing & Permissions'}</span>
   </button>
 );
+
+// ============================================================================
+// 0. Sidebar "..." Options Menu
+// ============================================================================
+interface SidebarOptionsMenuProps {
+  dir?: 'ltr' | 'rtl';
+  position: MenuAnchorPosition;
+  showAllSpaces: boolean;
+  showArchived: boolean;
+  onClose: () => void;
+  onCreateSpace: () => void;
+  onManageSpaces: () => void;
+  onToggleShowAllSpaces: () => void;
+  onToggleShowArchived: () => void;
+}
+
+export const SidebarOptionsMenu: React.FC<SidebarOptionsMenuProps> = ({
+  dir = 'ltr',
+  position,
+  showAllSpaces,
+  showArchived,
+  onClose,
+  onCreateSpace,
+  onManageSpaces,
+  onToggleShowAllSpaces,
+  onToggleShowArchived,
+}) => {
+  const isRtl = dir === 'rtl';
+  return (
+    <FloatingMenu
+      dir={dir}
+      position={position}
+      width={236}
+      title={isRtl ? 'خيارات المساحات' : 'Spaces options'}
+      onClose={onClose}
+    >
+      <MenuItem
+        icon={<Plus className="w-3.5 h-3.5" />}
+        label={isRtl ? 'إنشاء مساحة' : 'Create Space'}
+        onClick={() => {
+          onCreateSpace();
+          onClose();
+        }}
+      />
+      <MenuItem
+        icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
+        label={isRtl ? 'إدارة المساحات' : 'Manage Spaces'}
+        onClick={() => {
+          onManageSpaces();
+          onClose();
+        }}
+      />
+      <MenuDivider />
+      <MenuToggleRow
+        icon={<Eye className="w-3.5 h-3.5" />}
+        label={isRtl ? 'إظهار كل المساحات' : 'Show all Spaces'}
+        checked={showAllSpaces}
+        onToggle={onToggleShowAllSpaces}
+      />
+      <MenuToggleRow
+        icon={<Archive className="w-3.5 h-3.5" />}
+        label={isRtl ? 'إظهار المؤرشف' : 'Show archived'}
+        checked={showArchived}
+        onToggle={onToggleShowArchived}
+      />
+    </FloatingMenu>
+  );
+};
+
+// ============================================================================
+// 0b. Header "+" Global Quick Create Menu (Task, List, Space, Local Templates)
+// ============================================================================
+interface GlobalQuickCreateMenuProps {
+  dir?: 'ltr' | 'rtl';
+  position: MenuAnchorPosition;
+  onClose: () => void;
+  onCreateTask: () => void;
+  onCreateList: () => void;
+  onCreateSpace: () => void;
+  onApplyTemplate: (template: WorkLocalTemplate) => void;
+}
+
+export const GlobalQuickCreateMenu: React.FC<GlobalQuickCreateMenuProps> = ({
+  dir = 'ltr',
+  position,
+  onClose,
+  onCreateTask,
+  onCreateList,
+  onCreateSpace,
+  onApplyTemplate,
+}) => {
+  const isRtl = dir === 'rtl';
+  const [showTemplates, setShowTemplates] = useState(false);
+
+  return (
+    <FloatingMenu
+      dir={dir}
+      position={position}
+      width={272}
+      title={isRtl ? 'إنشاء سريع' : 'Create'}
+      onClose={onClose}
+    >
+      {showTemplates ? (
+        <div className="space-y-0.5">
+          <SubViewHeader
+            dir={dir}
+            label={isRtl ? 'قوالب سريعة' : 'Templates'}
+            onBack={() => setShowTemplates(false)}
+          />
+          {WORK_LOCAL_TEMPLATES.map((tpl) => (
+            <MenuItem
+              key={tpl.id}
+              icon={
+                <span
+                  className="w-5 h-5 rounded text-[11px] flex items-center justify-center text-white"
+                  style={{ backgroundColor: tpl.color }}
+                >
+                  {tpl.icon}
+                </span>
+              }
+              label={tpl.name}
+              sublabel={tpl.description}
+              trailing={
+                <span className="text-[10px] font-bold uppercase text-[var(--cu-text-muted)]">
+                  {tpl.kind}
+                </span>
+              }
+              onClick={() => {
+                onApplyTemplate(tpl);
+                onClose();
+              }}
+            />
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="px-2.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+            {isRtl ? 'إنشاء' : 'Create'}
+          </div>
+          <MenuItem
+            icon={<CheckCircle2 className="w-4 h-4 text-[var(--cu-status-done)]" />}
+            label={isRtl ? 'مهمة' : 'Task'}
+            trailing={
+              <span className="hidden md:inline text-[10px] font-mono text-[var(--cu-text-muted)]">
+                Alt+T
+              </span>
+            }
+            onClick={() => {
+              onCreateTask();
+              onClose();
+            }}
+          />
+          <MenuItem
+            icon={<List className="w-4 h-4 text-[var(--cu-accent)]" />}
+            label={isRtl ? 'قائمة / مشروع' : 'List'}
+            sublabel={isRtl ? 'تنظيم المهام والمشاريع' : 'Track tasks, projects & more'}
+            onClick={() => {
+              onCreateList();
+              onClose();
+            }}
+          />
+          <MenuItem
+            icon={<Layers className="w-4 h-4 text-sky-500" />}
+            label={isRtl ? 'مساحة' : 'Space'}
+            sublabel={isRtl ? 'تنظيم العمل حسب الفريق أو المجال' : 'Organize work by team or client'}
+            onClick={() => {
+              onCreateSpace();
+              onClose();
+            }}
+          />
+          <MenuDivider />
+          <button
+            type="button"
+            onClick={() => setShowTemplates(true)}
+            className="w-full min-h-11 md:min-h-8 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--cu-text-primary)] cursor-pointer transition-colors"
+          >
+            <Zap className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+            <span>{isRtl ? 'استخدام قالب جاهز' : 'Templates'}</span>
+          </button>
+        </>
+      )}
+    </FloatingMenu>
+  );
+};
 
 // ============================================================================
 // 1. Space (Workstream) Context Menu
@@ -217,71 +597,202 @@ const SharingButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
 interface SpaceContextMenuProps {
   dir?: 'ltr' | 'rtl';
   workstream: Workstream;
+  availableTags: string[];
+  isHidden: boolean;
+  pinPlacement: FavoritePinPlacement;
   position: MenuAnchorPosition;
   onClose: () => void;
   onToggleFavorite: () => void;
+  onChangeFavoritePlacement: (placement: FavoritePinPlacement) => void;
   onStartRename: () => void;
   onCopyLink: () => void;
+  onCopyId: () => void;
+  onOpenNewTab: () => void;
   onCreateProject: () => void;
   onCreateFolder?: () => void;
   onCreateTask: () => void;
   onQuickAppearance: (patch: { color?: string; icon?: string }) => void;
+  onFilterByTag: (tag: string) => void;
   onEdit: () => void;
+  onToggleHide: () => void;
   onDuplicate: () => void;
-  onArchive: () => void;
-  onDelete: () => void;
+  onToggleArchive: () => void;
+  onRequestDelete: () => void;
   onOpenShare?: () => void;
 }
 
 export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
   dir = 'ltr',
   workstream,
+  availableTags,
+  isHidden,
+  pinPlacement,
   position,
   onClose,
   onToggleFavorite,
+  onChangeFavoritePlacement,
   onStartRename,
   onCopyLink,
+  onCopyId,
+  onOpenNewTab,
   onCreateProject,
   onCreateFolder,
   onCreateTask,
   onQuickAppearance,
+  onFilterByTag,
   onEdit,
+  onToggleHide,
   onDuplicate,
-  onArchive,
-  onDelete,
+  onToggleArchive,
+  onRequestDelete,
   onOpenShare,
 }) => {
-  const [expanded, setExpanded] = useState<'create' | 'appearance' | null>(null);
+  const isMobile = useIsMobile();
+  const isRtl = dir === 'rtl';
+  const [expanded, setExpanded] = useState<
+    'favorite' | 'create' | 'appearance' | 'statuses' | 'tags' | null
+  >(null);
+
+  const renderTrailingChevron = (active: boolean) =>
+    dir === 'ltr' ? (
+      <ChevronRight className={cn('w-3.5 h-3.5 transition-transform', active && !isMobile && 'rotate-90')} />
+    ) : (
+      <ChevronLeft className={cn('w-3.5 h-3.5 transition-transform', active && !isMobile && '-rotate-90')} />
+    );
+
+  const subContent =
+    expanded === 'favorite' ? (
+      <FavoriteSubPanel
+        dir={dir}
+        isFavorite={Boolean(workstream.isFavorite)}
+        pinPlacement={pinPlacement}
+        onToggleFavorite={() => {
+          onToggleFavorite();
+          if (!workstream.isFavorite) onClose();
+        }}
+        onChangePlacement={onChangeFavoritePlacement}
+      />
+    ) : expanded === 'create' ? (
+      <div className="mx-1 my-1 p-1 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-0.5">
+        <MenuItem
+          icon={<List className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
+          label={isRtl ? 'قائمة / مشروع' : 'List'}
+          onClick={() => {
+            onCreateProject();
+            onClose();
+          }}
+        />
+        {onCreateFolder && (
+          <MenuItem
+            icon={<Folder className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
+            label={isRtl ? 'مجلد (Folder)' : 'Folder'}
+            onClick={() => {
+              onCreateFolder();
+              onClose();
+            }}
+          />
+        )}
+        <MenuItem
+          icon={<CheckCircle2 className="w-3.5 h-3.5 text-[var(--cu-status-done)]" />}
+          label={isRtl ? 'مهمة' : 'Task'}
+          onClick={() => {
+            onCreateTask();
+            onClose();
+          }}
+        />
+      </div>
+    ) : expanded === 'appearance' ? (
+      <AppearancePanel
+        color={workstream.color}
+        icon={workstream.icon}
+        onPickColor={(color) => onQuickAppearance({ color })}
+        onPickIcon={(icon) => onQuickAppearance({ icon })}
+      />
+    ) : expanded === 'statuses' ? (
+      <div className="mx-1 my-1 p-2 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-1">
+        <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+          {isRtl ? 'الحالات القياسية (5)' : 'Standard statuses (5)'}
+        </div>
+        {CLICKUP_STATUSES.map((s) => (
+          <div key={s.key} className="h-7 px-1.5 flex items-center gap-2 text-xs">
+            <Circle className="w-3 h-3 shrink-0" style={{ color: s.color, fill: s.color }} />
+            <span className="font-medium text-[var(--cu-text-primary)] truncate">
+              {isRtl ? s.labelAr : s.labelEn}
+            </span>
+          </div>
+        ))}
+      </div>
+    ) : expanded === 'tags' ? (
+      <div className="mx-1 my-1 p-1.5 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-0.5 max-h-48 overflow-y-auto">
+        {availableTags.length === 0 ? (
+          <div className="py-3 text-center text-[11px] text-[var(--cu-text-muted)]">
+            {isRtl ? 'لا توجد وسوم في هذه المساحة' : 'No tags in this Space'}
+          </div>
+        ) : (
+          availableTags.map((tag) => (
+            <MenuItem
+              key={tag}
+              icon={<Tag className="w-3 h-3" />}
+              label={`#${tag}`}
+              onClick={() => {
+                onFilterByTag(tag);
+                onClose();
+              }}
+            />
+          ))
+        )}
+      </div>
+    ) : null;
+
+  if (isMobile && expanded) {
+    return (
+      <FloatingMenu dir={dir} position={position} width={256} title={workstream.name} onClose={onClose}>
+        <SubViewHeader
+          dir={dir}
+          label={isRtl ? 'رجوع' : 'Back'}
+          onBack={() => setExpanded(null)}
+        />
+        {subContent}
+      </FloatingMenu>
+    );
+  }
 
   return (
-    <FloatingMenu dir={dir} position={position} width={248} onClose={onClose}>
+    <FloatingMenu dir={dir} position={position} width={258} title={workstream.name} onClose={onClose}>
+      <QuickActionStrip
+        dir={dir}
+        onCopyLink={() => {
+          onCopyLink();
+          onClose();
+        }}
+        onCopyId={() => {
+          onCopyId();
+          onClose();
+        }}
+        onOpenNewTab={() => {
+          onOpenNewTab();
+          onClose();
+        }}
+      />
+
       <MenuItem
         icon={
           <Star
-            className={`w-3.5 h-3.5 ${
-              workstream.isFavorite ? 'text-amber-400 fill-amber-400' : ''
-            }`}
+            className={cn('w-3.5 h-3.5', workstream.isFavorite && 'text-amber-400 fill-amber-400')}
           />
         }
-        label={workstream.isFavorite ? 'إزالة من المفضلة' : 'تفضيل المساحة'}
-        onClick={() => {
-          onToggleFavorite();
-          onClose();
-        }}
+        label={workstream.isFavorite ? (isRtl ? 'المفضلة (مفعّل)' : 'Favorite (Pinned)') : isRtl ? 'تفضيل المساحة' : 'Favorite'}
+        active={expanded === 'favorite'}
+        trailing={renderTrailingChevron(expanded === 'favorite')}
+        onClick={() => setExpanded((prev) => (prev === 'favorite' ? null : 'favorite'))}
       />
+      {!isMobile && expanded === 'favorite' && subContent}
+
       <MenuItem
         icon={<Pencil className="w-3.5 h-3.5" />}
-        label="إعادة تسمية"
+        label={isRtl ? 'إعادة تسمية' : 'Rename'}
         onClick={() => {
           onStartRename();
-          onClose();
-        }}
-      />
-      <MenuItem
-        icon={<Link2 className="w-3.5 h-3.5" />}
-        label="نسخ الرابط"
-        onClick={() => {
-          onCopyLink();
           onClose();
         }}
       />
@@ -290,80 +801,53 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
 
       <MenuItem
         icon={<Plus className="w-3.5 h-3.5" />}
-        label="إنشاء جديد"
+        label={isRtl ? 'إنشاء جديد' : 'Create new'}
         active={expanded === 'create'}
-        trailing={
-          dir === 'ltr' ? (
-            <ChevronRight
-              className={`w-3.5 h-3.5 transition-transform ${
-                expanded === 'create' ? 'rotate-90' : ''
-              }`}
-            />
-          ) : (
-            <ChevronLeft
-              className={`w-3.5 h-3.5 transition-transform ${
-                expanded === 'create' ? '-rotate-90' : ''
-              }`}
-            />
-          )
-        }
+        trailing={renderTrailingChevron(expanded === 'create')}
         onClick={() => setExpanded((prev) => (prev === 'create' ? null : 'create'))}
       />
-      {expanded === 'create' && (
-        <div className="mx-1 my-1 p-1 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-0.5">
-          <MenuItem
-            icon={<List className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
-            label="مشروع / قائمة جديدة"
-            onClick={() => {
-              onCreateProject();
-              onClose();
-            }}
-          />
-          {onCreateFolder && (
-            <MenuItem
-              icon={<Folder className="w-3.5 h-3.5 text-[#7b68ee]" />}
-              label="مجلد جديد (Folder)"
-              onClick={() => {
-                onCreateFolder();
-                onClose();
-              }}
-            />
-          )}
-          <MenuItem
-            icon={<CheckCircle2 className="w-3.5 h-3.5 text-[var(--cu-status-done)]" />}
-            label="مهمة جديدة"
-            onClick={() => {
-              onCreateTask();
-              onClose();
-            }}
-          />
-        </div>
-      )}
+      {!isMobile && expanded === 'create' && subContent}
 
       <MenuItem
         icon={<Palette className="w-3.5 h-3.5" />}
-        label="اللون والأيقونة"
+        label={isRtl ? 'اللون والأيقونة' : 'Color & Icon'}
         active={expanded === 'appearance'}
         trailing={
           <span
-            className="w-3.5 h-3.5 rounded-sm border border-white/20 inline-block"
+            className="w-3.5 h-3.5 rounded-sm border border-black/15 dark:border-white/20 inline-block"
             style={{ backgroundColor: workstream.color }}
           />
         }
         onClick={() => setExpanded((prev) => (prev === 'appearance' ? null : 'appearance'))}
       />
-      {expanded === 'appearance' && (
-        <AppearancePanel
-          color={workstream.color}
-          icon={workstream.icon}
-          onPickColor={(color) => onQuickAppearance({ color })}
-          onPickIcon={(icon) => onQuickAppearance({ icon })}
-        />
-      )}
+      {!isMobile && expanded === 'appearance' && subContent}
+
+      <MenuItem
+        icon={<Circle className="w-3.5 h-3.5" />}
+        label={isRtl ? 'حالات المهام' : 'Task statuses'}
+        active={expanded === 'statuses'}
+        trailing={renderTrailingChevron(expanded === 'statuses')}
+        onClick={() => setExpanded((prev) => (prev === 'statuses' ? null : 'statuses'))}
+      />
+      {!isMobile && expanded === 'statuses' && subContent}
+
+      <MenuItem
+        icon={<Tag className="w-3.5 h-3.5" />}
+        label={isRtl ? 'الوسوم' : 'Tags'}
+        active={expanded === 'tags'}
+        trailing={
+          <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--cu-text-muted)]">
+            {availableTags.length}
+            {renderTrailingChevron(expanded === 'tags')}
+          </span>
+        }
+        onClick={() => setExpanded((prev) => (prev === 'tags' ? null : 'tags'))}
+      />
+      {!isMobile && expanded === 'tags' && subContent}
 
       <MenuItem
         icon={<Settings className="w-3.5 h-3.5" />}
-        label="تعديل إعدادات المساحة"
+        label={isRtl ? 'إعدادات المساحة' : 'Edit Space settings'}
         onClick={() => {
           onEdit();
           onClose();
@@ -373,34 +857,65 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
       <MenuDivider />
 
       <MenuItem
+        icon={isHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+        label={isHidden ? (isRtl ? 'إظهار المساحة' : 'Show Space') : isRtl ? 'إخفاء المساحة' : 'Hide Space'}
+        sublabel={
+          isHidden
+            ? isRtl
+              ? 'إعادتها للقائمة الجانبية'
+              : 'Show this Space in your sidebar'
+            : isRtl
+            ? 'تحتفظ بالوصول ولن تظهر في القائمة'
+            : "Retains access, won't show in sidebar"
+        }
+        onClick={() => {
+          onToggleHide();
+          onClose();
+        }}
+      />
+
+      <MenuItem
         icon={<Copy className="w-3.5 h-3.5" />}
-        label="تكرار المساحة"
+        label={isRtl ? 'تكرار المساحة' : 'Duplicate'}
         onClick={() => {
           onDuplicate();
           onClose();
         }}
       />
       <MenuItem
-        icon={<Archive className="w-3.5 h-3.5" />}
-        label="أرشفة"
+        icon={
+          workstream.isArchived ? (
+            <ArchiveRestore className="w-3.5 h-3.5" />
+          ) : (
+            <Archive className="w-3.5 h-3.5" />
+          )
+        }
+        label={
+          workstream.isArchived
+            ? isRtl
+              ? 'استعادة من الأرشيف'
+              : 'Unarchive'
+            : isRtl
+            ? 'أرشفة'
+            : 'Archive'
+        }
         onClick={() => {
-          onArchive();
+          onToggleArchive();
           onClose();
         }}
       />
       <MenuItem
         icon={<Trash2 className="w-3.5 h-3.5" />}
-        label="حذف المساحة"
+        label={isRtl ? 'حذف المساحة' : 'Delete'}
         destructive
         onClick={() => {
           onClose();
-          if (window.confirm(`هل أنت متأكد من حذف المساحة "${workstream.name}"؟ ستبقى المشاريع والمهام محفوظة بدون تصنيف.`)) {
-            onDelete();
-          }
+          onRequestDelete();
         }}
       />
       {onOpenShare && (
         <SharingButton
+          dir={dir}
           onClick={() => {
             onOpenShare();
             onClose();
@@ -412,24 +927,28 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
 };
 
 // ============================================================================
-// 1b. Folder Context Menu
+// 1b. Folder Context Menu (Flat 1-Level Only)
 // ============================================================================
 interface FolderContextMenuProps {
   dir?: 'ltr' | 'rtl';
   folder: WorkFolder;
   workstreams: Workstream[];
+  pinPlacement: FavoritePinPlacement;
   position: MenuAnchorPosition;
   onClose: () => void;
   onToggleFavorite: () => void;
+  onChangeFavoritePlacement: (placement: FavoritePinPlacement) => void;
   onStartRename: () => void;
   onCopyLink: () => void;
+  onCopyId: () => void;
+  onOpenNewTab: () => void;
   onCreateProject: () => void;
   onQuickAppearance: (patch: { color?: string; icon?: string }) => void;
   onMoveToWorkstream: (workstreamId: string) => void;
   onEdit: () => void;
   onDuplicate: () => void;
-  onArchive: () => void;
-  onDelete: () => void;
+  onToggleArchive: () => void;
+  onRequestDelete: () => void;
   onOpenShare?: () => void;
 }
 
@@ -437,115 +956,82 @@ export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
   dir = 'ltr',
   folder,
   workstreams,
+  pinPlacement,
   position,
   onClose,
   onToggleFavorite,
+  onChangeFavoritePlacement,
   onStartRename,
   onCopyLink,
+  onCopyId,
+  onOpenNewTab,
   onCreateProject,
   onQuickAppearance,
   onMoveToWorkstream,
   onEdit,
   onDuplicate,
-  onArchive,
-  onDelete,
+  onToggleArchive,
+  onRequestDelete,
   onOpenShare,
 }) => {
-  const [expanded, setExpanded] = useState<'appearance' | 'move' | null>(null);
+  const isMobile = useIsMobile();
+  const isRtl = dir === 'rtl';
+  const [expanded, setExpanded] = useState<'favorite' | 'appearance' | 'move' | null>(null);
+  const [moveQuery, setMoveQuery] = useState('');
 
-  return (
-    <FloatingMenu dir={dir} position={position} width={250} onClose={onClose}>
-      <MenuItem
-        icon={
-          <Star
-            className={`w-3.5 h-3.5 ${folder.isFavorite ? 'text-amber-400 fill-amber-400' : ''}`}
-          />
-        }
-        label={folder.isFavorite ? 'إزالة من المفضلة' : 'تفضيل المجلد'}
-        onClick={() => {
+  const filteredSpaces = useMemo(() => {
+    const q = moveQuery.trim().toLowerCase();
+    if (!q) return workstreams;
+    return workstreams.filter((ws) => ws.name.toLowerCase().includes(q));
+  }, [workstreams, moveQuery]);
+
+  const renderTrailingChevron = (active: boolean) =>
+    dir === 'ltr' ? (
+      <ChevronRight className={cn('w-3.5 h-3.5 transition-transform', active && !isMobile && 'rotate-90')} />
+    ) : (
+      <ChevronLeft className={cn('w-3.5 h-3.5 transition-transform', active && !isMobile && '-rotate-90')} />
+    );
+
+  const subContent =
+    expanded === 'favorite' ? (
+      <FavoriteSubPanel
+        dir={dir}
+        isFavorite={Boolean(folder.isFavorite)}
+        pinPlacement={pinPlacement}
+        onToggleFavorite={() => {
           onToggleFavorite();
-          onClose();
+          if (!folder.isFavorite) onClose();
         }}
+        onChangePlacement={onChangeFavoritePlacement}
       />
-      <MenuItem
-        icon={<Pencil className="w-3.5 h-3.5" />}
-        label="إعادة تسمية"
-        onClick={() => {
-          onStartRename();
-          onClose();
-        }}
+    ) : expanded === 'appearance' ? (
+      <AppearancePanel
+        color={folder.color}
+        showIcons={false}
+        onPickColor={(color) => onQuickAppearance({ color })}
       />
-      <MenuItem
-        icon={<Link2 className="w-3.5 h-3.5" />}
-        label="نسخ الرابط"
-        onClick={() => {
-          onCopyLink();
-          onClose();
-        }}
-      />
-
-      <MenuDivider />
-
-      <MenuItem
-        icon={<List className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
-        label="إنشاء قائمة (List)"
-        onClick={() => {
-          onCreateProject();
-          onClose();
-        }}
-      />
-      <MenuItem
-        icon={<Palette className="w-3.5 h-3.5" />}
-        label="لون المجلد"
-        active={expanded === 'appearance'}
-        trailing={
-          <span
-            className="w-3.5 h-3.5 rounded-sm border border-white/20 inline-block"
-            style={{ backgroundColor: folder.color }}
+    ) : expanded === 'move' ? (
+      <div className="mx-1 my-1 p-1.5 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-1">
+        <div className="relative">
+          <Search className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            dir="auto"
+            value={moveQuery}
+            onChange={(e) => setMoveQuery(e.target.value)}
+            placeholder={isRtl ? 'ابحث عن مساحة...' : 'Search Spaces...'}
+            className="w-full min-h-9 md:min-h-7 md:h-7 ps-7 pe-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs focus:outline-none focus:border-[var(--cu-accent)] focus:ring-2 focus:ring-[var(--cu-accent)]/20"
           />
-        }
-        onClick={() => setExpanded((prev) => (prev === 'appearance' ? null : 'appearance'))}
-      />
-      {expanded === 'appearance' && (
-        <AppearancePanel
-          color={folder.color}
-          icon={folder.icon}
-          onPickColor={(color) => onQuickAppearance({ color })}
-          onPickIcon={(icon) => onQuickAppearance({ icon })}
-        />
-      )}
-
-      <MenuItem
-        icon={<Repeat2 className="w-3.5 h-3.5" />}
-        label="نقل إلى مساحة أخرى"
-        active={expanded === 'move'}
-        trailing={
-          dir === 'ltr' ? (
-            <ChevronRight
-              className={`w-3.5 h-3.5 transition-transform ${
-                expanded === 'move' ? 'rotate-90' : ''
-              }`}
-            />
-          ) : (
-            <ChevronLeft
-              className={`w-3.5 h-3.5 transition-transform ${
-                expanded === 'move' ? '-rotate-90' : ''
-              }`}
-            />
-          )
-        }
-        onClick={() => setExpanded((prev) => (prev === 'move' ? null : 'move'))}
-      />
-      {expanded === 'move' && (
-        <div className="mx-1 my-1 p-1 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-0.5 max-h-40 overflow-y-auto">
-          {workstreams.map((ws) => {
+        </div>
+        <div className="max-h-40 overflow-y-auto space-y-0.5">
+          {filteredSpaces.map((ws) => {
             const isCurrent = folder.workstreamId === ws.id;
             return (
               <MenuItem
                 key={ws.id}
                 icon={
                   <span
-                    className="w-3.5 h-3.5 rounded text-[9px] flex items-center justify-center text-white"
+                    className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white"
                     style={{ backgroundColor: ws.color }}
                   >
                     {ws.icon || ws.name.slice(0, 1)}
@@ -562,11 +1048,90 @@ export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
             );
           })}
         </div>
-      )}
+      </div>
+    ) : null;
+
+  if (isMobile && expanded) {
+    return (
+      <FloatingMenu dir={dir} position={position} width={256} title={folder.name} onClose={onClose}>
+        <SubViewHeader dir={dir} label={isRtl ? 'رجوع' : 'Back'} onBack={() => setExpanded(null)} />
+        {subContent}
+      </FloatingMenu>
+    );
+  }
+
+  return (
+    <FloatingMenu dir={dir} position={position} width={256} title={folder.name} onClose={onClose}>
+      <QuickActionStrip
+        dir={dir}
+        onCopyLink={() => {
+          onCopyLink();
+          onClose();
+        }}
+        onCopyId={() => {
+          onCopyId();
+          onClose();
+        }}
+        onOpenNewTab={() => {
+          onOpenNewTab();
+          onClose();
+        }}
+      />
+
+      <MenuItem
+        icon={<Star className={cn('w-3.5 h-3.5', folder.isFavorite && 'text-amber-400 fill-amber-400')} />}
+        label={folder.isFavorite ? (isRtl ? 'المفضلة (مفعّل)' : 'Favorite (Pinned)') : isRtl ? 'تفضيل المجلد' : 'Favorite'}
+        active={expanded === 'favorite'}
+        trailing={renderTrailingChevron(expanded === 'favorite')}
+        onClick={() => setExpanded((prev) => (prev === 'favorite' ? null : 'favorite'))}
+      />
+      {!isMobile && expanded === 'favorite' && subContent}
+
+      <MenuItem
+        icon={<Pencil className="w-3.5 h-3.5" />}
+        label={isRtl ? 'إعادة تسمية' : 'Rename'}
+        onClick={() => {
+          onStartRename();
+          onClose();
+        }}
+      />
+
+      <MenuDivider />
+
+      <MenuItem
+        icon={<List className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
+        label={isRtl ? 'إنشاء قائمة (List)' : 'Create List'}
+        onClick={() => {
+          onCreateProject();
+          onClose();
+        }}
+      />
+      <MenuItem
+        icon={<Palette className="w-3.5 h-3.5" />}
+        label={isRtl ? 'لون المجلد' : 'Folder color'}
+        active={expanded === 'appearance'}
+        trailing={
+          <span
+            className="w-3.5 h-3.5 rounded-sm border border-black/15 dark:border-white/20 inline-block"
+            style={{ backgroundColor: folder.color }}
+          />
+        }
+        onClick={() => setExpanded((prev) => (prev === 'appearance' ? null : 'appearance'))}
+      />
+      {!isMobile && expanded === 'appearance' && subContent}
+
+      <MenuItem
+        icon={<Repeat2 className="w-3.5 h-3.5" />}
+        label={isRtl ? 'نقل إلى مساحة أخرى' : 'Move'}
+        active={expanded === 'move'}
+        trailing={renderTrailingChevron(expanded === 'move')}
+        onClick={() => setExpanded((prev) => (prev === 'move' ? null : 'move'))}
+      />
+      {!isMobile && expanded === 'move' && subContent}
 
       <MenuItem
         icon={folder.isPrivate ? <Lock className="w-3.5 h-3.5" /> : <Settings className="w-3.5 h-3.5" />}
-        label="تعديل إعدادات المجلد"
+        label={isRtl ? 'تعديل إعدادات المجلد' : 'Edit Folder'}
         onClick={() => {
           onEdit();
           onClose();
@@ -577,33 +1142,40 @@ export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
 
       <MenuItem
         icon={<Copy className="w-3.5 h-3.5" />}
-        label="تكرار المجلد"
+        label={isRtl ? 'تكرار المجلد' : 'Duplicate'}
         onClick={() => {
           onDuplicate();
           onClose();
         }}
       />
       <MenuItem
-        icon={<Archive className="w-3.5 h-3.5" />}
-        label="أرشفة"
+        icon={folder.isArchived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
+        label={
+          folder.isArchived
+            ? isRtl
+              ? 'استعادة من الأرشيف'
+              : 'Unarchive'
+            : isRtl
+            ? 'أرشفة'
+            : 'Archive'
+        }
         onClick={() => {
-          onArchive();
+          onToggleArchive();
           onClose();
         }}
       />
       <MenuItem
         icon={<Trash2 className="w-3.5 h-3.5" />}
-        label="حذف المجلد"
+        label={isRtl ? 'حذف المجلد' : 'Delete'}
         destructive
         onClick={() => {
           onClose();
-          if (window.confirm(`هل أنت متأكد من حذف المجلد "${folder.name}"؟ ستبقى القوائم داخله تحت المساحة مباشرة.`)) {
-            onDelete();
-          }
+          onRequestDelete();
         }}
       />
       {onOpenShare && (
         <SharingButton
+          dir={dir}
           onClick={() => {
             onOpenShare();
             onClose();
@@ -621,19 +1193,24 @@ interface ProjectContextMenuProps {
   dir?: 'ltr' | 'rtl';
   project: LifeProject;
   workstreams: Workstream[];
+  folders?: WorkFolder[];
+  pinPlacement: FavoritePinPlacement;
   position: MenuAnchorPosition;
   onClose: () => void;
   onToggleFavorite: () => void;
+  onChangeFavoritePlacement: (placement: FavoritePinPlacement) => void;
   onStartRename: () => void;
   onCopyLink: () => void;
+  onCopyId: () => void;
+  onOpenNewTab: () => void;
   onOpenHub: () => void;
   onCreateTask: () => void;
   onQuickAppearance: (patch: { color?: string; icon?: string }) => void;
-  onMoveToWorkstream: (workstreamId: string | undefined) => void;
+  onMoveToLocation: (workstreamId: string | undefined, folderId: string | null) => void;
   onEdit: () => void;
   onDuplicate: (includeTasks: boolean) => void;
-  onArchive: () => void;
-  onDelete: () => void;
+  onToggleArchive: () => void;
+  onRequestDelete: () => void;
   onOpenShare?: () => void;
 }
 
@@ -641,58 +1218,214 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
   dir = 'ltr',
   project,
   workstreams,
+  folders = [],
+  pinPlacement,
   position,
   onClose,
   onToggleFavorite,
+  onChangeFavoritePlacement,
   onStartRename,
   onCopyLink,
+  onCopyId,
+  onOpenNewTab,
   onOpenHub,
   onCreateTask,
   onQuickAppearance,
-  onMoveToWorkstream,
+  onMoveToLocation,
   onEdit,
   onDuplicate,
-  onArchive,
-  onDelete,
+  onToggleArchive,
+  onRequestDelete,
   onOpenShare,
 }) => {
-  const [expanded, setExpanded] = useState<'appearance' | 'move' | 'duplicate' | null>(null);
+  const isMobile = useIsMobile();
+  const isRtl = dir === 'rtl';
+  const [expanded, setExpanded] = useState<'favorite' | 'appearance' | 'move' | 'duplicate' | null>(null);
+  const [moveQuery, setMoveQuery] = useState('');
+
+  const filteredDestinations = useMemo(() => {
+    const q = moveQuery.trim().toLowerCase();
+    const items: Array<{ key: string; workstreamId?: string; folderId: string | null; label: string; sublabel?: string; color: string; isFolder?: boolean }> = [];
+    for (const ws of workstreams) {
+      items.push({
+        key: `ws:${ws.id}`,
+        workstreamId: ws.id,
+        folderId: null,
+        label: ws.name,
+        color: ws.color,
+      });
+      for (const fld of folders.filter((f) => f.workstreamId === ws.id)) {
+        items.push({
+          key: `fld:${fld.id}`,
+          workstreamId: ws.id,
+          folderId: fld.id,
+          label: fld.name,
+          sublabel: ws.name,
+          color: fld.color,
+          isFolder: true,
+        });
+      }
+    }
+    if (!q) return items;
+    return items.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        (item.sublabel?.toLowerCase().includes(q) ?? false)
+    );
+  }, [workstreams, folders, moveQuery]);
+
+  const renderTrailingChevron = (active: boolean) =>
+    dir === 'ltr' ? (
+      <ChevronRight className={cn('w-3.5 h-3.5 transition-transform', active && !isMobile && 'rotate-90')} />
+    ) : (
+      <ChevronLeft className={cn('w-3.5 h-3.5 transition-transform', active && !isMobile && '-rotate-90')} />
+    );
+
+  const subContent =
+    expanded === 'favorite' ? (
+      <FavoriteSubPanel
+        dir={dir}
+        isFavorite={Boolean(project.isFavorite)}
+        pinPlacement={pinPlacement}
+        onToggleFavorite={() => {
+          onToggleFavorite();
+          if (!project.isFavorite) onClose();
+        }}
+        onChangePlacement={onChangeFavoritePlacement}
+      />
+    ) : expanded === 'appearance' ? (
+      <AppearancePanel
+        color={project.color}
+        icon={project.icon}
+        onPickColor={(color) => onQuickAppearance({ color })}
+        onPickIcon={(icon) => onQuickAppearance({ icon })}
+      />
+    ) : expanded === 'move' ? (
+      <div className="mx-1 my-1 p-1.5 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-1">
+        <div className="relative">
+          <Search className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            dir="auto"
+            value={moveQuery}
+            onChange={(e) => setMoveQuery(e.target.value)}
+            placeholder={isRtl ? 'ابحث عن مساحة أو مجلد...' : 'Search Spaces or Folders...'}
+            className="w-full min-h-9 md:min-h-7 md:h-7 ps-7 pe-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs focus:outline-none focus:border-[var(--cu-accent)] focus:ring-2 focus:ring-[var(--cu-accent)]/20"
+          />
+        </div>
+        <div className="max-h-44 overflow-y-auto space-y-0.5">
+          {filteredDestinations.map((dest) => {
+            const isCurrent =
+              project.workstreamId === dest.workstreamId &&
+              (project.folderId ?? null) === dest.folderId;
+            return (
+              <MenuItem
+                key={dest.key}
+                icon={
+                  dest.isFolder ? (
+                    <Folder className="w-3.5 h-3.5" style={{ color: dest.color }} />
+                  ) : (
+                    <span
+                      className="w-4 h-4 rounded text-[9px] flex items-center justify-center text-white"
+                      style={{ backgroundColor: dest.color }}
+                    >
+                      {dest.label.slice(0, 1)}
+                    </span>
+                  )
+                }
+                label={dest.label}
+                sublabel={dest.sublabel}
+                active={isCurrent}
+                trailing={isCurrent ? <Check className="w-3 h-3" /> : undefined}
+                onClick={() => {
+                  onMoveToLocation(dest.workstreamId, dest.folderId);
+                  onClose();
+                }}
+              />
+            );
+          })}
+          {!moveQuery && (
+            <MenuItem
+              icon={<FolderPlus className="w-3.5 h-3.5 opacity-60" />}
+              label={isRtl ? 'بدون مساحة' : 'Unassigned'}
+              active={!project.workstreamId}
+              trailing={!project.workstreamId ? <Check className="w-3 h-3" /> : undefined}
+              onClick={() => {
+                onMoveToLocation(undefined, null);
+                onClose();
+              }}
+            />
+          )}
+        </div>
+      </div>
+    ) : expanded === 'duplicate' ? (
+      <div className="mx-1 my-1 p-1 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-0.5">
+        <MenuItem
+          icon={<Copy className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
+          label={isRtl ? 'تكرار مع المهام' : 'With tasks (no attachments)'}
+          onClick={() => {
+            onDuplicate(true);
+            onClose();
+          }}
+        />
+        <MenuItem
+          icon={<Copy className="w-3.5 h-3.5 opacity-70" />}
+          label={isRtl ? 'تكرار فارغ بدون مهام' : 'Empty list'}
+          onClick={() => {
+            onDuplicate(false);
+            onClose();
+          }}
+        />
+      </div>
+    ) : null;
+
+  if (isMobile && expanded) {
+    return (
+      <FloatingMenu dir={dir} position={position} width={256} title={project.title} onClose={onClose}>
+        <SubViewHeader dir={dir} label={isRtl ? 'رجوع' : 'Back'} onBack={() => setExpanded(null)} />
+        {subContent}
+      </FloatingMenu>
+    );
+  }
 
   return (
-    <FloatingMenu dir={dir} position={position} width={252} onClose={onClose}>
-      <MenuItem
-        icon={
-          <Star
-            className={`w-3.5 h-3.5 ${
-              project.isFavorite ? 'text-amber-400 fill-amber-400' : ''
-            }`}
-          />
-        }
-        label={project.isFavorite ? 'إزالة من المفضلة' : 'تفضيل المشروع'}
-        onClick={() => {
-          onToggleFavorite();
+    <FloatingMenu dir={dir} position={position} width={258} title={project.title} onClose={onClose}>
+      <QuickActionStrip
+        dir={dir}
+        onCopyLink={() => {
+          onCopyLink();
+          onClose();
+        }}
+        onCopyId={() => {
+          onCopyId();
+          onClose();
+        }}
+        onOpenNewTab={() => {
+          onOpenNewTab();
           onClose();
         }}
       />
+
+      <MenuItem
+        icon={<Star className={cn('w-3.5 h-3.5', project.isFavorite && 'text-amber-400 fill-amber-400')} />}
+        label={project.isFavorite ? (isRtl ? 'المفضلة (مفعّل)' : 'Favorite (Pinned)') : isRtl ? 'تفضيل القائمة' : 'Favorite'}
+        active={expanded === 'favorite'}
+        trailing={renderTrailingChevron(expanded === 'favorite')}
+        onClick={() => setExpanded((prev) => (prev === 'favorite' ? null : 'favorite'))}
+      />
+      {!isMobile && expanded === 'favorite' && subContent}
+
       <MenuItem
         icon={<Pencil className="w-3.5 h-3.5" />}
-        label="إعادة تسمية"
+        label={isRtl ? 'إعادة تسمية' : 'Rename'}
         onClick={() => {
           onStartRename();
           onClose();
         }}
       />
       <MenuItem
-        icon={<Link2 className="w-3.5 h-3.5" />}
-        label="نسخ الرابط"
-        onClick={() => {
-          onCopyLink();
-          onClose();
-        }}
-      />
-      <MenuItem
-        icon={<Zap className="w-3.5 h-3.5 text-amber-500" />}
-        label="فتح Project Hub"
+        icon={<Zap className="w-3.5 h-3.5 text-warning-text" />}
+        label={isRtl ? 'معلومات القائمة / Project Hub' : 'List Info / Hub'}
         onClick={() => {
           onOpenHub();
           onClose();
@@ -703,7 +1436,7 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
 
       <MenuItem
         icon={<Plus className="w-3.5 h-3.5" />}
-        label="إنشاء مهمة جديدة"
+        label={isRtl ? 'إنشاء مهمة جديدة' : 'Create Task'}
         onClick={() => {
           onCreateTask();
           onClose();
@@ -711,87 +1444,30 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
       />
       <MenuItem
         icon={<Palette className="w-3.5 h-3.5" />}
-        label="اللون والأيقونة"
+        label={isRtl ? 'اللون والأيقونة' : 'Color & Icon'}
         active={expanded === 'appearance'}
         trailing={
           <span
-            className="w-3.5 h-3.5 rounded-full border border-white/20 inline-block"
-            style={{ backgroundColor: project.color || '#3b82f6' }}
+            className="w-3.5 h-3.5 rounded-full border border-black/15 dark:border-white/20 inline-block"
+            style={{ backgroundColor: project.color || 'var(--cu-accent)' }}
           />
         }
         onClick={() => setExpanded((prev) => (prev === 'appearance' ? null : 'appearance'))}
       />
-      {expanded === 'appearance' && (
-        <AppearancePanel
-          color={project.color}
-          icon={project.icon}
-          onPickColor={(color) => onQuickAppearance({ color })}
-          onPickIcon={(icon) => onQuickAppearance({ icon })}
-        />
-      )}
+      {!isMobile && expanded === 'appearance' && subContent}
 
       <MenuItem
         icon={<Repeat2 className="w-3.5 h-3.5" />}
-        label="نقل إلى مساحة أخرى"
+        label={isRtl ? 'نقل إلى مساحة أو مجلد' : 'Move'}
         active={expanded === 'move'}
-        trailing={
-          dir === 'ltr' ? (
-            <ChevronRight
-              className={`w-3.5 h-3.5 transition-transform ${
-                expanded === 'move' ? 'rotate-90' : ''
-              }`}
-            />
-          ) : (
-            <ChevronLeft
-              className={`w-3.5 h-3.5 transition-transform ${
-                expanded === 'move' ? '-rotate-90' : ''
-              }`}
-            />
-          )
-        }
+        trailing={renderTrailingChevron(expanded === 'move')}
         onClick={() => setExpanded((prev) => (prev === 'move' ? null : 'move'))}
       />
-      {expanded === 'move' && (
-        <div className="mx-1 my-1 p-1 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-0.5 max-h-40 overflow-y-auto">
-          {workstreams.map((ws) => {
-            const isCurrent = project.workstreamId === ws.id;
-            return (
-              <MenuItem
-                key={ws.id}
-                icon={
-                  <span
-                    className="w-3.5 h-3.5 rounded text-[9px] flex items-center justify-center text-white"
-                    style={{ backgroundColor: ws.color }}
-                  >
-                    {ws.icon || ws.name.slice(0, 1)}
-                  </span>
-                }
-                label={ws.name}
-                active={isCurrent}
-                trailing={isCurrent ? <Check className="w-3 h-3" /> : undefined}
-                onClick={() => {
-                  onMoveToWorkstream(ws.id);
-                  onClose();
-                }}
-              />
-            );
-          })}
-          <MenuItem
-            icon={<FolderPlus className="w-3.5 h-3.5 opacity-60" />}
-            label="بدون مساحة"
-            active={!project.workstreamId}
-            trailing={!project.workstreamId ? <Check className="w-3 h-3" /> : undefined}
-            onClick={() => {
-              onMoveToWorkstream(undefined);
-              onClose();
-            }}
-          />
-        </div>
-      )}
+      {!isMobile && expanded === 'move' && subContent}
 
       <MenuItem
         icon={<Settings className="w-3.5 h-3.5" />}
-        label="تعديل المشروع"
+        label={isRtl ? 'تعديل القائمة' : 'Edit List'}
         onClick={() => {
           onEdit();
           onClose();
@@ -802,67 +1478,41 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
 
       <MenuItem
         icon={<Copy className="w-3.5 h-3.5" />}
-        label="تكرار المشروع"
+        label={isRtl ? 'تكرار القائمة' : 'Duplicate'}
         active={expanded === 'duplicate'}
-        trailing={
-          dir === 'ltr' ? (
-            <ChevronRight
-              className={`w-3.5 h-3.5 transition-transform ${
-                expanded === 'duplicate' ? 'rotate-90' : ''
-              }`}
-            />
-          ) : (
-            <ChevronLeft
-              className={`w-3.5 h-3.5 transition-transform ${
-                expanded === 'duplicate' ? '-rotate-90' : ''
-              }`}
-            />
-          )
-        }
+        trailing={renderTrailingChevron(expanded === 'duplicate')}
         onClick={() => setExpanded((prev) => (prev === 'duplicate' ? null : 'duplicate'))}
       />
-      {expanded === 'duplicate' && (
-        <div className="mx-1 my-1 p-1 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-0.5">
-          <MenuItem
-            icon={<Copy className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
-            label="تكرار مع المهام"
-            onClick={() => {
-              onDuplicate(true);
-              onClose();
-            }}
-          />
-          <MenuItem
-            icon={<Copy className="w-3.5 h-3.5 opacity-70" />}
-            label="تكرار فارغ بدون مهام"
-            onClick={() => {
-              onDuplicate(false);
-              onClose();
-            }}
-          />
-        </div>
-      )}
+      {!isMobile && expanded === 'duplicate' && subContent}
 
       <MenuItem
-        icon={<Archive className="w-3.5 h-3.5" />}
-        label="أرشفة"
+        icon={project.isArchived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
+        label={
+          project.isArchived
+            ? isRtl
+              ? 'استعادة من الأرشيف'
+              : 'Unarchive'
+            : isRtl
+            ? 'أرشفة'
+            : 'Archive'
+        }
         onClick={() => {
-          onArchive();
+          onToggleArchive();
           onClose();
         }}
       />
       <MenuItem
         icon={<Trash2 className="w-3.5 h-3.5" />}
-        label="حذف المشروع"
+        label={isRtl ? 'حذف القائمة' : 'Delete'}
         destructive
         onClick={() => {
           onClose();
-          if (window.confirm(`هل أنت متأكد من حذف المشروع "${project.title}" وجميع مهامه المرتبطة؟`)) {
-            onDelete();
-          }
+          onRequestDelete();
         }}
       />
       {onOpenShare && (
         <SharingButton
+          dir={dir}
           onClick={() => {
             onOpenShare();
             onClose();
@@ -874,7 +1524,7 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
 };
 
 // ============================================================================
-// 3. ClickUp-Style Quick Create Popover ("+" button next to Space / Project)
+// 3. Contextual Quick Create Popover ("+" button next to Space / Folder / List)
 // ============================================================================
 interface QuickCreatePopoverProps {
   dir?: 'ltr' | 'rtl';
@@ -894,76 +1544,73 @@ export const QuickCreatePopover: React.FC<QuickCreatePopoverProps> = ({
   onCreateTask,
   onCreateProject,
   onCreateFolder,
-}) => (
-  <FloatingMenu dir={dir} position={position} width={264} onClose={onClose}>
-    <div className="px-2.5 pt-1 pb-1.5 flex items-center justify-between gap-2">
-      <span className="text-[11px] font-bold text-[var(--cu-text-muted)]">إنشاء جديد</span>
-      <span dir="auto" className="text-[10px] font-semibold text-[var(--cu-text-muted)] truncate max-w-[140px]">
-        {contextLabel}
-      </span>
-    </div>
-
-    <button
-      type="button"
-      onClick={() => {
-        onCreateTask();
-        onClose();
-      }}
-      className="w-full p-2 rounded-lg flex items-start gap-2.5 text-start hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
+}) => {
+  const isRtl = dir === 'rtl';
+  return (
+    <FloatingMenu
+      dir={dir}
+      position={position}
+      width={264}
+      title={isRtl ? `إنشاء في ${contextLabel}` : `Create in ${contextLabel}`}
+      onClose={onClose}
     >
-      <span className="w-7 h-7 rounded-lg bg-[var(--cu-status-done-soft)] text-[var(--cu-status-done)] flex items-center justify-center shrink-0 mt-0.5">
-        <CheckCircle2 className="w-4 h-4" />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-xs font-bold text-[var(--cu-text-primary)]">مهمة (Task)</span>
-        <span className="block text-[10px] text-[var(--cu-text-muted)] leading-snug mt-0.5">
-          إنشاء مهمة جديدة داخل هذا المشروع/المساحة
+      <div className="px-2.5 pt-1 pb-1.5 flex items-center justify-between gap-2">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+          {isRtl ? 'إنشاء جديد' : 'Create'}
         </span>
-      </span>
-    </button>
+        <span dir="auto" className="text-[10.5px] font-semibold text-[var(--cu-text-muted)] truncate max-w-[150px]">
+          {contextLabel}
+        </span>
+      </div>
 
-    <button
-      type="button"
-      onClick={() => {
-        onCreateProject();
-        onClose();
-      }}
-      className="w-full p-2 rounded-lg flex items-start gap-2.5 text-start hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors mt-0.5"
-    >
-      <span className="w-7 h-7 rounded-lg bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] flex items-center justify-center shrink-0 mt-0.5">
-        <List className="w-4 h-4" />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-xs font-bold text-[var(--cu-text-primary)]">
-          مشروع / قائمة (List)
-        </span>
-        <span className="block text-[10px] text-[var(--cu-text-muted)] leading-snug mt-0.5">
-          تنظيم المهام والتعديلات في قائمة مستقلة
-        </span>
-      </span>
-    </button>
-
-    {onCreateFolder && (
-      <button
-        type="button"
+      <MenuItem
+        icon={
+          <span className="w-7 h-7 rounded-md bg-[var(--cu-status-done-soft)] text-[var(--cu-status-done)] flex items-center justify-center">
+            <CheckCircle2 className="w-4 h-4" />
+          </span>
+        }
+        label={isRtl ? 'مهمة (Task)' : 'Task'}
+        sublabel={isRtl ? 'إنشاء مهمة داخل هذا السياق' : 'Create a task in this context'}
+        trailing={
+          <span className="hidden md:inline text-[10px] font-mono text-[var(--cu-text-muted)]">
+            Alt+T
+          </span>
+        }
         onClick={() => {
-          onCreateFolder();
+          onCreateTask();
           onClose();
         }}
-        className="w-full p-2 rounded-lg flex items-start gap-2.5 text-start hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors mt-0.5"
-      >
-        <span className="w-7 h-7 rounded-lg bg-[#7b68ee]/15 text-[#7b68ee] flex items-center justify-center shrink-0 mt-0.5">
-          <Folder className="w-4 h-4" />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-xs font-bold text-[var(--cu-text-primary)]">
-            مجلد (Folder)
+      />
+
+      <MenuItem
+        icon={
+          <span className="w-7 h-7 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] flex items-center justify-center">
+            <List className="w-4 h-4" />
           </span>
-          <span className="block text-[10px] text-[var(--cu-text-muted)] leading-snug mt-0.5">
-            تجميع القوائم والمشاريع داخل مجلد واحد
-          </span>
-        </span>
-      </button>
-    )}
-  </FloatingMenu>
-);
+        }
+        label={isRtl ? 'قائمة / مشروع (List)' : 'List'}
+        sublabel={isRtl ? 'تنظيم المهام في قائمة مستقلة' : 'Track tasks, projects & more'}
+        onClick={() => {
+          onCreateProject();
+          onClose();
+        }}
+      />
+
+      {onCreateFolder && (
+        <MenuItem
+          icon={
+            <span className="w-7 h-7 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] flex items-center justify-center">
+              <Folder className="w-4 h-4" />
+            </span>
+          }
+          label={isRtl ? 'مجلد (Folder)' : 'Folder'}
+          sublabel={isRtl ? 'تجميع القوائم داخل مجلد واحد' : 'Group Lists together'}
+          onClick={() => {
+            onCreateFolder();
+            onClose();
+          }}
+        />
+      )}
+    </FloatingMenu>
+  );
+};

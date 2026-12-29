@@ -203,6 +203,7 @@ export interface ConfirmOverlayProps {
   tone?: 'danger' | 'warning' | 'primary';
   icon?: ReactNode;
   busy?: boolean;
+  dir?: 'rtl' | 'ltr';
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -239,6 +240,7 @@ export function ConfirmOverlay({
   tone,
   icon,
   busy = false,
+  dir = 'rtl',
   onConfirm,
   onCancel,
 }: ConfirmOverlayProps) {
@@ -307,7 +309,7 @@ export function ConfirmOverlay({
         dismissible={false}
       >
         <DrawerContent
-          dir="rtl"
+          dir={dir}
           variant="form"
           onPointerDownOutside={e => e.preventDefault()}
           onInteractOutside={e => e.preventDefault()}
@@ -338,7 +340,7 @@ export function ConfirmOverlay({
       }}
     >
       <DialogContent
-        dir="rtl"
+        dir={dir}
         hideCloseButton
         onPointerDownOutside={e => e.preventDefault()}
         onInteractOutside={e => e.preventDefault()}

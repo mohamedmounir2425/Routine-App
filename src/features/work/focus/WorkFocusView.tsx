@@ -5,6 +5,7 @@ import { LifeTask } from '../../../types';
 import { getTasksBySpace } from '../../../db/taskQueries';
 import { sounds } from '../../../utils/audio';
 import { SpaceShell } from '../../../components/layout/SpaceShell';
+import { WorkCompactSelect } from '../workspace/WorkCompactSelect';
 import { recordCompletedFocusSession, getFocusStats } from './focusService';
 
 export const WorkFocusView: React.FC = () => {
@@ -142,23 +143,22 @@ export const WorkFocusView: React.FC = () => {
 
             {/* Task Focus Selection */}
             {!isBreak && tasks.length > 0 && (
-              <div className="w-full mb-3 text-right relative">
+              <div className="w-full mb-3 text-start relative">
                 <label className="text-[11px] text-text-muted mb-1 flex items-center gap-1 font-bold">
                   <CheckSquare className="w-3 h-3 text-space-text shrink-0" />
                   <span>المهمة الحالية للتركيز:</span>
                 </label>
-                <select
+                <WorkCompactSelect
+                  dir="rtl"
+                  variant="bordered"
                   value={selectedTaskId}
-                  onChange={(e) => setSelectedTaskId(e.target.value)}
-                  className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs text-text-primary focus:outline-none focus:border-space-primary cursor-pointer"
-                >
-                  <option value="">(تركيز عام - بدون مهمة محددة)</option>
-                  {tasks.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedTaskId}
+                  options={tasks.map((t) => ({ value: t.id, label: t.title }))}
+                  emptyLabel="(تركيز عام - بدون مهمة محددة)"
+                  placeholder="(تركيز عام - بدون مهمة محددة)"
+                  ariaLabel="المهمة الحالية للتركيز"
+                  className="min-h-11 rounded-xl bg-bg-subtle border-border-default text-xs text-text-primary"
+                />
               </div>
             )}
 

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronUp, Lock, Search, Trash2, X } from 'lucide-react';
-import { WorkCompactSelect } from './WorkCompactSelect';
+import { ChevronDown, ChevronUp, Lock, Search, Trash2 } from 'lucide-react';
+import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import type {
@@ -14,6 +13,7 @@ import {
   ENGAGEMENT_TYPES,
   WORKSTREAM_SWATCHES,
 } from '../design/clickupTokens';
+import { WorkCompactSelect } from './WorkCompactSelect';
 
 interface WorkstreamModalProps {
   dir?: 'ltr' | 'rtl';
@@ -86,7 +86,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [engagementType, setEngagementType] = useState<WorkstreamEngagementType>('full_time');
-  const [color, setColor] = useState('#7b68ee');
+  const [color, setColor] = useState(WORKSTREAM_SWATCHES[0]);
   const [icon, setIcon] = useState('🏢');
   const [defaultPermission, setDefaultPermission] = useState<WorkDefaultPermission>('full_edit');
   const [isPrivate, setIsPrivate] = useState(false);
@@ -97,11 +97,13 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
   const [iconQuery, setIconQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setShowPicker(false);
     setIconQuery('');
+    setConfirmDeleteOpen(false);
     if (initialWorkstream) {
       setName(initialWorkstream.name);
       setDescription(initialWorkstream.description || '');
@@ -126,7 +128,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
       setName('');
       setDescription('');
       setEngagementType('full_time');
-      setColor('#7b68ee');
+      setColor(WORKSTREAM_SWATCHES[0]);
       setIcon('🏢');
       setDefaultPermission('full_edit');
       setIsPrivate(false);
@@ -137,18 +139,6 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
     }
   }, [isOpen, initialWorkstream]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (showPicker) setShowPicker(false);
-        else onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose, showPicker]);
-
   const filteredIcons = useMemo(() => {
     const q = iconQuery.trim().toLowerCase();
     if (!q) return ICON_CATALOG;
@@ -156,8 +146,6 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
       (entry) => entry.keywords.includes(q) || entry.icon.includes(q)
     );
   }, [iconQuery]);
-
-  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,58 +179,69 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
     }
   };
 
-  const handleDelete = async () => {
+  const handleConfirmDelete = async () => {
     if (!initialWorkstream || !onDelete || saving) return;
-    if (
-      !window.confirm(
-        'هل أنت متأكد من حذف المساحة؟ ستبقى المشاريع والمهام محفوظة بدون تصنيف.'
-      )
-    ) {
-      return;
-    }
     setSaving(true);
     try {
       await onDelete(initialWorkstream.id);
+      setConfirmDeleteOpen(false);
       onClose();
     } finally {
       setSaving(false);
     }
   };
 
-  return createPortal(
-    <div
-      dir={dir}
-      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-[460px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl overflow-visible max-h-[92dvh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-extrabold tracking-tight">
-              {initialWorkstream ? 'Edit Space' : 'Create a Space'}
-            </h2>
-            <p className="mt-1 text-[11.5px] text-[var(--cu-text-muted)]">
-              A Space represents teams, companies, clients, or personal projects.
-            </p>
+  return (
+    <>
+      <ResponsiveOverlay
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        dir={dir}
+        kind="form"
+        title={initialWorkstream ? 'Edit Space' : 'Create a Space'}
+        description="A Space represents teams, companies, clients, or personal projects."
+        desktopClassName="max-w-md rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-lg"
+        bodyClassName="py-4"
+        footer={
+          <div className="flex w-full items-center justify-between gap-2">
+            <div>
+              {initialWorkstream && onDelete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  disabled={saving}
+                  className="min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md text-xs font-semibold text-danger-text hover:bg-danger-soft flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-11 md:min-h-8 md:h-8 px-3 rounded-md border border-[var(--cu-border-strong)] text-xs font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="work-space-form"
+                disabled={!name.trim() || saving}
+                className="min-h-11 md:min-h-8 md:h-8 px-4 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold cursor-pointer disabled:opacity-45 transition-colors"
+              >
+                {saving ? 'Saving...' : initialWorkstream ? 'Save' : 'Create'}
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="px-5 pb-5 space-y-4 overflow-y-auto">
+        }
+      >
+        <form id="work-space-form" onSubmit={handleSubmit} className="space-y-4">
           {/* Icon & Name */}
-          <div className="space-y-1.5 relative">
+          <div className="space-y-1.5">
             <label className="block text-[11.5px] font-bold text-[var(--cu-text-secondary)]">
               Icon &amp; name
             </label>
@@ -250,7 +249,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPicker((prev) => !prev)}
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-base shrink-0 border border-white/15 shadow-xs cursor-pointer hover:brightness-110 transition-all"
+                className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 md:w-9 md:h-9 rounded-lg flex items-center justify-center text-base shrink-0 border border-white/15 shadow-xs cursor-pointer hover:brightness-110 transition-all"
                 style={{ backgroundColor: color }}
                 title="Choose icon and color"
                 aria-label="Choose icon and color"
@@ -264,13 +263,13 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Company, Freelance, Side Projects"
-                className="h-9 px-3 rounded-lg border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] flex-1"
+                className="min-h-11 md:min-h-9 md:h-9 px-3 rounded-md border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] flex-1"
               />
             </div>
 
-            {/* Searchable Icon & Color Picker Popover */}
+            {/* Inline Searchable Icon & Color Picker */}
             {showPicker && (
-              <div className="mt-2 p-3 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)] shadow-lg space-y-2.5">
+              <div className="mt-2 p-3 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)] shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-[var(--cu-text-secondary)]">
                     Color
@@ -278,18 +277,18 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowPicker(false)}
-                    className="text-[10.5px] font-semibold text-[#7b68ee] hover:underline cursor-pointer"
+                    className="text-[11px] font-semibold text-[var(--cu-accent)] hover:underline cursor-pointer"
                   >
                     Done
                   </button>
                 </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
                   {WORKSTREAM_SWATCHES.map((swatch) => (
                     <button
                       key={swatch}
                       type="button"
                       onClick={() => setColor(swatch)}
-                      className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
+                      className={`min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-full cursor-pointer transition-transform ${
                         color === swatch
                           ? 'ring-2 ring-offset-2 ring-offset-[var(--cu-bg-surface)] ring-[var(--cu-text-primary)] scale-105'
                           : 'hover:scale-105'
@@ -301,24 +300,25 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                 </div>
 
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <Input
+                    dir="auto"
                     value={iconQuery}
                     onChange={(e) => setIconQuery(e.target.value)}
                     placeholder="Search icons..."
-                    className="h-8 pl-8 pr-2.5 text-[11.5px] rounded-lg bg-[var(--cu-bg-input)] border-[var(--cu-border)]"
+                    className="min-h-11 md:min-h-8 md:h-8 ps-8 pe-2.5 text-[11.5px] rounded-md bg-[var(--cu-bg-input)] border-[var(--cu-border)] focus-visible:border-[var(--cu-accent)]"
                   />
                 </div>
 
-                <div className="grid grid-cols-7 gap-1 max-h-32 overflow-y-auto">
+                <div className="grid grid-cols-7 gap-1 max-h-36 overflow-y-auto">
                   {filteredIcons.map((entry) => (
                     <button
                       key={entry.icon}
                       type="button"
                       onClick={() => setIcon(entry.icon)}
-                      className={`h-8 rounded-lg text-sm flex items-center justify-center border cursor-pointer transition-colors ${
+                      className={`min-h-10 md:min-h-8 md:h-8 rounded-md text-sm flex items-center justify-center border cursor-pointer transition-colors ${
                         icon === entry.icon
-                          ? 'border-[#7b68ee] bg-[#7b68ee]/15'
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
                           : 'border-transparent hover:bg-[var(--cu-bg-surface-hover)]'
                       }`}
                       title={entry.keywords}
@@ -343,7 +343,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What kind of work lives in this Space?"
-              className="px-3 py-2 rounded-lg border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-none"
+              className="px-3 py-2 rounded-md border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-none"
             />
           </div>
 
@@ -359,6 +359,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
             </div>
             <div className="w-32 shrink-0">
               <WorkCompactSelect
+                dir={dir}
                 value={defaultPermission}
                 onChange={(val) => setDefaultPermission(val as WorkDefaultPermission)}
                 options={PERMISSION_OPTIONS}
@@ -366,6 +367,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                 variant="bordered"
                 menuWidth={160}
                 align="end"
+                className="min-h-11 md:min-h-8"
               />
             </div>
           </div>
@@ -387,24 +389,20 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
               aria-checked={isPrivate}
               aria-label="Make Private"
               onClick={() => setIsPrivate((prev) => !prev)}
-              className={`relative w-9 h-5 rounded-full transition-colors cursor-pointer shrink-0 ${
-                isPrivate ? 'bg-[#7b68ee]' : 'bg-[var(--cu-border-strong)]'
+              className={`w-11 h-6 md:w-9 md:h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
+                isPrivate ? 'bg-[var(--cu-accent)] justify-end' : 'bg-[var(--cu-border-strong)] justify-start'
               }`}
             >
-              <span
-                className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
-                  isPrivate ? 'translate-x-4.5' : 'translate-x-0.5'
-                }`}
-              />
+              <span className="w-5 h-5 md:w-4 md:h-4 rounded-full bg-white shadow-xs block" />
             </button>
           </div>
 
           {/* Collapsible Work / Billing Settings */}
-          <div className="rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
+          <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
             <button
               type="button"
               onClick={() => setShowAdvanced((prev) => !prev)}
-              className="w-full h-9 px-3 flex items-center justify-between text-[11.5px] font-bold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
+              className="w-full min-h-11 md:min-h-9 md:h-9 px-3 flex items-center justify-between text-[11.5px] font-bold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
             >
               <span>Work type &amp; billing (optional)</span>
               {showAdvanced ? (
@@ -415,7 +413,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
             </button>
 
             {showAdvanced && (
-              <div className="p-3 pt-1 space-y-3 border-t border-[var(--cu-border)]">
+              <div className="p-3 pt-2 space-y-3 border-t border-[var(--cu-border)]">
                 <div className="grid grid-cols-2 gap-1.5">
                   {ENGAGEMENT_TYPES.map((type) => {
                     const active = engagementType === type.key;
@@ -424,9 +422,9 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                         key={type.key}
                         type="button"
                         onClick={() => setEngagementType(type.key)}
-                        className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
+                        className={`min-h-11 md:min-h-8 md:h-8 px-2 rounded-md border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
                           active
-                            ? 'border-[#7b68ee] bg-[#7b68ee]/12 text-[var(--cu-text-primary)]'
+                            ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-text-primary)]'
                             : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
                         }`}
                       >
@@ -449,7 +447,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                       value={hourlyRate}
                       onChange={(e) => setHourlyRate(e.target.value)}
                       placeholder="0"
-                      className="h-8 px-2.5 text-xs font-mono bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)]"
+                      className="min-h-11 md:min-h-8 md:h-8 px-2.5 text-xs font-mono bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)]"
                     />
                   </div>
                   <div className="space-y-1">
@@ -457,6 +455,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                       Currency
                     </label>
                     <WorkCompactSelect
+                      dir={dir}
                       value={currency}
                       onChange={setCurrency}
                       options={CURRENCY_PICKER_OPTIONS}
@@ -464,6 +463,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                       variant="bordered"
                       menuWidth={120}
                       align="end"
+                      className="min-h-11 md:min-h-8"
                     />
                   </div>
                   <div className="space-y-1">
@@ -477,49 +477,28 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                       value={weeklyTargetHours}
                       onChange={(e) => setWeeklyTargetHours(e.target.value)}
                       placeholder="40"
-                      className="h-8 px-2.5 text-xs font-mono bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)]"
+                      className="min-h-11 md:min-h-8 md:h-8 px-2.5 text-xs font-mono bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)]"
                     />
                   </div>
                 </div>
               </div>
             )}
           </div>
-
-          {/* Footer */}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <div>
-              {initialWorkstream && onDelete && (
-                <button
-                  type="button"
-                  onClick={() => void handleDelete()}
-                  disabled={saving}
-                  className="h-8 px-2.5 rounded-lg text-xs font-semibold text-red-500 hover:bg-red-500/10 flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-8 px-3 rounded-lg border border-[var(--cu-border-strong)] text-xs font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!name.trim() || saving}
-                className="h-8 px-4 rounded-lg bg-[#7b68ee] hover:bg-[#6c5ce7] text-white text-xs font-bold cursor-pointer disabled:opacity-45 transition-colors"
-              >
-                {saving ? 'Saving...' : initialWorkstream ? 'Save' : 'Create'}
-              </button>
-            </div>
-          </div>
         </form>
-      </div>
-    </div>,
-    document.body
+      </ResponsiveOverlay>
+
+      <ConfirmOverlay
+        open={confirmDeleteOpen}
+        dir={dir}
+        title={`Delete "${initialWorkstream?.name ?? 'Space'}"?`}
+        description="Projects and tasks inside this Space will be preserved as unassigned."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        tone="danger"
+        busy={saving}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
+    </>
   );
 };

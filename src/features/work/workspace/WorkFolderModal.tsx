@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Folder, Lock, Trash2, X } from 'lucide-react';
-import { WorkCompactSelect } from './WorkCompactSelect';
+import { Folder, Lock, Trash2 } from 'lucide-react';
+import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import type { WorkFolder, Workstream } from '../../../types';
 import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
+import { WorkCompactSelect } from './WorkCompactSelect';
 
 interface WorkFolderModalProps {
   dir?: 'ltr' | 'rtl';
@@ -41,9 +41,11 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
   const [color, setColor] = useState(WORKSTREAM_SWATCHES[0]);
   const [isPrivate, setIsPrivate] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
+    setConfirmDeleteOpen(false);
     if (initialFolder) {
       setName(initialFolder.name);
       setDescription(initialFolder.description || '');
@@ -54,19 +56,10 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
       setName('');
       setDescription('');
       setWorkstreamId(defaultWorkstreamId || workstreams[0]?.id || '');
-      setColor('#7b68ee');
+      setColor(WORKSTREAM_SWATCHES[0]);
       setIsPrivate(false);
     }
   }, [isOpen, initialFolder, defaultWorkstreamId, workstreams]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
 
   const spaceOptions = useMemo(
     () =>
@@ -76,8 +69,6 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
       })),
     [workstreams]
   );
-
-  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,56 +89,68 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
     }
   };
 
-  const handleDelete = async () => {
+  const handleConfirmDelete = async () => {
     if (!initialFolder || !onDelete || saving) return;
-    if (
-      !window.confirm(
-        `Delete folder "${initialFolder.name}"? Lists inside it will stay directly under the Space.`
-      )
-    ) {
-      return;
-    }
     setSaving(true);
     try {
       await onDelete(initialFolder.id);
+      setConfirmDeleteOpen(false);
       onClose();
     } finally {
       setSaving(false);
     }
   };
 
-  return createPortal(
-    <div
-      dir={dir}
-      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-[440px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-extrabold tracking-tight flex items-center gap-2">
-              <Folder className="w-4 h-4 shrink-0" style={{ color }} />
-              <span>{initialFolder ? 'Edit Folder' : 'Create Folder'}</span>
-            </h2>
-            <p className="mt-1 text-[11.5px] text-[var(--cu-text-muted)]">
-              Use Folders to organize your Lists, projects, and sprints.
-            </p>
+  return (
+    <>
+      <ResponsiveOverlay
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        dir={dir}
+        kind="form"
+        title={initialFolder ? 'Edit Folder' : 'Create Folder'}
+        description="Use Folders to organize your Lists and projects."
+        icon={<Folder className="w-5 h-5 shrink-0" style={{ color }} />}
+        desktopClassName="max-w-md rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-lg"
+        bodyClassName="py-4"
+        footer={
+          <div className="flex w-full items-center justify-between gap-2">
+            <div>
+              {initialFolder && onDelete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  disabled={saving}
+                  className="min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md text-xs font-semibold text-danger-text hover:bg-danger-soft flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-11 md:min-h-8 md:h-8 px-3 rounded-md border border-[var(--cu-border-strong)] text-xs font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="work-folder-form"
+                disabled={!name.trim() || !workstreamId || saving}
+                className="min-h-11 md:min-h-8 md:h-8 px-4 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold cursor-pointer disabled:opacity-45 transition-colors"
+              >
+                {saving ? 'Saving...' : initialFolder ? 'Save' : 'Create'}
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="px-5 pb-5 space-y-4">
+        }
+      >
+        <form id="work-folder-form" onSubmit={handleSubmit} className="space-y-4">
           {/* Name */}
           <div className="space-y-1.5">
             <label className="block text-[11.5px] font-bold text-[var(--cu-text-secondary)]">
@@ -160,7 +163,7 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Project, Client, Team"
-              className="h-9 px-3 rounded-lg border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
+              className="min-h-11 md:min-h-9 md:h-9 px-3 rounded-md border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
             />
           </div>
 
@@ -175,7 +178,7 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Tell us a bit about your Folder (optional)"
-              className="px-3 py-2 rounded-lg border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-none"
+              className="px-3 py-2 rounded-md border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-none"
             />
           </div>
 
@@ -185,6 +188,7 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
               Select a Location
             </label>
             <WorkCompactSelect
+              dir={dir}
               value={workstreamId}
               onChange={setWorkstreamId}
               options={spaceOptions}
@@ -192,6 +196,7 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
               variant="bordered"
               menuWidth={320}
               ariaLabel="Space location"
+              className="min-h-11 md:min-h-8"
             />
           </div>
 
@@ -200,13 +205,13 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
             <label className="block text-[11.5px] font-bold text-[var(--cu-text-secondary)]">
               Folder color
             </label>
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
               {WORKSTREAM_SWATCHES.map((swatch) => (
                 <button
                   key={swatch}
                   type="button"
                   onClick={() => setColor(swatch)}
-                  className={`w-6 h-6 rounded-md cursor-pointer transition-transform ${
+                  className={`min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md cursor-pointer transition-transform ${
                     color === swatch
                       ? 'ring-2 ring-offset-2 ring-offset-[var(--cu-bg-elevated)] ring-[var(--cu-text-primary)] scale-105'
                       : 'hover:scale-105'
@@ -235,53 +240,28 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
               aria-checked={isPrivate}
               aria-label="Make private"
               onClick={() => setIsPrivate((prev) => !prev)}
-              className={`relative w-9 h-5 rounded-full transition-colors cursor-pointer shrink-0 ${
-                isPrivate ? 'bg-[#7b68ee]' : 'bg-[var(--cu-border-strong)]'
+              className={`w-11 h-6 md:w-9 md:h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
+                isPrivate ? 'bg-[var(--cu-accent)] justify-end' : 'bg-[var(--cu-border-strong)] justify-start'
               }`}
             >
-              <span
-                className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
-                  isPrivate ? 'translate-x-4.5' : 'translate-x-0.5'
-                }`}
-              />
+              <span className="w-5 h-5 md:w-4 md:h-4 rounded-full bg-white shadow-xs block" />
             </button>
           </div>
-
-          {/* Footer Actions */}
-          <div className="flex items-center justify-between gap-2 pt-2">
-            <div>
-              {initialFolder && onDelete && (
-                <button
-                  type="button"
-                  onClick={() => void handleDelete()}
-                  disabled={saving}
-                  className="h-8 px-2.5 rounded-lg text-xs font-semibold text-red-500 hover:bg-red-500/10 flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-8 px-3 rounded-lg border border-[var(--cu-border-strong)] text-xs font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!name.trim() || !workstreamId || saving}
-                className="h-8 px-4 rounded-lg bg-[#7b68ee] hover:bg-[#6c5ce7] text-white text-xs font-bold cursor-pointer disabled:opacity-45 transition-colors"
-              >
-                {saving ? 'Saving...' : initialFolder ? 'Save' : 'Create'}
-              </button>
-            </div>
-          </div>
         </form>
-      </div>
-    </div>,
-    document.body
+      </ResponsiveOverlay>
+
+      <ConfirmOverlay
+        open={confirmDeleteOpen}
+        dir={dir}
+        title={`Delete "${initialFolder?.name ?? 'Folder'}"?`}
+        description="Lists inside this folder will stay directly under the Space."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        tone="danger"
+        busy={saving}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
+    </>
   );
 };

@@ -48,6 +48,8 @@ interface WorkWorkspaceHeaderProps {
   workstreams: Workstream[];
   folders?: WorkFolder[];
   projects: LifeProject[];
+  favoritePinPlacement?: 'sidebar' | 'top';
+  onMoveFavoritesToSidebar?: () => void;
   sharedBanner?: {
     title: string;
     ownerName: string;
@@ -117,6 +119,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   workstreams,
   folders = [],
   projects,
+  favoritePinPlacement = 'sidebar',
+  onMoveFavoritesToSidebar,
   sharedBanner = null,
   onOpenShare,
   viewMode,
@@ -221,7 +225,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenMobileSidebar ?? onToggleSidebar}
-            className="lg:hidden w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
+            className="lg:hidden min-w-11 min-h-11 md:min-w-7 md:min-h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
             title="القائمة الجانبية"
             aria-label="القائمة الجانبية"
           >
@@ -243,9 +247,9 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
             {sharedBanner && (
               <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
-                <Users className="w-3.5 h-3.5 text-[#7b68ee] shrink-0" />
+                <Users className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
                 <span dir="auto" className="truncate">{sharedBanner.title}</span>
-                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#7b68ee]/15 text-[#7b68ee] shrink-0">
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] shrink-0">
                   {sharedBanner.ownerName}
                 </span>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full border border-[var(--cu-border)] text-[var(--cu-text-muted)] inline-flex items-center gap-1 shrink-0">
@@ -321,7 +325,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                     <List
                       className="w-3.5 h-3.5 shrink-0"
                       style={{
-                        color: activeProject.color || activeWorkstream?.color || '#3b82f6',
+                        color: activeProject.color || activeWorkstream?.color || 'var(--cu-accent)',
                       }}
                     />
                   )}
@@ -337,7 +341,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 onClick={handleToggleFavorite}
                 aria-label={isCurrentFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
                 aria-pressed={isCurrentFavorite}
-                className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                className={`min-w-11 min-h-11 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                   isCurrentFavorite
                     ? 'text-amber-400 hover:bg-amber-500/10'
                     : 'text-[var(--cu-text-muted)] hover:text-amber-400 hover:bg-[var(--cu-bg-surface-hover)]'
@@ -429,6 +433,74 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           )}
         </div>
       </div>
+
+      {/* Optional Top Pinned Favorites Strip (when pin placement = 'top') */}
+      {favoritePinPlacement === 'top' &&
+        (workstreams.some((w) => w.isFavorite) ||
+          folders.some((f) => f.isFavorite) ||
+          projects.some((p) => p.isFavorite)) && (
+          <div className="min-h-[32px] px-3 py-1 flex items-center gap-1.5 border-t border-[var(--cu-border)] bg-[var(--cu-bg-app)]/70 overflow-x-auto no-scrollbar">
+            <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
+            {workstreams
+              .filter((w) => w.isFavorite && !w.isArchived)
+              .map((ws) => (
+                <button
+                  key={`top-ws-${ws.id}`}
+                  type="button"
+                  onClick={() => onSelectScope({ type: 'workstream', workstreamId: ws.id })}
+                  className="min-h-8 md:min-h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded text-[9px] text-white flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: ws.color }}
+                  >
+                    {ws.icon || ws.name.slice(0, 1)}
+                  </span>
+                  <span dir="auto" className="truncate max-w-[140px]">{ws.name}</span>
+                </button>
+              ))}
+            {folders
+              .filter((f) => f.isFavorite && !f.isArchived)
+              .map((fld) => (
+                <button
+                  key={`top-fld-${fld.id}`}
+                  type="button"
+                  onClick={() => onSelectScope({ type: 'folder', folderId: fld.id })}
+                  className="min-h-8 md:min-h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                >
+                  <Folder className="w-3 h-3 shrink-0" style={{ color: fld.color }} />
+                  <span dir="auto" className="truncate max-w-[140px]">{fld.name}</span>
+                </button>
+              ))}
+            {projects
+              .filter((p) => p.isFavorite && !p.isArchived)
+              .map((proj) => (
+                <button
+                  key={`top-proj-${proj.id}`}
+                  type="button"
+                  onClick={() => onSelectScope({ type: 'project', projectId: proj.id })}
+                  className="min-h-8 md:min-h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                >
+                  {proj.icon ? (
+                    <span className="text-[11px] leading-none shrink-0">{proj.icon}</span>
+                  ) : (
+                    <List className="w-3 h-3 shrink-0" style={{ color: proj.color || 'var(--cu-accent)' }} />
+                  )}
+                  <span dir="auto" className="truncate max-w-[140px]">{proj.title}</span>
+                </button>
+              ))}
+            {onMoveFavoritesToSidebar && (
+              <button
+                type="button"
+                onClick={onMoveFavoritesToSidebar}
+                className="ms-auto min-h-8 md:min-h-6 px-2 rounded-md text-[10.5px] font-semibold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+                title="Move favorites back to Sidebar"
+              >
+                Sidebar
+              </button>
+            )}
+          </div>
+        )}
 
       {/* Row 2: View Switcher Bar */}
       <nav className="h-9 px-3 flex items-center gap-1 border-b border-[var(--cu-border)] overflow-x-auto no-scrollbar">
@@ -633,7 +705,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                     if (!filters.searchQuery) setSearchOpen(false);
                   }}
                   placeholder="بحث..."
-                  className="w-full h-7 ps-7 pe-6 py-0 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-[12px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[#7b68ee]"
+                  className="w-full h-9 md:h-7 ps-7 pe-6 py-0 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-[12px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
                 />
                 <button
                   type="button"
@@ -654,7 +726,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 onClick={openSearch}
                 title="بحث في المهام أو الوسوم"
                 aria-label="بحث في المهام أو الوسوم"
-                className="w-7 h-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center justify-center cursor-pointer transition-colors"
+                className="min-w-11 min-h-11 md:min-w-7 md:min-h-7 md:w-7 md:h-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center justify-center cursor-pointer transition-colors"
               >
                 <Search className="w-3.5 h-3.5" />
               </button>
@@ -711,7 +783,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenNewTask}
-                className="h-7 px-3 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
+                className="min-h-11 md:min-h-7 md:h-7 px-3 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>مهمة</span>

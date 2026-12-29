@@ -1,6 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
+import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 
 interface ClickUpDateRangePickerProps {
@@ -99,6 +101,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
   className = '',
   align = 'start',
 }) => {
+  const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const [activeField, setActiveField] = useState<'start' | 'due'>('due');
   const triggerRef = useRef<HTMLDivElement | null>(null);
@@ -123,7 +126,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
     }
   };
 
-  useWorkPopoverDismiss(open, () => handleOpenChange(false), [triggerRef, contentRef]);
+  useWorkPopoverDismiss(open && !isMobile, () => handleOpenChange(false), [triggerRef, contentRef]);
 
   const applyDate = (iso: string) => {
     if (activeField === 'start') {
@@ -238,240 +241,272 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       ? 'text-[var(--cu-text-primary)]'
       : 'text-[var(--cu-text-muted)]';
 
-  return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
-        <div
-          ref={triggerRef}
-          role="button"
-          tabIndex={disabled ? -1 : 0}
-          dir="ltr"
-          aria-label={ariaLabel}
-          onKeyDown={(e) => {
-            if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault();
-              handleOpenChange(!open);
-            }
+  const triggerEl = (
+    <div
+      ref={triggerRef}
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      dir="ltr"
+      aria-label={ariaLabel}
+      onClick={isMobile ? () => handleOpenChange(!open) : undefined}
+      onKeyDown={(e) => {
+        if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          handleOpenChange(!open);
+        }
+      }}
+      className={`group/date inline-flex items-center justify-between gap-1.5 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] data-[state=open]:bg-black/[0.05] dark:data-[state=open]:bg-white/[0.08] transition-colors cursor-pointer select-none ${
+        compact ? 'h-6 px-1.5 text-[11px]' : 'min-h-11 md:min-h-[30px] md:h-[30px] px-2 text-[13px] w-full max-w-[260px]'
+      } ${disabled ? 'pointer-events-none opacity-75' : ''} ${toneClass} ${className}`}
+    >
+      <span className="inline-flex items-center gap-1.5 min-w-0 font-medium tabular-nums">
+        <Calendar
+          className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} shrink-0 opacity-80`}
+          strokeWidth={1.75}
+        />
+        {(!compact || hasAnyDate) && <span className="truncate">{labelText}</span>}
+      </span>
+      {!disabled && hasAnyDate && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChange({ startDate: undefined, dueDate: undefined });
           }}
-          className={`group/date inline-flex items-center justify-between gap-1.5 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] data-[state=open]:bg-black/[0.05] dark:data-[state=open]:bg-white/[0.08] transition-colors cursor-pointer select-none ${
-            compact ? 'h-6 px-1.5 text-[11px]' : 'h-[30px] px-2 text-[13px] w-full max-w-[260px]'
-          } ${disabled ? 'pointer-events-none opacity-75' : ''} ${toneClass} ${className}`}
+          className="opacity-100 md:opacity-0 md:group-hover/date:opacity-100 min-w-6 min-h-6 md:min-w-4 md:min-h-4 md:w-4 md:h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer shrink-0 transition-opacity"
+          aria-label="Clear dates"
         >
-          <span className="inline-flex items-center gap-1.5 min-w-0 font-medium tabular-nums">
+          <X className="w-3 h-3" strokeWidth={1.75} />
+        </button>
+      )}
+    </div>
+  );
+
+  const pickerBody = (
+    <div dir="ltr" className="space-y-3">
+      {/* Top Start | Due Input Row */}
+      <div className="grid grid-cols-2 gap-2 pb-3 border-b border-[var(--cu-border)]">
+        <div
+          onClick={() => setActiveField('start')}
+          className={`min-h-11 md:min-h-9 md:h-9 px-2.5 rounded-md border flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+            activeField === 'start'
+              ? 'border-[var(--cu-accent)] ring-2 ring-[var(--cu-accent)]/20 bg-[var(--cu-bg-input)]'
+              : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
+          }`}
+        >
+          <span className="flex items-center gap-1.5 min-w-0 text-[12.5px]">
             <Calendar
-              className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} shrink-0 opacity-80`}
+              className={`w-3.5 h-3.5 shrink-0 ${
+                activeField === 'start' ? 'text-[var(--cu-accent)]' : 'text-[var(--cu-text-muted)]'
+              }`}
               strokeWidth={1.75}
             />
-            {(!compact || hasAnyDate) && <span className="truncate">{labelText}</span>}
+            <span
+              className={`truncate tabular-nums ${
+                startDate ? 'font-semibold' : 'text-[var(--cu-text-muted)]'
+              }`}
+            >
+              {startDate ? formatShortMDY(startDate) : 'Start date'}
+            </span>
           </span>
-          {!disabled && hasAnyDate && (
+          {startDate && (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onChange({ startDate: undefined, dueDate: undefined });
+                onChange({ startDate: undefined, dueDate });
               }}
-              className="opacity-0 group-hover/date:opacity-100 w-4 h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer shrink-0 transition-opacity"
-              aria-label="Clear dates"
+              className="min-w-7 min-h-7 md:min-w-4 md:min-h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer shrink-0"
+              aria-label="Clear start date"
             >
               <X className="w-3 h-3" strokeWidth={1.75} />
             </button>
           )}
         </div>
-      </PopoverTrigger>
+
+        <div
+          onClick={() => setActiveField('due')}
+          className={`min-h-11 md:min-h-9 md:h-9 px-2.5 rounded-md border flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+            activeField === 'due'
+              ? 'border-[var(--cu-accent)] ring-2 ring-[var(--cu-accent)]/20 bg-[var(--cu-bg-input)]'
+              : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
+          }`}
+        >
+          <span className="flex items-center gap-1.5 min-w-0 text-[12.5px]">
+            <Calendar
+              className={`w-3.5 h-3.5 shrink-0 ${
+                activeField === 'due' ? 'text-[var(--cu-accent)]' : 'text-[var(--cu-text-muted)]'
+              }`}
+              strokeWidth={1.75}
+            />
+            <span
+              className={`truncate tabular-nums ${
+                dueDate ? 'font-semibold' : 'text-[var(--cu-text-muted)]'
+              }`}
+            >
+              {dueDate ? formatShortMDY(dueDate) : 'Due date'}
+            </span>
+          </span>
+          {dueDate && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange({ startDate, dueDate: undefined });
+              }}
+              className="min-w-7 min-h-7 md:min-w-4 md:min-h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer shrink-0"
+              aria-label="Clear due date"
+            >
+              <X className="w-3 h-3" strokeWidth={1.75} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Two-column body: Shortcuts (start) | Monthly Calendar (end); stacked on mobile */}
+      <div className="grid grid-cols-1 md:grid-cols-[176px_1fr] gap-3">
+        {/* Shortcuts */}
+        <div className="md:border-e md:border-[var(--cu-border)] md:pe-2.5 grid grid-cols-2 md:grid-cols-1 gap-0.5">
+          {shortcuts.map((sc) => (
+            <button
+              key={sc.key}
+              type="button"
+              onClick={() => {
+                applyDate(sc.iso);
+                const d = parseIsoDate(sc.iso);
+                if (d) {
+                  setViewYear(d.getFullYear());
+                  setViewMonth(d.getMonth());
+                }
+              }}
+              className="w-full min-h-11 md:min-h-8 md:h-8 px-2 rounded-md flex items-center justify-between gap-2 text-[12.5px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors"
+            >
+              <span className="font-medium text-[var(--cu-text-primary)] truncate">
+                {sc.label}
+              </span>
+              <span className="text-[11px] text-[var(--cu-text-muted)] shrink-0 tabular-nums">
+                {sc.meta}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Calendar Grid */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-[13px] font-bold">
+              {MONTHS[viewMonth]} {viewYear}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewYear(today.getFullYear());
+                  setViewMonth(today.getMonth());
+                }}
+                className="min-h-9 md:min-h-6 md:h-6 px-2.5 md:px-2 rounded-md text-[11px] font-semibold text-[var(--cu-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={goPrevMonth}
+                className="min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                aria-label="Previous month"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                onClick={goNextMonth}
+                className="min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                aria-label="Next month"
+              >
+                <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 text-center">
+            {WEEKDAYS.map((day) => (
+              <div
+                key={day}
+                className="h-6 flex items-center justify-center text-[10.5px] font-semibold text-[var(--cu-text-muted)]"
+              >
+                {day}
+              </div>
+            ))}
+            {calendarCells.map((cell) => {
+              const isStart = Boolean(startDate && cell.iso === startDate);
+              const isDue = Boolean(dueDate && cell.iso === dueDate);
+              const hasRange = Boolean(startDate && dueDate && startDate !== dueDate);
+              const isSelected = isStart || isDue;
+              const isInRange = Boolean(
+                hasRange && startDate && dueDate && cell.iso > startDate && cell.iso < dueDate
+              );
+              const isToday = cell.iso === todayIso;
+
+              const shapeClass = isInRange
+                ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-text-primary)] rounded-none'
+                : isSelected && hasRange
+                ? isStart
+                  ? 'bg-[var(--cu-accent)] text-white font-bold rounded-s-md rounded-e-none z-10'
+                  : 'bg-[var(--cu-accent)] text-white font-bold rounded-e-md rounded-s-none z-10'
+                : isSelected
+                ? 'bg-[var(--cu-accent)] text-white font-bold rounded-md z-10'
+                : isToday
+                ? 'bg-rose-500 text-white font-bold rounded-full'
+                : cell.inMonth
+                ? 'text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] rounded-md'
+                : 'text-[var(--cu-text-muted)]/50 hover:bg-black/[0.04] rounded-md';
+
+              return (
+                <button
+                  key={cell.iso}
+                  type="button"
+                  onClick={() => applyDate(cell.iso)}
+                  className={`min-h-10 md:min-h-8 md:h-8 text-[12px] tabular-nums flex items-center justify-center cursor-pointer transition-colors relative ${shapeClass}`}
+                >
+                  {cell.date.getDate()}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (isMobile) {
+    return (
+      <>
+        {triggerEl}
+        <ResponsiveOverlay
+          open={open}
+          onOpenChange={handleOpenChange}
+          dir="ltr"
+          kind="details"
+          title={ariaLabel}
+          bodyClassName="pt-3"
+        >
+          {pickerBody}
+        </ResponsiveOverlay>
+      </>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>{triggerEl}</PopoverTrigger>
 
       <PopoverContent
         ref={contentRef}
         data-work-popover="true"
         dir="ltr"
         align={align}
-        className="w-[496px] max-w-[calc(100vw-24px)] p-3 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-xl text-[var(--cu-text-primary)]"
+        className="w-[496px] max-w-[calc(100vw-24px)] p-3 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-xl text-[var(--cu-text-primary)] z-[var(--z-popover)]"
       >
-        {/* Top Start | Due Input Row */}
-        <div className="grid grid-cols-2 gap-2 pb-3 border-b border-[var(--cu-border)]">
-          <div
-            onClick={() => setActiveField('start')}
-            className={`h-9 px-2.5 rounded-md border flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
-              activeField === 'start'
-                ? 'border-[#7b68ee] ring-2 ring-[#7b68ee]/15 bg-[var(--cu-bg-input)]'
-                : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 min-w-0 text-[12.5px]">
-              <Calendar
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  activeField === 'start' ? 'text-[#7b68ee]' : 'text-[var(--cu-text-muted)]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <span
-                className={`truncate tabular-nums ${
-                  startDate ? 'font-semibold' : 'text-[var(--cu-text-muted)]'
-                }`}
-              >
-                {startDate ? formatShortMDY(startDate) : 'Start date'}
-              </span>
-            </span>
-            {startDate && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChange({ startDate: undefined, dueDate });
-                }}
-                className="w-4 h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer shrink-0"
-                aria-label="Clear start date"
-              >
-                <X className="w-3 h-3" strokeWidth={1.75} />
-              </button>
-            )}
-          </div>
-
-          <div
-            onClick={() => setActiveField('due')}
-            className={`h-9 px-2.5 rounded-md border flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
-              activeField === 'due'
-                ? 'border-[#7b68ee] ring-2 ring-[#7b68ee]/15 bg-[var(--cu-bg-input)]'
-                : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:border-[var(--cu-border-strong)]'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 min-w-0 text-[12.5px]">
-              <Calendar
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  activeField === 'due' ? 'text-[#7b68ee]' : 'text-[var(--cu-text-muted)]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <span
-                className={`truncate tabular-nums ${
-                  dueDate ? 'font-semibold' : 'text-[var(--cu-text-muted)]'
-                }`}
-              >
-                {dueDate ? formatShortMDY(dueDate) : 'Due date'}
-              </span>
-            </span>
-            {dueDate && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChange({ startDate, dueDate: undefined });
-                }}
-                className="w-4 h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer shrink-0"
-                aria-label="Clear due date"
-              >
-                <X className="w-3 h-3" strokeWidth={1.75} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Two-column body: Shortcuts (left) | Monthly Calendar (right) */}
-        <div className="pt-3 grid grid-cols-1 sm:grid-cols-[176px_1fr] gap-3">
-          {/* Shortcuts */}
-          <div className="sm:border-e sm:border-[var(--cu-border)] sm:pe-2.5 space-y-0.5">
-            {shortcuts.map((sc) => (
-              <button
-                key={sc.key}
-                type="button"
-                onClick={() => {
-                  applyDate(sc.iso);
-                  const d = parseIsoDate(sc.iso);
-                  if (d) {
-                    setViewYear(d.getFullYear());
-                    setViewMonth(d.getMonth());
-                  }
-                }}
-                className="w-full h-8 px-2 rounded-md flex items-center justify-between gap-2 text-[12.5px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors"
-              >
-                <span className="font-medium text-[var(--cu-text-primary)] truncate">
-                  {sc.label}
-                </span>
-                <span className="text-[11px] text-[var(--cu-text-muted)] shrink-0 tabular-nums">
-                  {sc.meta}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {/* Calendar Grid */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-[13px] font-bold">
-                {MONTHS[viewMonth]} {viewYear}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewYear(today.getFullYear());
-                    setViewMonth(today.getMonth());
-                  }}
-                  className="h-6 px-2 rounded-md text-[11px] font-semibold text-[var(--cu-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={goPrevMonth}
-                  className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
-                  aria-label="Previous month"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
-                </button>
-                <button
-                  type="button"
-                  onClick={goNextMonth}
-                  className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
-                  aria-label="Next month"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-7 text-center">
-              {WEEKDAYS.map((day) => (
-                <div
-                  key={day}
-                  className="h-6 flex items-center justify-center text-[10.5px] font-semibold text-[var(--cu-text-muted)]"
-                >
-                  {day}
-                </div>
-              ))}
-              {calendarCells.map((cell) => {
-                const isStart = Boolean(startDate && cell.iso === startDate);
-                const isDue = Boolean(dueDate && cell.iso === dueDate);
-                const isSelected = isStart || isDue;
-                const isInRange = Boolean(
-                  startDate && dueDate && cell.iso > startDate && cell.iso < dueDate
-                );
-                const isToday = cell.iso === todayIso;
-
-                return (
-                  <button
-                    key={cell.iso}
-                    type="button"
-                    onClick={() => applyDate(cell.iso)}
-                    className={`h-8 text-[12px] tabular-nums flex items-center justify-center cursor-pointer transition-colors relative ${
-                      isInRange ? 'bg-[#7b68ee]/15 text-[var(--cu-text-primary)]' : 'rounded-md'
-                    } ${
-                      isSelected
-                        ? 'bg-[#7b68ee] text-white font-bold rounded-md z-10'
-                        : isToday
-                        ? 'bg-rose-500 text-white font-bold rounded-md'
-                        : cell.inMonth
-                        ? 'text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
-                        : 'text-[var(--cu-text-muted)]/50 hover:bg-black/[0.04]'
-                    }`}
-                  >
-                    {cell.date.getDate()}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        {pickerBody}
       </PopoverContent>
     </Popover>
   );

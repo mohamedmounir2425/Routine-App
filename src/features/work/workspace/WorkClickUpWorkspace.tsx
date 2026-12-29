@@ -16,11 +16,26 @@ import type {
 import { deleteTask, getTasksBySpace, saveTask } from '../../../db/taskQueries';
 import {
   archiveProject,
+  createWorkProject,
   deleteProject,
   duplicateProject,
   getWorkProjects,
   updateProject,
 } from '../../../db/projectQueries';
+import {
+  loadFavoritePinPlacement,
+  loadHiddenWorkstreamIds,
+  loadShowAllSpaces,
+  loadShowArchived,
+  loadSidebarOpen,
+  saveFavoritePinPlacement,
+  saveHiddenWorkstreamIds,
+  saveShowAllSpaces,
+  saveShowArchived,
+  saveSidebarOpen,
+  type FavoritePinPlacement,
+  type WorkLocalTemplate,
+} from './workSidebarPrefs';
 import {
   archiveWorkstream,
   createWorkstream,
@@ -96,7 +111,6 @@ import {
 } from './workWorkspaceEngine';
 
 const VIEW_MODE_KEY = 'work_clickup_view_mode';
-const SIDEBAR_OPEN_KEY = 'work_clickup_sidebar_open';
 const EXECUTION_QUEUE_KEY = 'work_show_execution_queue';
 const SCOPE_STORAGE_KEY = 'work_clickup_scope_v1';
 const BOARD_FIELDS_KEY = 'work_clickup_board_fields_v1';
@@ -162,15 +176,15 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     }
     return 'board';
   });
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(SIDEBAR_OPEN_KEY);
-      if (saved === 'false') return false;
-    } catch {
-      // ignore
-    }
-    return true;
-  });
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => loadSidebarOpen());
+  const [hiddenWorkstreamIds, setHiddenWorkstreamIds] = useState<Set<string>>(() =>
+    loadHiddenWorkstreamIds()
+  );
+  const [showAllSpaces, setShowAllSpaces] = useState<boolean>(() => loadShowAllSpaces());
+  const [showArchived, setShowArchived] = useState<boolean>(() => loadShowArchived());
+  const [favoritePinPlacement, setFavoritePinPlacement] = useState<FavoritePinPlacement>(() =>
+    loadFavoritePinPlacement()
+  );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showExecutionQueue, setShowExecutionQueue] = useState<boolean>(() => {
     try {
@@ -300,9 +314,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   const loadData = useCallback(async () => {
     const [taskList, projectList, folderList, wsList] = await Promise.all([
       getTasksBySpace('work'),
-      getWorkProjects(),
-      getWorkFolders(),
-      getWorkstreams(),
+      getWorkProjects(showArchived),
+      getWorkFolders(showArchived),
+      getWorkstreams(showArchived),
     ]);
     setTasks(taskList);
     setProjects(projectList);
@@ -310,29 +324,45 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     setWorkstreams(wsList);
     setActiveFocus(getPersistedActiveFocusState());
     setHasLoadedData(true);
-  }, []);
+  }, [showArchived]);
 
-  const loadSharing = useCallback(async () => {
-    const state = await fetchWorkSharingState();
+  const loadSharing = useCallback(async (force = false) => {
+    const state = await fetchWorkSharingState(force ? { force: true } : undefined);
     setSharingState(state);
   }, []);
 
   useEffect(() => {
     void loadData();
     void loadSharing();
-    const unsubscribeRealtime = subscribeWorkSharingRealtime(() => {
-      void loadSharing();
-    });
     const handleFocusChanged = (e: Event) => {
       const customEvt = e as CustomEvent<ActiveFocusState>;
       setActiveFocus(customEvt.detail ?? getPersistedActiveFocusState());
     };
     window.addEventListener('work_focus_state_changed', handleFocusChanged);
     return () => {
-      unsubscribeRealtime();
       window.removeEventListener('work_focus_state_changed', handleFocusChanged);
     };
   }, [loadData, loadSharing]);
+
+  const sharedOwnerIdsKey = useMemo(() => {
+    const ids = [...new Set(sharingState.sharedBundles.map((b) => b.grant.invitedByUserId).filter(Boolean))].sort();
+    return ids.join(',');
+  }, [sharingState.sharedBundles]);
+
+  useEffect(() => {
+    if (!sharingState.currentUserId) return;
+    const ownerIds = sharedOwnerIdsKey ? sharedOwnerIdsKey.split(',') : [];
+    const unsubscribeRealtime = subscribeWorkSharingRealtime({
+      currentUserId: sharingState.currentUserId,
+      ownerIds,
+      onChange: () => {
+        void loadSharing();
+      },
+    });
+    return () => {
+      unsubscribeRealtime();
+    };
+  }, [sharingState.currentUserId, sharedOwnerIdsKey, loadSharing]);
 
   // 1s live timer tick for focused task
   useEffect(() => {
@@ -358,17 +388,101 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     }
   };
 
-  const handleToggleSidebar = () => {
+  const handleToggleSidebar = useCallback(() => {
     setSidebarOpen((prev) => {
       const next = !prev;
-      try {
-        localStorage.setItem(SIDEBAR_OPEN_KEY, String(next));
-      } catch {
-        // ignore
-      }
+      saveSidebarOpen(next);
       return next;
     });
-  };
+  }, []);
+
+  const handleToggleHideWorkstream = useCallback((wsId: string) => {
+    setHiddenWorkstreamIds((prev) => {
+      const next = new Set(prev);
+      const willHide = !next.has(wsId);
+      if (willHide) next.add(wsId);
+      else next.delete(wsId);
+      saveHiddenWorkstreamIds(next);
+      toast.success(willHide ? 'تم إخفاء المساحة من القائمة الجانبية' : 'تم إظهار المساحة');
+      return next;
+    });
+  }, []);
+
+  const handleToggleShowAllSpaces = useCallback(() => {
+    setShowAllSpaces((prev) => {
+      const next = !prev;
+      saveShowAllSpaces(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleShowArchived = useCallback(() => {
+    setShowArchived((prev) => {
+      const next = !prev;
+      saveShowArchived(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeFavoritePlacement = useCallback((placement: FavoritePinPlacement) => {
+    setFavoritePinPlacement(placement);
+    saveFavoritePinPlacement(placement);
+    toast.success(placement === 'top' ? 'تم تثبيت المفضلة في الأعلى' : 'تم تثبيت المفضلة في الشريط الجانبي');
+  }, []);
+
+  const handleApplyLocalTemplate = useCallback(
+    async (template: WorkLocalTemplate) => {
+      try {
+        if (template.kind === 'space') {
+          const created = await createWorkstream({
+            name: template.name,
+            description: template.description,
+            engagementType: template.engagementType ?? 'personal',
+            color: template.color,
+            icon: template.icon,
+          });
+          await loadData();
+          handleSelectScope({ type: 'workstream', workstreamId: created.id });
+          toast.success(`تم إنشاء مساحة "${created.name}"`);
+          return;
+        }
+        const created = await createWorkProject({
+          title: template.name,
+          description: template.description,
+          status: 'in_progress',
+          color: template.color,
+          icon: template.icon,
+          workstreamId: scope.type === 'workstream' ? scope.workstreamId : undefined,
+          folderId: scope.type === 'folder' ? scope.folderId : null,
+          steps: (template.starterSteps ?? []).map((title, idx) => ({
+            id: `step_${Date.now()}_${idx}`,
+            title,
+            isCompleted: false,
+            order: idx + 1,
+          })),
+        });
+        await loadData();
+        bumpCalendarRefresh();
+        handleSelectScope({ type: 'project', projectId: created.id });
+        toast.success(`تم إنشاء قائمة "${created.title}"`);
+      } catch (err) {
+        console.error('Failed to apply local template:', err);
+        toast.error('تعذر إنشاء العنصر من القالب');
+      }
+    },
+    [loadData, handleSelectScope, scope, bumpCalendarRefresh]
+  );
+
+  const handleFilterByTag = useCallback(
+    (tag: string, wsId?: string) => {
+      if (wsId) {
+        handleSelectScope({ type: 'workstream', workstreamId: wsId });
+      }
+      setFilters((prev) => ({ ...prev, searchQuery: tag }));
+      toast.success(`تمت التصفية بالوسم #${tag}`);
+    },
+    [handleSelectScope]
+  );
 
   const handleToggleExecutionQueue = () => {
     setShowExecutionQueue((prev) => {
@@ -416,6 +530,43 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   const activeFolders = activeSharedBundle ? activeSharedBundle.folders : folders;
   const activeProjects = activeSharedBundle ? activeSharedBundle.projects : projects;
   const activeTasks = activeSharedBundle ? activeSharedBundle.tasks : tasks;
+
+  // Desktop keyboard shortcuts: Ctrl+\ (toggle sidebar), Alt+T (quick Create Task)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.code === 'Backslash' || e.key === '\\')) {
+        e.preventDefault();
+        handleToggleSidebar();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+        const target = e.target as HTMLElement | null;
+        const isEditable =
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.isContentEditable);
+        if (isEditable || isSharedView) return;
+        e.preventDefault();
+        setNewTaskOverrideScope(null);
+        setNewTaskModalOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleToggleSidebar, isSharedView]);
+
+  const availableWorkspaceTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of activeTasks) {
+      for (const tag of t.tags ?? []) {
+        const cleaned = tag.trim();
+        if (cleaned) set.add(cleaned);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [activeTasks]);
+
   const effectiveFilterScope = useMemo<WorkScope>(
     () => (activeSharedBundle ? { type: 'all' } : scope),
     [activeSharedBundle, scope]
@@ -528,15 +679,17 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       : undefined;
 
   // Helper to persist a task either to local Dexie or direct to partner's Supabase row (in-memory isolated)
-  const persistWorkTask = async (updated: LifeTask) => {
+  const persistWorkTask = async (updated: LifeTask): Promise<boolean> => {
     if (activeSharedBundle) {
-      if (isSharedReadOnly) return;
+      if (isSharedReadOnly) return false;
       const res = await saveSharedWorkTask(activeSharedBundle.grant.invitedByUserId, updated);
       if (!res.success) {
         toast.error(res.error || 'Could not update shared task');
+        await loadSharing(true);
+        return false;
       }
-      await loadSharing();
-      return;
+      await loadSharing(true);
+      return true;
     }
     setTasks((prev) => {
       const exists = prev.some((t) => t.id === updated.id);
@@ -544,6 +697,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     });
     await saveTask(updated);
     bumpCalendarRefresh();
+    return true;
   };
 
   // ============================================================================
@@ -590,14 +744,18 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       ...existing,
       id: `task_work_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       title: `${existing.title} (نسخة)`,
+      attachments: [],
+      isFavorite: false,
       focusSessions: [],
       actualMinutes: 0,
       boardOrder: (existing.boardOrder ?? 0) + 500,
       createdAt: now,
       updatedAt: now,
     };
-    await persistWorkTask(cloned);
-    toast.success('تم تكرار المهمة');
+    const saved = await persistWorkTask(cloned);
+    if (saved) {
+      toast.success('تم تكرار المهمة');
+    }
   };
 
   // Flicker-free DnD move: persist ONLY moved task and changed siblings
@@ -908,20 +1066,23 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
   const handleDuplicateWorkstream = async (wsId: string) => {
     const cloned = await duplicateWorkstream(wsId);
-    if (!cloned) return;
+    if (!cloned) {
+      toast.error('تعذر تكرار المساحة');
+      return;
+    }
     await loadData();
     bumpCalendarRefresh();
     toast.success(`تم تكرار المساحة "${cloned.name}"`);
   };
 
-  const handleArchiveWorkstream = async (wsId: string) => {
-    await archiveWorkstream(wsId, true);
-    if (scope.type === 'workstream' && scope.workstreamId === wsId) {
+  const handleToggleArchiveWorkstream = async (wsId: string, archived: boolean) => {
+    await archiveWorkstream(wsId, archived);
+    if (archived && !showArchived && scope.type === 'workstream' && scope.workstreamId === wsId) {
       handleSelectScope({ type: 'all' });
     }
     await loadData();
     bumpCalendarRefresh();
-    toast.success('تمت أرشفة المساحة');
+    toast.success(archived ? 'تمت أرشفة المساحة' : 'تمت استعادة المساحة');
   };
 
   const handleDeleteWorkstream = async (id: string) => {
@@ -994,18 +1155,21 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
   const handleDuplicateFolder = async (folderId: string) => {
     const cloned = await duplicateWorkFolder(folderId);
-    if (!cloned) return;
+    if (!cloned) {
+      toast.error('تعذر تكرار المجلد');
+      return;
+    }
     await loadData();
     toast.success(`Duplicated "${cloned.name}"`);
   };
 
-  const handleArchiveFolder = async (folderId: string) => {
-    await archiveWorkFolder(folderId, true);
-    if (scope.type === 'folder' && scope.folderId === folderId) {
+  const handleToggleArchiveFolder = async (folderId: string, archived: boolean) => {
+    await archiveWorkFolder(folderId, archived);
+    if (archived && !showArchived && scope.type === 'folder' && scope.folderId === folderId) {
       handleSelectScope({ type: 'all' });
     }
     await loadData();
-    toast.success('Folder archived');
+    toast.success(archived ? 'Folder archived' : 'Folder restored');
   };
 
   const handleDeleteFolder = async (folderId: string) => {
@@ -1109,32 +1273,49 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     await updateProject(projectId, patch);
   };
 
-  const handleMoveProjectToWorkstream = async (
+  const handleMoveProjectToLocation = async (
     projectId: string,
-    workstreamId: string | undefined
+    workstreamId: string | undefined,
+    folderId: string | null
   ) => {
-    await updateProject(projectId, { workstreamId });
+    await updateProject(projectId, { workstreamId, folderId });
     await loadData();
     bumpCalendarRefresh();
-    toast.success('تم نقل المشروع');
+    toast.success('تم نقل القائمة');
   };
 
   const handleDuplicateProject = async (projectId: string, includeTasks: boolean) => {
-    const cloned = await duplicateProject(projectId, { includeTasks });
-    if (!cloned) return;
+    let truncatedInfo: { total: number; copied: number } | null = null;
+    const cloned = await duplicateProject(projectId, {
+      includeTasks,
+      onTruncated: (total, copied) => {
+        truncatedInfo = { total, copied };
+      },
+    });
+    if (!cloned) {
+      toast.error('تعذر تكرار المشروع');
+      return;
+    }
     await loadData();
     bumpCalendarRefresh();
-    toast.success(includeTasks ? 'تم تكرار المشروع مع مهامه' : 'تم تكرار المشروع فارغاً');
+    if (truncatedInfo !== null) {
+      const info: { total: number; copied: number } = truncatedInfo;
+      toast.info(
+        `تم تكرار المشروع ونسخ أول ${info.copied} من أصل ${info.total} مهمة (بدون المرفقات) لحماية سرعة المزامنة.`
+      );
+    } else {
+      toast.success(includeTasks ? 'تم تكرار المشروع مع مهامه (بدون المرفقات)' : 'تم تكرار المشروع فارغاً');
+    }
   };
 
-  const handleArchiveProject = async (projectId: string) => {
-    await archiveProject(projectId, true);
-    if (scope.type === 'project' && scope.projectId === projectId) {
+  const handleToggleArchiveProject = async (projectId: string, archived: boolean) => {
+    await archiveProject(projectId, archived);
+    if (archived && !showArchived && scope.type === 'project' && scope.projectId === projectId) {
       handleSelectScope({ type: 'all' });
     }
     await loadData();
     bumpCalendarRefresh();
-    toast.success('تمت أرشفة المشروع');
+    toast.success(archived ? 'تمت أرشفة القائمة' : 'تمت استعادة القائمة');
   };
 
   const handleDeleteProject = async (projectId: string) => {
@@ -1163,6 +1344,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         folders={folders}
         projects={projects}
         tasks={tasks}
+        hiddenWorkstreamIds={hiddenWorkstreamIds}
+        showAllSpaces={showAllSpaces}
+        showArchived={showArchived}
+        favoritePinPlacement={favoritePinPlacement}
+        onToggleHideWorkstream={handleToggleHideWorkstream}
+        onToggleShowAllSpaces={handleToggleShowAllSpaces}
+        onToggleShowArchived={handleToggleShowArchived}
+        onChangeFavoritePlacement={handleChangeFavoritePlacement}
+        onApplyTemplate={(tpl) => void handleApplyLocalTemplate(tpl)}
+        onFilterByTag={handleFilterByTag}
         sharedBundles={sharingState.sharedBundles}
         incomingPendingGrants={sharingState.incomingPendingGrants}
         participantNames={sharingState.participantNames}
@@ -1177,7 +1368,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         onRenameWorkstream={(id, name) => void handleRenameWorkstream(id, name)}
         onQuickAppearanceWorkstream={(id, patch) => void handleQuickAppearanceWorkstream(id, patch)}
         onDuplicateWorkstream={(id) => void handleDuplicateWorkstream(id)}
-        onArchiveWorkstream={(id) => void handleArchiveWorkstream(id)}
+        onToggleArchiveWorkstream={(id, archived) => void handleToggleArchiveWorkstream(id, archived)}
         onDeleteWorkstream={(id) => void handleDeleteWorkstream(id)}
         onCreateFolder={(wsId) => {
           setEditingFolder(null);
@@ -1194,7 +1385,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         onQuickAppearanceFolder={(id, patch) => void handleQuickAppearanceFolder(id, patch)}
         onMoveFolderToWorkstream={(id, wsId) => void handleMoveFolderToWorkstream(id, wsId)}
         onDuplicateFolder={(id) => void handleDuplicateFolder(id)}
-        onArchiveFolder={(id) => void handleArchiveFolder(id)}
+        onToggleArchiveFolder={(id, archived) => void handleToggleArchiveFolder(id, archived)}
         onDeleteFolder={(id) => void handleDeleteFolder(id)}
         onCreateProject={(wsId, fldId) => {
           setEditingProject(null);
@@ -1216,9 +1407,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         onToggleFavoriteProject={(p) => void handleToggleFavoriteProject(p)}
         onRenameProject={(id, title) => void handleRenameProject(id, title)}
         onQuickAppearanceProject={(id, patch) => void handleQuickAppearanceProject(id, patch)}
-        onMoveProjectToWorkstream={(id, wsId) => void handleMoveProjectToWorkstream(id, wsId)}
+        onMoveProjectToLocation={(id, wsId, fldId) => void handleMoveProjectToLocation(id, wsId, fldId)}
         onDuplicateProject={(id, includeTasks) => void handleDuplicateProject(id, includeTasks)}
-        onArchiveProject={(id) => void handleArchiveProject(id)}
+        onToggleArchiveProject={(id, archived) => void handleToggleArchiveProject(id, archived)}
         onDeleteProject={(id) => void handleDeleteProject(id)}
         onOpenShare={(target) => setShareTarget(target)}
         onRespondShareGrant={(grantId, accept) => void handleRespondShareGrant(grantId, accept)}
@@ -1233,6 +1424,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           workstreams={workstreams}
           folders={folders}
           projects={projects}
+          favoritePinPlacement={favoritePinPlacement}
+          onMoveFavoritesToSidebar={() => handleChangeFavoritePlacement('sidebar')}
           sharedBanner={
             activeSharedBundle
               ? {
@@ -1521,6 +1714,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
       {/* Project Modal */}
       <WorkProjectModal
+        dir={workspaceDir}
         isOpen={projectModalOpen}
         onClose={() => {
           setProjectModalOpen(false);
@@ -1554,12 +1748,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
       {/* Project Hub Modal */}
       <ProjectHubModal
+        dir={workspaceDir}
         isOpen={Boolean(hubProject)}
         project={hubProject}
         onClose={() => setHubProjectId(null)}
         onEditProject={(project) => {
           setEditingProject(project);
           setDefaultProjectWorkstreamId(project.workstreamId);
+          setDefaultProjectFolderId(project.folderId ?? null);
           setProjectModalOpen(true);
         }}
         onProjectUpdated={() => {
@@ -1573,6 +1769,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
       {/* New Task Modal */}
       <WorkTaskModal
+        dir={workspaceDir}
         isOpen={newTaskModalOpen}
         onClose={() => {
           setNewTaskModalOpen(false);
@@ -1584,6 +1781,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         }}
         workProjects={projects}
         workstreams={workstreams}
+        availableTags={availableWorkspaceTags}
         defaultWorkstreamId={defaultTaskWorkstreamId}
         defaultProjectId={defaultTaskProjectId}
         defaultStatus={scope.type === 'waiting' ? 'WAITING' : 'TODO'}

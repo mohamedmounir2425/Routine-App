@@ -1,9 +1,11 @@
 import { db } from './database';
 import { HomeProject, LifeTask, ProjectStep } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { syncSingleProject, syncSingleProjectDelete } from './syncEngine';
-import { removeTaskAttachmentFiles } from './taskAttachmentStorage';
-import { saveTask } from './taskQueries';
+import { syncSingleProject, syncSingleProjectDelete, syncSingleTask } from './syncEngine';
+import { collectTaskAttachmentPaths, removeTaskAttachmentFiles } from './taskAttachmentStorage';
+
+export const MAX_DUPLICATE_PROJECT_TASKS = 50;
+const DUPLICATE_SYNC_CHUNK_SIZE = 5;
 
 /**
  * Helper to deterministically compute the next action and status of a project based on its steps.
@@ -121,9 +123,7 @@ export async function updateProject(id: string, partial: Partial<HomeProject>): 
 export async function deleteProject(id: string): Promise<void> {
   try {
     const linkedTasks = await db.tasks.where('projectId').equals(id).toArray();
-    const attachmentPaths = linkedTasks.flatMap((t) =>
-      (t.attachments ?? []).map((a) => a.storagePath)
-    );
+    const attachmentPaths = collectTaskAttachmentPaths(linkedTasks);
     await db.projects.delete(id);
     await db.tasks.where('projectId').equals(id).delete();
     if (attachmentPaths.length > 0) {
@@ -169,7 +169,11 @@ export async function archiveProject(id: string, isArchived = true): Promise<Hom
 
 export async function duplicateProject(
   id: string,
-  options?: { includeTasks?: boolean }
+  options?: {
+    includeTasks?: boolean;
+    maxTasks?: number;
+    onTruncated?: (total: number, copied: number) => void;
+  }
 ): Promise<HomeProject | null> {
   try {
     const existing = await db.projects.get(id);
@@ -212,18 +216,56 @@ export async function duplicateProject(
 
     if (options?.includeTasks) {
       const linkedTasks = await db.tasks.where('projectId').equals(id).toArray();
-      for (const task of linkedTasks) {
-        const clonedTask: LifeTask = {
+      const sortedLinked = [...linkedTasks].sort((a, b) => {
+        const orderDiff = (a.boardOrder ?? 0) - (b.boardOrder ?? 0);
+        if (orderDiff !== 0) return orderDiff;
+        return a.createdAt.localeCompare(b.createdAt);
+      });
+      const cap = Math.max(1, options.maxTasks ?? MAX_DUPLICATE_PROJECT_TASKS);
+      if (sortedLinked.length > cap) {
+        options.onTruncated?.(sortedLinked.length, cap);
+      }
+      const sourceTasks = sortedLinked.slice(0, cap);
+      const clonedTasks: LifeTask[] = sourceTasks.map((task, idx) => {
+        const status = task.status ?? (task.isCompleted ? 'DONE' : 'TODO');
+        return {
           ...task,
-          id: `task_work_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          id: `task_work_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 7)}`,
           projectId: cloned.id,
           sourceId: cloned.id,
+          status,
+          isCompleted: status === 'DONE',
+          // Never share storagePath references across duplicated tasks
+          attachments: [],
           focusSessions: [],
           actualMinutes: 0,
+          isFavorite: false,
           createdAt: now,
           updatedAt: now,
         };
-        await saveTask(clonedTask);
+      });
+
+      if (clonedTasks.length > 0) {
+        await db.tasks.bulkPut(clonedTasks);
+
+        if (isSupabaseConfigured()) {
+          void supabase.auth
+            .getSession()
+            .then(async ({ data: { session } }) => {
+              const userId = session?.user?.id;
+              if (!userId) return;
+              for (let i = 0; i < clonedTasks.length; i += DUPLICATE_SYNC_CHUNK_SIZE) {
+                const chunk = clonedTasks.slice(i, i + DUPLICATE_SYNC_CHUNK_SIZE);
+                const settled = await Promise.allSettled(chunk.map((t) => syncSingleTask(userId, t)));
+                for (const res of settled) {
+                  if (res.status === 'rejected') {
+                    console.warn('Background duplicate task sync failed:', res.reason);
+                  }
+                }
+              }
+            })
+            .catch((error) => console.warn('Background duplicate project task sync failed:', error));
+        }
       }
     }
 
