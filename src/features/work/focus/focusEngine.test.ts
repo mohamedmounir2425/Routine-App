@@ -14,25 +14,29 @@
 import {
   calculateSessionDurationMinutes,
   deriveActualMinutesFromSessions,
+  evaluateTimerGuard,
+  parseDurationInput,
   transitionPauseFocus,
+  transitionPauseFocusWithDuration,
   transitionStartFocus,
   transitionCompleteTask,
   transitionSetWaiting,
   transitionCaptureInterruption,
+  transitionTrimIdleAndContinue,
 } from './focusEngine';
 import { LifeTask, TaskFocusSession } from '../../../types';
 
 interface TestResult {
   name: string;
   passed: boolean;
-  expected: any;
-  actual: any;
+  expected: unknown;
+  actual: unknown;
 }
 
 export function runFocusEngineTests(): TestResult[] {
   const results: TestResult[] = [];
 
-  function assert(name: string, condition: boolean, expected: any, actual: any) {
+  function assert(name: string, condition: boolean, expected: unknown, actual: unknown) {
     results.push({ name, passed: condition, expected, actual });
   }
 
@@ -286,6 +290,161 @@ export function runFocusEngineTests(): TestResult[] {
         newSession.taskId === interruption.id,
       { parkedMinutes: 20, linkedPrev: 'task-curr' },
       { parkedMinutes: parked?.actualMinutes, linkedPrev: interruption.interruptionContext?.previousFocusedTaskId }
+    );
+  }
+
+  // 8. parseDurationInput formats & invalid values
+  {
+    const parsed = {
+      hm: parseDurationInput('3h 20m'),
+      hOnly: parseDurationInput('2h'),
+      mOnly: parseDurationInput('45m'),
+      decH: parseDurationInput('1.5h'),
+      colon: parseDurationInput('1:30'),
+      plain: parseDurationInput('25'),
+      zero: parseDurationInput('0'),
+      empty: parseDurationInput('   '),
+      bad: parseDurationInput('abc'),
+      negative: parseDurationInput('-30m'),
+      garbage: parseDurationInput('abc 20m xyz'),
+    };
+    assert(
+      '8. parseDurationInput parses valid formats and rejects zero/empty/invalid/negative',
+      parsed.hm === 200 &&
+        parsed.hOnly === 120 &&
+        parsed.mOnly === 45 &&
+        parsed.decH === 90 &&
+        parsed.colon === 90 &&
+        parsed.plain === 25 &&
+        parsed.zero === null &&
+        parsed.empty === null &&
+        parsed.bad === null &&
+        parsed.negative === null &&
+        parsed.garbage === null,
+      { hm: 200, hOnly: 120, mOnly: 45, decH: 90, colon: 90, plain: 25, zero: null, empty: null, bad: null, negative: null, garbage: null },
+      parsed
+    );
+  }
+
+  // 9. evaluateTimerGuard detects normal / idle / long_session accurately
+  {
+    const session: TaskFocusSession = {
+      id: 'sess-guard',
+      taskId: 'task-guard',
+      startedAt: '2026-09-14T08:00:00.000Z',
+      durationMinutes: 0,
+      createdAt: '2026-09-14T08:00:00.000Z',
+    };
+
+    const normal = evaluateTimerGuard(
+      session,
+      '2026-09-14T08:20:00.000Z',
+      new Date('2026-09-14T08:25:00.000Z'),
+      { idleThresholdMinutes: 15, longSessionMinutes: 240 }
+    );
+
+    const idle = evaluateTimerGuard(
+      session,
+      '2026-09-14T08:30:00.000Z',
+      new Date('2026-09-14T10:00:00.000Z'),
+      { idleThresholdMinutes: 15, longSessionMinutes: 240 }
+    );
+
+    const longSession = evaluateTimerGuard(
+      session,
+      '2026-09-14T12:00:00.000Z',
+      new Date('2026-09-14T12:05:00.000Z'),
+      { idleThresholdMinutes: 15, longSessionMinutes: 240 }
+    );
+
+    assert(
+      '9. evaluateTimerGuard returns null when active, idle on gap, long_session past limit',
+      normal === null &&
+        idle?.reason === 'idle' &&
+        idle.activeBeforeIdleMinutes === 30 &&
+        idle.idleMinutes === 90 &&
+        idle.totalElapsedMinutes === 120 &&
+        longSession?.reason === 'long_session' &&
+        longSession.totalElapsedMinutes === 245,
+      { normal: null, idleReason: 'idle', active: 30, idleMins: 90, longReason: 'long_session' },
+      { normal, idle, longSession }
+    );
+  }
+
+  // 10. transitionPauseFocusWithDuration handles trimmed, zero, and null override
+  {
+    const baseTask: LifeTask = {
+      id: 'task-override',
+      spaceId: 'work',
+      title: 'Override Test',
+      priority: 'medium',
+      isCompleted: false,
+      status: 'IN_PROGRESS',
+      focusSessions: [],
+      actualMinutes: 0,
+      createdAt: '2026-09-14T08:00:00.000Z',
+    };
+    const session: TaskFocusSession = {
+      id: 'sess-override',
+      taskId: 'task-override',
+      startedAt: '2026-09-14T08:00:00.000Z',
+      durationMinutes: 0,
+      createdAt: '2026-09-14T08:00:00.000Z',
+    };
+    const stopAt = new Date('2026-09-14T10:00:00.000Z'); // 120m raw elapsed
+
+    const trimmed = transitionPauseFocusWithDuration(baseTask, session, 35, stopAt);
+    const skipped = transitionPauseFocusWithDuration(baseTask, session, 0, stopAt);
+    const full = transitionPauseFocusWithDuration(baseTask, session, null, stopAt);
+
+    assert(
+      '10. transitionPauseFocusWithDuration trims, skips 0, and preserves full elapsed for null',
+      trimmed.loggedMinutes === 35 &&
+        trimmed.updatedTask.actualMinutes === 35 &&
+        skipped.loggedMinutes === 0 &&
+        (skipped.updatedTask.focusSessions?.length ?? 0) === 0 &&
+        full.loggedMinutes === 120 &&
+        full.updatedTask.actualMinutes === 120,
+      { trimmed: 35, skipped: 0, full: 120 },
+      {
+        trimmed: trimmed.loggedMinutes,
+        skippedCount: skipped.updatedTask.focusSessions?.length ?? 0,
+        full: full.loggedMinutes,
+      }
+    );
+  }
+
+  // 11. transitionTrimIdleAndContinue logs pre-idle minutes and opens fresh session
+  {
+    const baseTask: LifeTask = {
+      id: 'task-trim',
+      spaceId: 'work',
+      title: 'Trim Idle Test',
+      priority: 'low',
+      isCompleted: false,
+      status: 'IN_PROGRESS',
+      focusSessions: [],
+      actualMinutes: 0,
+      createdAt: '2026-09-14T08:00:00.000Z',
+    };
+    const session: TaskFocusSession = {
+      id: 'sess-trim',
+      taskId: 'task-trim',
+      startedAt: '2026-09-14T08:00:00.000Z',
+      durationMinutes: 0,
+      createdAt: '2026-09-14T08:00:00.000Z',
+    };
+    const returnTime = new Date('2026-09-14T10:30:00.000Z');
+    const res = transitionTrimIdleAndContinue(baseTask, session, 28, returnTime);
+
+    assert(
+      '11. transitionTrimIdleAndContinue logs active pre-idle minutes and resets active session start',
+      res.loggedMinutes === 28 &&
+        res.updatedTask.actualMinutes === 28 &&
+        res.newActiveSession.startedAt === returnTime.toISOString() &&
+        res.newActiveSession.id !== session.id,
+      { logged: 28, restartedAt: returnTime.toISOString() },
+      { logged: res.loggedMinutes, restartedAt: res.newActiveSession.startedAt }
     );
   }
 

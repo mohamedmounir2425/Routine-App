@@ -21,6 +21,7 @@ import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
 import type { LifeTask, TaskFocusSession } from '../../../types';
 import { formatMinutesCompact } from '../design/clickupTokens';
+import { parseDurationInput } from '../focus/focusEngine';
 import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 
 interface ClickUpTrackTimePopoverProps {
@@ -33,45 +34,6 @@ interface ClickUpTrackTimePopoverProps {
   onToggleFocus: (taskId: string) => Promise<void>;
   onLogManualSession: (session: TaskFocusSession) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
-}
-
-/**
- * Parses ClickUp-style duration strings into minutes:
- * - "3h 20m" -> 200
- * - "2h" -> 120
- * - "45m" -> 45
- * - "1.5h" -> 90
- * - "1:30" -> 90
- * - "25" -> 25
- */
-function parseDurationInput(raw: string): number | null {
-  const s = raw.trim().toLowerCase();
-  if (!s) return null;
-
-  // Colon format HH:MM
-  const colon = /^(\d+):([0-5]?\d)$/.exec(s);
-  if (colon) {
-    const mins = Number(colon[1]) * 60 + Number(colon[2]);
-    return mins > 0 ? mins : null;
-  }
-
-  // Combined/single h & m units (supports decimals like 1.5h)
-  const hrMatch = /(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?/.exec(s);
-  const minMatch = /(\d+(?:\.\d+)?)\s*m(?:in(?:s|utes?)?)?/.exec(s);
-  if (hrMatch || minMatch) {
-    const hrs = hrMatch ? Number(hrMatch[1]) : 0;
-    const mins = minMatch ? Number(minMatch[1]) : 0;
-    const total = Math.round(hrs * 60 + mins);
-    return Number.isFinite(total) && total > 0 ? total : null;
-  }
-
-  // Plain numeric string interpreted as minutes
-  if (/^\d+(?:\.\d+)?$/.test(s)) {
-    const total = Math.round(Number(s));
-    return Number.isFinite(total) && total > 0 ? total : null;
-  }
-
-  return null;
 }
 
 function formatHmsTimer(totalSeconds: number): string {

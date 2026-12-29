@@ -12,11 +12,13 @@ import { sounds } from '../../../utils/audio';
 import {
   completeTaskWithFocus,
   getPersistedActiveFocusState,
-  pauseActiveFocus,
   setTaskWaitingState,
   startTaskFocus,
   type ActiveFocusState,
 } from '../focus/focusEngine';
+import { useWorkTimerGuard } from './useWorkTimerGuard';
+import { WorkTimerGuardModal } from './WorkTimerGuardModal';
+import { loadWorkspaceDir } from './workViewPrefs';
 import {
   addSubtask,
   deleteSubtask,
@@ -140,17 +142,37 @@ export const WorkTaskDetailHost: React.FC<WorkTaskDetailHostProps> = ({
     [onTaskMutated, onClose]
   );
 
+  const focusedTask = useMemo(
+    () =>
+      activeFocus.focusedTaskId
+        ? tasks.find((t) => t.id === activeFocus.focusedTaskId) ?? null
+        : null,
+    [activeFocus.focusedTaskId, tasks]
+  );
+
+  const handleTimerMutated = useCallback(async () => {
+    await loadData();
+    onTaskMutated();
+  }, [loadData, onTaskMutated]);
+
+  const { requestStopFocus, guardModalProps } = useWorkTimerGuard({
+    activeFocus,
+    focusedTask,
+    elapsedSeconds,
+    onAfterMutate: handleTimerMutated,
+  });
+
   const handleToggleFocus = useCallback(
     async (id: string) => {
       if (activeFocus.focusedTaskId === id) {
-        await pauseActiveFocus();
-      } else {
-        await startTaskFocus(id);
+        await requestStopFocus();
+        return;
       }
+      await startTaskFocus(id);
       await loadData();
       onTaskMutated();
     },
-    [activeFocus.focusedTaskId, loadData, onTaskMutated]
+    [activeFocus.focusedTaskId, requestStopFocus, loadData, onTaskMutated]
   );
 
   const handleSaveWaitingContext = useCallback(
@@ -223,6 +245,8 @@ export const WorkTaskDetailHost: React.FC<WorkTaskDetailHostProps> = ({
         onSave={handleSaveWaitingContext}
         onSkip={() => setWaitingPromptTaskId(null)}
       />
+
+      <WorkTimerGuardModal {...guardModalProps} dir={loadWorkspaceDir()} />
     </>
   );
 };

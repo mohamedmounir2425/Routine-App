@@ -70,11 +70,12 @@ import { getLocalDateString } from '../../../utils/dateUtils';
 import {
   completeTaskWithFocus,
   getPersistedActiveFocusState,
-  pauseActiveFocus,
   setTaskWaitingState,
   startTaskFocus,
   type ActiveFocusState,
 } from '../focus/focusEngine';
+import { useWorkTimerGuard } from './useWorkTimerGuard';
+import { WorkTimerGuardModal } from './WorkTimerGuardModal';
 import { sounds } from '../../../utils/audio';
 import { WorkDashboardView } from './WorkDashboardView';
 import { ProjectHubModal } from '../projects/ProjectHubModal';
@@ -1058,6 +1059,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     [activeFocus.focusedTaskId, activeTasks]
   );
 
+  const { requestStopFocus, guardModalProps } = useWorkTimerGuard({
+    activeFocus,
+    focusedTask,
+    elapsedSeconds,
+    onAfterMutate: async () => {
+      await loadData();
+      bumpCalendarRefresh();
+    },
+  });
+
   const selectedTask = useMemo(
     () => (selectedTaskId ? activeTasks.find((t) => t.id === selectedTaskId) ?? null : null),
     [selectedTaskId, activeTasks]
@@ -1478,10 +1489,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
 
   const handleToggleFocus = async (taskId: string) => {
     if (activeFocus.focusedTaskId === taskId) {
-      await pauseActiveFocus();
-    } else {
-      await startTaskFocus(taskId);
+      await requestStopFocus();
+      return;
     }
+    await startTaskFocus(taskId);
     await loadData();
   };
 
@@ -2368,7 +2379,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           focusedTask={focusedTask}
           elapsedSeconds={elapsedSeconds}
           onPauseFocus={() => {
-            void pauseActiveFocus().then(loadData);
+            void requestStopFocus();
           }}
           onOpenFocusedTask={() => {
             if (focusedTask) setSelectedTaskId(focusedTask.id);
@@ -3154,6 +3165,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           </button>
         </div>
       </ResponsiveOverlay>
+
+      <WorkTimerGuardModal {...guardModalProps} dir={workspaceDir} />
     </div>
   );
 };

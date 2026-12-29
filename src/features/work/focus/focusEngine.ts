@@ -19,9 +19,122 @@ import { recordCompletedFocusSession } from './focusService';
 export interface ActiveFocusState {
   focusedTaskId: string | null;
   activeSession: TaskFocusSession | null;
+  lastActivityAt?: string;
+}
+
+export const DEFAULT_IDLE_THRESHOLD_MINUTES = 15;
+export const DEFAULT_LONG_SESSION_MINUTES = 240;
+
+export interface FocusGuardSettings {
+  enabled: boolean;
+  idleThresholdMinutes: number;
+  longSessionMinutes: number;
+}
+
+export interface TimerGuardEvaluation {
+  reason: 'idle' | 'long_session';
+  totalElapsedMinutes: number;
+  idleMinutes: number;
+  activeBeforeIdleMinutes: number;
+  startedAt: string;
+  lastActivityAt: string;
 }
 
 const ACTIVE_FOCUS_STORAGE_KEY = 'routine_active_focus_state';
+const FOCUS_GUARD_SETTINGS_KEY = 'routine_focus_guard_settings';
+
+/**
+ * Parses ClickUp-style duration strings into minutes:
+ * - "3h 20m" -> 200
+ * - "2h" -> 120
+ * - "45m" -> 45
+ * - "1.5h" -> 90
+ * - "1:30" -> 90
+ * - "25" -> 25
+ */
+export function parseDurationInput(raw: string): number | null {
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+
+  // Colon format HH:MM
+  const colon = /^(\d+):([0-5]?\d)$/.exec(s);
+  if (colon) {
+    const mins = Number(colon[1]) * 60 + Number(colon[2]);
+    return mins > 0 ? mins : null;
+  }
+
+  // Anchored combined/single h & m units (supports decimals like 1.5h, rejects negative/garbage strings)
+  const unitMatch = /^(?:(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?\s*)?(?:(\d+(?:\.\d+)?)\s*m(?:in(?:s|utes?)?)?)?$/.exec(s);
+  if (unitMatch && (unitMatch[1] || unitMatch[2])) {
+    const hrs = unitMatch[1] ? Number(unitMatch[1]) : 0;
+    const mins = unitMatch[2] ? Number(unitMatch[2]) : 0;
+    const total = Math.round(hrs * 60 + mins);
+    return Number.isFinite(total) && total > 0 ? total : null;
+  }
+
+  // Plain numeric string interpreted as minutes
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const total = Math.round(Number(s));
+    return Number.isFinite(total) && total > 0 ? total : null;
+  }
+
+  return null;
+}
+
+/**
+ * Pure check for whether a running focus session crossed the idle or long-session guard thresholds.
+ */
+export function evaluateTimerGuard(
+  activeSession: TaskFocusSession | null,
+  lastActivityAt: string | undefined,
+  now: Date = new Date(),
+  options?: Partial<Pick<FocusGuardSettings, 'idleThresholdMinutes' | 'longSessionMinutes'>>
+): TimerGuardEvaluation | null {
+  if (!activeSession?.startedAt) return null;
+
+  const startMs = new Date(activeSession.startedAt).getTime();
+  const nowMs = now.getTime();
+  if (Number.isNaN(startMs) || Number.isNaN(nowMs) || nowMs < startMs) return null;
+
+  const idleThreshold = Math.max(1, options?.idleThresholdMinutes ?? DEFAULT_IDLE_THRESHOLD_MINUTES);
+  const longThreshold = Math.max(1, options?.longSessionMinutes ?? DEFAULT_LONG_SESSION_MINUTES);
+
+  const parsedLastMs = lastActivityAt ? new Date(lastActivityAt).getTime() : NaN;
+  const effectiveLastMs =
+    Number.isFinite(parsedLastMs) && parsedLastMs >= startMs
+      ? Math.min(parsedLastMs, nowMs)
+      : startMs;
+
+  const totalElapsedMinutes = Math.max(0, Math.floor((nowMs - startMs) / 60000));
+  const idleMinutes = Math.max(0, Math.floor((nowMs - effectiveLastMs) / 60000));
+  const activeBeforeIdleMinutes = Math.max(0, totalElapsedMinutes - idleMinutes);
+
+  const effectiveLastIso = new Date(effectiveLastMs).toISOString();
+
+  if (idleMinutes >= idleThreshold) {
+    return {
+      reason: 'idle',
+      totalElapsedMinutes,
+      idleMinutes,
+      activeBeforeIdleMinutes,
+      startedAt: activeSession.startedAt,
+      lastActivityAt: effectiveLastIso,
+    };
+  }
+
+  if (totalElapsedMinutes >= longThreshold) {
+    return {
+      reason: 'long_session',
+      totalElapsedMinutes,
+      idleMinutes,
+      activeBeforeIdleMinutes,
+      startedAt: activeSession.startedAt,
+      lastActivityAt: effectiveLastIso,
+    };
+  }
+
+  return null;
+}
 
 // ============================================================================
 // PURE SESSION CALCULATIONS (Source of Truth)
@@ -105,6 +218,68 @@ export function getPersistedActiveFocusState(): ActiveFocusState {
   }
 }
 
+export function getFocusGuardSettings(): FocusGuardSettings {
+  const defaults: FocusGuardSettings = {
+    enabled: true,
+    idleThresholdMinutes: DEFAULT_IDLE_THRESHOLD_MINUTES,
+    longSessionMinutes: DEFAULT_LONG_SESSION_MINUTES,
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = workspaceStorage.getItem(FOCUS_GUARD_SETTINGS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<FocusGuardSettings>;
+    const idleThresholdMinutes =
+      typeof parsed.idleThresholdMinutes === 'number' && Number.isFinite(parsed.idleThresholdMinutes)
+        ? Math.min(180, Math.max(5, Math.round(parsed.idleThresholdMinutes)))
+        : defaults.idleThresholdMinutes;
+    const longSessionMinutes =
+      typeof parsed.longSessionMinutes === 'number' && Number.isFinite(parsed.longSessionMinutes)
+        ? Math.min(720, Math.max(30, Math.round(parsed.longSessionMinutes)))
+        : defaults.longSessionMinutes;
+    return {
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : defaults.enabled,
+      idleThresholdMinutes,
+      longSessionMinutes,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveFocusGuardSettings(next: FocusGuardSettings): FocusGuardSettings {
+  const clamped: FocusGuardSettings = {
+    enabled: Boolean(next.enabled),
+    idleThresholdMinutes: Math.min(180, Math.max(5, Math.round(next.idleThresholdMinutes))),
+    longSessionMinutes: Math.min(720, Math.max(30, Math.round(next.longSessionMinutes))),
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      workspaceStorage.setItem(FOCUS_GUARD_SETTINGS_KEY, JSON.stringify(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return clamped;
+}
+
+export function updateActiveFocusLastActivity(now: Date = new Date()): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = workspaceStorage.getItem(ACTIVE_FOCUS_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as ActiveFocusState;
+    if (!parsed.focusedTaskId || !parsed.activeSession) return;
+    const updated: ActiveFocusState = {
+      ...parsed,
+      lastActivityAt: now.toISOString(),
+    };
+    workspaceStorage.setItem(ACTIVE_FOCUS_STORAGE_KEY, JSON.stringify(updated));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function persistActiveFocusState(state: ActiveFocusState): void {
   if (typeof window === 'undefined') return;
   try {
@@ -147,6 +322,79 @@ export function transitionPauseFocus(
   };
 
   return { updatedTask };
+}
+
+/**
+ * Pure transition: Pauses active focus with an optional manual/trimmed duration override.
+ * - `overrideMinutes === null`: keeps full elapsed duration (delegates to transitionPauseFocus).
+ * - `overrideMinutes <= 0`: skips appending a session and leaves the task untouched.
+ * - `overrideMinutes > 0`: appends a closed session of the exact rounded override minutes.
+ */
+export function transitionPauseFocusWithDuration(
+  task: LifeTask,
+  activeSession: TaskFocusSession,
+  overrideMinutes: number | null,
+  now: Date = new Date()
+): { updatedTask: LifeTask; loggedMinutes: number } {
+  if (overrideMinutes === null) {
+    const res = transitionPauseFocus(task, activeSession, now);
+    const last = res.updatedTask.focusSessions?.slice(-1)[0];
+    return { updatedTask: res.updatedTask, loggedMinutes: last?.durationMinutes ?? 0 };
+  }
+
+  const rounded = Math.round(overrideMinutes);
+  if (!Number.isFinite(rounded) || rounded <= 0) {
+    return { updatedTask: task, loggedMinutes: 0 };
+  }
+
+  const startMs = new Date(activeSession.startedAt).getTime();
+  const safeStartMs = Number.isNaN(startMs) ? now.getTime() - rounded * 60000 : startMs;
+  const endedAt = new Date(safeStartMs + rounded * 60000).toISOString();
+
+  const closedSession: TaskFocusSession = {
+    ...activeSession,
+    endedAt,
+    durationMinutes: rounded,
+  };
+  const existingSessions = Array.isArray(task.focusSessions) ? [...task.focusSessions] : [];
+  const updatedSessions = [...existingSessions, closedSession];
+  const actualMinutes = deriveActualMinutesFromSessions(updatedSessions);
+
+  return {
+    updatedTask: {
+      ...task,
+      status: task.status === 'DONE' ? 'DONE' : 'IN_PROGRESS',
+      focusSessions: updatedSessions,
+      actualMinutes,
+      updatedAt: now.toISOString(),
+    },
+    loggedMinutes: rounded,
+  };
+}
+
+/**
+ * Pure transition: Discards idle gap by logging pre-idle active minutes (if > 0)
+ * and starting a fresh open session at `now`.
+ */
+export function transitionTrimIdleAndContinue(
+  task: LifeTask,
+  activeSession: TaskFocusSession,
+  activeBeforeIdleMinutes: number,
+  now: Date = new Date()
+): { updatedTask: LifeTask; newActiveSession: TaskFocusSession; loggedMinutes: number } {
+  const rounded = Math.round(activeBeforeIdleMinutes);
+  const newActiveSession = createOpenFocusSession(task.id, now);
+
+  if (!Number.isFinite(rounded) || rounded <= 0) {
+    return { updatedTask: task, newActiveSession, loggedMinutes: 0 };
+  }
+
+  const res = transitionPauseFocusWithDuration(task, activeSession, rounded, now);
+  return {
+    updatedTask: res.updatedTask,
+    newActiveSession,
+    loggedMinutes: res.loggedMinutes,
+  };
 }
 
 /**
@@ -199,7 +447,7 @@ export function transitionCompleteTask(
   const isoNow = now.toISOString();
   const wasActiveFocus = !!(activeSession && activeSession.taskId === task.id);
 
-  let updatedSessions = Array.isArray(task.focusSessions) ? [...task.focusSessions] : [];
+  const updatedSessions = Array.isArray(task.focusSessions) ? [...task.focusSessions] : [];
 
   if (wasActiveFocus && activeSession) {
     const closed = closeFocusSession(activeSession, now);
@@ -233,7 +481,7 @@ export function transitionSetWaiting(
   const isoNow = now.toISOString();
   const wasActiveFocus = !!(activeSession && activeSession.taskId === task.id);
 
-  let updatedSessions = Array.isArray(task.focusSessions) ? [...task.focusSessions] : [];
+  const updatedSessions = Array.isArray(task.focusSessions) ? [...task.focusSessions] : [];
   if (wasActiveFocus && activeSession) {
     const closed = closeFocusSession(activeSession, now);
     updatedSessions.push(closed);
@@ -352,6 +600,7 @@ export async function startTaskFocus(taskId: string): Promise<LifeTask | null> {
   persistActiveFocusState({
     focusedTaskId: targetTask.id,
     activeSession: transition.newActiveSession,
+    lastActivityAt: now.toISOString(),
   });
 
   return transition.updatedNextTask;
@@ -382,6 +631,87 @@ export async function pauseActiveFocus(): Promise<LifeTask | null> {
   }
 
   persistActiveFocusState({ focusedTaskId: null, activeSession: null });
+  return updatedTask;
+}
+
+/**
+ * Pauses active focus using an optional duration override (null = full elapsed, <=0 = skip logging).
+ */
+export async function pauseActiveFocusWithDuration(
+  overrideMinutes: number | null
+): Promise<LifeTask | null> {
+  const state = getPersistedActiveFocusState();
+  if (!state.focusedTaskId || !state.activeSession) {
+    return null;
+  }
+
+  const task = await db.tasks.get(state.focusedTaskId);
+  if (!task) {
+    persistActiveFocusState({ focusedTaskId: null, activeSession: null });
+    return null;
+  }
+
+  const { updatedTask, loggedMinutes } = transitionPauseFocusWithDuration(
+    task,
+    state.activeSession,
+    overrideMinutes,
+    new Date()
+  );
+
+  if (loggedMinutes > 0) {
+    await saveTask(updatedTask);
+    recordCompletedFocusSession(loggedMinutes, updatedTask.id, updatedTask.title);
+  } else if (overrideMinutes === null) {
+    await saveTask(updatedTask);
+  }
+
+  persistActiveFocusState({ focusedTaskId: null, activeSession: null });
+  return updatedTask;
+}
+
+/**
+ * Discards the currently running focus session without logging any time.
+ */
+export function discardActiveFocus(): void {
+  persistActiveFocusState({ focusedTaskId: null, activeSession: null });
+}
+
+/**
+ * Logs only the active pre-idle minutes and restarts the running timer cleanly from now.
+ */
+export async function trimIdleAndContinueFocus(
+  activeBeforeIdleMinutes: number
+): Promise<LifeTask | null> {
+  const state = getPersistedActiveFocusState();
+  if (!state.focusedTaskId || !state.activeSession) {
+    return null;
+  }
+
+  const task = await db.tasks.get(state.focusedTaskId);
+  if (!task) {
+    persistActiveFocusState({ focusedTaskId: null, activeSession: null });
+    return null;
+  }
+
+  const now = new Date();
+  const { updatedTask, newActiveSession, loggedMinutes } = transitionTrimIdleAndContinue(
+    task,
+    state.activeSession,
+    activeBeforeIdleMinutes,
+    now
+  );
+
+  if (loggedMinutes > 0) {
+    await saveTask(updatedTask);
+    recordCompletedFocusSession(loggedMinutes, updatedTask.id, updatedTask.title);
+  }
+
+  persistActiveFocusState({
+    focusedTaskId: task.id,
+    activeSession: newActiveSession,
+    lastActivityAt: now.toISOString(),
+  });
+
   return updatedTask;
 }
 
@@ -463,6 +793,7 @@ export async function captureAndStartInterruption(
   persistActiveFocusState({
     focusedTaskId: result.interruptionTask.id,
     activeSession: result.newActiveSession,
+    lastActivityAt: new Date().toISOString(),
   });
 
   return {
