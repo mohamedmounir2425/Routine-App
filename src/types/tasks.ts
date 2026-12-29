@@ -11,10 +11,33 @@ export interface TaskSubtask {
   title: string;
   isCompleted: boolean;
   order: number;
+  priority?: TaskPriority;
   completedAt?: string;
   startDate?: string; // YYYY-MM-DD
   dueDate?: string; // YYYY-MM-DD
   dependsOnIds?: string[];
+}
+
+export interface TaskChecklistItem {
+  id: string;
+  title: string;
+  isDone: boolean;
+}
+
+export interface TaskChecklist {
+  id: string;
+  title: string;
+  items: TaskChecklistItem[];
+}
+
+export interface TaskAttachment {
+  id: string;
+  name: string;
+  storagePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  isCover?: boolean;
+  createdAt: string;
 }
 
 export interface TaskFocusSession {
@@ -110,6 +133,10 @@ export interface LifeTask {
   tags?: string[];
   isFavorite?: boolean;
   isArchived?: boolean;
+
+  // Work ClickUp checklists & attachments metadata (v5 — no Base64)
+  checklists?: TaskChecklist[];
+  attachments?: TaskAttachment[];
 }
 
 export type DayPlanSourceType = 'task' | 'project_step' | 'routine_occurrence';

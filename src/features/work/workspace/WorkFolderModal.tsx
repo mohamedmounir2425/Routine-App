@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Folder, Lock, Trash2, X } from 'lucide-react';
-import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import { WorkCompactSelect } from './WorkCompactSelect';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import type { WorkFolder, Workstream } from '../../../types';
@@ -123,7 +123,7 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[440px] rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] overflow-hidden"
+        className="w-full max-w-[440px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -184,11 +184,13 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
             <label className="block text-[11.5px] font-bold text-[var(--cu-text-secondary)]">
               Select a Location
             </label>
-            <FormSelectPicker
+            <WorkCompactSelect
               value={workstreamId}
               onChange={setWorkstreamId}
               options={spaceOptions}
-              title="Select Space"
+              placeholder="Select Space"
+              variant="bordered"
+              menuWidth={320}
               ariaLabel="Space location"
             />
           </div>

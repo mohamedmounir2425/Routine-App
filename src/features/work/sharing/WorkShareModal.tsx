@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import { WorkCompactSelect } from '../workspace/WorkCompactSelect';
 import { Input } from '../../../components/ui/input';
 import type { ShareGrant, SharePermission } from '../../../db/sharing/shareModel';
 import { isSupabaseConfigured } from '../../../lib/supabase';
@@ -186,7 +186,7 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[460px] rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] overflow-hidden"
+        className="w-full max-w-[460px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -281,10 +281,14 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
               </span>
             </div>
             <div className="w-32 shrink-0">
-              <FormSelectPicker
+              <WorkCompactSelect
                 value={defaultPermission}
                 onChange={(val) => setDefaultPermission(val as SharePermission)}
                 options={PERMISSION_OPTIONS}
+                searchable={false}
+                variant="bordered"
+                menuWidth={150}
+                align="end"
               />
             </div>
           </div>
@@ -339,12 +343,16 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
 
                       <div className="flex items-center gap-1 shrink-0">
                         <div className="w-24">
-                          <FormSelectPicker
+                          <WorkCompactSelect
                             value={grant.permission}
                             onChange={(val) =>
                               void handleChangePermission(grant.id, val as SharePermission)
                             }
                             options={PERMISSION_OPTIONS}
+                            searchable={false}
+                            variant="bordered"
+                            menuWidth={140}
+                            align="end"
                           />
                         </div>
                         <button

@@ -2,6 +2,7 @@ import { db } from './database';
 import { LifeTask, LifeSpaceId } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { syncSingleTask, syncSingleTaskDelete } from './syncEngine';
+import { removeTaskAttachmentFiles } from './taskAttachmentStorage';
 import { getLocalDateString } from '../utils/dateUtils';
 
 export function syncTaskInBackground(task: LifeTask): void {
@@ -119,7 +120,12 @@ export async function toggleTaskCompletion(id: string, targetDateStr?: string): 
 
 export async function deleteTask(id: string): Promise<void> {
   try {
+    const existing = await db.tasks.get(id);
+    const attachmentPaths = (existing?.attachments ?? []).map((a) => a.storagePath);
     await db.tasks.delete(id);
+    if (attachmentPaths.length > 0) {
+      void removeTaskAttachmentFiles(attachmentPaths);
+    }
     if (isSupabaseConfigured()) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {

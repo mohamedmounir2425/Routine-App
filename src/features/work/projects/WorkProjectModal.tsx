@@ -5,7 +5,7 @@ import { cn } from '../../../lib/utils';
 import { HomeProject, ProjectStep, WorkFolder, Workstream } from '../../../types';
 import { createWorkProject, updateProject } from '../../../db/projectQueries';
 import { DatePicker } from '../../../components/ui/date-picker';
-import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import { WorkCompactSelect } from '../workspace/WorkCompactSelect';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
@@ -278,7 +278,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                 <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                   المساحة (Workstream)
                 </label>
-                <FormSelectPicker
+                <WorkCompactSelect
                   value={workstreamId}
                   onChange={(next) => {
                     setWorkstreamId(next);
@@ -287,8 +287,9 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                     }
                   }}
                   options={workstreamOptions}
+                  placeholder="بدون مساحة"
                   emptyLabel="بدون مساحة"
-                  title="اختر المساحة"
+                  variant="bordered"
                   ariaLabel="المساحة"
                 />
               </div>
@@ -298,12 +299,13 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                 <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                   المجلد (Folder)
                 </label>
-                <FormSelectPicker
+                <WorkCompactSelect
                   value={folderId}
                   onChange={setFolderId}
                   options={folderOptions}
+                  placeholder="مباشرة تحت المساحة"
                   emptyLabel="مباشرة تحت المساحة"
-                  title="اختر المجلد"
+                  variant="bordered"
                   ariaLabel="المجلد"
                 />
               </div>
@@ -463,15 +465,15 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                     <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                       حالة المشروع
                     </label>
-                    <FormSelectPicker
+                    <WorkCompactSelect
                       value={status}
                       onChange={(next) =>
                         setStatus(next as 'backlog' | 'in_progress' | 'waiting' | 'completed')
                       }
                       options={PROJECT_STATUS_OPTIONS}
-                      title="حالة المشروع"
+                      searchable={false}
+                      variant="bordered"
                       ariaLabel="حالة المشروع"
-                      className="bg-bg-surface"
                     />
                   </div>
 

@@ -108,7 +108,7 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
       dir={dir}
       data-work-floating-menu="true"
       style={{ left: coords.left, top: coords.top, width }}
-      className="fixed z-[var(--z-popover)] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 text-xs select-none max-h-[80dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-[var(--z-popover)] rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-lg p-1.5 text-[12.5px] select-none max-h-[80dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-100"
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -142,7 +142,7 @@ const MenuItem: React.FC<MenuItemProps> = ({
   <button
     type="button"
     onClick={onClick}
-    className={`w-full h-8 px-2.5 rounded-lg flex items-center justify-between gap-2 text-start font-semibold cursor-pointer transition-colors ${
+    className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between gap-2 text-start font-medium cursor-pointer transition-colors ${
       destructive
         ? 'text-red-500 hover:bg-red-500/10'
         : active

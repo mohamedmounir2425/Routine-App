@@ -1,6 +1,7 @@
 import type {
   LifeProject,
   LifeTask,
+  TaskChecklist,
   TaskPriority,
   TaskStatus,
   TaskSubtask,
@@ -49,6 +50,7 @@ export type WorkListGroupBy = 'status' | 'priority' | 'workstream' | 'project';
 export type WorkBoardGroupBy = 'status' | 'project' | 'priority' | 'workstream';
 
 export interface WorkBoardCardFields {
+  showCover: boolean;
   showContext: boolean;
   showDates: boolean;
   showPriority: boolean;
@@ -58,6 +60,7 @@ export interface WorkBoardCardFields {
 }
 
 export const DEFAULT_BOARD_CARD_FIELDS: WorkBoardCardFields = {
+  showCover: true,
   showContext: true,
   showDates: true,
   showPriority: true,
@@ -590,7 +593,12 @@ export function getSubtaskStats(task: LifeTask): { completed: number; total: num
   return { completed, total, percent };
 }
 
-export function addSubtask(task: LifeTask, title: string, now: Date = new Date()): LifeTask {
+export function addSubtask(
+  task: LifeTask,
+  title: string,
+  now: Date = new Date(),
+  meta?: { priority?: TaskPriority; dueDate?: string }
+): LifeTask {
   const trimmed = title.trim();
   if (!trimmed) return task;
   const current = task.subtasks ?? [];
@@ -600,10 +608,28 @@ export function addSubtask(task: LifeTask, title: string, now: Date = new Date()
     title: trimmed,
     isCompleted: false,
     order: nextOrder,
+    priority: meta?.priority,
+    dueDate: meta?.dueDate,
   };
   return {
     ...task,
     subtasks: [...current, newSubtask],
+    updatedAt: now.toISOString(),
+  };
+}
+
+export function updateSubtask(
+  task: LifeTask,
+  subtaskId: string,
+  patch: Partial<TaskSubtask>,
+  now: Date = new Date()
+): LifeTask {
+  const updated = (task.subtasks ?? []).map((st) =>
+    st.id === subtaskId ? { ...st, ...patch, id: st.id } : st
+  );
+  return {
+    ...task,
+    subtasks: updated,
     updatedAt: now.toISOString(),
   };
 }
@@ -649,4 +675,132 @@ export function deleteSubtask(task: LifeTask, subtaskId: string, now: Date = new
     subtasks: updated.length > 0 ? updated : undefined,
     updatedAt: now.toISOString(),
   };
+}
+
+// ============================================================================
+// CHECKLIST PURE HELPERS
+// ============================================================================
+
+export function getChecklistStats(task: LifeTask): {
+  completed: number;
+  total: number;
+  open: number;
+  percent: number;
+} {
+  const lists = task.checklists ?? [];
+  let total = 0;
+  let completed = 0;
+  for (const cl of lists) {
+    for (const item of cl.items ?? []) {
+      total += 1;
+      if (item.isDone) completed += 1;
+    }
+  }
+  const open = total - completed;
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+  return { completed, total, open, percent };
+}
+
+export function addChecklist(
+  task: LifeTask,
+  title = 'Checklist',
+  now: Date = new Date()
+): LifeTask {
+  const existing = task.checklists ?? [];
+  const next: TaskChecklist = {
+    id: `cl_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    title: title.trim() || 'Checklist',
+    items: [],
+  };
+  return {
+    ...task,
+    checklists: [...existing, next],
+    updatedAt: now.toISOString(),
+  };
+}
+
+export function renameChecklist(
+  task: LifeTask,
+  checklistId: string,
+  title: string,
+  now: Date = new Date()
+): LifeTask {
+  const trimmed = title.trim();
+  if (!trimmed) return task;
+  const updated = (task.checklists ?? []).map((cl) =>
+    cl.id === checklistId ? { ...cl, title: trimmed } : cl
+  );
+  return { ...task, checklists: updated, updatedAt: now.toISOString() };
+}
+
+export function deleteChecklist(
+  task: LifeTask,
+  checklistId: string,
+  now: Date = new Date()
+): LifeTask {
+  const updated = (task.checklists ?? []).filter((cl) => cl.id !== checklistId);
+  return {
+    ...task,
+    checklists: updated.length > 0 ? updated : undefined,
+    updatedAt: now.toISOString(),
+  };
+}
+
+export function addChecklistItem(
+  task: LifeTask,
+  checklistId: string,
+  title: string,
+  now: Date = new Date()
+): LifeTask {
+  const trimmed = title.trim();
+  if (!trimmed) return task;
+  const updated = (task.checklists ?? []).map((cl) => {
+    if (cl.id !== checklistId) return cl;
+    return {
+      ...cl,
+      items: [
+        ...(cl.items ?? []),
+        {
+          id: `ci_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          title: trimmed,
+          isDone: false,
+        },
+      ],
+    };
+  });
+  return { ...task, checklists: updated, updatedAt: now.toISOString() };
+}
+
+export function toggleChecklistItem(
+  task: LifeTask,
+  checklistId: string,
+  itemId: string,
+  now: Date = new Date()
+): LifeTask {
+  const updated = (task.checklists ?? []).map((cl) => {
+    if (cl.id !== checklistId) return cl;
+    return {
+      ...cl,
+      items: (cl.items ?? []).map((item) =>
+        item.id === itemId ? { ...item, isDone: !item.isDone } : item
+      ),
+    };
+  });
+  return { ...task, checklists: updated, updatedAt: now.toISOString() };
+}
+
+export function deleteChecklistItem(
+  task: LifeTask,
+  checklistId: string,
+  itemId: string,
+  now: Date = new Date()
+): LifeTask {
+  const updated = (task.checklists ?? []).map((cl) => {
+    if (cl.id !== checklistId) return cl;
+    return {
+      ...cl,
+      items: (cl.items ?? []).filter((item) => item.id !== itemId),
+    };
+  });
+  return { ...task, checklists: updated, updatedAt: now.toISOString() };
 }

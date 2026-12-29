@@ -1,21 +1,29 @@
 import type { LifeProject, LifeTask, WorkFolder, Workstream } from '../../../types';
 import {
+  addChecklist,
+  addChecklistItem,
   addSubtask,
   buildProjectMap,
   computeKanbanDropPatch,
   computeSidebarCounts,
+  deleteChecklist,
+  deleteChecklistItem,
   deleteSubtask,
   filterWorkTasks,
   formatBoardDateRange,
   getBlockedByCount,
   getBlockingTasks,
+  getChecklistStats,
   getSubtaskStats,
   groupTasks,
   isSharedScope,
   parseStoredWorkScope,
+  renameChecklist,
   resolveValidWorkScope,
   serializeWorkScope,
+  toggleChecklistItem,
   toggleSubtask,
+  updateSubtask,
   updateSubtaskTitle,
 } from './workWorkspaceEngine';
 
@@ -364,6 +372,32 @@ export function runWorkWorkspaceEngineTests() {
       serializedShared.type === 'all' &&
       blockingList.length === 1 &&
       blockingList[0].id === 't2'
+  );
+
+  // 10. Checklists CRUD/stats and subtask priority/dueDate updates
+  let clTask = addChecklist(tasks[0], 'Pre-launch', now);
+  const clId = clTask.checklists![0].id;
+  clTask = renameChecklist(clTask, clId, 'Launch QA', now);
+  clTask = addChecklistItem(clTask, clId, 'Verify mobile', now);
+  clTask = addChecklistItem(clTask, clId, 'Check dark mode', now);
+  const item1Id = clTask.checklists![0].items[0].id;
+  clTask = toggleChecklistItem(clTask, clId, item1Id, now);
+  const clStats = getChecklistStats(clTask);
+  clTask = deleteChecklistItem(clTask, clId, item1Id, now);
+  clTask = deleteChecklist(clTask, clId, now);
+
+  let richSub = addSubtask(tasks[0], 'Design spec', now, { priority: 'high', dueDate: '2026-12-30' });
+  const richSubId = richSub.subtasks![0].id;
+  richSub = updateSubtask(richSub, richSubId, { priority: 'low', dueDate: '2027-01-05' }, now);
+  check(
+    'work-os: checklists CRUD/stats and subtask priority/dueDate metadata work accurately',
+    clStats.total === 2 &&
+      clStats.completed === 1 &&
+      clStats.open === 1 &&
+      clStats.percent === 50 &&
+      clTask.checklists === undefined &&
+      richSub.subtasks?.[0].priority === 'low' &&
+      richSub.subtasks?.[0].dueDate === '2027-01-05'
   );
 
   return results;

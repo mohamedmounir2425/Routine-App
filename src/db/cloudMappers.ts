@@ -37,7 +37,9 @@ export function taskToCloud(userId: string, task: LifeTask) {
     tags: task.tags ?? [],
     is_favorite: task.isFavorite ?? false,
     is_archived: task.isArchived ?? false,
-    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 4,
+    checklists: task.checklists ?? [],
+    attachments: task.attachments ?? [],
+    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 5,
   };
 }
 
@@ -105,7 +107,7 @@ export function taskFromCloud(row: CloudTask, local?: LifeTask): LifeTask {
   if (version < 4) {
     return v3;
   }
-  return {
+  const v4: LifeTask = {
     ...v3,
     isAllDay: typeof row.is_all_day === 'boolean' ? row.is_all_day : undefined,
     startAt: row.start_at ?? undefined,
@@ -114,6 +116,14 @@ export function taskFromCloud(row: CloudTask, local?: LifeTask): LifeTask {
     tags: Array.isArray(row.tags) && row.tags.length > 0 ? row.tags : undefined,
     isFavorite: row.is_favorite ? true : undefined,
     isArchived: row.is_archived ? true : undefined,
+  };
+  if (version < 5) {
+    return v4;
+  }
+  return {
+    ...v4,
+    checklists: Array.isArray(row.checklists) && row.checklists.length > 0 ? row.checklists : undefined,
+    attachments: Array.isArray(row.attachments) && row.attachments.length > 0 ? row.attachments : undefined,
   };
 }
 

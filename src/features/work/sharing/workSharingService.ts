@@ -6,6 +6,7 @@ import {
   workFolderFromCloud,
   workstreamFromCloud,
 } from '../../../db/cloudMappers';
+import { removeTaskAttachmentFiles } from '../../../db/taskAttachmentStorage';
 import type {
   ShareGrant,
   SharePermission,
@@ -486,7 +487,8 @@ export async function saveSharedWorkTask(
 /** Direct Supabase delete for a shared editable work task (never touches local Dexie) */
 export async function deleteSharedWorkTask(
   ownerId: string,
-  taskId: string
+  taskId: string,
+  attachmentPaths?: string[]
 ): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
   const { error } = await supabase
@@ -495,6 +497,9 @@ export async function deleteSharedWorkTask(
     .eq('user_id', ownerId)
     .eq('space_id', 'work')
     .eq('id', taskId);
+  if (!error && attachmentPaths && attachmentPaths.length > 0) {
+    void removeTaskAttachmentFiles(attachmentPaths);
+  }
   return !error;
 }
 

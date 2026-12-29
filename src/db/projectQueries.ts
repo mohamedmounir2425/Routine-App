@@ -2,6 +2,7 @@ import { db } from './database';
 import { HomeProject, LifeTask, ProjectStep } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { syncSingleProject, syncSingleProjectDelete } from './syncEngine';
+import { removeTaskAttachmentFiles } from './taskAttachmentStorage';
 import { saveTask } from './taskQueries';
 
 /**
@@ -119,8 +120,15 @@ export async function updateProject(id: string, partial: Partial<HomeProject>): 
  */
 export async function deleteProject(id: string): Promise<void> {
   try {
+    const linkedTasks = await db.tasks.where('projectId').equals(id).toArray();
+    const attachmentPaths = linkedTasks.flatMap((t) =>
+      (t.attachments ?? []).map((a) => a.storagePath)
+    );
     await db.projects.delete(id);
     await db.tasks.where('projectId').equals(id).delete();
+    if (attachmentPaths.length > 0) {
+      void removeTaskAttachmentFiles(attachmentPaths);
+    }
 
     if (isSupabaseConfigured()) {
       supabase.auth.getSession().then(({ data: { session } }) => {

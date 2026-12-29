@@ -172,7 +172,7 @@ export async function runCloudMapperTests() {
   const v4TaskRow = taskToCloud('account-a', v4Task);
   check(
     'Task v4 round trip preserves calendar fields (isAllDay, startAt, endAt, itemType, tags, isFavorite)',
-    v4TaskRow.client_data_version === 4 &&
+    v4TaskRow.client_data_version >= 4 &&
       canonical(taskFromCloud(v4TaskRow)) === canonical({ ...v4Task, isArchived: undefined, actualMinutes: 6 })
   );
   const v4Cleared = taskToCloud('account-a', {
@@ -220,6 +220,36 @@ export async function runCloudMapperTests() {
       v3LegacyRow.calendarItemType === 'focus_time' &&
       v3LegacyRow.tags?.length === 2 &&
       v3LegacyRow.isFavorite === true
+  );
+  // ClickUp Polish v5: checklists + attachments metadata
+  const v5Task: LifeTask = {
+    ...v4Task,
+    checklists: [
+      { id: 'cl_1', title: 'QA', items: [{ id: 'ci_1', title: 'Check mobile', isDone: true }] },
+    ],
+    attachments: [
+      {
+        id: 'att_1',
+        name: 'spec.webp',
+        storagePath: 'account-a/complete-task/att_1.webp',
+        mimeType: 'image/webp',
+        sizeBytes: 94000,
+        isCover: true,
+        createdAt: stamp,
+      },
+    ],
+  };
+  const v5Row = taskToCloud('account-a', v5Task);
+  const v4LegacyForV5 = taskFromCloud(
+    { ...v5Row, client_data_version: 4, checklists: [], attachments: [] },
+    v5Task
+  );
+  check(
+    'Task v5 round trip preserves checklists and attachments metadata without erasing on v4 rows',
+    v5Row.client_data_version === 5 &&
+      canonical(taskFromCloud(v5Row)) === canonical({ ...v5Task, isArchived: undefined, actualMinutes: 6 }) &&
+      v4LegacyForV5.checklists?.length === 1 &&
+      v4LegacyForV5.attachments?.length === 1
   );
   const calCfg = {
     ...createDefaultCalendarViewConfig('work', 'space'),

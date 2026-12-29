@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, Lock, Search, Trash2, X } from 'lucide-react';
-import { FormSelectPicker } from '../../../components/ui/form-primitives';
+import { WorkCompactSelect } from './WorkCompactSelect';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import type {
@@ -216,7 +216,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[460px] rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] overflow-visible max-h-[92dvh] flex flex-col"
+        className="w-full max-w-[460px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl overflow-visible max-h-[92dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -358,10 +358,14 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
               </p>
             </div>
             <div className="w-32 shrink-0">
-              <FormSelectPicker
+              <WorkCompactSelect
                 value={defaultPermission}
                 onChange={(val) => setDefaultPermission(val as WorkDefaultPermission)}
                 options={PERMISSION_OPTIONS}
+                searchable={false}
+                variant="bordered"
+                menuWidth={160}
+                align="end"
               />
             </div>
           </div>
@@ -452,10 +456,14 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
                     <label className="block text-[10.5px] font-bold text-[var(--cu-text-muted)]">
                       Currency
                     </label>
-                    <FormSelectPicker
+                    <WorkCompactSelect
                       value={currency}
                       onChange={setCurrency}
                       options={CURRENCY_PICKER_OPTIONS}
+                      searchable={false}
+                      variant="bordered"
+                      menuWidth={120}
+                      align="end"
                     />
                   </div>
                   <div className="space-y-1">

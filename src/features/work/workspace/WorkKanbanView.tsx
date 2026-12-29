@@ -25,6 +25,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  CheckSquare,
   Circle,
   Clock,
   Copy,
@@ -38,13 +39,15 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   PanelRightClose,
+  Paperclip,
   Pause,
   Play,
   Plus,
   Repeat2,
   Trash2,
 } from 'lucide-react';
-import { DatePicker } from '../../../components/ui/date-picker';
+import { getAttachmentSignedUrl, isImageMimeType } from '../../../db/taskAttachmentStorage';
+import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -62,7 +65,6 @@ import {
   formatCurrencyCompact,
   formatElapsedTimer,
   formatMinutesCompact,
-  formatShortDueDate,
   getTaskDueState,
 } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
@@ -71,6 +73,7 @@ import {
   buildWorkstreamMap,
   formatBoardDateRange,
   getBlockedByCount,
+  getChecklistStats,
   getSubtaskStats,
   getTaskTrackedMinutes,
   resolveTaskWorkstreamId,
@@ -190,10 +193,30 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
 }) => {
   const [subtasksExpanded, setSubtasksExpanded] = useState(defaultExpandSubtasks);
   const [priorityOpen, setPriorityOpen] = useState(false);
+  const [coverUrl, setCoverUrl] = useState<string | null>(null);
 
   useEffect(() => {
     setSubtasksExpanded(defaultExpandSubtasks);
   }, [defaultExpandSubtasks]);
+
+  const coverAttachment = useMemo(() => {
+    const list = task.attachments ?? [];
+    return list.find((a) => a.isCover && isImageMimeType(a.mimeType)) ?? null;
+  }, [task.attachments]);
+
+  useEffect(() => {
+    if (!cardFields.showCover || !coverAttachment) {
+      setCoverUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void getAttachmentSignedUrl(coverAttachment.storagePath).then((url) => {
+      if (!cancelled) setCoverUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cardFields.showCover, coverAttachment]);
 
   const status = normalizeTaskStatus(task);
   const isDone = status === 'DONE';
@@ -201,25 +224,41 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
   const dueState = getTaskDueState(task.dueDate, isDone);
   const dateRangeLabel = formatBoardDateRange(task.startDate, task.dueDate);
   const subStats = getSubtaskStats(task);
+  const clStats = getChecklistStats(task);
+  const attachmentCount = (task.attachments ?? []).length;
   const trackedMins = getTaskTrackedMinutes(task);
   const tags = task.tags ?? [];
 
   const showAnyFooter =
     cardFields.showDates ||
     cardFields.showPriority ||
+    clStats.total > 0 ||
+    attachmentCount > 0 ||
     (cardFields.showTags && tags.length > 0) ||
     cardFields.showTime;
 
   return (
     <div
-      className={`group/card relative rounded-xl border p-3 space-y-2 transition-all ${
+      className={`group/card relative rounded-lg border transition-all overflow-hidden ${
         isOverlay
-          ? 'border-[var(--cu-accent)] bg-[var(--cu-bg-elevated)] shadow-[var(--cu-shadow-popover)] rotate-[1.2deg] cursor-grabbing'
+          ? 'border-[var(--cu-accent)] bg-[var(--cu-bg-elevated)] shadow-lg rotate-[1.2deg] cursor-grabbing'
           : isFocused
           ? 'border-[var(--cu-status-done)]/60 bg-[var(--cu-bg-surface)] shadow-[var(--cu-shadow-card)]'
           : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:border-[var(--cu-border-strong)] shadow-[var(--cu-shadow-card)] hover:shadow-[var(--cu-shadow-card-hover)]'
       }`}
     >
+      {/* Cover Image Banner */}
+      {cardFields.showCover && coverUrl && (
+        <div className="w-full h-28 bg-[var(--cu-bg-app)] overflow-hidden">
+          <img
+            src={coverUrl}
+            alt={coverAttachment?.name || task.title}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      )}
+
+      <div className="p-2.5 space-y-1.5 relative">
       {/* Hover Quick Actions (✓ + ⋯) */}
       {!isOverlay && (
         <div
@@ -398,22 +437,46 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
                     </span>
                   ) : null
                 ) : (
-                  <DatePicker
-                    value={task.dueDate || null}
-                    onChange={(next) => void onPatchTask(task.id, { dueDate: next || undefined })}
-                    placeholder=""
-                    showExpiryPresets={false}
-                    ariaLabel="تعديل تاريخ التسليم"
-                    className={`h-6 w-auto px-1.5 py-0 rounded-md border border-transparent hover:border-[var(--cu-border)] hover:bg-[var(--cu-bg-app)] bg-transparent shadow-none text-[10.5px] font-semibold gap-1 [&_svg]:size-3 ${
-                      dueState === 'overdue'
-                        ? 'text-red-500 [&_svg]:text-red-500'
-                        : dueState === 'today'
-                        ? 'text-amber-500 [&_svg]:text-amber-500'
-                        : 'text-[var(--cu-text-muted)] [&_svg]:text-[var(--cu-text-muted)]'
-                    }`}
+                  <ClickUpDateRangePicker
+                    compact
+                    startDate={task.startDate}
+                    dueDate={task.dueDate}
+                    dueState={dueState}
+                    onChange={({ startDate, dueDate }) =>
+                      void onPatchTask(task.id, { startDate, dueDate })
+                    }
+                    ariaLabel="Dates"
                   />
                 )}
               </div>
+            )}
+
+            {/* Checklist counter */}
+            {clStats.total > 0 && (
+              <span
+                className={`h-5 px-1.5 rounded-md inline-flex items-center gap-1 text-[10.5px] font-medium tabular-nums ${
+                  clStats.open === 0
+                    ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-black/[0.04] dark:bg-white/[0.06] text-[var(--cu-text-muted)]'
+                }`}
+                title="Checklist items"
+              >
+                <CheckSquare className="w-3 h-3" strokeWidth={1.75} />
+                <span>
+                  {clStats.completed}/{clStats.total}
+                </span>
+              </span>
+            )}
+
+            {/* Attachment counter */}
+            {attachmentCount > 0 && (
+              <span
+                className="h-5 px-1.5 rounded-md bg-black/[0.04] dark:bg-white/[0.06] text-[var(--cu-text-muted)] inline-flex items-center gap-1 text-[10.5px] font-medium tabular-nums"
+                title="Attachments"
+              >
+                <Paperclip className="w-3 h-3" strokeWidth={1.75} />
+                <span>{attachmentCount}</span>
+              </span>
             )}
 
             {/* Priority Flag Popover */}
@@ -591,6 +654,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 };
@@ -894,13 +958,11 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                   />
                   <span>{priorityMeta.labelAr}</span>
                 </button>
-                <DatePicker
-                  value={draftDueDate || null}
-                  onChange={(next) => setDraftDueDate(next ?? '')}
-                  placeholder={draftDueDate ? formatShortDueDate(draftDueDate) : ''}
-                  showExpiryPresets={false}
-                  ariaLabel="تاريخ استحقاق المهمة"
-                  className="h-6 w-auto px-1.5 py-0 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] shadow-none text-[10px] font-semibold [&_svg]:size-3"
+                <ClickUpDateRangePicker
+                  compact
+                  dueDate={draftDueDate || undefined}
+                  onChange={({ dueDate }) => setDraftDueDate(dueDate ?? '')}
+                  ariaLabel="Due date"
                 />
               </div>
 

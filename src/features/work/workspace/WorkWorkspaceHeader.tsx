@@ -23,9 +23,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { FormSelectPicker } from '../../../components/ui/form-primitives';
-import { Input } from '../../../components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
+import { WorkCompactSelect } from './WorkCompactSelect';
 import type { LifeProject, LifeTask, TaskPriority, WorkFolder, Workstream } from '../../../types';
 import {
   CLICKUP_PRIORITIES,
@@ -73,6 +72,7 @@ interface WorkWorkspaceHeaderProps {
   onToggleBoardExpandSubtasks: () => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  onOpenMobileSidebar?: () => void;
   onOpenNewTask: () => void;
   scopeTrackedMinutes: number;
   scopeBillableAmount: number;
@@ -101,6 +101,7 @@ const BOARD_GROUP_OPTIONS = [
 ];
 
 const CARD_FIELD_TOGGLES: Array<{ key: keyof WorkBoardCardFields; label: string }> = [
+  { key: 'showCover', label: 'صورة الغلاف (Cover)' },
   { key: 'showContext', label: 'المساحة / المشروع' },
   { key: 'showDates', label: 'التاريخ والمدى الزمني' },
   { key: 'showPriority', label: 'علم الأولوية' },
@@ -136,6 +137,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   onToggleBoardExpandSubtasks,
   sidebarOpen,
   onToggleSidebar,
+  onOpenMobileSidebar,
   onOpenNewTask,
   scopeTrackedMinutes,
   scopeBillableAmount,
@@ -205,7 +207,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
+              className="hidden lg:flex w-7 h-7 rounded-md items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
               title="إظهار الشجرة الجانبية"
               aria-label="إظهار الشجرة الجانبية"
             >
@@ -216,21 +218,19 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               )}
             </button>
           )}
-          {sidebarOpen && (
-            <button
-              type="button"
-              onClick={onToggleSidebar}
-              className="lg:hidden w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
-              title="القائمة الجانبية"
-              aria-label="القائمة الجانبية"
-            >
-              {dir === 'ltr' ? (
-                <PanelLeftOpen className="w-4 h-4" />
-              ) : (
-                <PanelRightOpen className="w-4 h-4" />
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onOpenMobileSidebar ?? onToggleSidebar}
+            className="lg:hidden w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
+            title="القائمة الجانبية"
+            aria-label="القائمة الجانبية"
+          >
+            {dir === 'ltr' ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelRightOpen className="w-4 h-4" />
+            )}
+          </button>
 
           {/* Clickable Breadcrumbs */}
           <div className="flex items-center gap-1.5 text-xs min-w-0">
@@ -460,27 +460,31 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         <div className="min-h-[40px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--cu-bg-surface)]">
           {/* Start (Right in RTL): Soft pills */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1 h-7 px-1.5 rounded-full bg-[var(--cu-accent-soft)]/70 border border-[var(--cu-accent-border)]/60 text-[11px] font-bold text-[var(--cu-accent)]">
+            <div className="flex items-center gap-1 h-7 px-1.5 rounded-md bg-[var(--cu-accent-soft)]/70 border border-[var(--cu-accent-border)]/60 text-[11px] font-bold text-[var(--cu-accent)]">
               <span className="ps-1 text-[10.5px] opacity-85">تجميع:</span>
-              {viewMode === 'list' ? (
-                <FormSelectPicker
-                  value={listGroupBy}
-                  onChange={(val) => onChangeListGroupBy(val as WorkListGroupBy)}
-                  options={LIST_GROUP_OPTIONS}
-                  title="تجميع القائمة حسب"
-                  ariaLabel="تجميع القائمة حسب"
-                  className="min-h-6 h-6 py-0 px-1.5 rounded-full border-0 bg-transparent shadow-none text-[11px] font-extrabold text-[var(--cu-accent)] w-auto min-w-[74px]"
-                />
-              ) : (
-                <FormSelectPicker
-                  value={boardGroupBy}
-                  onChange={(val) => onChangeBoardGroupBy(val as WorkBoardGroupBy)}
-                  options={BOARD_GROUP_OPTIONS}
-                  title="تجميع البورد حسب"
-                  ariaLabel="تجميع البورد حسب"
-                  className="min-h-6 h-6 py-0 px-1.5 rounded-full border-0 bg-transparent shadow-none text-[11px] font-extrabold text-[var(--cu-accent)] w-auto min-w-[74px]"
-                />
-              )}
+              <div className="w-[92px]">
+                {viewMode === 'list' ? (
+                  <WorkCompactSelect
+                    value={listGroupBy}
+                    onChange={(val) => onChangeListGroupBy(val as WorkListGroupBy)}
+                    options={LIST_GROUP_OPTIONS}
+                    searchable={false}
+                    menuWidth={160}
+                    className="h-6 px-1.5 text-[11px] font-bold"
+                    ariaLabel="تجميع القائمة حسب"
+                  />
+                ) : (
+                  <WorkCompactSelect
+                    value={boardGroupBy}
+                    onChange={(val) => onChangeBoardGroupBy(val as WorkBoardGroupBy)}
+                    options={BOARD_GROUP_OPTIONS}
+                    searchable={false}
+                    menuWidth={160}
+                    className="h-6 px-1.5 text-[11px] font-bold"
+                    ariaLabel="تجميع البورد حسب"
+                  />
+                )}
+              </div>
             </div>
 
             {viewMode === 'board' && (
@@ -488,7 +492,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 type="button"
                 aria-pressed={boardExpandSubtasks}
                 onClick={onToggleBoardExpandSubtasks}
-                className={`h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   boardExpandSubtasks
                     ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
                     : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
@@ -504,7 +508,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 type="button"
                 aria-pressed={showExecutionQueue}
                 onClick={onToggleExecutionQueue}
-                className={`h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   showExecutionQueue
                     ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
                     : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
@@ -535,7 +539,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className={`h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                     hasActiveFilter
                       ? 'border-[var(--cu-accent-border)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
                       : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)]'
@@ -602,7 +606,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             <button
               type="button"
               onClick={() => onChangeFilters({ showCompleted: !filters.showCompleted })}
-              className={`h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
                 filters.showCompleted
                   ? 'border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-status-done)]'
                   : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
@@ -616,8 +620,9 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             {searchOpen || filters.searchQuery ? (
               <div className="relative w-40 sm:w-52">
                 <Search className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
+                <input
                   ref={searchInputRef}
+                  type="text"
                   dir="auto"
                   value={filters.searchQuery}
                   onChange={(e) => onChangeFilters({ searchQuery: e.target.value })}
@@ -628,7 +633,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                     if (!filters.searchQuery) setSearchOpen(false);
                   }}
                   placeholder="بحث..."
-                  className="h-7 ps-7 pe-6 py-0 rounded-full border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
+                  className="w-full h-7 ps-7 pe-6 py-0 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-[12px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[#7b68ee]"
                 />
                 <button
                   type="button"
@@ -638,7 +643,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                     setSearchOpen(false);
                   }}
                   aria-label="إغلاق البحث"
-                  className="w-5 h-5 rounded-full flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] absolute end-1 top-1/2 -translate-y-1/2 cursor-pointer"
+                  className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] absolute end-1 top-1/2 -translate-y-1/2 cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -649,7 +654,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 onClick={openSearch}
                 title="بحث في المهام أو الوسوم"
                 aria-label="بحث في المهام أو الوسوم"
-                className="w-7 h-7 rounded-full border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center justify-center cursor-pointer transition-colors"
+                className="w-7 h-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center justify-center cursor-pointer transition-colors"
               >
                 <Search className="w-3.5 h-3.5" />
               </button>
@@ -661,7 +666,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="h-7 px-2.5 rounded-full border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="h-7 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <SlidersHorizontal className="w-3 h-3" />
                     <span className="hidden sm:inline">تخصيص</span>

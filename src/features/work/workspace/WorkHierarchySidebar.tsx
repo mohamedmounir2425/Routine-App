@@ -64,6 +64,7 @@ async function copyShareLink(url: string, label: string) {
 interface WorkHierarchySidebarProps {
   dir?: 'ltr' | 'rtl';
   isOpen: boolean;
+  isMobileOpen?: boolean;
   onCloseMobile: () => void;
   onCollapseDesktop: () => void;
   workstreams: Workstream[];
@@ -130,6 +131,7 @@ type ActiveMenuState =
 export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   dir = 'ltr',
   isOpen,
+  isMobileOpen = false,
   onCloseMobile,
   onCollapseDesktop,
   workstreams,
@@ -668,8 +670,11 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
           <button
             type="button"
             onClick={() => {
-              onCollapseDesktop();
-              onCloseMobile();
+              if (isMobileOpen) {
+                onCloseMobile();
+              } else {
+                onCollapseDesktop();
+              }
             }}
             className="w-6 h-6 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
             title="طي القائمة الجانبية"
@@ -980,7 +985,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
       {isOpen && <div className="hidden lg:flex h-full shrink-0">{sidebarContent}</div>}
 
       {/* Mobile overlay drawer */}
-      {isOpen && (
+      {isMobileOpen && (
         <div
           className="lg:hidden fixed inset-0 z-[var(--z-overlay)] flex bg-black/50 backdrop-blur-[1px]"
           onClick={onCloseMobile}

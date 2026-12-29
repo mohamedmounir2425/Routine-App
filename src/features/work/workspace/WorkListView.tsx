@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -8,14 +9,15 @@ import {
   Flag,
   Hourglass,
   ListTree,
+  Paperclip,
   Pause,
   Play,
   Plus,
   Star,
   Trash2,
 } from 'lucide-react';
-import { DatePicker } from '../../../components/ui/date-picker';
 import { Input } from '../../../components/ui/input';
+import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
 import type { LifeProject, LifeTask, TaskPriority, TaskStatus, Workstream } from '../../../types';
 import {
   CLICKUP_PRIORITIES,
@@ -33,6 +35,7 @@ import { normalizeTaskStatus } from '../focus/focusEngine';
 import {
   buildProjectMap,
   buildWorkstreamMap,
+  getChecklistStats,
   getSubtaskStats,
   getTaskTrackedMinutes,
   resolveTaskWorkstreamId,
@@ -403,14 +406,41 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                             <button
                               type="button"
                               onClick={() => toggleTaskExpand(task.id)}
-                              className="px-1.5 py-0.2 rounded text-[10px] font-mono text-[var(--cu-text-muted)] bg-[var(--cu-bg-app)] border border-[var(--cu-border)] flex items-center gap-0.5 shrink-0 cursor-pointer hover:border-[var(--cu-border-strong)]"
-                              title="المهام الفرعية"
+                              className="px-1.5 py-0.5 rounded-md text-[10.5px] tabular-nums text-[var(--cu-text-muted)] bg-[var(--cu-bg-app)] border border-[var(--cu-border)] flex items-center gap-0.5 shrink-0 cursor-pointer hover:border-[var(--cu-border-strong)]"
+                              title="Subtasks"
                             >
-                              <ListTree className="w-2.5 h-2.5" />
+                              <ListTree className="w-2.5 h-2.5" strokeWidth={1.75} />
                               <span>
                                 {subStats.completed}/{subStats.total}
                               </span>
                             </button>
+                          )}
+
+                          {/* Checklist mini counter */}
+                          {(() => {
+                            const clStats = getChecklistStats(task);
+                            return clStats.total > 0 ? (
+                              <span
+                                className="px-1.5 py-0.5 rounded-md text-[10.5px] tabular-nums text-[var(--cu-text-muted)] bg-[var(--cu-bg-app)] border border-[var(--cu-border)] flex items-center gap-0.5 shrink-0"
+                                title="Checklists"
+                              >
+                                <CheckSquare className="w-2.5 h-2.5" strokeWidth={1.75} />
+                                <span>
+                                  {clStats.completed}/{clStats.total}
+                                </span>
+                              </span>
+                            ) : null;
+                          })()}
+
+                          {/* Attachments mini counter */}
+                          {(task.attachments ?? []).length > 0 && (
+                            <span
+                              className="px-1.5 py-0.5 rounded-md text-[10.5px] tabular-nums text-[var(--cu-text-muted)] bg-[var(--cu-bg-app)] border border-[var(--cu-border)] flex items-center gap-0.5 shrink-0"
+                              title="Attachments"
+                            >
+                              <Paperclip className="w-2.5 h-2.5" strokeWidth={1.75} />
+                              <span>{(task.attachments ?? []).length}</span>
+                            </span>
                           )}
 
                           {/* Waiting context micro pill */}
@@ -517,23 +547,18 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                             )}
                           </div>
 
-                          {/* Due Date Cell (DatePicker — 0 native date inputs) */}
+                          {/* Unified Date Range Picker Cell */}
                           <div className="flex items-center justify-center min-w-[104px] md:min-w-0">
-                            <DatePicker
-                              value={task.dueDate || null}
-                              onChange={(next) =>
-                                void onPatchTask(task.id, { dueDate: next || undefined })
+                            <ClickUpDateRangePicker
+                              compact
+                              startDate={task.startDate}
+                              dueDate={task.dueDate}
+                              dueState={dueState}
+                              disabled={readOnly}
+                              onChange={({ startDate, dueDate }) =>
+                                void onPatchTask(task.id, { startDate, dueDate })
                               }
-                              placeholder="—"
-                              showExpiryPresets={false}
-                              ariaLabel="تغيير تاريخ التسليم"
-                              className={`h-6 px-1.5 py-0 rounded-md border-0 bg-transparent shadow-none text-[10px] font-semibold hover:bg-[var(--cu-bg-app)] [&_svg]:size-3 ${
-                                dueState === 'overdue'
-                                  ? 'text-red-400 [&_svg]:text-red-400'
-                                  : dueState === 'today'
-                                  ? 'text-amber-400 [&_svg]:text-amber-400'
-                                  : 'text-[var(--cu-text-muted)] [&_svg]:text-[var(--cu-text-muted)]'
-                              }`}
+                              ariaLabel="Dates"
                             />
                           </div>
 

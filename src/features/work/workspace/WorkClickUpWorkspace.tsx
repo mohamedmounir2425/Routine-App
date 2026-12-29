@@ -6,6 +6,7 @@ import type {
   LifeTask,
   TaskPriority,
   TaskStatus,
+  TaskSubtask,
   TaskWaitingContext,
   WorkDefaultPermission,
   WorkFolder,
@@ -85,6 +86,7 @@ import {
   resolveValidWorkScope,
   serializeWorkScope,
   toggleSubtask,
+  updateSubtask,
   type WorkBoardCardFields,
   type WorkBoardGroupBy,
   type WorkFilterState,
@@ -169,6 +171,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     }
     return true;
   });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showExecutionQueue, setShowExecutionQueue] = useState<boolean>(() => {
     try {
       return localStorage.getItem(EXECUTION_QUEUE_KEY) === 'true';
@@ -760,7 +763,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   const handleDeleteTask = async (taskId: string) => {
     if (isSharedReadOnly) return;
     if (activeSharedBundle) {
-      const ok = await deleteSharedWorkTask(activeSharedBundle.grant.invitedByUserId, taskId);
+      const target = activeTasks.find((t) => t.id === taskId);
+      const paths = (target?.attachments ?? []).map((a) => a.storagePath);
+      const ok = await deleteSharedWorkTask(
+        activeSharedBundle.grant.invitedByUserId,
+        taskId,
+        paths
+      );
       if (ok) await loadSharing();
       if (selectedTaskId === taskId) setSelectedTaskId(null);
       return;
@@ -788,11 +797,26 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
   };
 
   // Subtask handlers
-  const handleAddSubtask = async (taskId: string, title: string) => {
+  const handleAddSubtask = async (
+    taskId: string,
+    title: string,
+    meta?: { priority?: TaskPriority; dueDate?: string }
+  ) => {
     if (isSharedReadOnly) return;
     const task = activeTasks.find((t) => t.id === taskId);
     if (!task) return;
-    await persistWorkTask(addSubtask(task, title));
+    await persistWorkTask(addSubtask(task, title, new Date(), meta));
+  };
+
+  const handleUpdateSubtask = async (
+    taskId: string,
+    subtaskId: string,
+    patch: Partial<TaskSubtask>
+  ) => {
+    if (isSharedReadOnly) return;
+    const task = activeTasks.find((t) => t.id === taskId);
+    if (!task) return;
+    await persistWorkTask(updateSubtask(task, subtaskId, patch));
   };
 
   const handleToggleSubtask = async (taskId: string, subtaskId: string) => {
@@ -1132,7 +1156,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       <WorkHierarchySidebar
         dir={workspaceDir}
         isOpen={sidebarOpen}
-        onCloseMobile={() => setSidebarOpen(false)}
+        isMobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
         onCollapseDesktop={handleToggleSidebar}
         workstreams={workstreams}
         folders={folders}
@@ -1236,6 +1261,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           onToggleBoardExpandSubtasks={() => setBoardExpandSubtasks((prev) => !prev)}
           sidebarOpen={sidebarOpen}
           onToggleSidebar={handleToggleSidebar}
+          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
           onOpenNewTask={() => {
             setNewTaskOverrideScope(null);
             setNewTaskModalOpen(true);
@@ -1436,6 +1462,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         focusedTaskId={activeFocus.focusedTaskId}
         elapsedSeconds={elapsedSeconds}
         orderedTaskIds={orderedTaskIds}
+        ownerUserId={
+          activeSharedBundle
+            ? activeSharedBundle.grant.invitedByUserId
+            : sharingState.currentUserId
+        }
         onSelectTask={setSelectedTaskId}
         readOnly={isSharedReadOnly}
         onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
@@ -1445,6 +1476,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
         onToggleFocus={handleToggleFocus}
         onAddSubtask={handleAddSubtask}
         onToggleSubtask={handleToggleSubtask}
+        onUpdateSubtask={handleUpdateSubtask}
         onDeleteSubtask={handleDeleteSubtask}
       />
 
