@@ -486,6 +486,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 }) => {
   const isMobile = useIsMobile();
   const { keyboardInset } = useVisualViewport(Boolean(task) && isMobile);
+  const swipeStartXRef = useRef<number | null>(null);
   const swipeStartYRef = useRef<number | null>(null);
   const swipeDeltaYRef = useRef(0);
   useBackClose(Boolean(task), onClose, !standalone);
@@ -1462,21 +1463,35 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       >
         {/* Top Header Bar */}
         <div
-          className="h-11 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--cu-bg-surface)] touch-pan-y relative"
+          className="h-11 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--cu-bg-surface)] touch-none md:touch-auto relative"
           onTouchStart={(e) => {
             if (!isMobile || standalone) return;
+            swipeStartXRef.current = e.touches[0]?.clientX ?? null;
             swipeStartYRef.current = e.touches[0]?.clientY ?? null;
             swipeDeltaYRef.current = 0;
           }}
           onTouchMove={(e) => {
-            if (swipeStartYRef.current === null) return;
+            if (swipeStartYRef.current === null || swipeStartXRef.current === null) return;
+            const x = e.touches[0]?.clientX ?? swipeStartXRef.current;
             const y = e.touches[0]?.clientY ?? swipeStartYRef.current;
-            swipeDeltaYRef.current = Math.max(0, y - swipeStartYRef.current);
+            const dx = Math.abs(x - swipeStartXRef.current);
+            const dy = y - swipeStartYRef.current;
+            if (dx > Math.abs(dy)) {
+              swipeDeltaYRef.current = 0;
+              return;
+            }
+            swipeDeltaYRef.current = Math.max(0, dy);
           }}
           onTouchEnd={() => {
             if (swipeStartYRef.current !== null && swipeDeltaYRef.current >= 72) {
               onClose();
             }
+            swipeStartXRef.current = null;
+            swipeStartYRef.current = null;
+            swipeDeltaYRef.current = 0;
+          }}
+          onTouchCancel={() => {
+            swipeStartXRef.current = null;
             swipeStartYRef.current = null;
             swipeDeltaYRef.current = 0;
           }}

@@ -64,10 +64,14 @@ begin
      and uid = old.shared_with_user_id
      and uid <> old.user_id
      and uid <> old.invited_by_user_id then
-    if new.user_id is distinct from old.user_id
+    if new.id is distinct from old.id
+       or new.user_id is distinct from old.user_id
        or new.invited_by_user_id is distinct from old.invited_by_user_id
        or new.shared_with_user_id is distinct from old.shared_with_user_id
        or new.invited_email is distinct from old.invited_email
+       or new.invited_at is distinct from old.invited_at
+       or new.revoked_at is distinct from old.revoked_at
+       or new.partner_display_name is distinct from old.partner_display_name
        or new.user_space_id is distinct from old.user_space_id
        or new.task_id is distinct from old.task_id
        or new.project_id is distinct from old.project_id
@@ -80,8 +84,18 @@ begin
         using errcode = '42501';
     end if;
 
+    if old.status = 'revoked' then
+      raise exception 'Revoked share invitations cannot be modified by recipients'
+        using errcode = '42501';
+    end if;
+
     if new.status not in ('accepted', 'declined') then
       raise exception 'Recipients can only set status to accepted or declined'
+        using errcode = '42501';
+    end if;
+
+    if new.status = 'accepted' and old.status <> 'pending' then
+      raise exception 'Only pending share invitations can be accepted'
         using errcode = '42501';
     end if;
   end if;

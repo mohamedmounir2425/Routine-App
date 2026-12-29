@@ -1700,19 +1700,19 @@ html.light .ant-message .ant-message-notice-wrapper .ant-message-notice-content 
 }
 
 [data-sonner-toast][data-type="success"] {
-  border-color: color-mix(in srgb, #10b981 38%, var(--border-default)) !important;
+  border-color: color-mix(in srgb, var(--success-base) 38%, var(--border-default)) !important;
 }
 
 [data-sonner-toast][data-type="error"] {
-  border-color: color-mix(in srgb, #f43f5e 38%, var(--border-default)) !important;
+  border-color: color-mix(in srgb, var(--danger-base) 38%, var(--border-default)) !important;
 }
 
 [data-sonner-toast][data-type="warning"] {
-  border-color: color-mix(in srgb, #f59e0b 38%, var(--border-default)) !important;
+  border-color: color-mix(in srgb, var(--warning-base) 38%, var(--border-default)) !important;
 }
 
 [data-sonner-toast][data-type="info"] {
-  border-color: color-mix(in srgb, #0ea5e9 38%, var(--border-default)) !important;
+  border-color: color-mix(in srgb, var(--info-base) 38%, var(--border-default)) !important;
 }
 
 [data-sonner-toast] [data-title] {
