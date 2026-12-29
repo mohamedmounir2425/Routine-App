@@ -1,4 +1,12 @@
-import type { LifeProject, LifeTask, TaskPriority, TaskStatus, TaskSubtask, Workstream } from '../../../types';
+import type {
+  LifeProject,
+  LifeTask,
+  TaskPriority,
+  TaskStatus,
+  TaskSubtask,
+  WorkFolder,
+  Workstream,
+} from '../../../types';
 import { getLocalDateString } from '../../../utils/dateUtils';
 import {
   CLICKUP_PRIORITIES,
@@ -17,7 +25,11 @@ export type WorkScope =
   | { type: 'favorites' }
   | { type: 'unassigned' }
   | { type: 'workstream'; workstreamId: string }
-  | { type: 'project'; projectId: string };
+  | { type: 'folder'; folderId: string }
+  | { type: 'project'; projectId: string }
+  | { type: 'shared_workstream'; grantId: string; ownerId: string; workstreamId: string }
+  | { type: 'shared_folder'; grantId: string; ownerId: string; folderId: string }
+  | { type: 'shared_project'; grantId: string; ownerId: string; projectId: string };
 
 export interface SidebarCounts {
   totalActive: number;
@@ -27,6 +39,7 @@ export interface SidebarCounts {
   favorites: number;
   unassigned: number;
   byWorkstream: Map<string, number>;
+  byFolder: Map<string, number>;
   byProject: Map<string, number>;
 }
 
@@ -92,6 +105,20 @@ export function getBlockedByCount(task: LifeTask, taskMap: Map<string, LifeTask>
   return count;
 }
 
+export function getBlockingTasks(task: LifeTask, allTasks: LifeTask[]): LifeTask[] {
+  return allTasks.filter(
+    (other) => other.id !== task.id && Array.isArray(other.dependsOnTaskIds) && other.dependsOnTaskIds.includes(task.id)
+  );
+}
+
+export function isSharedScope(scope: WorkScope): boolean {
+  return (
+    scope.type === 'shared_workstream' ||
+    scope.type === 'shared_folder' ||
+    scope.type === 'shared_project'
+  );
+}
+
 export function formatBoardDateRange(startDate?: string, dueDate?: string): string {
   if (!startDate && !dueDate) return '';
   if (startDate && dueDate && startDate !== dueDate) {
@@ -133,6 +160,7 @@ export function computeSidebarCounts(
 ): SidebarCounts {
   const projectMap = buildProjectMap(projects);
   const byWorkstream = new Map<string, number>();
+  const byFolder = new Map<string, number>();
   const byProject = new Map<string, number>();
   let totalActive = 0;
   let today = 0;
@@ -155,6 +183,10 @@ export function computeSidebarCounts(
 
     if (t.projectId) {
       byProject.set(t.projectId, (byProject.get(t.projectId) ?? 0) + 1);
+      const fldId = projectMap.get(t.projectId)?.folderId;
+      if (fldId) {
+        byFolder.set(fldId, (byFolder.get(fldId) ?? 0) + 1);
+      }
     }
     const wsId = resolveTaskWorkstreamId(t, projectMap);
     if (wsId) {
@@ -172,11 +204,13 @@ export function computeSidebarCounts(
     favorites,
     unassigned,
     byWorkstream,
+    byFolder,
     byProject,
   };
 }
 
 export function serializeWorkScope(scope: WorkScope): string {
+  if (isSharedScope(scope)) return JSON.stringify({ type: 'all' });
   return JSON.stringify(scope);
 }
 
@@ -199,6 +233,11 @@ export function parseStoredWorkScope(raw: string | null): WorkScope {
           return { type: 'workstream', workstreamId: candidate.workstreamId };
         }
         return { type: 'all' };
+      case 'folder':
+        if (typeof candidate.folderId === 'string' && candidate.folderId.length > 0) {
+          return { type: 'folder', folderId: candidate.folderId };
+        }
+        return { type: 'all' };
       case 'project':
         if (typeof candidate.projectId === 'string' && candidate.projectId.length > 0) {
           return { type: 'project', projectId: candidate.projectId };
@@ -215,10 +254,15 @@ export function parseStoredWorkScope(raw: string | null): WorkScope {
 export function resolveValidWorkScope(
   scope: WorkScope,
   workstreams: Workstream[],
-  projects: LifeProject[]
+  projects: LifeProject[],
+  folders?: WorkFolder[]
 ): WorkScope {
   if (scope.type === 'workstream') {
     return workstreams.some((ws) => ws.id === scope.workstreamId) ? scope : { type: 'all' };
+  }
+  if (scope.type === 'folder') {
+    if (!folders) return { type: 'all' };
+    return folders.some((f) => f.id === scope.folderId) ? scope : { type: 'all' };
   }
   if (scope.type === 'project') {
     return projects.some((p) => p.id === scope.projectId) ? scope : { type: 'all' };
@@ -261,6 +305,9 @@ export function filterWorkTasks(
       if (!task.isFavorite) return false;
     } else if (scope.type === 'project') {
       if (task.projectId !== scope.projectId) return false;
+    } else if (scope.type === 'folder') {
+      const fldId = task.projectId ? projectMap.get(task.projectId)?.folderId : undefined;
+      if (fldId !== scope.folderId) return false;
     } else if (scope.type === 'workstream') {
       const wsId = resolveTaskWorkstreamId(task, projectMap);
       if (wsId !== scope.workstreamId) return false;

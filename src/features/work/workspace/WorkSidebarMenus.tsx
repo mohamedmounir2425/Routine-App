@@ -7,9 +7,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Folder,
   FolderPlus,
   Link2,
   List,
+  Lock,
   Palette,
   Pencil,
   Plus,
@@ -17,9 +19,10 @@ import {
   Settings,
   Star,
   Trash2,
+  Users,
   Zap,
 } from 'lucide-react';
-import type { LifeProject, Workstream } from '../../../types';
+import type { LifeProject, WorkFolder, Workstream } from '../../../types';
 import { WORKSTREAM_ICONS, WORKSTREAM_SWATCHES } from '../design/clickupTokens';
 
 export interface MenuAnchorPosition {
@@ -82,6 +85,9 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
       if (e.key === 'Escape') onClose();
     };
     const handlePointerDown = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-work-floating-menu="true"]')) {
+        return;
+      }
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         onClose();
       }
@@ -100,6 +106,7 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
     <div
       ref={menuRef}
       dir={dir}
+      data-work-floating-menu="true"
       style={{ left: coords.left, top: coords.top, width }}
       className="fixed z-[var(--z-popover)] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 text-xs select-none max-h-[80dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-100"
       onClick={(e) => e.stopPropagation()}
@@ -193,6 +200,17 @@ const AppearancePanel: React.FC<{
   </div>
 );
 
+const SharingButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="w-full h-8 mt-1.5 px-2.5 rounded-lg bg-[#7b68ee] hover:bg-[#6c5ce7] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+  >
+    <Users className="w-3.5 h-3.5" />
+    <span>Sharing &amp; Permissions</span>
+  </button>
+);
+
 // ============================================================================
 // 1. Space (Workstream) Context Menu
 // ============================================================================
@@ -205,12 +223,14 @@ interface SpaceContextMenuProps {
   onStartRename: () => void;
   onCopyLink: () => void;
   onCreateProject: () => void;
+  onCreateFolder?: () => void;
   onCreateTask: () => void;
   onQuickAppearance: (patch: { color?: string; icon?: string }) => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onArchive: () => void;
   onDelete: () => void;
+  onOpenShare?: () => void;
 }
 
 export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
@@ -222,12 +242,14 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
   onStartRename,
   onCopyLink,
   onCreateProject,
+  onCreateFolder,
   onCreateTask,
   onQuickAppearance,
   onEdit,
   onDuplicate,
   onArchive,
   onDelete,
+  onOpenShare,
 }) => {
   const [expanded, setExpanded] = useState<'create' | 'appearance' | null>(null);
 
@@ -297,6 +319,16 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
               onClose();
             }}
           />
+          {onCreateFolder && (
+            <MenuItem
+              icon={<Folder className="w-3.5 h-3.5 text-[#7b68ee]" />}
+              label="مجلد جديد (Folder)"
+              onClick={() => {
+                onCreateFolder();
+                onClose();
+              }}
+            />
+          )}
           <MenuItem
             icon={<CheckCircle2 className="w-3.5 h-3.5 text-[var(--cu-status-done)]" />}
             label="مهمة جديدة"
@@ -367,6 +399,217 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
           }
         }}
       />
+      {onOpenShare && (
+        <SharingButton
+          onClick={() => {
+            onOpenShare();
+            onClose();
+          }}
+        />
+      )}
+    </FloatingMenu>
+  );
+};
+
+// ============================================================================
+// 1b. Folder Context Menu
+// ============================================================================
+interface FolderContextMenuProps {
+  dir?: 'ltr' | 'rtl';
+  folder: WorkFolder;
+  workstreams: Workstream[];
+  position: MenuAnchorPosition;
+  onClose: () => void;
+  onToggleFavorite: () => void;
+  onStartRename: () => void;
+  onCopyLink: () => void;
+  onCreateProject: () => void;
+  onQuickAppearance: (patch: { color?: string; icon?: string }) => void;
+  onMoveToWorkstream: (workstreamId: string) => void;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onArchive: () => void;
+  onDelete: () => void;
+  onOpenShare?: () => void;
+}
+
+export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
+  dir = 'ltr',
+  folder,
+  workstreams,
+  position,
+  onClose,
+  onToggleFavorite,
+  onStartRename,
+  onCopyLink,
+  onCreateProject,
+  onQuickAppearance,
+  onMoveToWorkstream,
+  onEdit,
+  onDuplicate,
+  onArchive,
+  onDelete,
+  onOpenShare,
+}) => {
+  const [expanded, setExpanded] = useState<'appearance' | 'move' | null>(null);
+
+  return (
+    <FloatingMenu dir={dir} position={position} width={250} onClose={onClose}>
+      <MenuItem
+        icon={
+          <Star
+            className={`w-3.5 h-3.5 ${folder.isFavorite ? 'text-amber-400 fill-amber-400' : ''}`}
+          />
+        }
+        label={folder.isFavorite ? 'إزالة من المفضلة' : 'تفضيل المجلد'}
+        onClick={() => {
+          onToggleFavorite();
+          onClose();
+        }}
+      />
+      <MenuItem
+        icon={<Pencil className="w-3.5 h-3.5" />}
+        label="إعادة تسمية"
+        onClick={() => {
+          onStartRename();
+          onClose();
+        }}
+      />
+      <MenuItem
+        icon={<Link2 className="w-3.5 h-3.5" />}
+        label="نسخ الرابط"
+        onClick={() => {
+          onCopyLink();
+          onClose();
+        }}
+      />
+
+      <MenuDivider />
+
+      <MenuItem
+        icon={<List className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
+        label="إنشاء قائمة (List)"
+        onClick={() => {
+          onCreateProject();
+          onClose();
+        }}
+      />
+      <MenuItem
+        icon={<Palette className="w-3.5 h-3.5" />}
+        label="لون المجلد"
+        active={expanded === 'appearance'}
+        trailing={
+          <span
+            className="w-3.5 h-3.5 rounded-sm border border-white/20 inline-block"
+            style={{ backgroundColor: folder.color }}
+          />
+        }
+        onClick={() => setExpanded((prev) => (prev === 'appearance' ? null : 'appearance'))}
+      />
+      {expanded === 'appearance' && (
+        <AppearancePanel
+          color={folder.color}
+          icon={folder.icon}
+          onPickColor={(color) => onQuickAppearance({ color })}
+          onPickIcon={(icon) => onQuickAppearance({ icon })}
+        />
+      )}
+
+      <MenuItem
+        icon={<Repeat2 className="w-3.5 h-3.5" />}
+        label="نقل إلى مساحة أخرى"
+        active={expanded === 'move'}
+        trailing={
+          dir === 'ltr' ? (
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform ${
+                expanded === 'move' ? 'rotate-90' : ''
+              }`}
+            />
+          ) : (
+            <ChevronLeft
+              className={`w-3.5 h-3.5 transition-transform ${
+                expanded === 'move' ? '-rotate-90' : ''
+              }`}
+            />
+          )
+        }
+        onClick={() => setExpanded((prev) => (prev === 'move' ? null : 'move'))}
+      />
+      {expanded === 'move' && (
+        <div className="mx-1 my-1 p-1 rounded-lg bg-[var(--cu-bg-app)] border border-[var(--cu-border)] space-y-0.5 max-h-40 overflow-y-auto">
+          {workstreams.map((ws) => {
+            const isCurrent = folder.workstreamId === ws.id;
+            return (
+              <MenuItem
+                key={ws.id}
+                icon={
+                  <span
+                    className="w-3.5 h-3.5 rounded text-[9px] flex items-center justify-center text-white"
+                    style={{ backgroundColor: ws.color }}
+                  >
+                    {ws.icon || ws.name.slice(0, 1)}
+                  </span>
+                }
+                label={ws.name}
+                active={isCurrent}
+                trailing={isCurrent ? <Check className="w-3 h-3" /> : undefined}
+                onClick={() => {
+                  onMoveToWorkstream(ws.id);
+                  onClose();
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
+
+      <MenuItem
+        icon={folder.isPrivate ? <Lock className="w-3.5 h-3.5" /> : <Settings className="w-3.5 h-3.5" />}
+        label="تعديل إعدادات المجلد"
+        onClick={() => {
+          onEdit();
+          onClose();
+        }}
+      />
+
+      <MenuDivider />
+
+      <MenuItem
+        icon={<Copy className="w-3.5 h-3.5" />}
+        label="تكرار المجلد"
+        onClick={() => {
+          onDuplicate();
+          onClose();
+        }}
+      />
+      <MenuItem
+        icon={<Archive className="w-3.5 h-3.5" />}
+        label="أرشفة"
+        onClick={() => {
+          onArchive();
+          onClose();
+        }}
+      />
+      <MenuItem
+        icon={<Trash2 className="w-3.5 h-3.5" />}
+        label="حذف المجلد"
+        destructive
+        onClick={() => {
+          onClose();
+          if (window.confirm(`هل أنت متأكد من حذف المجلد "${folder.name}"؟ ستبقى القوائم داخله تحت المساحة مباشرة.`)) {
+            onDelete();
+          }
+        }}
+      />
+      {onOpenShare && (
+        <SharingButton
+          onClick={() => {
+            onOpenShare();
+            onClose();
+          }}
+        />
+      )}
     </FloatingMenu>
   );
 };
@@ -391,6 +634,7 @@ interface ProjectContextMenuProps {
   onDuplicate: (includeTasks: boolean) => void;
   onArchive: () => void;
   onDelete: () => void;
+  onOpenShare?: () => void;
 }
 
 export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
@@ -410,6 +654,7 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
   onDuplicate,
   onArchive,
   onDelete,
+  onOpenShare,
 }) => {
   const [expanded, setExpanded] = useState<'appearance' | 'move' | 'duplicate' | null>(null);
 
@@ -616,6 +861,14 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
           }
         }}
       />
+      {onOpenShare && (
+        <SharingButton
+          onClick={() => {
+            onOpenShare();
+            onClose();
+          }}
+        />
+      )}
     </FloatingMenu>
   );
 };
@@ -630,6 +883,7 @@ interface QuickCreatePopoverProps {
   onClose: () => void;
   onCreateTask: () => void;
   onCreateProject: () => void;
+  onCreateFolder?: () => void;
 }
 
 export const QuickCreatePopover: React.FC<QuickCreatePopoverProps> = ({
@@ -639,6 +893,7 @@ export const QuickCreatePopover: React.FC<QuickCreatePopoverProps> = ({
   onClose,
   onCreateTask,
   onCreateProject,
+  onCreateFolder,
 }) => (
   <FloatingMenu dir={dir} position={position} width={264} onClose={onClose}>
     <div className="px-2.5 pt-1 pb-1.5 flex items-center justify-between gap-2">
@@ -687,5 +942,28 @@ export const QuickCreatePopover: React.FC<QuickCreatePopoverProps> = ({
         </span>
       </span>
     </button>
+
+    {onCreateFolder && (
+      <button
+        type="button"
+        onClick={() => {
+          onCreateFolder();
+          onClose();
+        }}
+        className="w-full p-2 rounded-lg flex items-start gap-2.5 text-start hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors mt-0.5"
+      >
+        <span className="w-7 h-7 rounded-lg bg-[#7b68ee]/15 text-[#7b68ee] flex items-center justify-center shrink-0 mt-0.5">
+          <Folder className="w-4 h-4" />
+        </span>
+        <span className="min-w-0">
+          <span className="block text-xs font-bold text-[var(--cu-text-primary)]">
+            مجلد (Folder)
+          </span>
+          <span className="block text-[10px] text-[var(--cu-text-muted)] leading-snug mt-0.5">
+            تجميع القوائم والمشاريع داخل مجلد واحد
+          </span>
+        </span>
+      </button>
+    )}
   </FloatingMenu>
 );

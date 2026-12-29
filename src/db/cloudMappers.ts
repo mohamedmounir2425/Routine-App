@@ -1,4 +1,4 @@
-import type { DayPlan, LifeTask, HomeProject, Workstream, Routine, UserSettings } from '../types';
+import type { DayPlan, LifeTask, HomeProject, Workstream, WorkFolder, Routine, UserSettings } from '../types';
 import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
@@ -213,9 +213,12 @@ export function workstreamToCloud(userId: string, workstream: Workstream) {
     id: workstream.id,
     user_id: userId,
     name: workstream.name,
+    description: workstream.description ?? null,
     engagement_type: workstream.engagementType,
     color: workstream.color,
     icon: workstream.icon ?? null,
+    default_permission: workstream.defaultPermission ?? null,
+    is_private: workstream.isPrivate ?? false,
     hourly_rate: typeof workstream.hourlyRate === 'number' ? workstream.hourlyRate : null,
     currency: workstream.currency ?? null,
     weekly_target_hours: typeof workstream.weeklyTargetHours === 'number' ? workstream.weeklyTargetHours : null,
@@ -240,9 +243,12 @@ export function workstreamFromCloud(
   return {
     id: row.id,
     name: row.name,
+    description: row.description ?? undefined,
     engagementType: row.engagement_type,
     color: row.color,
     icon: row.icon ?? undefined,
+    defaultPermission: row.default_permission ?? undefined,
+    isPrivate: row.is_private ? true : undefined,
     hourlyRate: row.hourly_rate !== null && row.hourly_rate !== undefined ? Number(row.hourly_rate) : undefined,
     currency: row.currency ?? undefined,
     weeklyTargetHours:
@@ -252,6 +258,50 @@ export function workstreamFromCloud(
     sortOrder: typeof row.sort_order === 'number' ? row.sort_order : Number(row.sort_order ?? 0),
     isFavorite: row.is_favorite ? true : undefined,
     isArchived: row.is_archived ?? false,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function workFolderToCloud(userId: string, folder: WorkFolder) {
+  return {
+    id: folder.id,
+    user_id: userId,
+    workstream_id: folder.workstreamId,
+    name: folder.name,
+    description: folder.description ?? null,
+    color: folder.color,
+    icon: folder.icon ?? null,
+    is_favorite: folder.isFavorite ?? false,
+    is_private: folder.isPrivate ?? false,
+    is_archived: folder.isArchived ?? false,
+    sort_order: folder.sortOrder ?? 0,
+    created_at: folder.createdAt,
+    updated_at: folder.updatedAt,
+  };
+}
+
+export function workFolderFromCloud(
+  row: Partial<ReturnType<typeof workFolderToCloud>> & {
+    id: string;
+    workstream_id: string;
+    name: string;
+    color: string;
+    created_at: string;
+    updated_at: string;
+  }
+): WorkFolder {
+  return {
+    id: row.id,
+    workstreamId: row.workstream_id,
+    name: row.name,
+    description: row.description ?? undefined,
+    color: row.color,
+    icon: row.icon ?? undefined,
+    isFavorite: row.is_favorite ? true : undefined,
+    isPrivate: row.is_private ? true : undefined,
+    isArchived: row.is_archived ? true : undefined,
+    sortOrder: typeof row.sort_order === 'number' ? row.sort_order : Number(row.sort_order ?? 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -269,6 +319,7 @@ export function projectToCloud(userId: string, project: HomeProject) {
     branch: project.branch ?? null, run_command: project.runCommand ?? null,
     requires_vpn: project.requiresVpn ?? false, setup_notes: project.setupNotes ?? null,
     workstream_id: project.workstreamId ?? null,
+    folder_id: project.folderId ?? null,
     start_date: project.startDate ?? null,
     color: project.color ?? null,
     icon: project.icon ?? null,
@@ -290,6 +341,7 @@ export function projectFromCloud(row: Partial<ReturnType<typeof projectToCloud>>
     branch: row.branch ?? undefined, runCommand: row.run_command ?? undefined,
     requiresVpn: row.requires_vpn ?? false, setupNotes: row.setup_notes ?? undefined,
     workstreamId: row.workstream_id ?? undefined,
+    folderId: row.folder_id ?? undefined,
     startDate: row.start_date ?? undefined,
     color: row.color ?? undefined,
     icon: row.icon ?? undefined,

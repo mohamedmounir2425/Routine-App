@@ -35,7 +35,7 @@ export const BACKUP_TABLES = {
   worshipSeasons: 'worshipSeasons', wirdTargets: 'wirdTargets',
   wirdLogs: 'wirdLogs', quranHifzTracker: 'quranHifzTracker',
   quranLogs: 'quranLogs', learningItems: 'learningItems',
-  learningLogs: 'learningLogs', workstreams: 'workstreams',
+  learningLogs: 'learningLogs', workstreams: 'workstreams', workFolders: 'workFolders',
   calendarViewConfigs: 'calendarViewConfigs', ganttViewConfigs: 'ganttViewConfigs',
   financeProfile: 'financeProfile',
   financeCommitments: 'financeCommitments',

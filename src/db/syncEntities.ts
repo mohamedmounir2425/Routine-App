@@ -1,9 +1,9 @@
-import type { LifeTask, HomeProject, Workstream, Routine, DayPlan, UserSettings } from '../types';
+import type { LifeTask, HomeProject, Workstream, WorkFolder, Routine, DayPlan, UserSettings } from '../types';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { validateHealthRecord } from './healthValidation';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask, type CloudCalendarViewConfig, type CloudGanttViewConfig } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, workFolderToCloud, workFolderFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask, type CloudCalendarViewConfig, type CloudGanttViewConfig } from './cloudMappers';
 
 export type SyncRow = Record<string, unknown>;
 export interface SyncEntity {
@@ -360,16 +360,18 @@ export const SYNC_ENTITIES: SyncEntity[] = [
     }),
   },
   {
-    ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name'),
+    ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name'),
     optional: true,
     fromCloud: row => ({
-      ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name').fromCloud(row),
+      ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name').fromCloud(row),
       sharedWithUserId: row.shared_with_user_id ?? null,
       invitedEmail: row.invited_email ?? null,
       userSpaceId: row.user_space_id ?? null,
       taskId: row.task_id ?? null,
       projectId: row.project_id ?? null,
       goalPlanId: row.goal_plan_id ?? null,
+      workstreamId: row.workstream_id ?? null,
+      folderId: row.folder_id ?? null,
       respondedAt: row.responded_at ?? null,
       revokedAt: row.revoked_at ?? null,
       partnerDisplayName: row.partner_display_name ?? null,
@@ -452,6 +454,11 @@ export const SYNC_ENTITIES: SyncEntity[] = [
     cloud: 'workstreams', local: 'workstreams', localKey: value => String(value.id),
     toCloud: (uid, value) => workstreamToCloud(uid, value as unknown as Workstream),
     fromCloud: row => object(workstreamFromCloud(row as unknown as ReturnType<typeof workstreamToCloud>)),
+  },
+  {
+    cloud: 'work_folders', local: 'workFolders', optional: true, localKey: value => String(value.id),
+    toCloud: (uid, value) => workFolderToCloud(uid, value as unknown as WorkFolder),
+    fromCloud: row => object(workFolderFromCloud(row as unknown as ReturnType<typeof workFolderToCloud>)),
   },
   {
     cloud: 'calendar_view_configs', local: 'calendarViewConfigs', localKey: value => String(value.id),

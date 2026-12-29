@@ -67,7 +67,7 @@ function pristineSeed(entity: SyncEntity, value: SyncRow, uid: string) {
 
 export const VERSIONED_SYNC_ORDER = [
   'profiles','custom_routines','weekly_schedule','workout_logs','azkar_logs',
-  'workstreams','projects','plans','plan_milestones','life_tasks','workout_schedules','day_plans',
+  'workstreams','work_folders','projects','plans','plan_milestones','life_tasks','workout_schedules','day_plans',
   'recipes','household_items','inventory_items','shopping_items','stock_receipts','share_grants',
   'health_records',
   'worship_settings','prayer_daily_logs','worship_seasons','wird_targets','wird_logs',

@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   syncSingleWorkstream,
   syncSingleWorkstreamDelete,
+  syncSingleWorkFolderDelete,
   syncSingleProject,
   syncSingleTask,
 } from './syncEngine';
@@ -64,9 +65,12 @@ export async function createWorkstream(
   const workstream: Workstream = {
     id: data.id || `ws_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     name: data.name.trim(),
+    description: data.description?.trim() || undefined,
     engagementType: data.engagementType,
     color: data.color || '#7b68ee',
     icon: data.icon,
+    defaultPermission: data.defaultPermission,
+    isPrivate: data.isPrivate ? true : undefined,
     hourlyRate: typeof data.hourlyRate === 'number' && Number.isFinite(data.hourlyRate) ? data.hourlyRate : undefined,
     currency: data.currency || undefined,
     weeklyTargetHours:
@@ -87,9 +91,12 @@ export async function duplicateWorkstream(id: string): Promise<Workstream | null
   if (!existing) return null;
   return createWorkstream({
     name: `${existing.name} (نسخة)`,
+    description: existing.description,
     engagementType: existing.engagementType,
     color: existing.color,
     icon: existing.icon,
+    defaultPermission: existing.defaultPermission,
+    isPrivate: existing.isPrivate,
     hourlyRate: existing.hourlyRate,
     currency: existing.currency,
     weeklyTargetHours: existing.weeklyTargetHours,
@@ -105,12 +112,15 @@ export async function archiveWorkstream(id: string, isArchived = true): Promise<
 }
 
 export async function deleteWorkstream(id: string): Promise<void> {
+  const affectedFolders = await db.workFolders.where('workstreamId').equals(id).toArray();
+  const affectedFolderIds = new Set(affectedFolders.map((f) => f.id));
   const affectedProjects = await db.projects.where('workstreamId').equals(id).toArray();
   const affectedTasks = await db.tasks.where('workstreamId').equals(id).toArray();
 
   const updatedProjects = affectedProjects.map((project) => ({
     ...project,
     workstreamId: undefined,
+    folderId: project.folderId && affectedFolderIds.has(project.folderId) ? null : project.folderId,
   }));
   const now = new Date().toISOString();
   const updatedTasks = affectedTasks.map((task) => ({
@@ -119,8 +129,11 @@ export async function deleteWorkstream(id: string): Promise<void> {
     updatedAt: now,
   }));
 
-  await db.transaction('rw', [db.workstreams, db.projects, db.tasks], async () => {
+  await db.transaction('rw', [db.workstreams, db.workFolders, db.projects, db.tasks], async () => {
     await db.workstreams.delete(id);
+    if (affectedFolders.length > 0) {
+      await db.workFolders.bulkDelete(affectedFolders.map((f) => f.id));
+    }
     if (updatedProjects.length > 0) await db.projects.bulkPut(updatedProjects);
     if (updatedTasks.length > 0) await db.tasks.bulkPut(updatedTasks);
   });
@@ -131,6 +144,9 @@ export async function deleteWorkstream(id: string): Promise<void> {
       .then(async ({ data: { session } }) => {
         if (!session?.user) return;
         await syncSingleWorkstreamDelete(session.user.id, id);
+        for (const folder of affectedFolders) {
+          await syncSingleWorkFolderDelete(session.user.id, folder.id);
+        }
         for (const project of updatedProjects) {
           await syncSingleProject(session.user.id, project);
         }

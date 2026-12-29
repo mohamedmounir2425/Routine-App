@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Plus, Trash2, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { HomeProject, ProjectStep, Workstream } from '../../../types';
+import { HomeProject, ProjectStep, WorkFolder, Workstream } from '../../../types';
 import { createWorkProject, updateProject } from '../../../db/projectQueries';
 import { DatePicker } from '../../../components/ui/date-picker';
 import { FormSelectPicker } from '../../../components/ui/form-primitives';
@@ -16,7 +16,9 @@ interface WorkProjectModalProps {
   onProjectSaved: () => void;
   initialProject?: HomeProject | null;
   workstreams?: Workstream[];
+  folders?: WorkFolder[];
   defaultWorkstreamId?: string;
+  defaultFolderId?: string | null;
 }
 
 const PROJECT_STATUS_OPTIONS = [
@@ -32,7 +34,9 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
   onProjectSaved,
   initialProject,
   workstreams = [],
+  folders = [],
   defaultWorkstreamId,
+  defaultFolderId,
 }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -40,6 +44,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
   const [startDate, setStartDate] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [workstreamId, setWorkstreamId] = useState<string>('');
+  const [folderId, setFolderId] = useState<string>('');
   const [color, setColor] = useState<string>('');
   const [hourlyRate, setHourlyRate] = useState<string>('');
   const [steps, setSteps] = useState<Array<{ id: string; title: string; isCompleted: boolean; order: number }>>([]);
@@ -66,6 +71,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       setStartDate(initialProject.startDate || '');
       setTargetDate(initialProject.targetDate || '');
       setWorkstreamId(initialProject.workstreamId || '');
+      setFolderId(initialProject.folderId || '');
       setColor(initialProject.color || '');
       setHourlyRate(
         typeof initialProject.hourlyRate === 'number' ? String(initialProject.hourlyRate) : ''
@@ -85,6 +91,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       setStartDate('');
       setTargetDate('');
       setWorkstreamId(defaultWorkstreamId || '');
+      setFolderId(defaultFolderId || '');
       setColor('');
       setHourlyRate('');
       setSteps([
@@ -98,7 +105,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       setRequiresVpn(false);
       setSetupNotes('');
     }
-  }, [initialProject, isOpen, defaultWorkstreamId]);
+  }, [initialProject, isOpen, defaultWorkstreamId, defaultFolderId]);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -112,6 +119,17 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
         label: ws.icon ? `${ws.icon} ${ws.name}` : ws.name,
       })),
     [workstreams]
+  );
+
+  const folderOptions = useMemo(
+    () =>
+      folders
+        .filter((f) => !workstreamId || f.workstreamId === workstreamId)
+        .map((f) => ({
+          value: f.id,
+          label: f.icon ? `${f.icon} ${f.name}` : `📁 ${f.name}`,
+        })),
+    [folders, workstreamId]
   );
 
   if (!isOpen) return null;
@@ -157,8 +175,13 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
     };
 
     const parsedRate = hourlyRate.trim() ? Number(hourlyRate.trim()) : undefined;
+    const validFolderId =
+      folderId && folders.some((f) => f.id === folderId && (!workstreamId || f.workstreamId === workstreamId))
+        ? folderId
+        : null;
     const hierarchyMeta = {
       workstreamId: workstreamId || undefined,
+      folderId: validFolderId,
       startDate: startDate || undefined,
       color: color || undefined,
       hourlyRate:
@@ -257,11 +280,31 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                 </label>
                 <FormSelectPicker
                   value={workstreamId}
-                  onChange={setWorkstreamId}
+                  onChange={(next) => {
+                    setWorkstreamId(next);
+                    if (folderId && !folders.some((f) => f.id === folderId && f.workstreamId === next)) {
+                      setFolderId('');
+                    }
+                  }}
                   options={workstreamOptions}
                   emptyLabel="بدون مساحة"
                   title="اختر المساحة"
                   ariaLabel="المساحة"
+                />
+              </div>
+            )}
+            {folderOptions.length > 0 && (
+              <div>
+                <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                  المجلد (Folder)
+                </label>
+                <FormSelectPicker
+                  value={folderId}
+                  onChange={setFolderId}
+                  options={folderOptions}
+                  emptyLabel="مباشرة تحت المساحة"
+                  title="اختر المجلد"
+                  ariaLabel="المجلد"
                 />
               </div>
             )}

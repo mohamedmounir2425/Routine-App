@@ -6,7 +6,7 @@ import { workspaceGuard } from './workspaceScope';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { db } from './database';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, calendarViewConfigToCloud, ganttViewConfigToCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workFolderToCloud, calendarViewConfigToCloud, ganttViewConfigToCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud } from './cloudMappers';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { fetchCloudSnapshot, syncErrorMessage } from './cloudSyncChecks';
@@ -21,6 +21,7 @@ import {
   LifeTask,
   HomeProject,
   Workstream,
+  WorkFolder,
   GoalPlan,
   PlanMilestone,
   WorkoutScheduleEntry
@@ -527,6 +528,15 @@ export async function syncSingleWorkstream(userId: string, workstream: Workstrea
 
 export async function syncSingleWorkstreamDelete(userId: string, workstreamId: string): Promise<void> {
   await submitMutation(userId, 'workstreams', workstreamId, 'delete', null);
+}
+
+export async function syncSingleWorkFolder(userId: string, folder: WorkFolder): Promise<void> {
+  const payload = workFolderToCloud(userId, folder);
+  await submitMutation(userId, 'work_folders', folder.id, 'upsert', payload);
+}
+
+export async function syncSingleWorkFolderDelete(userId: string, folderId: string): Promise<void> {
+  await submitMutation(userId, 'work_folders', folderId, 'delete', null);
 }
 
 export async function syncSingleCalendarConfig(userId: string, config: CalendarViewConfig): Promise<void> {

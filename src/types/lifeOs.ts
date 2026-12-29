@@ -16,18 +16,38 @@ export interface ProjectStep {
 
 export type WorkstreamEngagementType = 'full_time' | 'part_time' | 'freelance' | 'personal';
 
+export type WorkDefaultPermission = 'full_edit' | 'edit' | 'view';
+
 export interface Workstream {
   id: string;
   name: string;
+  description?: string;
   engagementType: WorkstreamEngagementType;
   color: string; // Hex e.g. '#3b82f6'
   icon?: string; // Emoji or short glyph e.g. '🏢'
+  defaultPermission?: WorkDefaultPermission;
+  isPrivate?: boolean;
   hourlyRate?: number;
   currency?: string; // e.g. 'EGP' | 'USD' | 'SAR'
   weeklyTargetHours?: number;
   sortOrder: number;
   isFavorite?: boolean;
   isArchived?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkFolder {
+  id: string;
+  workstreamId: string;
+  name: string;
+  description?: string;
+  color: string;
+  icon?: string;
+  isFavorite?: boolean;
+  isPrivate?: boolean;
+  isArchived?: boolean;
+  sortOrder: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -50,6 +70,7 @@ export interface LifeProject {
 
   // Work OS / ClickUp hierarchy & billing (v3)
   workstreamId?: string;
+  folderId?: string | null;
   startDate?: string; // YYYY-MM-DD
   color?: string;
   icon?: string;

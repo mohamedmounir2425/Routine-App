@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { db } from './database';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import type { DayPlan, HomeProject, LifeTask, Routine, Workstream } from '../types';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
+import type { DayPlan, HomeProject, LifeTask, Routine, WorkFolder, Workstream } from '../types';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, workFolderToCloud, workFolderFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
 import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
 import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
 import { pullUserDataFromCloud, pushLocalDataToCloud, syncSingleTask, syncSingleProject, syncSingleDayPlan, syncSingleSettings } from './syncEngine';
@@ -117,11 +117,34 @@ export async function runCloudMapperTests() {
   const favArchivedProject: HomeProject = {
     ...v3Project,
     id: 'proj_fav_arch',
+    folderId: 'fld_1',
     icon: '🚀',
     isFavorite: true,
     isArchived: true,
   };
-  check('Work project round trip preserves icon, isFavorite, and isArchived flags', canonical(projectFromCloud(projectToCloud('account-a', favArchivedProject))) === canonical(favArchivedProject));
+  check('Work project round trip preserves folderId, icon, isFavorite, and isArchived flags', canonical(projectFromCloud(projectToCloud('account-a', favArchivedProject))) === canonical(favArchivedProject));
+  const richWs: Workstream = {
+    ...ws,
+    id: 'ws_rich',
+    description: 'Primary engineering space',
+    defaultPermission: 'full_edit',
+    isPrivate: true,
+  };
+  check('Workstream round trip preserves description, defaultPermission, and isPrivate', canonical(workstreamFromCloud(workstreamToCloud('account-a', richWs))) === canonical(richWs));
+  const folder: WorkFolder = {
+    id: 'fld_1',
+    workstreamId: ws.id,
+    name: 'Client Portal',
+    description: 'Active sprint lists',
+    color: '#7b68ee',
+    icon: '📁',
+    isFavorite: true,
+    isPrivate: true,
+    sortOrder: 1000,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  check('WorkFolder round trip preserves all hierarchy, favorite, and privacy fields', canonical(workFolderFromCloud(workFolderToCloud('account-a', folder))) === canonical(folder));
   const v3Task: LifeTask = {
     ...task,
     status: 'IN_REVIEW',

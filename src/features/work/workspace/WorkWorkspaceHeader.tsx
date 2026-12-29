@@ -3,6 +3,7 @@ import {
   Calendar,
   CheckCircle2,
   Filter,
+  Folder,
   GanttChartSquare,
   Kanban,
   Layers,
@@ -10,6 +11,7 @@ import {
   List,
   ListOrdered,
   ListTree,
+  Lock,
   PanelLeftOpen,
   PanelRightOpen,
   Pause,
@@ -17,13 +19,14 @@ import {
   Search,
   SlidersHorizontal,
   Star,
+  Users,
   X,
   Zap,
 } from 'lucide-react';
 import { FormSelectPicker } from '../../../components/ui/form-primitives';
 import { Input } from '../../../components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
-import type { LifeProject, LifeTask, TaskPriority, Workstream } from '../../../types';
+import type { LifeProject, LifeTask, TaskPriority, WorkFolder, Workstream } from '../../../types';
 import {
   CLICKUP_PRIORITIES,
   formatCurrencyCompact,
@@ -44,7 +47,14 @@ interface WorkWorkspaceHeaderProps {
   onToggleDir?: () => void;
   scope: WorkScope;
   workstreams: Workstream[];
+  folders?: WorkFolder[];
   projects: LifeProject[];
+  sharedBanner?: {
+    title: string;
+    ownerName: string;
+    readOnly: boolean;
+  } | null;
+  onOpenShare?: () => void;
   viewMode: WorkViewMode;
   onChangeViewMode: (mode: WorkViewMode) => void;
   onSelectScope: (scope: WorkScope) => void;
@@ -104,7 +114,10 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   onToggleDir,
   scope,
   workstreams,
+  folders = [],
   projects,
+  sharedBanner = null,
+  onOpenShare,
   viewMode,
   onChangeViewMode,
   onSelectScope,
@@ -140,9 +153,17 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
   const activeProject =
     scope.type === 'project' ? projects.find((p) => p.id === scope.projectId) : undefined;
+  const activeFolder =
+    scope.type === 'folder'
+      ? folders.find((f) => f.id === scope.folderId)
+      : activeProject?.folderId
+      ? folders.find((f) => f.id === activeProject.folderId)
+      : undefined;
   const activeWorkstream =
     scope.type === 'workstream'
       ? workstreams.find((w) => w.id === scope.workstreamId)
+      : activeFolder
+      ? workstreams.find((w) => w.id === activeFolder.workstreamId)
       : activeProject?.workstreamId
       ? workstreams.find((w) => w.id === activeProject.workstreamId)
       : undefined;
@@ -213,15 +234,29 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
           {/* Clickable Breadcrumbs */}
           <div className="flex items-center gap-1.5 text-xs min-w-0">
-            {scope.type === 'all' && (
+            {scope.type === 'all' && !sharedBanner && (
               <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
                 <Layers className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
                 <span>كل المهام</span>
               </span>
             )}
 
-            {activeWorkstream &&
-              (activeProject ? (
+            {sharedBanner && (
+              <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
+                <Users className="w-3.5 h-3.5 text-[#7b68ee] shrink-0" />
+                <span dir="auto" className="truncate">{sharedBanner.title}</span>
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#7b68ee]/15 text-[#7b68ee] shrink-0">
+                  {sharedBanner.ownerName}
+                </span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full border border-[var(--cu-border)] text-[var(--cu-text-muted)] inline-flex items-center gap-1 shrink-0">
+                  {sharedBanner.readOnly && <Lock className="w-2.5 h-2.5" />}
+                  {sharedBanner.readOnly ? 'View only' : 'Can edit'}
+                </span>
+              </span>
+            )}
+
+            {!sharedBanner && activeWorkstream &&
+              (activeProject || activeFolder ? (
                 <button
                   type="button"
                   onClick={() =>
@@ -251,9 +286,34 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 </span>
               ))}
 
-            {activeProject && (
+            {!sharedBanner && activeFolder && (
               <>
                 {activeWorkstream && <span className="text-[var(--cu-text-muted)]">/</span>}
+                {activeProject ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectScope({ type: 'folder', folderId: activeFolder.id })
+                    }
+                    className="flex items-center gap-1 min-w-0 text-[var(--cu-text-secondary)] hover:text-[var(--cu-accent)] hover:underline font-semibold cursor-pointer transition-colors"
+                  >
+                    <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: activeFolder.color }} />
+                    <span dir="auto" className="truncate">{activeFolder.name}</span>
+                  </button>
+                ) : (
+                  <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
+                    <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: activeFolder.color }} />
+                    <span dir="auto" className="truncate">{activeFolder.name}</span>
+                  </span>
+                )}
+              </>
+            )}
+
+            {!sharedBanner && activeProject && (
+              <>
+                {(activeWorkstream || activeFolder) && (
+                  <span className="text-[var(--cu-text-muted)]">/</span>
+                )}
                 <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
                   {activeProject.icon ? (
                     <span className="text-xs leading-none shrink-0">{activeProject.icon}</span>
@@ -318,8 +378,19 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         </div>
 
-        {/* Far end: Live focus timer + LTR/RTL toggle */}
+        {/* Far end: Live focus timer + Share + LTR/RTL toggle */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {!sharedBanner && onOpenShare && (activeWorkstream || activeFolder || activeProject) && (
+            <button
+              type="button"
+              onClick={onOpenShare}
+              className="h-6 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+              title="Sharing & Permissions"
+            >
+              <Users className="w-3 h-3" />
+              <span className="hidden sm:inline">Share</span>
+            </button>
+          )}
           {focusedTask && (
             <div className="flex items-center gap-1.5 h-7 px-2 rounded-md border border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-text-primary)] shrink-0">
               <span className="w-2 h-2 rounded-full bg-[var(--cu-status-done)] animate-pulse shrink-0" />
@@ -631,14 +702,16 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             )}
 
             {/* Primary Add Task CTA */}
-            <button
-              type="button"
-              onClick={onOpenNewTask}
-              className="h-7 px-3 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>مهمة</span>
-            </button>
+            {!sharedBanner && (
+              <button
+                type="button"
+                onClick={onOpenNewTask}
+                className="h-7 px-3 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>مهمة</span>
+              </button>
+            )}
           </div>
         </div>
       )}

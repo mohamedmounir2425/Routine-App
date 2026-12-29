@@ -131,6 +131,7 @@ interface WorkKanbanViewProps {
   onToggleFocus: (taskId: string) => Promise<void>;
   onAddGroup: () => void;
   onSwitchGroupBy: (next: WorkBoardGroupBy) => void;
+  readOnly?: boolean;
 }
 
 const StatusPillIcon: React.FC<{ statusKey: string }> = ({ statusKey }) => {
@@ -642,6 +643,7 @@ interface KanbanColumnProps {
   onDeleteTask: (taskId: string) => Promise<void>;
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onToggleFocus: (taskId: string) => Promise<void>;
+  readOnly: boolean;
 }
 
 const KanbanColumn: React.FC<KanbanColumnProps> = ({
@@ -666,6 +668,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
   onDeleteTask,
   onToggleSubtask,
   onToggleFocus,
+  readOnly,
 }) => {
   const { setNodeRef, isOver } = useDroppable({
     id: `col:${group.key}`,
@@ -788,15 +791,17 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
               {formatMinutesCompact(group.totalTrackedMinutes)}
             </span>
           )}
-          <button
-            type="button"
-            onClick={openQuickAdd}
-            className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
-            title="إضافة مهمة في هذا العمود"
-            aria-label="إضافة مهمة"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={openQuickAdd}
+              className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
+              title="إضافة مهمة في هذا العمود"
+              aria-label="إضافة مهمة"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleCollapse}
@@ -855,7 +860,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
         )}
 
         {/* Enhanced Inline Quick Add */}
-        {isAdding ? (
+        {readOnly ? null : isAdding ? (
           <div className="rounded-xl border border-[var(--cu-accent)] bg-[var(--cu-bg-surface)] p-2.5 space-y-2 shadow-sm">
             <Input
               ref={inputRef}
@@ -958,6 +963,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
   onToggleFocus,
   onAddGroup,
   onSwitchGroupBy,
+  readOnly = false,
 }) => {
   const [collapsedCols, setCollapsedCols] = useState<Set<string>>(() => loadCollapsedCols());
   const [dragState, setDragState] = useState<{
@@ -1061,7 +1067,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
     const fallbackOverTask = dragState.overTaskId;
     setDragState({ activeTaskId: null, overColumnKey: null, overTaskId: null });
 
-    if (!over && !fallbackOverCol) return;
+    if (readOnly || (!over && !fallbackOverCol)) return;
 
     const draggedId = String(active.id);
     const overId = over ? String(over.id) : null;
@@ -1117,11 +1123,12 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
               onDeleteTask={onDeleteTask}
               onToggleSubtask={onToggleSubtask}
               onToggleFocus={onToggleFocus}
+              readOnly={readOnly}
             />
           ))}
 
           {/* "+ إضافة مجموعة" at end of board */}
-          <div className="w-[220px] shrink-0">
+          {!readOnly && <div className="w-[220px] shrink-0">
             {groupBy === 'project' || groupBy === 'workstream' ? (
               <button
                 type="button"
@@ -1170,7 +1177,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
                 </PopoverContent>
               </Popover>
             )}
-          </div>
+          </div>}
         </div>
 
         <DragOverlay>

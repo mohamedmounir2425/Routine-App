@@ -1,29 +1,45 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Ban,
   Calendar,
   Check,
+  ChevronRight,
   Clock,
+  Columns2,
   Flag,
+  Folder,
   GitBranch,
   Hourglass,
+  List,
   ListTree,
+  Maximize2,
+  MessageSquare,
+  PanelRight,
   Pause,
   Play,
   Plus,
+  Send,
   Star,
   Tag,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { DatePicker } from '../../../components/ui/date-picker';
 import { FormSelectPicker } from '../../../components/ui/form-primitives';
 import { Input } from '../../../components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { Textarea } from '../../../components/ui/textarea';
 import type {
   LifeProject,
   LifeTask,
   TaskPriority,
+  TaskStatus,
+  WorkFolder,
   Workstream,
 } from '../../../types';
 import {
@@ -38,21 +54,59 @@ import {
 } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import {
+  addTaskNote,
+  deleteTaskActivityEntry,
+  getTaskActivity,
+  logTaskEvent,
+  type TaskActivityEntry,
+} from './taskActivityStore';
+import {
   buildProjectMap,
   buildWorkstreamMap,
+  getBlockingTasks,
   getSubtaskStats,
   getTaskTrackedMinutes,
   resolveTaskWorkstreamId,
 } from './workWorkspaceEngine';
+
+type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
+
+const LAYOUT_STORAGE_KEY = 'work_clickup_task_layout_v1';
+
+function loadInitialLayout(): TaskDetailLayout {
+  try {
+    const saved = localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (saved === 'modal' || saved === 'fullscreen' || saved === 'sidebar') return saved;
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    return 'fullscreen';
+  }
+  return 'modal';
+}
+
+function saveLayout(layout: TaskDetailLayout): void {
+  try {
+    localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
+  } catch {
+    // ignore
+  }
+}
 
 interface TaskDetailDrawerProps {
   dir?: 'ltr' | 'rtl';
   task: LifeTask | null;
   allTasks: LifeTask[];
   projects: LifeProject[];
+  folders?: WorkFolder[];
   workstreams: Workstream[];
   focusedTaskId: string | null;
   elapsedSeconds: number;
+  orderedTaskIds?: string[];
+  onSelectTask?: (taskId: string) => void;
+  readOnly?: boolean;
+  onOpenShare?: () => void;
   onClose: () => void;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
   onDeleteTask: (taskId: string) => Promise<void>;
@@ -62,14 +116,34 @@ interface TaskDetailDrawerProps {
   onDeleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
 }
 
+const STATUS_SEQUENCE: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'WAITING', 'IN_REVIEW', 'DONE'];
+
+function formatActivityTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
 export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   dir = 'ltr',
   task,
   allTasks,
   projects,
+  folders = [],
   workstreams,
   focusedTaskId,
   elapsedSeconds,
+  orderedTaskIds,
+  onSelectTask,
+  readOnly = false,
+  onOpenShare,
   onClose,
   onPatchTask,
   onDeleteTask,
@@ -78,12 +152,17 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onToggleSubtask,
   onDeleteSubtask,
 }) => {
+  const [layout, setLayout] = useState<TaskDetailLayout>(loadInitialLayout);
   const [titleDraft, setTitleDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
   const [subtaskInput, setSubtaskInput] = useState('');
   const [tagDraft, setTagDraft] = useState('');
-  const [activeTab, setActiveTab] = useState<'sessions' | 'waiting'>('sessions');
+  const [activeTab, setActiveTab] = useState<'activity' | 'sessions' | 'waiting'>('activity');
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [layoutPopoverOpen, setLayoutPopoverOpen] = useState(false);
+  const [activityEntries, setActivityEntries] = useState<TaskActivityEntry[]>([]);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [estimateDraft, setEstimateDraft] = useState('');
 
   // Waiting context drafts
   const [waitingOn, setWaitingOn] = useState('');
@@ -95,24 +174,32 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     setTitleDraft(task.title);
     setDescDraft(task.description || '');
     setTagDraft('');
+    setEstimateDraft(task.estimatedMinutes ? String(task.estimatedMinutes) : '');
     setWaitingOn(task.waitingContext?.waitingOn || '');
     setWaitingReason(task.waitingContext?.waitingReason || '');
     setFollowUpDate(task.waitingContext?.followUpDate || '');
     setStatusMenuOpen(false);
+    setActivityEntries(getTaskActivity(task.id));
     if (normalizeTaskStatus(task) === 'WAITING') setActiveTab('waiting');
   }, [task]);
 
   useEffect(() => {
     if (!task) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (statusMenuOpen) setStatusMenuOpen(false);
+        else if (layoutPopoverOpen) setLayoutPopoverOpen(false);
+        else onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [task, onClose]);
+  }, [task, onClose, statusMenuOpen, layoutPopoverOpen]);
 
   const projectMap = useMemo(() => buildProjectMap(projects), [projects]);
   const workstreamMap = useMemo(() => buildWorkstreamMap(workstreams), [workstreams]);
+  const folderMap = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders]);
+  const taskMap = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
 
   const workstreamOptions = useMemo(
     () =>
@@ -133,7 +220,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     const current = task.dependsOnTaskIds ?? [];
     return allTasks
       .filter((t) => t.id !== task.id && !current.includes(t.id))
-      .slice(0, 40)
+      .slice(0, 60)
       .map((t) => ({ value: t.id, label: t.title }));
   }, [allTasks, task]);
 
@@ -144,6 +231,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const isDone = status === 'DONE';
   const isFocused = focusedTaskId === task.id;
   const project = task.projectId ? projectMap.get(task.projectId) : undefined;
+  const folder = project?.folderId ? folderMap.get(project.folderId) : undefined;
   const wsId = resolveTaskWorkstreamId(task, projectMap);
   const workstream = wsId ? workstreamMap.get(wsId) : undefined;
   const subStats = getSubtaskStats(task);
@@ -153,701 +241,1108 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const billable = rateInfo ? computeBillableAmount(liveTotalMins, rateInfo.rate) : 0;
 
   const currentDeps = task.dependsOnTaskIds ?? [];
+  const blockedByTasks = currentDeps
+    .map((id) => taskMap.get(id))
+    .filter((t): t is LifeTask => Boolean(t));
+  const blockingTasks = getBlockingTasks(task, allTasks);
   const currentTags = task.tags ?? [];
 
+  // Prev / Next task navigation
+  const navIndex = orderedTaskIds ? orderedTaskIds.indexOf(task.id) : -1;
+  const prevTaskId = navIndex > 0 && orderedTaskIds ? orderedTaskIds[navIndex - 1] : null;
+  const nextTaskId =
+    orderedTaskIds && navIndex >= 0 && navIndex < orderedTaskIds.length - 1
+      ? orderedTaskIds[navIndex + 1]
+      : null;
+
+  const handleChangeLayout = (next: TaskDetailLayout) => {
+    setLayout(next);
+    saveLayout(next);
+    setLayoutPopoverOpen(false);
+  };
+
+  const recordEvent = (message: string) => {
+    const entry = logTaskEvent(task.id, message);
+    if (entry) {
+      setActivityEntries((prev) => [...prev, entry]);
+    }
+  };
+
+  const patchAndLog = async (patch: Partial<LifeTask>, logMsg?: string, promptWaiting?: boolean) => {
+    if (readOnly) return;
+    await onPatchTask(task.id, patch, promptWaiting);
+    if (logMsg) recordEvent(logMsg);
+  };
+
+  const handleSetStatus = async (nextStatus: TaskStatus) => {
+    if (readOnly || nextStatus === status) return;
+    setStatusMenuOpen(false);
+    const nextLabel = CLICKUP_STATUS_MAP[nextStatus].labelAr;
+    const prevLabel = statusMeta.labelAr;
+    await patchAndLog(
+      {
+        status: nextStatus,
+        isCompleted: nextStatus === 'DONE',
+        completedAt: nextStatus === 'DONE' ? new Date().toISOString() : undefined,
+      },
+      `Changed status from ${prevLabel} to ${nextLabel}`,
+      nextStatus === 'WAITING'
+    );
+  };
+
+  const handleAdvanceStatus = () => {
+    const idx = STATUS_SEQUENCE.indexOf(status);
+    const next = STATUS_SEQUENCE[(idx + 1) % STATUS_SEQUENCE.length];
+    void handleSetStatus(next);
+  };
+
   const handleSaveTitle = () => {
+    if (readOnly) return;
     const trimmed = titleDraft.trim();
     if (trimmed && trimmed !== task.title) {
-      void onPatchTask(task.id, { title: trimmed });
+      void patchAndLog({ title: trimmed }, `Renamed task to "${trimmed}"`);
     } else {
       setTitleDraft(task.title);
     }
   };
 
   const handleSaveDesc = () => {
+    if (readOnly) return;
     const next = descDraft.trim() || undefined;
     if (next !== task.description) {
-      void onPatchTask(task.id, { description: next });
+      void patchAndLog({ description: next }, 'Updated description');
+    }
+  };
+
+  const handleSaveEstimate = () => {
+    if (readOnly) return;
+    const trimmed = estimateDraft.trim();
+    if (!trimmed) {
+      if (task.estimatedMinutes !== undefined) {
+        void patchAndLog({ estimatedMinutes: undefined }, 'Cleared time estimate');
+      }
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0 && parsed !== task.estimatedMinutes) {
+      void patchAndLog({ estimatedMinutes: Math.round(parsed) }, `Set estimate to ${Math.round(parsed)}m`);
     }
   };
 
   const handleAddSubtask = async () => {
+    if (readOnly) return;
     const trimmed = subtaskInput.trim();
     if (!trimmed) return;
     setSubtaskInput('');
     await onAddSubtask(task.id, trimmed);
+    recordEvent(`Added subtask "${trimmed}"`);
   };
 
   const handleAddTag = () => {
+    if (readOnly) return;
     const trimmed = tagDraft.trim().replace(/^#/, '');
     if (!trimmed) return;
     setTagDraft('');
     if (currentTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) return;
-    void onPatchTask(task.id, { tags: [...currentTags, trimmed] });
+    void patchAndLog({ tags: [...currentTags, trimmed] }, `Added tag #${trimmed}`);
   };
 
   const handleRemoveTag = (tagToRemove: string) => {
+    if (readOnly) return;
     const next = currentTags.filter((t) => t !== tagToRemove);
-    void onPatchTask(task.id, { tags: next.length > 0 ? next : undefined });
+    void patchAndLog({ tags: next.length > 0 ? next : undefined }, `Removed tag #${tagToRemove}`);
   };
 
   const toggleDependency = (depId: string) => {
-    const next = currentDeps.includes(depId)
+    if (readOnly) return;
+    const depTitle = taskMap.get(depId)?.title || 'task';
+    const removing = currentDeps.includes(depId);
+    const next = removing
       ? currentDeps.filter((id) => id !== depId)
       : [...currentDeps, depId];
-    void onPatchTask(task.id, { dependsOnTaskIds: next });
+    void patchAndLog(
+      { dependsOnTaskIds: next },
+      removing ? `Removed dependency "${depTitle}"` : `Added dependency "${depTitle}"`
+    );
+  };
+
+  const handleAddNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = noteDraft.trim();
+    if (!trimmed) return;
+    const entry = addTaskNote(task.id, trimmed);
+    if (entry) {
+      setActivityEntries((prev) => [...prev, entry]);
+      setNoteDraft('');
+    }
   };
 
   const handleSaveWaiting = () => {
-    void onPatchTask(task.id, {
-      status: 'WAITING',
-      isCompleted: false,
-      waitingContext: {
-        waitingOn: waitingOn.trim() || undefined,
-        waitingReason: waitingReason.trim() || undefined,
-        followUpDate: followUpDate || undefined,
-        blockedSince: task.waitingContext?.blockedSince || new Date().toISOString(),
+    if (readOnly) return;
+    void patchAndLog(
+      {
+        status: 'WAITING',
+        isCompleted: false,
+        waitingContext: {
+          waitingOn: waitingOn.trim() || undefined,
+          waitingReason: waitingReason.trim() || undefined,
+          followUpDate: followUpDate || undefined,
+        },
       },
-    });
+      `Updated waiting details${waitingOn.trim() ? ` (${waitingOn.trim()})` : ''}`
+    );
   };
 
-  const handleClearWaiting = () => {
-    setWaitingOn('');
-    setWaitingReason('');
-    setFollowUpDate('');
-    void onPatchTask(task.id, {
-      status: 'IN_PROGRESS',
-      isCompleted: false,
-      waitingContext: undefined,
-    });
-  };
+  const isSideLayout = layout === 'sidebar';
 
-  const handleDelete = async () => {
-    if (!window.confirm('هل أنت متأكد من حذف هذه المهمة؟')) return;
-    await onDeleteTask(task.id);
-    onClose();
-  };
+  const layoutCardClass =
+    layout === 'fullscreen'
+      ? 'w-screen h-[100dvh] rounded-none border-0'
+      : layout === 'sidebar'
+      ? 'w-full max-w-[540px] h-[100dvh] rounded-none border-s border-[var(--cu-border-strong)] ms-auto'
+      : 'w-full max-w-[1060px] h-[min(88dvh,820px)] rounded-2xl border border-[var(--cu-border-strong)] mx-auto my-auto';
+
+  const wrapperClass =
+    layout === 'modal'
+      ? 'fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-3 sm:p-6 bg-black/55 backdrop-blur-[2px]'
+      : layout === 'sidebar'
+      ? 'fixed inset-0 z-[var(--z-modal)] flex justify-end bg-black/30 backdrop-blur-[1px]'
+      : 'fixed inset-0 z-[var(--z-modal)] flex bg-[var(--cu-bg-elevated)]';
+
+  const priorityOptions = CLICKUP_PRIORITIES.map((p) => ({
+    value: p.key,
+    label: p.labelAr,
+  }));
+
+  const currentPriorityMeta =
+    CLICKUP_PRIORITIES.find((p) => p.key === (task.priority || 'medium')) || CLICKUP_PRIORITIES[1];
+
+  const activityPanel = (
+    <div className="flex flex-col h-full bg-[var(--cu-bg-app)]/60">
+      {/* Tabs header */}
+      <div className="h-10 px-3 flex items-center justify-between border-b border-[var(--cu-border)] shrink-0">
+        <div className="flex items-center gap-1">
+          {(
+            [
+              { key: 'activity', label: 'Activity', icon: <MessageSquare className="w-3 h-3" /> },
+              {
+                key: 'sessions',
+                label: `Focus (${(task.focusSessions ?? []).length})`,
+                icon: <Clock className="w-3 h-3" />,
+              },
+              { key: 'waiting', label: 'Waiting', icon: <Hourglass className="w-3 h-3" /> },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}
+              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                activeTab === tab.key
+                  ? 'bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-xs border border-[var(--cu-border)]'
+                  : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Tab Body */}
+      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+        {activeTab === 'activity' && (
+          <>
+            {activityEntries.length === 0 ? (
+              <div className="py-10 text-center text-[11.5px] text-[var(--cu-text-muted)]">
+                No activity or notes yet. Add a note below.
+              </div>
+            ) : (
+              activityEntries.map((entry) => (
+                <div
+                  key={entry.id}
+                  className={`group text-xs ${
+                    entry.kind === 'note'
+                      ? 'p-2.5 rounded-xl bg-[var(--cu-bg-elevated)] border border-[var(--cu-border)] shadow-xs'
+                      : 'px-1.5 py-1 text-[11px] text-[var(--cu-text-muted)] flex items-start justify-between gap-2'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    {entry.kind === 'note' ? (
+                      <>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="text-[10px] font-bold text-[#7b68ee]">Note</span>
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-[var(--cu-text-muted)] font-mono">
+                              {formatActivityTime(entry.createdAt)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteTaskActivityEntry(task.id, entry.id);
+                                setActivityEntries((prev) => prev.filter((e) => e.id !== entry.id));
+                              }}
+                              className="opacity-0 group-hover:opacity-100 w-4 h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 cursor-pointer"
+                              aria-label="Delete note"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <p dir="auto" className="text-xs text-[var(--cu-text-primary)] whitespace-pre-wrap leading-relaxed">
+                          {entry.message}
+                        </p>
+                      </>
+                    ) : (
+                      <div className="flex items-baseline justify-between gap-2 w-full">
+                        <span dir="auto" className="leading-snug">• {entry.message}</span>
+                        <span className="text-[9.5px] font-mono opacity-75 shrink-0">
+                          {formatActivityTime(entry.createdAt)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </>
+        )}
+
+        {activeTab === 'sessions' && (
+          <div className="space-y-2">
+            {(task.focusSessions ?? []).length === 0 ? (
+              <div className="py-10 text-center text-[11.5px] text-[var(--cu-text-muted)]">
+                No focus sessions logged yet. Click Start to track time.
+              </div>
+            ) : (
+              [...(task.focusSessions ?? [])]
+                .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+                .map((sess) => (
+                  <div
+                    key={sess.id}
+                    className="p-2.5 rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-elevated)] flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{formatActivityTime(sess.startedAt)}</div>
+                    </div>
+                    <span className="font-mono font-bold text-[var(--cu-status-done)] shrink-0">
+                      {formatMinutesCompact(sess.durationMinutes)}
+                    </span>
+                  </div>
+                ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'waiting' && (
+          <div className="space-y-3 p-1">
+            <div className="space-y-1">
+              <label className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">
+                Waiting on
+              </label>
+              <Input
+                dir="auto"
+                disabled={readOnly}
+                value={waitingOn}
+                onChange={(e) => setWaitingOn(e.target.value)}
+                placeholder="e.g. Client approval, backend team"
+                className="h-8 text-xs bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">
+                Reason / details
+              </label>
+              <Textarea
+                dir="auto"
+                disabled={readOnly}
+                rows={3}
+                value={waitingReason}
+                onChange={(e) => setWaitingReason(e.target.value)}
+                placeholder="What is needed to unblock this task?"
+                className="text-xs bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)] resize-none"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">
+                Follow-up date
+              </label>
+              <DatePicker
+                value={followUpDate || null}
+                onChange={(next) => setFollowUpDate(next ?? '')}
+                placeholder="Pick follow-up date"
+                showExpiryPresets={false}
+                disabled={readOnly}
+                ariaLabel="Follow-up date"
+              />
+            </div>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={handleSaveWaiting}
+                className="w-full h-8 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                Save Waiting Context
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Note Composer (only on Activity tab) */}
+      {activeTab === 'activity' && (
+        <form
+          onSubmit={handleAddNote}
+          className="p-2.5 border-t border-[var(--cu-border)] bg-[var(--cu-bg-elevated)] shrink-0"
+        >
+          <div className="flex items-center gap-1.5 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] px-2.5 py-1.5 focus-within:border-[#7b68ee]">
+            <Input
+              dir="auto"
+              value={noteDraft}
+              onChange={(e) => setNoteDraft(e.target.value)}
+              placeholder="Write a note or update..."
+              className="h-7 border-0 shadow-none bg-transparent text-xs px-0 focus-visible:ring-0"
+            />
+            <button
+              type="submit"
+              disabled={!noteDraft.trim()}
+              className="w-7 h-7 rounded-lg bg-[#7b68ee] hover:bg-[#6c5ce7] text-white flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer transition-colors"
+              aria-label="Send note"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
 
   return createPortal(
     <div
       dir={dir}
-      className="fixed inset-0 z-[var(--z-modal)] flex justify-end bg-black/50 backdrop-blur-[1px]"
-      onClick={onClose}
+      className={wrapperClass}
+      onClick={() => {
+        if (layout !== 'fullscreen') onClose();
+      }}
     >
       <div
-        className="w-full sm:w-[560px] max-w-full h-full flex flex-col bg-[var(--cu-bg-surface)] border-s border-[var(--cu-border-strong)] text-[var(--cu-text-primary)] shadow-2xl overflow-hidden"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (statusMenuOpen) setStatusMenuOpen(false);
-        }}
+        className={`flex flex-col bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] overflow-hidden ${layoutCardClass}`}
+        onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Bar */}
-        <div className="h-11 px-4 flex items-center justify-between gap-2 border-b border-[var(--cu-border)] bg-[var(--cu-bg-sidebar)] shrink-0">
-          <div className="flex items-center gap-1.5 text-[11px] text-[var(--cu-text-muted)] min-w-0">
-            {workstream ? (
-              <span className="flex items-center gap-1 truncate font-semibold text-[var(--cu-text-secondary)]">
-                <span
-                  className="w-3.5 h-3.5 rounded text-[9px] flex items-center justify-center text-white shrink-0"
-                  style={{ backgroundColor: workstream.color }}
+        {/* Top Header Bar */}
+        <div className="h-11 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--cu-bg-surface)]">
+          {/* Left: ↑ ↓ navigation + Breadcrumbs */}
+          <div className="flex items-center gap-2 min-w-0">
+            {orderedTaskIds && onSelectTask && (
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={!prevTaskId}
+                  onClick={() => prevTaskId && onSelectTask(prevTaskId)}
+                  className="w-6 h-6 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] disabled:opacity-30 cursor-pointer"
+                  title="Previous task"
+                  aria-label="Previous task"
                 >
-                  {workstream.icon || workstream.name.slice(0, 1)}
-                </span>
-                <span dir="auto" className="truncate">{workstream.name}</span>
-              </span>
-            ) : (
-              <span>العمل</span>
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!nextTaskId}
+                  onClick={() => nextTaskId && onSelectTask(nextTaskId)}
+                  className="w-6 h-6 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] disabled:opacity-30 cursor-pointer"
+                  title="Next task"
+                  aria-label="Next task"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
-            <span>/</span>
-            <span dir="auto" className="truncate font-semibold text-[var(--cu-text-primary)]">
-              {project ? project.title : 'مهمة عامة'}
-            </span>
-          </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => void onPatchTask(task.id, { isFavorite: !task.isFavorite })}
-              aria-label={task.isFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
-              aria-pressed={Boolean(task.isFavorite)}
-              className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
-                task.isFavorite
-                  ? 'bg-amber-500/15 text-amber-500'
-                  : 'text-[var(--cu-text-muted)] hover:text-amber-500 hover:bg-[var(--cu-bg-surface-hover)]'
-              }`}
-              title={task.isFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
-            >
-              <Star className={`w-3.5 h-3.5 ${task.isFavorite ? 'fill-current' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={() => void onToggleFocus(task.id)}
-              className={`h-7 px-2.5 rounded-md text-[11px] font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
-                isFocused
-                  ? 'bg-[var(--cu-status-done)] text-white'
-                  : 'border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-primary)] hover:border-[var(--cu-status-done)]'
-              }`}
-            >
-              {isFocused ? (
+            <div className="flex items-center gap-1.5 text-[11.5px] min-w-0 text-[var(--cu-text-muted)]">
+              {workstream && (
+                <span className="flex items-center gap-1 min-w-0">
+                  <span
+                    className="w-4 h-4 rounded text-[9px] text-white font-bold flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: workstream.color }}
+                  >
+                    {workstream.icon || workstream.name.slice(0, 1)}
+                  </span>
+                  <span dir="auto" className="truncate font-semibold text-[var(--cu-text-secondary)]">
+                    {workstream.name}
+                  </span>
+                </span>
+              )}
+              {folder && (
                 <>
-                  <Pause className="w-3 h-3" />
-                  <span className="tabular-nums">{formatElapsedTimer(elapsedSeconds)}</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-3 h-3" />
-                  <span>تركيز</span>
+                  {workstream && <span>/</span>}
+                  <span className="flex items-center gap-1 min-w-0">
+                    <Folder className="w-3 h-3 shrink-0" style={{ color: folder.color }} />
+                    <span dir="auto" className="truncate">{folder.name}</span>
+                  </span>
                 </>
               )}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDelete()}
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
-              title="حذف المهمة"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+              {project && (
+                <>
+                  {(workstream || folder) && <span>/</span>}
+                  <span className="flex items-center gap-1 min-w-0">
+                    <List
+                      className="w-3 h-3 shrink-0"
+                      style={{ color: project.color || workstream?.color || '#3b82f6' }}
+                    />
+                    <span dir="auto" className="truncate font-semibold text-[var(--cu-text-primary)]">
+                      {project.title}
+                    </span>
+                  </span>
+                </>
+              )}
+              {!workstream && !folder && !project && (
+                <span className="font-semibold text-[var(--cu-text-secondary)]">Work Task</span>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Favorite, Share, Switch layout, Delete, Close */}
+          <div className="flex items-center gap-1 shrink-0">
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() =>
+                  void patchAndLog({ isFavorite: !task.isFavorite })
+                }
+                className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                  task.isFavorite
+                    ? 'text-amber-400 hover:bg-amber-500/10'
+                    : 'text-[var(--cu-text-muted)] hover:text-amber-400 hover:bg-[var(--cu-bg-surface-hover)]'
+                }`}
+                title="Favorite task"
+                aria-label="Favorite task"
+              >
+                <Star className={`w-3.5 h-3.5 ${task.isFavorite ? 'fill-amber-400' : ''}`} />
+              </button>
+            )}
+
+            {onOpenShare && (
+              <button
+                type="button"
+                onClick={onOpenShare}
+                className="h-7 px-2 rounded-md border border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                title="Share"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Share</span>
+              </button>
+            )}
+
+            {/* Switch Layout Popover */}
+            <Popover open={layoutPopoverOpen} onOpenChange={setLayoutPopoverOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="h-7 px-2 rounded-md border border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-colors"
+                  title="Switch layout"
+                  aria-label="Switch layout"
+                >
+                  {layout === 'modal' ? (
+                    <Columns2 className="w-3.5 h-3.5" />
+                  ) : layout === 'fullscreen' ? (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <PanelRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-64 p-2.5">
+                <div className="text-[11px] font-bold text-[var(--cu-text-muted)] mb-2 px-1">
+                  Switch layout
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { key: 'modal', label: 'Modal', icon: <Columns2 className="w-5 h-5" /> },
+                      { key: 'fullscreen', label: 'Full screen', icon: <Maximize2 className="w-5 h-5" /> },
+                      { key: 'sidebar', label: 'Sidebar', icon: <PanelRight className="w-5 h-5" /> },
+                    ] as const
+                  ).map((opt) => {
+                    const active = layout === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => handleChangeLayout(opt.key)}
+                        className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 text-[10.5px] font-bold cursor-pointer transition-colors ${
+                          active
+                            ? 'border-[#7b68ee] bg-[#7b68ee]/12 text-[#7b68ee]'
+                            : 'border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)]'
+                        }`}
+                      >
+                        {opt.icon}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`Delete task "${task.title}"?`)) {
+                    void onDeleteTask(task.id).then(() => onClose());
+                  }
+                }}
+                className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer transition-colors"
+                title="Delete task"
+                aria-label="Delete task"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onClose}
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
-              title="إغلاق"
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors"
+              title="Close"
+              aria-label="Close"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
-          {/* Status Pill + Complete button */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="relative" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => setStatusMenuOpen((v) => !v)}
-                className="h-7 px-3 rounded-[5px] text-[11px] font-extrabold text-white flex items-center gap-2 cursor-pointer shadow-sm"
-                style={{ backgroundColor: statusMeta.color }}
-              >
-                <span>{statusMeta.labelAr}</span>
-                <span className="opacity-80 text-[10px]">▾</span>
-              </button>
+        {/* Body Split: Left Main Details + Right Activity (in Modal/Fullscreen) */}
+        <div className={`flex-1 min-h-0 flex ${isSideLayout ? 'flex-col overflow-y-auto' : 'flex-col md:flex-row overflow-hidden'}`}>
+          {/* Main Column */}
+          <div className={`${isSideLayout ? 'p-4' : 'flex-1 min-w-0 overflow-y-auto p-5 sm:p-7'} space-y-5`}>
+            {/* Type pill & Title */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)] text-[11px] font-semibold text-[var(--cu-text-secondary)]">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: statusMeta.color }}
+                  />
+                  <span>Task</span>
+                </span>
+                {readOnly && (
+                  <span className="h-6 px-2 rounded-md bg-amber-500/12 text-amber-600 dark:text-amber-300 text-[10.5px] font-bold inline-flex items-center">
+                    Read only
+                  </span>
+                )}
+                {subStats.total > 0 && (
+                  <span className="text-[11px] font-mono text-[var(--cu-text-muted)]">
+                    {subStats.completed}/{subStats.total} subtasks
+                  </span>
+                )}
+              </div>
 
-              {statusMenuOpen && (
-                <div className="absolute top-8 start-0 z-[var(--z-popover)] w-44 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-[var(--cu-shadow-popover)] p-1 space-y-0.5">
-                  {CLICKUP_STATUSES.map((s) => (
-                    <button
-                      key={s.key}
-                      type="button"
-                      onClick={() => {
-                        setStatusMenuOpen(false);
-                        void onPatchTask(
-                          task.id,
-                          {
-                            status: s.key,
-                            isCompleted: s.key === 'DONE',
-                            completedAt:
-                              s.key === 'DONE'
-                                ? task.completedAt || new Date().toISOString()
-                                : undefined,
-                          },
-                          s.key === 'WAITING' && status !== 'WAITING'
-                        );
+              <Input
+                dir="auto"
+                readOnly={readOnly}
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={handleSaveTitle}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.currentTarget.blur();
+                  }
+                }}
+                className={`h-auto px-2 py-1 -mx-2 rounded-lg border border-transparent hover:border-[var(--cu-border)] focus-visible:border-[#7b68ee] bg-transparent shadow-none text-xl sm:text-2xl font-extrabold tracking-tight ${
+                  isDone ? 'line-through opacity-65' : ''
+                }`}
+              />
+            </div>
+
+            {/* Property Grid (2-col in Modal/Fullscreen, 1-col in Sidebar) */}
+            <div
+              className={`grid gap-x-6 gap-y-2.5 text-xs ${
+                isSideLayout ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'
+              }`}
+            >
+              {/* Status */}
+              <div className="flex items-center gap-3 min-h-[30px]">
+                <span className="w-24 text-[var(--cu-text-muted)] font-semibold shrink-0 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: statusMeta.color }} />
+                  <span>Status</span>
+                </span>
+                <div className="flex items-center gap-1 flex-wrap relative">
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => setStatusMenuOpen((prev) => !prev)}
+                    className="h-7 px-2.5 rounded-md text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:cursor-default shadow-xs"
+                    style={{ backgroundColor: statusMeta.color }}
+                  >
+                    <span>{statusMeta.labelAr}</span>
+                  </button>
+                  {!readOnly && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleAdvanceStatus}
+                        className="w-6 h-7 rounded-md border border-[var(--cu-border)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center justify-center cursor-pointer"
+                        title="Next status"
+                        aria-label="Next status"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSetStatus(isDone ? 'TODO' : 'DONE')}
+                        className={`w-6 h-7 rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
+                          isDone
+                            ? 'border-emerald-500 bg-emerald-500 text-white'
+                            : 'border-[var(--cu-border)] hover:border-emerald-500 hover:text-emerald-500'
+                        }`}
+                        title={isDone ? 'Reopen' : 'Mark complete'}
+                        aria-label={isDone ? 'Reopen' : 'Mark complete'}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                  {statusMenuOpen && !readOnly && (
+                    <div className="absolute top-8 start-0 z-30 w-44 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 space-y-0.5">
+                      {CLICKUP_STATUSES.map((s) => (
+                        <button
+                          key={s.key}
+                          type="button"
+                          onClick={() => void handleSetStatus(s.key)}
+                          className={`w-full h-7 px-2 rounded-lg text-[11px] font-bold flex items-center justify-between gap-2 cursor-pointer ${
+                            status === s.key
+                              ? 'bg-[var(--cu-accent-soft)]'
+                              : 'hover:bg-[var(--cu-bg-surface-hover)]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span
+                              className="w-2.5 h-2.5 rounded-sm"
+                              style={{ backgroundColor: s.color }}
+                            />
+                            <span>{s.labelAr}</span>
+                          </span>
+                          {status === s.key && <Check className="w-3 h-3" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Priority */}
+              <div className="flex items-center gap-3 min-h-[30px]">
+                <span className="w-24 text-[var(--cu-text-muted)] font-semibold shrink-0 flex items-center gap-1.5">
+                  <Flag className="w-3.5 h-3.5" style={{ color: currentPriorityMeta.color }} />
+                  <span>Priority</span>
+                </span>
+                <div className="flex-1 max-w-[180px]">
+                  {readOnly ? (
+                    <span className="h-7 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-xs font-semibold inline-flex items-center">
+                      {currentPriorityMeta.labelAr}
+                    </span>
+                  ) : (
+                    <FormSelectPicker
+                      value={task.priority || 'medium'}
+                      onChange={(val) =>
+                        void patchAndLog(
+                          { priority: val as TaskPriority },
+                          `Changed priority to ${val}`
+                        )
+                      }
+                      options={priorityOptions}
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Dates */}
+              <div className="flex items-center gap-3 min-h-[30px]">
+                <span className="w-24 text-[var(--cu-text-muted)] font-semibold shrink-0 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Dates</span>
+                </span>
+                <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
+                  <div className="w-[126px]">
+                    <DatePicker
+                      value={task.startDate || null}
+                      onChange={(next) =>
+                        void patchAndLog(
+                          { startDate: next || undefined },
+                          next ? `Set start date to ${next}` : 'Cleared start date'
+                        )
+                      }
+                      placeholder="Start"
+                      showExpiryPresets={false}
+                      disabled={readOnly}
+                      ariaLabel="Start date"
+                    />
+                  </div>
+                  <span className="text-[var(--cu-text-muted)]">→</span>
+                  <div className="w-[126px]">
+                    <DatePicker
+                      value={task.dueDate || null}
+                      onChange={(next) =>
+                        void patchAndLog(
+                          { dueDate: next || undefined },
+                          next ? `Set due date to ${next}` : 'Cleared due date'
+                        )
+                      }
+                      placeholder="Due"
+                      showExpiryPresets={false}
+                      disabled={readOnly}
+                      ariaLabel="Due date"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Tags */}
+              <div className="flex items-start gap-3 min-h-[30px]">
+                <span className="w-24 pt-1 text-[var(--cu-text-muted)] font-semibold shrink-0 flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5" />
+                  <span>Tags</span>
+                </span>
+                <div className="flex-1 flex flex-wrap items-center gap-1">
+                  {currentTags.map((t) => (
+                    <span
+                      key={t}
+                      className="h-6 px-2 rounded-full bg-[var(--cu-bg-surface)] border border-[var(--cu-border)] text-[10.5px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <span dir="auto">#{t}</span>
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTag(t)}
+                          className="text-[var(--cu-text-muted)] hover:text-red-500 cursor-pointer"
+                          aria-label={`Remove tag ${t}`}
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                  {!readOnly && (
+                    <Input
+                      dir="auto"
+                      value={tagDraft}
+                      onChange={(e) => setTagDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          handleAddTag();
+                        }
                       }}
-                      className="w-full h-7 px-2 rounded flex items-center gap-2 text-xs font-bold text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer text-start"
+                      placeholder="+ Tag"
+                      className="h-6 w-20 px-2 text-[10.5px] rounded-full bg-transparent border-dashed border-[var(--cu-border-strong)]"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Track Time */}
+              <div className="flex items-center gap-3 min-h-[30px]">
+                <span className="w-24 text-[var(--cu-text-muted)] font-semibold shrink-0 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Track time</span>
+                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => void onToggleFocus(task.id)}
+                    className={`h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isFocused
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-[var(--cu-bg-surface)] border border-[var(--cu-border-strong)] hover:bg-[var(--cu-bg-surface-hover)]'
+                    }`}
+                  >
+                    {isFocused ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                    <span>{isFocused ? formatElapsedTimer(elapsedSeconds) : 'Start'}</span>
+                  </button>
+                  {liveTotalMins > 0 && (
+                    <span className="font-mono text-[11px] font-semibold text-[var(--cu-text-secondary)]">
+                      {formatMinutesCompact(liveTotalMins)}
+                      {billable > 0 && rateInfo ? ` • ${formatCurrencyCompact(billable, rateInfo.currency)}` : ''}
+                    </span>
+                  )}
+                  {!readOnly && (
+                    <Input
+                      type="number"
+                      min={0}
+                      value={estimateDraft}
+                      onChange={(e) => setEstimateDraft(e.target.value)}
+                      onBlur={handleSaveEstimate}
+                      placeholder="est m"
+                      className="h-6 w-16 px-1.5 text-[10.5px] font-mono bg-[var(--cu-bg-input)] border-[var(--cu-border)]"
+                      title="Estimated minutes"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Space / List Location */}
+              <div className="flex items-center gap-3 min-h-[30px]">
+                <span className="w-24 text-[var(--cu-text-muted)] font-semibold shrink-0 flex items-center gap-1.5">
+                  <List className="w-3.5 h-3.5" />
+                  <span>Location</span>
+                </span>
+                <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                  {readOnly ? (
+                    <span className="text-xs font-semibold text-[var(--cu-text-secondary)] truncate">
+                      {[workstream?.name, project?.title].filter(Boolean).join(' / ') || 'Unassigned'}
+                    </span>
+                  ) : (
+                    <>
+                      <div className="flex-1 min-w-[100px]">
+                        <FormSelectPicker
+                          value={task.workstreamId || ''}
+                          onChange={(val) =>
+                            void patchAndLog(
+                              { workstreamId: val || undefined },
+                              val ? `Moved to Space` : 'Cleared Space'
+                            )
+                          }
+                          options={workstreamOptions}
+                          emptyLabel="No Space"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-[100px]">
+                        <FormSelectPicker
+                          value={task.projectId || ''}
+                          onChange={(val) =>
+                            void patchAndLog(
+                              {
+                                projectId: val || undefined,
+                                sourceType: val ? 'project' : 'manual',
+                              },
+                              val ? `Moved to List` : 'Cleared List'
+                            )
+                          }
+                          options={projectOptions}
+                          emptyLabel="No List"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Blocking / Blocked By Alert Strip */}
+            {(blockingTasks.length > 0 || blockedByTasks.length > 0) && (
+              <div className="py-2.5 border-y border-[var(--cu-border)] space-y-1.5">
+                {blockingTasks.length > 0 && (
+                  <div className="flex items-center gap-2 flex-wrap text-xs">
+                    <span className="w-24 text-red-500 font-bold flex items-center gap-1 shrink-0">
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>Blocking</span>
+                    </span>
+                    {blockingTasks.map((bt) => (
+                      <button
+                        key={bt.id}
+                        type="button"
+                        onClick={() => onSelectTask?.(bt.id)}
+                        className="h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(bt)].color }}
+                        />
+                        <span dir="auto" className="truncate max-w-[180px]">{bt.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {blockedByTasks.length > 0 && (
+                  <div className="flex items-center gap-2 flex-wrap text-xs">
+                    <span className="w-24 text-amber-500 font-bold flex items-center gap-1 shrink-0">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>Waiting on</span>
+                    </span>
+                    {blockedByTasks.map((bt) => (
+                      <button
+                        key={bt.id}
+                        type="button"
+                        onClick={() => onSelectTask?.(bt.id)}
+                        className="h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(bt)].color }}
+                        />
+                        <span dir="auto" className="truncate max-w-[180px]">{bt.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Description */}
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-[var(--cu-text-muted)] uppercase tracking-wide">
+                Description
+              </label>
+              <Textarea
+                dir="auto"
+                readOnly={readOnly}
+                rows={4}
+                value={descDraft}
+                onChange={(e) => setDescDraft(e.target.value)}
+                onBlur={handleSaveDesc}
+                placeholder="Add description, links, or acceptance criteria..."
+                className="p-3 rounded-xl border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-xs leading-relaxed resize-y"
+              />
+            </div>
+
+            {/* Subtasks */}
+            <div className="space-y-2.5 pt-2 border-t border-[var(--cu-border)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold flex items-center gap-1.5">
+                  <ListTree className="w-3.5 h-3.5 text-[#7b68ee]" />
+                  <span>Subtasks</span>
+                  <span className="text-[11px] font-mono text-[var(--cu-text-muted)]">
+                    {subStats.completed}/{subStats.total}
+                  </span>
+                </span>
+                {subStats.total > 0 && (
+                  <div className="w-28 h-1.5 rounded-full bg-[var(--cu-border)] overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 transition-all"
+                      style={{ width: `${subStats.percent}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                {(task.subtasks ?? []).map((st) => (
+                  <div
+                    key={st.id}
+                    className="group h-8 px-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] flex items-center justify-between gap-2"
+                  >
+                    <button
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => void onToggleSubtask(task.id, st.id)}
+                      className="flex items-center gap-2 min-w-0 flex-1 text-start cursor-pointer disabled:cursor-default"
                     >
                       <span
-                        className="w-2.5 h-2.5 rounded-[3px]"
-                        style={{ backgroundColor: s.color }}
-                      />
-                      <span className="flex-1">{s.labelAr}</span>
-                      {status === s.key && <Check className="w-3 h-3 opacity-70" />}
+                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                          st.isCompleted
+                            ? 'bg-emerald-500 border-emerald-500 text-white'
+                            : 'border-[var(--cu-border-strong)]'
+                        }`}
+                      >
+                        {st.isCompleted && <Check className="w-3 h-3" />}
+                      </span>
+                      <span
+                        dir="auto"
+                        className={`text-xs truncate ${
+                          st.isCompleted ? 'line-through text-[var(--cu-text-muted)]' : ''
+                        }`}
+                      >
+                        {st.title}
+                      </span>
                     </button>
-                  ))}
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteSubtask(task.id, st.id)}
+                        className="opacity-0 group-hover:opacity-100 w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 cursor-pointer"
+                        aria-label="Delete subtask"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {!readOnly && (
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    dir="auto"
+                    value={subtaskInput}
+                    onChange={(e) => setSubtaskInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        void handleAddSubtask();
+                      }
+                    }}
+                    placeholder="+ Add subtask..."
+                    className="h-8 text-xs bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)] flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleAddSubtask()}
+                    disabled={!subtaskInput.trim()}
+                    className="h-8 px-3 rounded-lg border border-[var(--cu-border-strong)] hover:bg-[var(--cu-bg-surface-hover)] text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
                 </div>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                void onPatchTask(task.id, {
-                  status: isDone ? 'TODO' : 'DONE',
-                  isCompleted: !isDone,
-                  completedAt: isDone ? undefined : new Date().toISOString(),
-                })
-              }
-              className={`h-7 px-2.5 rounded-md border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                isDone
-                  ? 'border-[var(--cu-status-done)] bg-[var(--cu-status-done-soft)] text-[var(--cu-status-done)]'
-                  : 'border-[var(--cu-border-strong)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-status-done)] hover:border-[var(--cu-status-done)]'
-              }`}
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span>{isDone ? 'مكتملة' : 'تحديد كمكتملة'}</span>
-            </button>
-          </div>
-
-          {/* Inline Editable Title */}
-          <Input
-            dir="auto"
-            value={titleDraft}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={handleSaveTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-            }}
-            className="w-full h-auto px-0 py-1 rounded-none bg-transparent border-0 border-b border-transparent focus-visible:border-[var(--cu-accent)] focus-visible:ring-0 text-lg font-extrabold text-[var(--cu-text-primary)]"
-          />
-
-          {/* 2-Column ClickUp Properties Grid */}
-          <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)]/50 p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            {/* Workstream */}
-            <div className="space-y-1">
-              <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
-                المساحة (Workstream)
+            {/* Dependencies */}
+            <div className="space-y-2 pt-2 border-t border-[var(--cu-border)]">
+              <span className="text-xs font-extrabold flex items-center gap-1.5">
+                <GitBranch className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" />
+                <span>Dependencies</span>
               </span>
-              <FormSelectPicker
-                value={task.workstreamId || ''}
-                onChange={(val) =>
-                  void onPatchTask(task.id, { workstreamId: val || undefined })
-                }
-                options={workstreamOptions}
-                emptyLabel="حسب المشروع / بدون"
-                title="اختر المساحة"
-                ariaLabel="اختر المساحة"
-                className="min-h-8 h-8 py-0 px-2 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)]"
-              />
-            </div>
-
-            {/* Project */}
-            <div className="space-y-1">
-              <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
-                المشروع (List)
-              </span>
-              <FormSelectPicker
-                value={task.projectId || ''}
-                onChange={(val) =>
-                  void onPatchTask(task.id, {
-                    projectId: val || undefined,
-                    sourceType: val ? 'project' : 'manual',
-                  })
-                }
-                options={projectOptions}
-                emptyLabel="بدون مشروع"
-                title="اختر المشروع"
-                ariaLabel="اختر المشروع"
-                className="min-h-8 h-8 py-0 px-2 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] text-[var(--cu-text-primary)]"
-              />
-            </div>
-
-            {/* Priority */}
-            <div className="space-y-1 sm:col-span-2">
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
-                <Flag className="w-3 h-3" />
-                <span>الأولوية</span>
-              </span>
-              <div className="flex items-center gap-1.5">
-                {CLICKUP_PRIORITIES.map((p) => {
-                  const active = (task.priority || 'medium') === p.key;
-                  return (
-                    <button
-                      key={p.key}
-                      type="button"
-                      onClick={() => void onPatchTask(task.id, { priority: p.key as TaskPriority })}
-                      className={`h-7 px-2.5 rounded border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                        active
-                          ? 'border-transparent text-[var(--cu-text-primary)]'
-                          : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
-                      }`}
-                      style={active ? { backgroundColor: p.softBg } : undefined}
-                    >
-                      <Flag className="w-3 h-3" style={{ color: p.color, fill: p.color }} />
-                      <span>{p.labelAr}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Dates */}
-            <div className="space-y-1 sm:col-span-2">
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
-                <Calendar className="w-3 h-3" />
-                <span>تاريخ البداية</span>
-              </span>
-              <DatePicker
-                value={task.startDate || null}
-                onChange={(next) =>
-                  void onPatchTask(task.id, { startDate: next || undefined })
-                }
-                placeholder="بدون تاريخ بداية"
-                showExpiryPresets={false}
-                ariaLabel="تاريخ البداية"
-                className="h-8 text-[11px] rounded-md"
-              />
-            </div>
-
-            <div className="space-y-1 sm:col-span-2">
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
-                <Calendar className="w-3 h-3" />
-                <span>تاريخ التسليم</span>
-              </span>
-              <DatePicker
-                value={task.dueDate || null}
-                onChange={(next) =>
-                  void onPatchTask(task.id, { dueDate: next || undefined })
-                }
-                placeholder="بدون تاريخ تسليم"
-                presetContext="schedule"
-                ariaLabel="تاريخ التسليم"
-                className="h-8 text-[11px] rounded-md"
-              />
-            </div>
-
-            {/* Time Estimate / Tracked / Billable */}
-            <div className="space-y-1">
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
-                <Clock className="w-3 h-3" />
-                <span>الوقت المتوقع (دقائق)</span>
-              </span>
-              <Input
-                type="number"
-                min={0}
-                value={task.estimatedMinutes ?? ''}
-                onChange={(e) => {
-                  const val = e.target.value.trim();
-                  const num = val ? Math.max(0, Math.round(Number(val))) : undefined;
-                  void onPatchTask(task.id, {
-                    estimatedMinutes: num && Number.isFinite(num) ? num : undefined,
-                  });
-                }}
-                placeholder="مثال: 60"
-                className="h-8 px-2 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[11px] font-mono text-[var(--cu-text-primary)]"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <span className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
-                الوقت المسجل / القيمة
-              </span>
-              <div className="h-8 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] flex items-center justify-between text-[11px] font-mono">
-                <span className="font-bold text-[var(--cu-text-primary)]">
-                  {formatMinutesCompact(liveTotalMins)}
-                </span>
-                {billable > 0 && rateInfo && (
-                  <span className="text-[var(--cu-status-done)] font-bold">
-                    {formatCurrencyCompact(billable, rateInfo.currency)}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Tags */}
-            <div className="space-y-1.5 sm:col-span-2 pt-1 border-t border-[var(--cu-border)]">
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
-                <Tag className="w-3 h-3" />
-                <span>الوسوم (Tags)</span>
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {currentTags.map((tag) => (
+              <div className="flex flex-wrap gap-1.5">
+                {blockedByTasks.map((bt) => (
                   <span
-                    key={tag}
-                    dir="auto"
-                    className="h-6 px-2 rounded-full bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold inline-flex items-center gap-1"
+                    key={bt.id}
+                    className="h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[11px] font-semibold inline-flex items-center gap-1.5"
                   >
-                    <span>#{tag}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveTag(tag)}
-                      className="hover:text-red-400 cursor-pointer"
-                      aria-label={`إزالة الوسم ${tag}`}
-                    >
-                      <X className="w-2.5 h-2.5" />
-                    </button>
+                    <span dir="auto" className="truncate max-w-[180px]">{bt.title}</span>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => toggleDependency(bt.id)}
+                        className="text-[var(--cu-text-muted)] hover:text-red-500 cursor-pointer"
+                        aria-label="Remove dependency"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </span>
                 ))}
-                <div className="flex items-center gap-1 min-w-[140px] flex-1">
-                  <Input
-                    dir="auto"
-                    value={tagDraft}
-                    onChange={(e) => setTagDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        handleAddTag();
-                      }
-                    }}
-                    placeholder="+ إضافة وسم (Enter)"
-                    className="h-6 px-2 py-0 rounded-md border-dashed border-[var(--cu-border-strong)] bg-transparent text-[10px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)]"
-                  />
-                </div>
               </div>
-            </div>
-
-            {/* Dependencies */}
-            <div className="space-y-1.5 sm:col-span-2 pt-1 border-t border-[var(--cu-border)]">
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--cu-text-muted)]">
-                <GitBranch className="w-3 h-3" />
-                <span>تعتمد على مهام (Dependencies)</span>
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {currentDeps.map((depId) => {
-                  const dep = allTasks.find((t) => t.id === depId);
-                  if (!dep) return null;
-                  const depStatus = CLICKUP_STATUS_MAP[normalizeTaskStatus(dep)];
-                  return (
-                    <button
-                      key={depId}
-                      type="button"
-                      onClick={() => toggleDependency(depId)}
-                      className="h-6 px-2 rounded border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)] text-[10px] font-semibold flex items-center gap-1.5 cursor-pointer hover:border-red-400/60"
-                      title="انقر لإزالة الاعتمادية"
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: depStatus.color }}
-                      />
-                      <span dir="auto" className="truncate max-w-[180px]">{dep.title}</span>
-                      <X className="w-2.5 h-2.5 opacity-60" />
-                    </button>
-                  );
-                })}
-                {depOptions.length > 0 && (
+              {!readOnly && depOptions.length > 0 && (
+                <div className="max-w-xs">
                   <FormSelectPicker
                     value=""
                     onChange={(val) => {
                       if (val) toggleDependency(val);
                     }}
                     options={depOptions}
-                    placeholder="+ ربط بمهمة"
-                    title="ربط بمهمة سابقة"
-                    ariaLabel="ربط بمهمة سابقة"
-                    className="min-h-6 h-6 py-0 px-2 rounded border-dashed border-[var(--cu-border-strong)] bg-transparent text-[10px] w-auto min-w-[110px] text-[var(--cu-text-secondary)]"
+                    emptyLabel="+ Add dependency (waiting on)"
                   />
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Description */}
-          <div className="space-y-1.5">
-            <label className="block text-[11px] font-bold text-[var(--cu-text-secondary)]">
-              الوصف
-            </label>
-            <Textarea
-              dir="auto"
-              value={descDraft}
-              onChange={(e) => setDescDraft(e.target.value)}
-              onBlur={handleSaveDesc}
-              rows={3}
-              placeholder="أضف تفاصيل أو ملاحظات أو روابط للمهمة..."
-              className="p-2.5 rounded-lg border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-y min-h-[76px]"
-            />
-          </div>
-
-          {/* Subtasks */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--cu-text-secondary)]">
-                <ListTree className="w-3.5 h-3.5" />
-                <span>المهام الفرعية (Subtasks)</span>
-              </span>
-              {subStats.total > 0 && (
-                <span className="text-[10px] font-mono text-[var(--cu-text-muted)]">
-                  {subStats.completed}/{subStats.total} ({subStats.percent}%)
-                </span>
+                </div>
               )}
             </div>
 
-            {subStats.total > 0 && (
-              <div className="h-1.5 w-full rounded-full bg-[var(--cu-bg-app)] overflow-hidden">
-                <div
-                  className="h-full bg-[var(--cu-status-done)] transition-all duration-300"
-                  style={{ width: `${subStats.percent}%` }}
-                />
-              </div>
-            )}
-
-            <div className="rounded-lg border border-[var(--cu-border)] divide-y divide-[var(--cu-border)] bg-[var(--cu-bg-app)]/40">
-              {(task.subtasks ?? []).map((st) => (
-                <div
-                  key={st.id}
-                  className="group/sub h-8 px-2.5 flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={() => void onToggleSubtask(task.id, st.id)}
-                      className={`w-4 h-4 rounded-[3px] border flex items-center justify-center shrink-0 cursor-pointer ${
-                        st.isCompleted
-                          ? 'bg-[var(--cu-status-done)] border-[var(--cu-status-done)] text-white'
-                          : 'border-[var(--cu-border-strong)] hover:border-[var(--cu-accent)]'
-                      }`}
-                    >
-                      {st.isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                    </button>
-                    <span
-                      dir="auto"
-                      className={`text-xs truncate ${
-                        st.isCompleted
-                          ? 'line-through text-[var(--cu-text-muted)]'
-                          : 'text-[var(--cu-text-primary)]'
-                      }`}
-                    >
-                      {st.title}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void onDeleteSubtask(task.id, st.id)}
-                    className="w-5 h-5 rounded opacity-0 group-hover/sub:opacity-100 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-400 cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
-              <div className="h-8 px-2.5 flex items-center gap-2">
-                <Plus className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" />
-                <Input
-                  dir="auto"
-                  value={subtaskInput}
-                  onChange={(e) => setSubtaskInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void handleAddSubtask();
-                    }
-                  }}
-                  placeholder="أضف مهمة فرعية واضغط Enter..."
-                  className="flex-1 h-7 px-0 py-0 border-0 bg-transparent text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus-visible:ring-0"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom Tabs: Focus Sessions | Waiting Context */}
-          <div className="space-y-2 pt-1">
-            <div className="flex items-center gap-1 border-b border-[var(--cu-border)]">
-              <button
-                type="button"
-                onClick={() => setActiveTab('sessions')}
-                className={`relative h-8 px-3 text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                  activeTab === 'sessions'
-                    ? 'text-[var(--cu-accent)]'
-                    : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5" />
-                <span>جلسات التركيز ({task.focusSessions?.length ?? 0})</span>
-                {activeTab === 'sessions' && (
-                  <span className="absolute bottom-0 inset-x-1 h-[2px] bg-[var(--cu-accent)]" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('waiting')}
-                className={`relative h-8 px-3 text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                  activeTab === 'waiting'
-                    ? 'text-[var(--cu-status-waiting)]'
-                    : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
-                }`}
-              >
-                <Hourglass className="w-3.5 h-3.5" />
-                <span>سياق الانتظار</span>
-                {activeTab === 'waiting' && (
-                  <span className="absolute bottom-0 inset-x-1 h-[2px] bg-[var(--cu-status-waiting)]" />
-                )}
-              </button>
-            </div>
-
-            {activeTab === 'sessions' ? (
-              <div className="space-y-1.5">
-                {(task.focusSessions ?? []).length === 0 ? (
-                  <p className="text-[11px] text-[var(--cu-text-muted)] py-2">
-                    لم يتم تسجيل جلسات تركيز لهذه المهمة بعد. اضغط «تركيز» بالأعلى للبدء.
-                  </p>
-                ) : (
-                  [...(task.focusSessions ?? [])].reverse().map((s) => (
-                    <div
-                      key={s.id}
-                      className="h-8 px-2.5 rounded border border-[var(--cu-border)] bg-[var(--cu-bg-app)]/50 flex items-center justify-between text-[11px] font-mono"
-                    >
-                      <span className="text-[var(--cu-text-secondary)]">
-                        {new Date(s.startedAt).toLocaleString('ar-EG', {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                      <span className="font-bold text-[var(--cu-status-done)]">
-                        {formatMinutesCompact(s.durationMinutes)}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-app)]/40 p-3">
-                <div className="space-y-1">
-                  <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
-                    مستني مين؟
-                  </label>
-                  <Input
-                    dir="auto"
-                    value={waitingOn}
-                    onChange={(e) => setWaitingOn(e.target.value)}
-                    placeholder="شخص / فريق / جهة"
-                    className="h-8 px-2.5 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
-                    السبب
-                  </label>
-                  <Input
-                    dir="auto"
-                    value={waitingReason}
-                    onChange={(e) => setWaitingReason(e.target.value)}
-                    placeholder="تفاصيل الانتظار"
-                    className="h-8 px-2.5 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
-                    تاريخ المتابعة
-                  </label>
-                  <DatePicker
-                    value={followUpDate || null}
-                    onChange={(next) => setFollowUpDate(next ?? '')}
-                    placeholder="بدون تاريخ متابعة"
-                    presetContext="schedule"
-                    ariaLabel="تاريخ المتابعة"
-                    className="h-8 text-xs rounded-md"
-                  />
-                </div>
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  {status === 'WAITING' && (
-                    <button
-                      type="button"
-                      onClick={handleClearWaiting}
-                      className="h-7 px-2.5 rounded border border-[var(--cu-border)] text-[11px] font-semibold text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
-                    >
-                      إلغاء الانتظار
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSaveWaiting}
-                    className="h-7 px-3 rounded bg-[var(--cu-status-waiting)] text-white text-[11px] font-bold cursor-pointer"
-                  >
-                    حفظ كـ في الانتظار
-                  </button>
-                </div>
+            {/* In Sidebar mode, render activity panel below */}
+            {isSideLayout && (
+              <div className="pt-3 border-t border-[var(--cu-border)] -mx-4 px-0">
+                <div className="h-[360px] flex flex-col">{activityPanel}</div>
               </div>
             )}
           </div>
+
+          {/* Right Column Activity Panel (Modal & Fullscreen only) */}
+          {!isSideLayout && (
+            <div className="w-full md:w-[340px] lg:w-[370px] shrink-0 border-t md:border-t-0 md:border-s border-[var(--cu-border)] flex flex-col h-[280px] md:h-full">
+              {activityPanel}
+            </div>
+          )}
         </div>
       </div>
     </div>,

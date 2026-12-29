@@ -186,6 +186,7 @@ export async function duplicateProject(
       householdId: existing.householdId,
       visibility: existing.visibility,
       workstreamId: existing.workstreamId,
+      folderId: existing.folderId ?? null,
       startDate: existing.startDate,
       color: existing.color,
       icon: existing.icon,

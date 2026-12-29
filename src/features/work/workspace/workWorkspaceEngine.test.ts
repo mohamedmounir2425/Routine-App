@@ -1,4 +1,4 @@
-import type { LifeProject, LifeTask, Workstream } from '../../../types';
+import type { LifeProject, LifeTask, WorkFolder, Workstream } from '../../../types';
 import {
   addSubtask,
   buildProjectMap,
@@ -8,8 +8,10 @@ import {
   filterWorkTasks,
   formatBoardDateRange,
   getBlockedByCount,
+  getBlockingTasks,
   getSubtaskStats,
   groupTasks,
+  isSharedScope,
   parseStoredWorkScope,
   resolveValidWorkScope,
   serializeWorkScope,
@@ -315,6 +317,53 @@ export function runWorkWorkspaceEngineTests() {
       getBlockedByCount(blockedTask, taskMap) === 1 &&
       Boolean(singleDate) &&
       rangeDate.includes(' - ')
+  );
+
+  // 9. Folders scope, counts, persistence & blocking tasks
+  const folders: WorkFolder[] = [
+    {
+      id: 'fld_alpha',
+      workstreamId: 'ws_co',
+      name: 'Sprint 1',
+      color: '#3b82f6',
+      sortOrder: 1000,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  ];
+  const folderedProjects: LifeProject[] = [
+    { ...projects[0], folderId: 'fld_alpha' },
+    projects[1],
+  ];
+  const folderFiltered = filterWorkTasks(
+    tasks,
+    folderedProjects,
+    { type: 'folder', folderId: 'fld_alpha' },
+    baseFilters
+  );
+  const folderCounts = computeSidebarCounts(tasks, folderedProjects, todayStr);
+  const serializedFolder = parseStoredWorkScope(serializeWorkScope({ type: 'folder', folderId: 'fld_alpha' }));
+  const validFolder = resolveValidWorkScope({ type: 'folder', folderId: 'fld_alpha' }, workstreams, folderedProjects, folders);
+  const staleFolder = resolveValidWorkScope({ type: 'folder', folderId: 'fld_missing' }, workstreams, folderedProjects, folders);
+  const serializedShared = parseStoredWorkScope(
+    serializeWorkScope({ type: 'shared_project', grantId: 'g1', ownerId: 'u1', projectId: 'p1' })
+  );
+  const blockingList = getBlockingTasks(tasks[0], [
+    tasks[0],
+    { ...tasks[1], dependsOnTaskIds: ['t1'] },
+    { ...tasks[2], dependsOnTaskIds: ['t2'] },
+  ]);
+  check(
+    'work-os: folder scope, counts, non-persisted shared scopes, and getBlockingTasks work accurately',
+    folderFiltered.length === 2 &&
+      folderCounts.byFolder.get('fld_alpha') === 1 &&
+      serializedFolder.type === 'folder' &&
+      validFolder.type === 'folder' &&
+      staleFolder.type === 'all' &&
+      isSharedScope({ type: 'shared_folder', grantId: 'g1', ownerId: 'u1', folderId: 'f1' }) &&
+      serializedShared.type === 'all' &&
+      blockingList.length === 1 &&
+      blockingList[0].id === 't2'
   );
 
   return results;

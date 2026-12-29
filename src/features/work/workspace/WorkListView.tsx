@@ -55,6 +55,7 @@ interface WorkListViewProps {
   onAddSubtask: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onDeleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  readOnly?: boolean;
 }
 
 const QuickAddRow: React.FC<{
@@ -142,6 +143,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
   onAddSubtask,
   onToggleSubtask,
   onDeleteSubtask,
+  readOnly = false,
 }) => {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(() => new Set());
@@ -640,40 +642,44 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                                   {st.title}
                                 </span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => void onDeleteSubtask(task.id, st.id)}
-                                className="w-5 h-5 rounded opacity-0 group-hover/sub:opacity-100 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-400 cursor-pointer"
-                                title="حذف المهمة الفرعية"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => void onDeleteSubtask(task.id, st.id)}
+                                  className="w-5 h-5 rounded opacity-0 group-hover/sub:opacity-100 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-400 cursor-pointer"
+                                  title="حذف المهمة الفرعية"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
                             </div>
                           ))}
 
                           {/* Inline add subtask */}
-                          <div className="h-8 flex items-center gap-2 border-s border-[var(--cu-border-strong)] ps-3">
-                            <Plus className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
-                            <input
-                              type="text"
-                              dir="auto"
-                              value={subtaskDrafts[task.id] ?? ''}
-                              onChange={(e) =>
-                                setSubtaskDrafts((prev) => ({ ...prev, [task.id]: e.target.value }))
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                  e.preventDefault();
-                                  const draft = (subtaskDrafts[task.id] ?? '').trim();
-                                  if (!draft) return;
-                                  setSubtaskDrafts((prev) => ({ ...prev, [task.id]: '' }));
-                                  void onAddSubtask(task.id, draft);
+                          {!readOnly && (
+                            <div className="h-8 flex items-center gap-2 border-s border-[var(--cu-border-strong)] ps-3">
+                              <Plus className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
+                              <input
+                                type="text"
+                                dir="auto"
+                                value={subtaskDrafts[task.id] ?? ''}
+                                onChange={(e) =>
+                                  setSubtaskDrafts((prev) => ({ ...prev, [task.id]: e.target.value }))
                                 }
-                              }}
-                              placeholder="إضافة مهمة فرعية (Enter)..."
-                              className="flex-1 bg-transparent text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
-                            />
-                          </div>
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                    e.preventDefault();
+                                    const draft = (subtaskDrafts[task.id] ?? '').trim();
+                                    if (!draft) return;
+                                    setSubtaskDrafts((prev) => ({ ...prev, [task.id]: '' }));
+                                    void onAddSubtask(task.id, draft);
+                                  }
+                                }}
+                                placeholder="إضافة مهمة فرعية (Enter)..."
+                                className="flex-1 bg-transparent text-[11px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
+                              />
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -681,7 +687,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                 })}
 
                 {/* Quick Add Row */}
-                <QuickAddRow dir={dir} groupKey={group.key} onQuickAdd={onQuickAdd} />
+                {!readOnly && <QuickAddRow dir={dir} groupKey={group.key} onQuickAdd={onQuickAdd} />}
 
                 {/* Subtle Summary Footer */}
                 {showFooter && (

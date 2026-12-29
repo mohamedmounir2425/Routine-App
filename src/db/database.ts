@@ -33,6 +33,7 @@ import {
   LifeTask,
   HomeProject,
   Workstream,
+  WorkFolder,
   GoalPlan,
   PlanMilestone,
   WorkoutScheduleEntry 
@@ -90,6 +91,7 @@ export interface PendingSyncItem {
     | 'learning_items'
     | 'learning_logs'
     | 'workstreams'
+    | 'work_folders'
     | 'calendar_view_configs'
     | 'gantt_view_configs'
     | 'finance_profiles'
@@ -166,6 +168,7 @@ export class RoutineDatabase extends Dexie {
   learningItems!: Table<LearningItem, string>;
   learningLogs!: Table<LearningLog, string>;
   workstreams!: Table<Workstream, string>;
+  workFolders!: Table<WorkFolder, string>;
   calendarViewConfigs!: Table<CalendarViewConfig, string>;
   ganttViewConfigs!: Table<GanttViewConfig, string>;
   financeProfile!: Table<FinanceProfile, string>;
@@ -372,6 +375,10 @@ export class RoutineDatabase extends Dexie {
     this.version(19).stores({
       workstreams: 'id, engagementType, sortOrder, isFavorite, isArchived, updatedAt',
       projects: 'id, status, workstreamId, isFavorite, isArchived, createdAt',
+    });
+    this.version(20).stores({
+      workFolders: 'id, workstreamId, sortOrder, isFavorite, isArchived, updatedAt',
+      projects: 'id, status, workstreamId, folderId, isFavorite, isArchived, createdAt',
     });
   }
 }
