@@ -341,7 +341,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           style={style}
           className="flex items-center min-h-11 md:min-h-8 border-b border-[var(--cu-border)]/70 bg-[var(--cu-bg-app)]/45 text-xs"
         >
-          <div className="sticky start-0 z-[var(--z-sticky)] w-[196px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 ps-9 flex items-center gap-2 bg-[var(--cu-bg-surface)] border-e border-[var(--cu-border)] min-h-11 md:min-h-8">
+          <div className="sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 ps-9 flex items-center gap-2 bg-[var(--cu-bg-surface)]/82 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.14)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.42)] border-e border-[var(--cu-border)] min-h-11 md:min-h-8">
             <CornerDownRight className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
             <button
               type="button"
@@ -405,7 +405,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
         className="group flex items-stretch min-h-11 md:min-h-9 border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] transition-colors"
       >
         {/* Sticky Name Column */}
-        <div className="sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 bg-[var(--cu-bg-surface)] group-hover:bg-[var(--cu-bg-surface-hover)] border-e border-[var(--cu-border)] min-w-0">
+        <div className="sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 bg-[var(--cu-bg-surface)]/82 group-hover:bg-[var(--cu-bg-surface-hover)]/88 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.16)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.42)] border-e border-[var(--cu-border)] min-w-0">
           <span className="w-4 md:w-6 text-center text-[10px] md:text-[10.5px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
             {index}
           </span>
@@ -527,7 +527,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           <div className="min-w-max">
             {/* Sticky Header Row */}
             <div className="sticky top-0 z-[var(--z-sticky)] flex items-center min-h-11 md:min-h-9 border-b border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
-              <div className="sticky start-0 z-[calc(var(--z-sticky)+1)] w-[196px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-2 bg-[var(--cu-bg-app)] border-e border-[var(--cu-border)] min-h-11 md:min-h-9">
+              <div className="sticky start-0 z-[calc(var(--z-sticky)+1)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-2 bg-[var(--cu-bg-app)]/84 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.18)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.45)] border-e border-[var(--cu-border)] min-h-11 md:min-h-9">
                 <span className="w-6 text-center font-mono">#</span>
                 <span>{isRtl ? 'الاسم' : 'Name'}</span>
               </div>
