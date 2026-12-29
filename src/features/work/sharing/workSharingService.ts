@@ -428,6 +428,17 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
   }
 }
 
+function formatShareGrantError(
+  err: { code?: string; message?: string } | null,
+  fallback: string
+): string {
+  const msg = err?.message ?? '';
+  if (err?.code === '42501' || /permission denied for table share_grants/i.test(msg)) {
+    return 'صلاحية الكتابة على جدول share_grants غير مفعّلة بعد — طبّق ملف الترحيل 20261230010000_work_share_grants_write_rls.sql في Supabase SQL Editor.';
+  }
+  return msg || fallback;
+}
+
 export async function inviteWorkCollaborator(
   target: WorkShareTarget,
   email: string,
@@ -483,7 +494,10 @@ export async function inviteWorkCollaborator(
       .single();
 
     if (error) {
-      return { success: false, error: error.message || 'Could not send invitation.' };
+      return {
+        success: false,
+        error: formatShareGrantError(error, 'Could not send invitation.'),
+      };
     }
 
     return {
@@ -507,6 +521,7 @@ export async function updateWorkGrantPermission(
     .from('share_grants')
     .update({ permission })
     .eq('id', grantId);
+  if (error) console.warn('updateWorkGrantPermission failed:', formatShareGrantError(error, error.message));
   return !error;
 }
 
@@ -516,6 +531,7 @@ export async function revokeWorkGrant(grantId: string): Promise<boolean> {
     .from('share_grants')
     .update({ status: 'revoked', revoked_at: new Date().toISOString() })
     .eq('id', grantId);
+  if (error) console.warn('revokeWorkGrant failed:', formatShareGrantError(error, error.message));
   return !error;
 }
 
@@ -531,6 +547,7 @@ export async function revokeAllGrantsForWorkTarget(
     .from('share_grants')
     .update({ status: 'revoked', revoked_at: new Date().toISOString() })
     .in('id', ids);
+  if (error) console.warn('revokeAllGrantsForWorkTarget failed:', formatShareGrantError(error, error.message));
   return !error;
 }
 
@@ -546,6 +563,7 @@ export async function respondToWorkShareGrant(
       responded_at: new Date().toISOString(),
     })
     .eq('id', grantId);
+  if (error) console.warn('respondToWorkShareGrant failed:', formatShareGrantError(error, error.message));
   return !error;
 }
 
