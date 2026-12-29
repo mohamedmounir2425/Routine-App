@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -318,6 +318,21 @@ export const WorkViewToolbarControls: React.FC<WorkViewToolbarControlsProps> = (
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [mobileStep, setMobileStep] = useState<MobileSheetStep>('root');
+
+  useEffect(() => {
+    if (!isMobile) return;
+    const onOpenFilter = () => setMobileFilterOpen(true);
+    const onOpenOptions = () => {
+      setMobileStep('root');
+      setMobileOptionsOpen(true);
+    };
+    window.addEventListener('work:open-mobile-filter', onOpenFilter);
+    window.addEventListener('work:open-mobile-options', onOpenOptions);
+    return () => {
+      window.removeEventListener('work:open-mobile-filter', onOpenFilter);
+      window.removeEventListener('work:open-mobile-options', onOpenOptions);
+    };
+  }, [isMobile]);
 
   const activeFilterCount = getActiveFilterCount(filters);
   const visibleGroupOptions = useMemo(

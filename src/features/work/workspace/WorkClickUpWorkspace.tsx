@@ -1,17 +1,26 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Calendar,
+  ChevronUp,
+  Filter,
   GanttChartSquare,
+  Inbox,
   LayoutDashboard,
   LayoutGrid,
   List,
+  Plus,
+  Search,
+  SlidersHorizontal,
   Table2,
   X,
 } from 'lucide-react';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { useBackClose } from '../../../hooks/useBackClose';
 import { useIsMobile } from '../../../hooks/useIsMobile';
+import { useVisualViewport } from '../../../hooks/useVisualViewport';
 import type {
   LifeProject,
   LifeTask,
@@ -161,6 +170,7 @@ import {
   computeKanbanDropPatch,
   deleteSubtask,
   filterWorkTasks,
+  getActiveFilterCount,
   getAllowedBoardGroupBy,
   getAllowedListGroupBy,
   groupTasks,
@@ -210,6 +220,45 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     loadWorkAtmosphere()
   );
   const [mobileMoreViewsOpen, setMobileMoreViewsOpen] = useState(false);
+  const [mobileNavHidden, setMobileNavHidden] = useState(false);
+  const [floatingSearchOpen, setFloatingSearchOpen] = useState(false);
+  const [calendarMeta, setCalendarMeta] = useState({
+    filterCount: 0,
+    backlogCount: 0,
+    searchQuery: '',
+  });
+  const floatingSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastScrollTopRef = useRef(0);
+  const lastScrollTargetRef = useRef<EventTarget | null>(null);
+  const lastNavToggleAtRef = useRef(0);
+  const { keyboardInset, isKeyboardOpen } = useVisualViewport(isMobile);
+  useBackClose(floatingSearchOpen, () => setFloatingSearchOpen(false), isMobile);
+
+  useEffect(() => {
+    const onCalendarState = (evt: Event) => {
+      const detail = (evt as CustomEvent<{
+        filterCount?: number;
+        backlogCount?: number;
+        searchQuery?: string;
+      }>).detail;
+      if (!detail) return;
+      setCalendarMeta({
+        filterCount: Number(detail.filterCount ?? 0),
+        backlogCount: Number(detail.backlogCount ?? 0),
+        searchQuery: typeof detail.searchQuery === 'string' ? detail.searchQuery : '',
+      });
+    };
+    window.addEventListener('work:calendar-state', onCalendarState);
+    return () => window.removeEventListener('work:calendar-state', onCalendarState);
+  }, []);
+
+  useEffect(() => {
+    if (!floatingSearchOpen) return;
+    const raf = requestAnimationFrame(() =>
+      floatingSearchInputRef.current?.focus({ preventScroll: true })
+    );
+    return () => cancelAnimationFrame(raf);
+  }, [floatingSearchOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.workTheme = workTheme;
@@ -383,6 +432,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const handleSelectScope = useCallback((nextScope: WorkScope) => {
     setScope(nextScope);
     saveWorkspaceScope(nextScope);
+    setMobileNavHidden(false);
+    setFloatingSearchOpen(false);
+    lastScrollTopRef.current = 0;
+    lastScrollTargetRef.current = null;
   }, []);
 
   // Consume deep-link query params (?project=..., ?folder=..., ?workstream=..., ?scope=..., ?task=..., ?standalone=1)
@@ -672,6 +725,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const handleChangeViewMode = (mode: WorkViewMode) => {
     setViewMode(mode);
     saveViewMode(mode);
+    setMobileNavHidden(false);
+    setFloatingSearchOpen(false);
+    lastScrollTopRef.current = 0;
+    lastScrollTargetRef.current = null;
   };
 
   const handleToggleSidebar = useCallback(() => {
@@ -2146,6 +2203,69 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     handleOpenShareForCurrentScope();
   };
 
+  const activeWorkspaceFilterCount = useMemo(() => getActiveFilterCount(filters), [filters]);
+
+  const handleWorkspaceScrollCapture = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      if (
+        !isMobile ||
+        floatingSearchOpen ||
+        selectedTaskId ||
+        mobileSidebarOpen ||
+        mobileMoreViewsOpen ||
+        isKeyboardOpen
+      ) {
+        return;
+      }
+      const el = e.target as HTMLElement | null;
+      if (!el || el.nodeType !== 1) return;
+      // Ignore horizontal-only scrollers (Board/Table horizontal swipe)
+      if (el.scrollHeight <= el.clientHeight + 24) return;
+      if (lastScrollTargetRef.current !== el) {
+        lastScrollTargetRef.current = el;
+        lastScrollTopRef.current = el.scrollTop;
+        return;
+      }
+      const top = el.scrollTop;
+      if (top < 48) {
+        setMobileNavHidden(false);
+        lastScrollTopRef.current = top;
+        return;
+      }
+      const delta = top - lastScrollTopRef.current;
+      if (Math.abs(delta) < 14) return;
+      const now = Date.now();
+      if (now - lastNavToggleAtRef.current < 260) {
+        lastScrollTopRef.current = top;
+        return;
+      }
+      const nextHidden = delta > 0;
+      setMobileNavHidden((prev) => {
+        if (prev !== nextHidden) lastNavToggleAtRef.current = now;
+        return nextHidden;
+      });
+      lastScrollTopRef.current = top;
+    },
+    [
+      isMobile,
+      floatingSearchOpen,
+      selectedTaskId,
+      mobileSidebarOpen,
+      mobileMoreViewsOpen,
+      isKeyboardOpen,
+    ]
+  );
+
+  const dispatchCalendarAction = useCallback(
+    (
+      type: 'open-filters' | 'open-customize' | 'open-backlog' | 'go-today' | 'search' | 'add-task',
+      query?: string
+    ) => {
+      window.dispatchEvent(new CustomEvent('work:calendar-action', { detail: { type, query } }));
+    },
+    []
+  );
+
   const activeTaskForMenu = useMemo(
     () => (taskMenuState ? activeTasks.find((t) => t.id === taskMenuState.taskId) ?? null : null),
     [taskMenuState, activeTasks]
@@ -2229,10 +2349,20 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     );
   }
 
+  const activePillQuery = viewMode === 'calendar' ? calendarMeta.searchQuery : filters.searchQuery;
+  const activePillFilterCount =
+    viewMode === 'calendar' ? calendarMeta.filterCount : activeWorkspaceFilterCount;
+  const showFloatingPill =
+    isMobile &&
+    !selectedTaskId &&
+    !mobileSidebarOpen &&
+    !mobileMoreViewsOpen &&
+    (mobileNavHidden || floatingSearchOpen || viewMode === 'calendar');
+
   return (
     <div
       dir={workspaceDir}
-      className="relative flex h-[100dvh] max-md:h-[calc(100dvh-58px-env(safe-area-inset-bottom))] min-h-[480px] w-full rounded-none bg-[var(--cu-bg-app)] overflow-hidden"
+      className="relative flex h-[100dvh] min-h-[480px] w-full rounded-none bg-[var(--cu-bg-app)] overflow-hidden"
     >
       <WorkAtmosphereLayer atmosphere={workAtmosphere} />
       {/* Hierarchy Sidebar */}
@@ -2434,7 +2564,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           </div>
         )}
 
-        <div className="flex-1 flex min-h-0 overflow-hidden">
+        <div
+          className={`flex-1 flex min-h-0 overflow-hidden ${
+            mobileNavHidden || isKeyboardOpen
+              ? 'max-md:pb-[env(safe-area-inset-bottom)]'
+              : 'max-md:pb-[calc(58px+env(safe-area-inset-bottom))]'
+          }`}
+          onScrollCapture={handleWorkspaceScrollCapture}
+        >
           <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         {viewMode === 'list' ? (
           <WorkListView
@@ -2522,6 +2659,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               }
               onOpenTask={(task) => setSelectedTaskId(task.id)}
               onTasksChanged={isSharedView ? loadSharing : loadData}
+              hideMobileActionBar
               className="h-full md:h-full min-h-0 flex-1 rounded-none border-0 shadow-none"
             />
           </div>
@@ -3051,11 +3189,215 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         }}
       />
 
-      {/* Sleek Work Mobile Bottom Nav (5 balanced tabs, no giant center + FAB) */}
+      {/* ClickUp / Home-style Floating Quick Search & View Pill (Mobile < md) */}
+      <AnimatePresence>
+        {showFloatingPill && (
+          <motion.div
+            key="work-floating-pill"
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 18 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            dir={workspaceDir}
+            style={isKeyboardOpen ? { bottom: keyboardInset + 8 } : undefined}
+            className={`md:hidden fixed inset-x-0 z-[var(--z-nav)] pointer-events-none flex justify-center px-3 transition-[bottom] duration-200 ${
+              isKeyboardOpen
+                ? ''
+                : viewMode === 'calendar' && !mobileNavHidden && !floatingSearchOpen
+                ? 'bottom-[calc(66px+env(safe-area-inset-bottom))]'
+                : 'bottom-[max(12px,env(safe-area-inset-bottom))]'
+            }`}
+          >
+            {floatingSearchOpen ? (
+              <div className="pointer-events-auto flex items-center gap-2 w-full max-w-md">
+                <div className="flex-1 min-w-0 h-11 rounded-full border border-[var(--cu-accent)]/70 bg-[var(--cu-bg-surface)]/95 backdrop-blur-xl shadow-[var(--shadow-elevated)] px-3.5 flex items-center gap-2">
+                  <Search className="w-4 h-4 text-[var(--cu-accent)] shrink-0" />
+                  <input
+                    ref={floatingSearchInputRef}
+                    type="search"
+                    dir="auto"
+                    value={activePillQuery}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (viewMode === 'calendar') dispatchCalendarAction('search', val);
+                      else setFilters((prev) => ({ ...prev, searchQuery: val }));
+                    }}
+                    placeholder={
+                      viewMode === 'calendar'
+                        ? workspaceDir === 'rtl'
+                          ? 'بحث في التقويم...'
+                          : 'Search calendar...'
+                        : workspaceDir === 'rtl'
+                        ? 'بحث سريع في المهام...'
+                        : 'Quick search...'
+                    }
+                    className="flex-1 min-w-0 bg-transparent text-[13px] font-medium text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
+                  />
+                  {activePillQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (viewMode === 'calendar') dispatchCalendarAction('search', '');
+                        else setFilters((prev) => ({ ...prev, searchQuery: '' }));
+                      }}
+                      aria-label={workspaceDir === 'rtl' ? 'مسح' : 'Clear'}
+                      className="min-w-10 min-h-10 rounded-full flex items-center justify-center text-[var(--cu-text-muted)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFloatingSearchOpen(false)}
+                  aria-label={workspaceDir === 'rtl' ? 'إغلاق البحث' : 'Close search'}
+                  className="size-11 shrink-0 rounded-full border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)]/95 backdrop-blur-xl shadow-[var(--shadow-elevated)] flex items-center justify-center text-[var(--cu-text-primary)] cursor-pointer active:scale-95"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="pointer-events-auto inline-flex h-11 max-w-full items-center gap-0.5 rounded-full border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)]/92 backdrop-blur-xl shadow-[var(--shadow-elevated)] ps-3 pe-1.5">
+                <button
+                  type="button"
+                  onClick={() => setFloatingSearchOpen(true)}
+                  aria-label={workspaceDir === 'rtl' ? 'فتح البحث السريع' : 'Open quick search'}
+                  className="min-h-11 inline-flex items-center gap-1.5 pe-2 text-xs font-bold text-[var(--cu-text-primary)] cursor-pointer"
+                >
+                  <Search className="w-4 h-4 text-[var(--cu-accent)] shrink-0" />
+                  <span dir="auto" className="max-w-[110px] truncate">
+                    {activePillQuery || (workspaceDir === 'rtl' ? 'بحث…' : 'Search…')}
+                  </span>
+                  {activePillQuery && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--cu-accent)] shrink-0" />
+                  )}
+                </button>
+
+                <span aria-hidden="true" className="h-5 w-px bg-[var(--cu-border)] mx-0.5 shrink-0" />
+
+                {viewMode === 'calendar' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => dispatchCalendarAction('go-today')}
+                      aria-label={workspaceDir === 'rtl' ? 'اليوم' : 'Today'}
+                      className="min-w-9 min-h-11 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+                    >
+                      <Calendar className="w-4 h-4" />
+                    </button>
+                    {!isSharedReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => dispatchCalendarAction('open-backlog')}
+                        aria-label={workspaceDir === 'rtl' ? 'غير المجدولة' : 'Unscheduled'}
+                        className="relative min-w-9 min-h-11 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+                      >
+                        <Inbox className="w-4 h-4" />
+                        {calendarMeta.backlogCount > 0 && (
+                          <span className="absolute top-2 end-1 min-w-3.5 h-3.5 px-1 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-bold tabular-nums flex items-center justify-center leading-none">
+                            {calendarMeta.backlogCount > 99 ? '99+' : calendarMeta.backlogCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => dispatchCalendarAction('open-filters')}
+                      aria-label={workspaceDir === 'rtl' ? 'فلترة' : 'Filter'}
+                      className={`relative min-w-9 min-h-11 rounded-full flex items-center justify-center active:bg-[var(--cu-bg-surface-hover)] cursor-pointer ${
+                        activePillFilterCount > 0
+                          ? 'text-[var(--cu-accent)]'
+                          : 'text-[var(--cu-text-secondary)]'
+                      }`}
+                    >
+                      <Filter className="w-4 h-4" />
+                      {activePillFilterCount > 0 && (
+                        <span className="absolute top-2 end-1 min-w-3.5 h-3.5 px-1 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-bold tabular-nums flex items-center justify-center leading-none">
+                          {activePillFilterCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => dispatchCalendarAction('open-customize')}
+                      aria-label={workspaceDir === 'rtl' ? 'تخصيص' : 'Customize'}
+                      className="min-w-9 min-h-11 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                    </button>
+                  </>
+                ) : viewMode === 'list' || viewMode === 'table' || viewMode === 'board' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('work:open-mobile-filter'))}
+                      aria-label={workspaceDir === 'rtl' ? 'فلتر' : 'Filter'}
+                      className={`relative min-w-9 min-h-11 rounded-full flex items-center justify-center active:bg-[var(--cu-bg-surface-hover)] cursor-pointer ${
+                        activePillFilterCount > 0
+                          ? 'text-[var(--cu-accent)]'
+                          : 'text-[var(--cu-text-secondary)]'
+                      }`}
+                    >
+                      <Filter className="w-4 h-4" />
+                      {activePillFilterCount > 0 && (
+                        <span className="absolute top-2 end-1 min-w-3.5 h-3.5 px-1 rounded-full bg-[var(--cu-accent)] text-white text-[9px] font-bold tabular-nums flex items-center justify-center leading-none">
+                          {activePillFilterCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('work:open-mobile-options'))}
+                      aria-label={workspaceDir === 'rtl' ? 'إعدادات العرض' : 'View options'}
+                      className="min-w-9 min-h-11 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setMobileNavHidden(false)}
+                    aria-label={workspaceDir === 'rtl' ? 'إظهار التنقل' : 'Show navigation'}
+                    className="min-w-9 min-h-11 rounded-full flex items-center justify-center text-[var(--cu-text-secondary)] active:bg-[var(--cu-bg-surface-hover)] cursor-pointer"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                )}
+
+                {!isSharedReadOnly && (
+                  <button
+                    type="button"
+                    data-preserve-white
+                    onClick={() => {
+                      if (viewMode === 'calendar') {
+                        dispatchCalendarAction('add-task');
+                      } else {
+                        setNewTaskOverrideScope(null);
+                        setNewTaskModalOpen(true);
+                      }
+                    }}
+                    aria-label={workspaceDir === 'rtl' ? 'إضافة مهمة' : 'Add task'}
+                    className="size-8 ms-1 rounded-full bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-on-accent flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                  </button>
+                )}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Sleek Work Mobile Bottom Nav (5 balanced tabs, auto-hides on scroll down) */}
       <nav
         aria-label={workspaceDir === 'rtl' ? 'التنقل داخل مساحة العمل' : 'Work views navigation'}
         dir={workspaceDir}
-        className="md:hidden fixed bottom-0 inset-x-0 z-[var(--z-sticky)] bg-[var(--cu-bg-surface)]/95 backdrop-blur-md border-t border-[var(--cu-border)] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+        className={`md:hidden fixed bottom-0 inset-x-0 z-[var(--z-nav)] bg-[var(--cu-bg-surface)]/95 backdrop-blur-md border-t border-[var(--cu-border)] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] transition-all duration-200 ${
+          mobileNavHidden || isKeyboardOpen
+            ? 'translate-y-full opacity-0 pointer-events-none'
+            : 'translate-y-0 opacity-100'
+        }`}
       >
         <div className="grid grid-cols-5 items-center gap-0.5">
           {(

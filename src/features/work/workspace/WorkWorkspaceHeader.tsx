@@ -294,6 +294,18 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [mobileBoardFilterOpen, setMobileBoardFilterOpen] = useState(false);
   const [mobileBoardOptionsOpen, setMobileBoardOptionsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isMobile || viewMode !== 'board') return;
+    const onOpenFilter = () => setMobileBoardFilterOpen(true);
+    const onOpenOptions = () => setMobileBoardOptionsOpen(true);
+    window.addEventListener('work:open-mobile-filter', onOpenFilter);
+    window.addEventListener('work:open-mobile-options', onOpenOptions);
+    return () => {
+      window.removeEventListener('work:open-mobile-filter', onOpenFilter);
+      window.removeEventListener('work:open-mobile-options', onOpenOptions);
+    };
+  }, [isMobile, viewMode]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const activeFilterCount = getActiveFilterCount(filters);
 

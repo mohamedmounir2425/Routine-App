@@ -133,6 +133,8 @@ import {
 } from './CalendarTaskContextMenu';
 import { CalendarFullCreateModal } from './CalendarFullCreateModal';
 import { CalendarCustomizeDrawer } from './CalendarCustomizeDrawer';
+import { CalendarFilterBody } from './CalendarFilterPopover';
+import { ResponsiveOverlay } from '../ui/ResponsiveOverlay';
 
 export interface ClickUpCalendarProps {
   mode: 'space' | 'global';
@@ -156,6 +158,7 @@ export interface ClickUpCalendarProps {
   onTasksChanged?: () => void;
   dir?: 'ltr' | 'rtl';
   className?: string;
+  hideMobileActionBar?: boolean;
 }
 
 const ReadOnlySharedTaskDialog: React.FC<{
@@ -600,6 +603,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   onTasksChanged,
   dir = 'rtl',
   className = '',
+  hideMobileActionBar = false,
 }) => {
   const computedScopeKey = useMemo(() => {
     if (mode === 'global') return 'global';
@@ -617,6 +621,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
   const [anchorDateStr, setAnchorDateStr] = useState(todayStr);
   const [selectedMobileDate, setSelectedMobileDate] = useState(todayStr);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [navigationNonce, setNavigationNonce] = useState(0);
 
   const [tasks, setTasks] = useState<LifeTask[]>([]);
@@ -1399,6 +1404,74 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     [draftConfig.filters]
   );
 
+  // Sync Calendar floating-pill metadata and actions when hosted inside /work mobile bar
+  useEffect(() => {
+    if (!hideMobileActionBar) return;
+    window.dispatchEvent(
+      new CustomEvent('work:calendar-state', {
+        detail: {
+          filterCount: activeFilterCount,
+          backlogCount: unscheduledCount,
+          searchQuery: draftConfig.filters.searchQuery,
+        },
+      })
+    );
+  }, [hideMobileActionBar, activeFilterCount, unscheduledCount, draftConfig.filters.searchQuery]);
+
+  useEffect(() => {
+    if (!hideMobileActionBar) return;
+    const handleCalendarAction = (evt: Event) => {
+      const detail = (evt as CustomEvent<{
+        type: 'open-filters' | 'open-customize' | 'open-backlog' | 'go-today' | 'search' | 'add-task';
+        query?: string;
+      }>).detail;
+      if (!detail) return;
+      switch (detail.type) {
+        case 'open-filters':
+          setMobileFilterOpen(true);
+          break;
+        case 'open-customize':
+          setCustomizeOpen(true);
+          break;
+        case 'open-backlog':
+          setBacklogOpen((v) => !v);
+          break;
+        case 'go-today':
+          setAnchorDateStr(todayStr);
+          setSelectedMobileDate(todayStr);
+          setNavigationNonce((n) => n + 1);
+          break;
+        case 'search':
+          handleChangeFilters({
+            ...draftConfig.filters,
+            searchQuery: detail.query ?? '',
+          });
+          break;
+        case 'add-task':
+          if (!readOnly) {
+            setFullCreateState({
+              open: true,
+              itemType: 'task',
+              initialDate:
+                draftConfig.viewMode === 'month' ? selectedMobileDate : anchorDateStr,
+            });
+          }
+          break;
+      }
+    };
+    window.addEventListener('work:calendar-action', handleCalendarAction);
+    return () => window.removeEventListener('work:calendar-action', handleCalendarAction);
+  }, [
+    hideMobileActionBar,
+    todayStr,
+    draftConfig.filters,
+    draftConfig.viewMode,
+    selectedMobileDate,
+    anchorDateStr,
+    readOnly,
+    handleChangeFilters,
+  ]);
+
   const isOverlayOpen = Boolean(quickCreateAnchor || contextMenuState);
 
   return (
@@ -1599,8 +1672,8 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           )}
         </div>
 
-        {/* Mobile Bottom Action Bar (INSIDE calendar container so it never overlaps app BottomNavBar!) */}
-        {isMobile && (
+        {/* Mobile Bottom Action Bar (hidden when hosted inside /work floating ClickUp pill) */}
+        {isMobile && !hideMobileActionBar && (
           <div className="shrink-0 bg-[var(--cu-bg-surface)] border-t border-[var(--cu-border)]">
             {mobileSearchOpen && (
               <div className="px-2.5 pt-2 pb-1 flex items-center gap-1.5 border-b border-[var(--cu-border)]">
@@ -1830,6 +1903,28 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
           onCreate={handleCreateTask}
         />
       )}
+
+      {/* Mobile Filter Bottom Sheet (used by /work floating pill) */}
+      <ResponsiveOverlay
+        open={mobileFilterOpen}
+        onOpenChange={setMobileFilterOpen}
+        dir={dir}
+        kind="details"
+        title="تصفية التقويم"
+        bodyClassName="py-3"
+      >
+        <CalendarFilterBody
+          mode={mode}
+          filters={draftConfig.filters}
+          savedFilters={draftConfig.savedFilters}
+          availableTags={availableTags}
+          onChangeFilters={handleChangeFilters}
+          onSaveFilter={handleSaveFilter}
+          onDeleteSavedFilter={handleDeleteSavedFilter}
+          onApplySavedFilter={handleApplySavedFilter}
+          onResetFilters={handleResetFilters}
+        />
+      </ResponsiveOverlay>
 
       {/* Customize Drawer */}
       <CalendarCustomizeDrawer
