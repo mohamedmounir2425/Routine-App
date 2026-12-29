@@ -1,10 +1,18 @@
 export type TaskActivityKind = 'note' | 'event';
 
+export interface TaskActivityAttachmentRef {
+  id: string;
+  name: string;
+  storagePath: string;
+  mimeType: string;
+}
+
 export interface TaskActivityEntry {
   id: string;
   taskId: string;
   kind: TaskActivityKind;
   message: string;
+  attachments?: TaskActivityAttachmentRef[];
   createdAt: string;
 }
 
@@ -40,14 +48,21 @@ export function getTaskActivity(taskId: string): TaskActivityEntry[] {
   return [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-function appendEntry(taskId: string, kind: TaskActivityKind, message: string): TaskActivityEntry | null {
+function appendEntry(
+  taskId: string,
+  kind: TaskActivityKind,
+  message: string,
+  attachments?: TaskActivityAttachmentRef[]
+): TaskActivityEntry | null {
   const trimmed = message.trim();
-  if (!trimmed || !taskId) return null;
+  const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
+  if ((!trimmed && !hasAttachments) || !taskId) return null;
   const entry: TaskActivityEntry = {
     id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     taskId,
     kind,
     message: trimmed,
+    attachments: hasAttachments ? attachments : undefined,
     createdAt: new Date().toISOString(),
   };
   const store = readStore();
@@ -57,8 +72,12 @@ function appendEntry(taskId: string, kind: TaskActivityKind, message: string): T
   return entry;
 }
 
-export function addTaskNote(taskId: string, message: string): TaskActivityEntry | null {
-  return appendEntry(taskId, 'note', message);
+export function addTaskNote(
+  taskId: string,
+  message: string,
+  attachments?: TaskActivityAttachmentRef[]
+): TaskActivityEntry | null {
+  return appendEntry(taskId, 'note', message, attachments);
 }
 
 export function logTaskEvent(taskId: string, message: string): TaskActivityEntry | null {

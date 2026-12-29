@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
+import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 
 interface ClickUpDateRangePickerProps {
   startDate?: string;
@@ -100,6 +101,8 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [activeField, setActiveField] = useState<'start' | 'due'>('due');
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const today = useMemo(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -119,6 +122,8 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       setActiveField(startDate && !dueDate ? 'due' : dueDate ? 'start' : 'due');
     }
   };
+
+  useWorkPopoverDismiss(open, () => handleOpenChange(false), [triggerRef, contentRef]);
 
   const applyDate = (iso: string) => {
     if (activeField === 'start') {
@@ -237,6 +242,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <div
+          ref={triggerRef}
           role="button"
           tabIndex={disabled ? -1 : 0}
           dir="ltr"
@@ -275,6 +281,8 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       </PopoverTrigger>
 
       <PopoverContent
+        ref={contentRef}
+        data-work-popover="true"
         dir="ltr"
         align={align}
         className="w-[496px] max-w-[calc(100vw-24px)] p-3 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-xl text-[var(--cu-text-primary)]"

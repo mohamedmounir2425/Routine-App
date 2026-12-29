@@ -1467,6 +1467,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
             ? activeSharedBundle.grant.invitedByUserId
             : sharingState.currentUserId
         }
+        collaboratorNames={Object.values(sharingState.participantNames)}
         onSelectTask={setSelectedTaskId}
         readOnly={isSharedReadOnly}
         onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}

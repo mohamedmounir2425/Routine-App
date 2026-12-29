@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
+import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 
 export interface WorkCompactSelectOption {
   value: string;
@@ -41,6 +42,8 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
 
   const showSearch = searchable ?? options.length > 5;
   const selected = useMemo(
@@ -64,6 +67,8 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
     if (!next) setQuery('');
   };
 
+  useWorkPopoverDismiss(open, () => handleOpenChange(false), [triggerRef, contentRef]);
+
   const triggerClass =
     variant === 'bordered'
       ? 'h-8 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] hover:bg-[var(--cu-bg-surface-hover)] text-[13px] font-medium'
@@ -73,6 +78,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           dir="ltr"
           disabled={disabled}
@@ -107,6 +113,8 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
       </PopoverTrigger>
 
       <PopoverContent
+        ref={contentRef}
+        data-work-popover="true"
         dir="ltr"
         align={align}
         style={{ width: menuWidth }}

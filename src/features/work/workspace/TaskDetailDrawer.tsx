@@ -1,34 +1,41 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  AtSign,
   Ban,
   Calendar,
   Check,
   CheckSquare,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
   Columns2,
   Download,
+  Eye,
   FileText,
   Flag,
   Folder,
   GitBranch,
-  Hourglass,
+  Hash,
   Image as ImageIcon,
+  LayoutGrid,
   List,
   ListTree,
   Loader2,
   Maximize2,
   MessageSquare,
+  MoreHorizontal,
   PanelRight,
   Paperclip,
-  Pause,
   Play,
   Plus,
+  Search,
   Send,
+  Smile,
   Star,
   Tag,
   Trash2,
@@ -36,7 +43,12 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { DatePicker } from '../../../components/ui/date-picker';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import {
   formatFileSize,
@@ -61,7 +73,6 @@ import {
   CLICKUP_STATUS_MAP,
   computeBillableAmount,
   formatCurrencyCompact,
-  formatElapsedTimer,
   formatMinutesCompact,
   getEffectiveHourlyRate,
 } from '../design/clickupTokens';
@@ -72,8 +83,10 @@ import {
   deleteTaskActivityEntry,
   getTaskActivity,
   logTaskEvent,
+  type TaskActivityAttachmentRef,
   type TaskActivityEntry,
 } from './taskActivityStore';
+import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 import { WorkCompactSelect } from './WorkCompactSelect';
 import {
   addChecklist,
@@ -92,8 +105,18 @@ import {
 } from './workWorkspaceEngine';
 
 type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
+type ComposerPopover = 'emoji' | 'task' | 'person' | null;
 
 const LAYOUT_STORAGE_KEY = 'work_clickup_task_layout_v1';
+const PANEL_COLLAPSED_KEY = 'work_clickup_task_panel_collapsed_v1';
+const ATTACHMENT_VIEW_KEY = 'work_clickup_attachment_view_v1';
+
+const EMOJI_LIST = [
+  '👍', '✅', '🎉', '🔥', '🚀', '💡',
+  '👀', '🙏', '❤️', '⭐', '⚡', '🎯',
+  '📌', '📝', '🛠️', '⚠️', '🐛', '❓',
+  '👏', '😊', '🤝', '⏱️', '📦', '✨',
+];
 
 function loadInitialLayout(): TaskDetailLayout {
   try {
@@ -108,11 +131,49 @@ function loadInitialLayout(): TaskDetailLayout {
   return 'modal';
 }
 
-function saveLayout(layout: TaskDetailLayout): void {
+function loadBoolKey(key: string, fallback: boolean): boolean {
   try {
-    localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
+    const saved = localStorage.getItem(key);
+    if (saved === 'true') return true;
+    if (saved === 'false') return false;
   } catch {
     // ignore
+  }
+  return fallback;
+}
+
+function formatHmsTimer(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d ago`;
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function formatActivityTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
   }
 }
 
@@ -127,6 +188,7 @@ interface TaskDetailDrawerProps {
   elapsedSeconds: number;
   orderedTaskIds?: string[];
   ownerUserId?: string | null;
+  collaboratorNames?: string[];
   onSelectTask?: (taskId: string) => void;
   readOnly?: boolean;
   onOpenShare?: () => void;
@@ -150,26 +212,10 @@ interface TaskDetailDrawerProps {
 
 const STATUS_SEQUENCE: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'WAITING', 'IN_REVIEW', 'DONE'];
 
-function formatActivityTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '';
-  }
-}
-
-const AttachmentThumbnail: React.FC<{
-  attachment: TaskAttachment;
-  readOnly: boolean;
+const InlineAttachmentPreview: React.FC<{
+  attachment: TaskActivityAttachmentRef;
   onPreview: (url: string) => void;
-  onToggleCover: () => void;
-  onDelete: () => void;
-}> = ({ attachment, readOnly, onPreview, onToggleCover, onDelete }) => {
+}> = ({ attachment, onPreview }) => {
   const [url, setUrl] = useState<string | null>(null);
   const isImg = isImageMimeType(attachment.mimeType);
 
@@ -184,6 +230,61 @@ const AttachmentThumbnail: React.FC<{
   }, [attachment.storagePath]);
 
   if (isImg) {
+    return (
+      <button
+        type="button"
+        onClick={() => url && onPreview(url)}
+        className="mt-1.5 block rounded-md border border-[var(--cu-border)] overflow-hidden bg-[var(--cu-bg-app)] cursor-pointer max-w-[200px]"
+        title={attachment.name}
+      >
+        {url ? (
+          <img src={url} alt={attachment.name} className="w-full max-h-28 object-cover" />
+        ) : (
+          <div className="h-16 w-28 flex items-center justify-center text-[var(--cu-text-muted)]">
+            <ImageIcon className="w-4 h-4 opacity-50" strokeWidth={1.75} />
+          </div>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <a
+      href={url || '#'}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="mt-1 inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[11px] font-medium hover:border-[var(--cu-border-strong)] max-w-full"
+    >
+      <FileText className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+      <span dir="auto" className="truncate">
+        {attachment.name}
+      </span>
+    </a>
+  );
+};
+
+const AttachmentItem: React.FC<{
+  attachment: TaskAttachment;
+  mode: 'list' | 'grid';
+  readOnly: boolean;
+  onPreview: (url: string) => void;
+  onToggleCover: () => void;
+  onDelete: () => void;
+}> = ({ attachment, mode, readOnly, onPreview, onToggleCover, onDelete }) => {
+  const [url, setUrl] = useState<string | null>(null);
+  const isImg = isImageMimeType(attachment.mimeType);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getAttachmentSignedUrl(attachment.storagePath).then((res) => {
+      if (!cancelled) setUrl(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [attachment.storagePath]);
+
+  if (mode === 'grid' && isImg) {
     return (
       <div className="group relative rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
         <button
@@ -216,20 +317,18 @@ const AttachmentThumbnail: React.FC<{
             <button
               type="button"
               onClick={onToggleCover}
-              className={`h-6 px-1.5 rounded-md text-[10px] font-semibold cursor-pointer backdrop-blur-xs transition-colors ${
+              className={`h-6 px-1.5 rounded-md text-[10px] font-semibold cursor-pointer ${
                 attachment.isCover
                   ? 'bg-[#7b68ee] text-white'
                   : 'bg-black/65 text-white hover:bg-black/80'
               }`}
-              title={attachment.isCover ? 'Remove cover' : 'Set as cover'}
             >
               {attachment.isCover ? 'Unset' : 'Cover'}
             </button>
             <button
               type="button"
               onClick={onDelete}
-              className="w-6 h-6 rounded-md bg-black/65 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer backdrop-blur-xs transition-colors"
-              title="Delete attachment"
+              className="w-6 h-6 rounded-md bg-black/65 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer"
               aria-label="Delete attachment"
             >
               <Trash2 className="w-3 h-3" strokeWidth={1.75} />
@@ -250,39 +349,98 @@ const AttachmentThumbnail: React.FC<{
   }
 
   return (
-    <div className="group h-9 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] flex items-center justify-between gap-2 text-[12px]">
-      <div className="flex items-center gap-2 min-w-0 flex-1">
-        <FileText className="w-4 h-4 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
-        <span dir="auto" className="truncate font-medium text-[var(--cu-text-primary)]">
+    <div className="h-9 px-2.5 grid grid-cols-[1fr_64px_76px_54px] gap-2 items-center border-b last:border-b-0 border-[var(--cu-border)] hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-[12px]">
+      <button
+        type="button"
+        onClick={() => {
+          if (isImg && url) onPreview(url);
+          else if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        }}
+        className="flex items-center gap-2 min-w-0 text-start cursor-pointer hover:text-[#7b68ee]"
+      >
+        {isImg ? (
+          url ? (
+            <img
+              src={url}
+              alt=""
+              className="w-5 h-5 rounded-[4px] object-cover shrink-0 border border-[var(--cu-border)]"
+            />
+          ) : (
+            <ImageIcon className="w-4 h-4 text-[#7b68ee] shrink-0" strokeWidth={1.75} />
+          )
+        ) : (
+          <FileText className="w-4 h-4 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+        )}
+        <span dir="auto" className="truncate font-medium">
           {attachment.name}
         </span>
-        <span className="text-[11px] text-[var(--cu-text-muted)] shrink-0 tabular-nums">
-          {formatFileSize(attachment.sizeBytes)}
-        </span>
-      </div>
-      <div className="flex items-center gap-1 shrink-0">
-        {url && (
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
-            title="Download"
-          >
-            <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
-          </a>
-        )}
-        {!readOnly && (
+      </button>
+
+      <span className="text-[11px] text-[var(--cu-text-muted)] text-right tabular-nums">
+        {formatFileSize(attachment.sizeBytes)}
+      </span>
+
+      <span className="text-[11px] text-[var(--cu-text-muted)] text-right tabular-nums truncate">
+        {formatRelativeTime(attachment.createdAt)}
+      </span>
+
+      <div className="flex items-center justify-end gap-0.5">
+        {isImg && !readOnly && (
           <button
             type="button"
-            onClick={onDelete}
-            className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
-            title="Delete attachment"
-            aria-label="Delete attachment"
+            onClick={onToggleCover}
+            className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+              attachment.isCover
+                ? 'text-amber-400'
+                : 'text-[var(--cu-text-muted)] hover:text-amber-400 hover:bg-black/[0.04]'
+            }`}
+            title={attachment.isCover ? 'Remove cover' : 'Set as cover'}
+            aria-label="Toggle cover"
           >
-            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <Star
+              className={`w-3.5 h-3.5 ${attachment.isCover ? 'fill-amber-400' : ''}`}
+              strokeWidth={1.75}
+            />
           </button>
         )}
+
+        <DropdownMenu dir="ltr">
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+              aria-label="Attachment options"
+            >
+              <MoreHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent data-work-popover="true" align="end" className="w-40 rounded-lg">
+            {isImg && url && (
+              <DropdownMenuItem onClick={() => onPreview(url)}>
+                <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Preview</span>
+              </DropdownMenuItem>
+            )}
+            {isImg && !readOnly && (
+              <DropdownMenuItem onClick={onToggleCover}>
+                <Star className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>{attachment.isCover ? 'Remove cover' : 'Set as cover'}</span>
+              </DropdownMenuItem>
+            )}
+            {url && (
+              <DropdownMenuItem onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
+                <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Download</span>
+              </DropdownMenuItem>
+            )}
+            {!readOnly && (
+              <DropdownMenuItem destructive onClick={onDelete}>
+                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Delete</span>
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );
@@ -298,6 +456,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   elapsedSeconds,
   orderedTaskIds,
   ownerUserId,
+  collaboratorNames = [],
   onSelectTask,
   readOnly = false,
   onOpenShare,
@@ -311,15 +470,50 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onDeleteSubtask,
 }) => {
   const [layout, setLayout] = useState<TaskDetailLayout>(loadInitialLayout);
+  const [panelCollapsed, setPanelCollapsed] = useState<boolean>(() =>
+    loadBoolKey(PANEL_COLLAPSED_KEY, false)
+  );
+  const [attachmentViewMode, setAttachmentViewMode] = useState<'list' | 'grid'>(() => {
+    try {
+      return localStorage.getItem(ATTACHMENT_VIEW_KEY) === 'grid' ? 'grid' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+
   const [titleDraft, setTitleDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
   const [tagDraft, setTagDraft] = useState('');
-  const [activeTab, setActiveTab] = useState<'activity' | 'sessions' | 'waiting'>('activity');
+  const [activeTab, setActiveTab] = useState<'activity' | 'sessions'>('activity');
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [layoutPopoverOpen, setLayoutPopoverOpen] = useState(false);
   const [activityEntries, setActivityEntries] = useState<TaskActivityEntry[]>([]);
-  const [noteDraft, setNoteDraft] = useState('');
   const [estimateDraft, setEstimateDraft] = useState('');
+
+  // Comment composer state
+  const [noteDraft, setNoteDraft] = useState('');
+  const [pendingCommentAtts, setPendingCommentAtts] = useState<TaskActivityAttachmentRef[]>([]);
+  const [composerPopover, setComposerPopover] = useState<ComposerPopover>(null);
+  const [taskMentionQuery, setTaskMentionQuery] = useState('');
+  const commentFileInputRef = useRef<HTMLInputElement | null>(null);
+  const commentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Refs for capture-phase popover dismissal
+  const statusTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const statusMenuRef = useRef<HTMLDivElement | null>(null);
+  const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const layoutMenuRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
+
+  useWorkPopoverDismiss(statusMenuOpen, () => setStatusMenuOpen(false), [
+    statusTriggerRef,
+    statusMenuRef,
+  ]);
+  useWorkPopoverDismiss(layoutPopoverOpen, () => setLayoutPopoverOpen(false), [
+    layoutTriggerRef,
+    layoutMenuRef,
+  ]);
+  useWorkPopoverDismiss(composerPopover !== null, () => setComposerPopover(null), [composerRef]);
 
   // Subtask inline creation row state
   const [addingSubtask, setAddingSubtask] = useState(false);
@@ -338,42 +532,44 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [isDragOver, setIsDragOver] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  // Waiting context drafts
-  const [waitingOn, setWaitingOn] = useState('');
-  const [waitingReason, setWaitingReason] = useState('');
-  const [followUpDate, setFollowUpDate] = useState('');
-
   useEffect(() => {
     if (!task) return;
     setTitleDraft(task.title);
     setDescDraft(task.description || '');
     setTagDraft('');
     setEstimateDraft(task.estimatedMinutes ? String(task.estimatedMinutes) : '');
-    setWaitingOn(task.waitingContext?.waitingOn || '');
-    setWaitingReason(task.waitingContext?.waitingReason || '');
-    setFollowUpDate(task.waitingContext?.followUpDate || '');
     setStatusMenuOpen(false);
+    setComposerPopover(null);
+    setPendingCommentAtts([]);
     setAddingSubtask(false);
     setSubtaskDraft('');
     setSubtaskPriority('medium');
     setSubtaskDue(undefined);
     setActivityEntries(getTaskActivity(task.id));
-    if (normalizeTaskStatus(task) === 'WAITING') setActiveTab('waiting');
   }, [task]);
 
+  // Drawer Escape listener — yields to any open popover/dropdown first
   useEffect(() => {
     if (!task) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (lightboxUrl) setLightboxUrl(null);
-        else if (statusMenuOpen) setStatusMenuOpen(false);
-        else if (layoutPopoverOpen) setLayoutPopoverOpen(false);
-        else onClose();
+      if (e.key !== 'Escape') return;
+      if (lightboxUrl) {
+        setLightboxUrl(null);
+        return;
       }
+      if (
+        statusMenuOpen ||
+        layoutPopoverOpen ||
+        composerPopover !== null ||
+        document.querySelector('[data-work-popover="true"], [data-radix-popper-content-wrapper]')
+      ) {
+        return;
+      }
+      onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [task, onClose, statusMenuOpen, layoutPopoverOpen, lightboxUrl]);
+  }, [task, onClose, statusMenuOpen, layoutPopoverOpen, composerPopover, lightboxUrl]);
 
   const projectMap = useMemo(() => buildProjectMap(projects), [projects]);
   const workstreamMap = useMemo(() => buildWorkstreamMap(workstreams), [workstreams]);
@@ -415,6 +611,104 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       }));
   }, [allTasks, task]);
 
+  const mentionableTasks = useMemo(() => {
+    const q = taskMentionQuery.trim().toLowerCase();
+    const list = allTasks.filter((t) => t.id !== task?.id);
+    if (!q) return list.slice(0, 30);
+    return list.filter((t) => t.title.toLowerCase().includes(q)).slice(0, 30);
+  }, [allTasks, task?.id, taskMentionQuery]);
+
+  const mentionablePeople = useMemo(() => {
+    const seen = new Set<string>(['Me']);
+    const out = ['Me'];
+    for (const name of collaboratorNames) {
+      const trimmed = name.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        out.push(trimmed);
+      }
+    }
+    return out;
+  }, [collaboratorNames]);
+
+  const uploadFiles = useCallback(
+    async (files: FileList | File[], attachToComment = false) => {
+      if (!task || readOnly) return;
+      if (!ownerUserId) {
+        toast.error('Please sign in to upload attachments.');
+        return;
+      }
+      const list = Array.from(files);
+      if (list.length === 0) return;
+
+      setUploading(true);
+      try {
+        const added: TaskAttachment[] = [];
+        for (const file of list) {
+          const res = await uploadTaskAttachment(ownerUserId, task.id, file);
+          if (res.error) {
+            toast.error(`${file.name}: ${res.error}`);
+          } else if (res.attachment) {
+            added.push(res.attachment);
+          }
+        }
+        if (added.length > 0) {
+          const existing = task.attachments ?? [];
+          const hasCover = existing.some((a) => a.isCover);
+          const withAutoCover = added.map((att, idx) =>
+            !hasCover && idx === 0 && isImageMimeType(att.mimeType)
+              ? { ...att, isCover: true }
+              : att
+          );
+          await onPatchTask(task.id, { attachments: [...existing, ...withAutoCover] });
+          const entry = logTaskEvent(
+            task.id,
+            `Uploaded ${added.length} file${added.length > 1 ? 's' : ''} (${added.map((a) => a.name).join(', ')})`
+          );
+          if (entry) setActivityEntries((prev) => [...prev, entry]);
+
+          if (attachToComment) {
+            setPendingCommentAtts((prev) => [
+              ...prev,
+              ...added.map((a) => ({
+                id: a.id,
+                name: a.name,
+                storagePath: a.storagePath,
+                mimeType: a.mimeType,
+              })),
+            ]);
+          }
+          toast.success(`Uploaded ${added.length} file${added.length > 1 ? 's' : ''}`);
+        }
+      } finally {
+        setUploading(false);
+      }
+    },
+    [task, readOnly, ownerUserId, onPatchTask]
+  );
+
+  // Global Ctrl+V screenshot paste listener while TaskDetailDrawer is open
+  useEffect(() => {
+    if (!task || readOnly) return;
+    const handleWindowPaste = (e: ClipboardEvent) => {
+      const items = Array.from(e.clipboardData?.items ?? []);
+      const imageFiles = items
+        .filter((item) => item.kind === 'file' && isImageMimeType(item.type))
+        .map((item) => item.getAsFile())
+        .filter((f): f is File => Boolean(f));
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        const isInComment =
+          document.activeElement &&
+          commentTextareaRef.current &&
+          document.activeElement === commentTextareaRef.current;
+        void uploadFiles(imageFiles, Boolean(isInComment));
+      }
+    };
+    window.addEventListener('paste', handleWindowPaste);
+    return () => window.removeEventListener('paste', handleWindowPaste);
+  }, [task, readOnly, uploadFiles]);
+
   if (!task || typeof document === 'undefined') return null;
 
   const status = normalizeTaskStatus(task);
@@ -431,6 +725,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const checklists = task.checklists ?? [];
   const trackedMins = getTaskTrackedMinutes(task);
   const liveTotalMins = isFocused ? trackedMins + Math.round(elapsedSeconds / 60) : trackedMins;
+  const hasAnySession = (task.focusSessions?.length ?? 0) > 0;
   const rateInfo = getEffectiveHourlyRate(task, projectMap, workstreamMap);
   const billable = rateInfo ? computeBillableAmount(liveTotalMins, rateInfo.rate) : 0;
 
@@ -450,8 +745,33 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   const handleChangeLayout = (next: TaskDetailLayout) => {
     setLayout(next);
-    saveLayout(next);
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
     setLayoutPopoverOpen(false);
+  };
+
+  const togglePanelCollapsed = () => {
+    setPanelCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(PANEL_COLLAPSED_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const changeAttachmentViewMode = (mode: 'list' | 'grid') => {
+    setAttachmentViewMode(mode);
+    try {
+      localStorage.setItem(ATTACHMENT_VIEW_KEY, mode);
+    } catch {
+      // ignore
+    }
   };
 
   const recordEvent = (message: string) => {
@@ -459,9 +779,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     if (entry) setActivityEntries((prev) => [...prev, entry]);
   };
 
-  const patchAndLog = async (patch: Partial<LifeTask>, logMsg?: string, promptWaiting?: boolean) => {
+  const patchAndLog = async (patch: Partial<LifeTask>, logMsg?: string) => {
     if (readOnly) return;
-    await onPatchTask(task.id, patch, promptWaiting);
+    await onPatchTask(task.id, patch);
     if (logMsg) recordEvent(logMsg);
   };
 
@@ -474,8 +794,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         isCompleted: nextStatus === 'DONE',
         completedAt: nextStatus === 'DONE' ? new Date().toISOString() : undefined,
       },
-      `Changed status from ${statusMeta.labelAr} to ${CLICKUP_STATUS_MAP[nextStatus].labelAr}`,
-      nextStatus === 'WAITING'
+      `Changed status from ${statusMeta.labelAr} to ${CLICKUP_STATUS_MAP[nextStatus].labelAr}`
     );
   };
 
@@ -561,37 +880,69 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     );
   };
 
-  const handleAddNote = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = noteDraft.trim();
-    if (!trimmed) return;
-    const entry = addTaskNote(task.id, trimmed);
+  const insertIntoComment = (snippet: string) => {
+    setNoteDraft((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${snippet}`);
+    setComposerPopover(null);
+    requestAnimationFrame(() => commentTextareaRef.current?.focus());
+  };
+
+  const handleSendComment = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!noteDraft.trim() && pendingCommentAtts.length === 0) return;
+    const entry = addTaskNote(task.id, noteDraft, pendingCommentAtts);
     if (entry) {
       setActivityEntries((prev) => [...prev, entry]);
       setNoteDraft('');
+      setPendingCommentAtts([]);
+      setComposerPopover(null);
     }
   };
 
-  const handleSaveWaiting = () => {
-    if (readOnly) return;
-    void patchAndLog(
-      {
-        status: 'WAITING',
-        isCompleted: false,
-        waitingContext: {
-          waitingOn: waitingOn.trim() || undefined,
-          waitingReason: waitingReason.trim() || undefined,
-          followUpDate: followUpDate || undefined,
-        },
-      },
-      `Updated waiting details${waitingOn.trim() ? ` (${waitingOn.trim()})` : ''}`
-    );
+  const renderCommentText = (text: string) => {
+    const tokenRe = /\[\[task:([^|\]]+)\|([^\]]+)\]\]|(@[\w\u0600-\u06FF]+)/g;
+    const nodes: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = tokenRe.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        nodes.push(text.slice(lastIndex, match.index));
+      }
+      if (match[1] && match[2]) {
+        const refId = match[1];
+        const refTitle = match[2];
+        nodes.push(
+          <button
+            key={`ref-${match.index}`}
+            type="button"
+            onClick={() => onSelectTask?.(refId)}
+            className="inline-flex items-center gap-0.5 px-1.5 py-0 rounded bg-[#7b68ee]/12 text-[#7b68ee] font-semibold hover:underline cursor-pointer mx-0.5"
+          >
+            <Hash className="w-2.5 h-2.5 shrink-0" strokeWidth={2} />
+            <span dir="auto" className="truncate max-w-[160px]">
+              {refTitle}
+            </span>
+          </button>
+        );
+      } else if (match[3]) {
+        nodes.push(
+          <span key={`m-${match.index}`} className="text-[#7b68ee] font-semibold">
+            {match[3]}
+          </span>
+        );
+      }
+      lastIndex = match.index + match[0].length;
+    }
+    if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+    return nodes;
   };
 
   // Checklist actions
   const handleAddChecklist = () => {
     if (readOnly) return;
-    const next = addChecklist(task, checklists.length === 0 ? 'Checklist' : `Checklist ${checklists.length + 1}`);
+    const next = addChecklist(
+      task,
+      checklists.length === 0 ? 'Checklist' : `Checklist ${checklists.length + 1}`
+    );
     void patchAndLog({ checklists: next.checklists }, 'Added checklist');
   };
 
@@ -602,44 +953,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     setChecklistItemDrafts((prev) => ({ ...prev, [checklistId]: '' }));
     const next = addChecklistItem(task, checklistId, draft);
     void onPatchTask(task.id, { checklists: next.checklists });
-  };
-
-  // Attachment actions
-  const handleUploadFiles = async (files: FileList | File[]) => {
-    if (readOnly) return;
-    if (!ownerUserId) {
-      toast.error('Please sign in to upload attachments.');
-      return;
-    }
-    const list = Array.from(files);
-    if (list.length === 0) return;
-
-    setUploading(true);
-    try {
-      const added: TaskAttachment[] = [];
-      for (const file of list) {
-        const res = await uploadTaskAttachment(ownerUserId, task.id, file);
-        if (res.error) {
-          toast.error(`${file.name}: ${res.error}`);
-        } else if (res.attachment) {
-          added.push(res.attachment);
-        }
-      }
-      if (added.length > 0) {
-        const hasCover = attachments.some((a) => a.isCover);
-        const withAutoCover = added.map((att, idx) =>
-          !hasCover && idx === 0 && isImageMimeType(att.mimeType) ? { ...att, isCover: true } : att
-        );
-        const nextAttachments = [...attachments, ...withAutoCover];
-        await patchAndLog(
-          { attachments: nextAttachments },
-          `Attached ${added.length} file${added.length > 1 ? 's' : ''}`
-        );
-        toast.success(`Uploaded ${added.length} attachment${added.length > 1 ? 's' : ''}`);
-      }
-    } finally {
-      setUploading(false);
-    }
   };
 
   const handleToggleCover = (attId: string) => {
@@ -664,19 +977,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     void removeTaskAttachmentFiles([att.storagePath]);
   };
 
-  const handlePaste = (e: React.ClipboardEvent) => {
-    if (readOnly) return;
-    const items = Array.from(e.clipboardData?.items ?? []);
-    const imageFiles = items
-      .filter((item) => item.kind === 'file' && isImageMimeType(item.type))
-      .map((item) => item.getAsFile())
-      .filter((f): f is File => Boolean(f));
-    if (imageFiles.length > 0) {
-      e.preventDefault();
-      void handleUploadFiles(imageFiles);
-    }
-  };
-
   const isSideLayout = layout === 'sidebar';
 
   const layoutCardClass =
@@ -684,7 +984,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       ? 'w-screen h-[100dvh] rounded-none border-0'
       : layout === 'sidebar'
       ? 'w-full max-w-[540px] h-[100dvh] rounded-none border-l border-[var(--cu-border-strong)] ml-auto'
-      : 'w-full max-w-[1060px] h-[min(88dvh,820px)] rounded-xl border border-[var(--cu-border-strong)] mx-auto my-auto';
+      : 'w-full max-w-[1100px] h-[min(88dvh,820px)] rounded-xl border border-[var(--cu-border-strong)] mx-auto my-auto';
 
   const wrapperClass =
     layout === 'modal'
@@ -702,41 +1002,44 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const currentPriorityMeta =
     CLICKUP_PRIORITIES.find((p) => p.key === (task.priority || 'medium')) || CLICKUP_PRIORITIES[1];
 
-  const activityPanel = (
-    <div className="flex flex-col h-full bg-[var(--cu-bg-app)]/50">
-      <div className="h-10 px-3 flex items-center gap-1 border-b border-[var(--cu-border)] shrink-0">
-        {(
-          [
-            { key: 'activity', label: 'Activity', icon: <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} /> },
-            {
-              key: 'sessions',
-              label: `Focus (${(task.focusSessions ?? []).length})`,
-              icon: <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />,
-            },
-            { key: 'waiting', label: 'Waiting', icon: <Hourglass className="w-3.5 h-3.5" strokeWidth={1.75} /> },
-          ] as const
-        ).map((tab) => (
+  const activityPanelContent = (
+    <div className="flex flex-col h-full bg-[var(--cu-bg-app)]/45 min-w-0">
+      {/* Clean 2-tab Header: Activity | Focus */}
+      <div className="h-10 px-3 flex items-center justify-between border-b border-[var(--cu-border)] shrink-0">
+        <div className="flex items-center gap-1">
           <button
-            key={tab.key}
             type="button"
-            onClick={() => setActiveTab(tab.key)}
+            onClick={() => setActiveTab('activity')}
             className={`h-7 px-2 rounded-md text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              activeTab === tab.key
+              activeTab === 'activity'
                 ? 'bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] border border-[var(--cu-border)]'
                 : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
             }`}
           >
-            {tab.icon}
-            <span>{tab.label}</span>
+            <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Activity</span>
           </button>
-        ))}
+          <button
+            type="button"
+            onClick={() => setActiveTab('sessions')}
+            className={`h-7 px-2 rounded-md text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              activeTab === 'sessions'
+                ? 'bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] border border-[var(--cu-border)]'
+                : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Focus ({(task.focusSessions ?? []).length})</span>
+          </button>
+        </div>
       </div>
 
+      {/* Body */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
         {activeTab === 'activity' &&
           (activityEntries.length === 0 ? (
             <div className="py-10 text-center text-[12px] text-[var(--cu-text-muted)]">
-              No activity yet. Add a note below.
+              No comments or activity yet.
             </div>
           ) : (
             activityEntries.map((entry) => (
@@ -751,7 +1054,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 {entry.kind === 'note' ? (
                   <>
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-[11px] font-semibold text-[#7b68ee]">Note</span>
+                      <span className="text-[11px] font-semibold text-[#7b68ee]">Me</span>
                       <div className="flex items-center gap-1">
                         <span className="text-[10.5px] text-[var(--cu-text-muted)] tabular-nums">
                           {formatActivityTime(entry.createdAt)}
@@ -763,18 +1066,27 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                             setActivityEntries((prev) => prev.filter((e) => e.id !== entry.id));
                           }}
                           className="opacity-0 group-hover:opacity-100 w-4 h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 cursor-pointer"
-                          aria-label="Delete note"
+                          aria-label="Delete comment"
                         >
                           <X className="w-3 h-3" strokeWidth={1.75} />
                         </button>
                       </div>
                     </div>
-                    <p
-                      dir="auto"
-                      className="text-[12.5px] text-[var(--cu-text-primary)] whitespace-pre-wrap leading-relaxed"
-                    >
-                      {entry.message}
-                    </p>
+                    {entry.message && (
+                      <p
+                        dir="auto"
+                        className="text-[12.5px] text-[var(--cu-text-primary)] whitespace-pre-wrap leading-relaxed"
+                      >
+                        {renderCommentText(entry.message)}
+                      </p>
+                    )}
+                    {entry.attachments?.map((att) => (
+                      <InlineAttachmentPreview
+                        key={att.id}
+                        attachment={att}
+                        onPreview={(url) => setLightboxUrl(url)}
+                      />
+                    ))}
                   </>
                 ) : (
                   <div className="flex items-baseline justify-between gap-2">
@@ -792,6 +1104,17 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
         {activeTab === 'sessions' && (
           <div className="space-y-1.5">
+            {liveTotalMins > 0 && (
+              <div className="p-2.5 rounded-lg bg-[var(--cu-bg-elevated)] border border-[var(--cu-border)] flex items-center justify-between text-[12px]">
+                <span className="text-[var(--cu-text-muted)] font-medium">Total tracked</span>
+                <span className="font-mono font-bold text-[var(--cu-status-done)]">
+                  {formatMinutesCompact(liveTotalMins)}
+                  {billable > 0 && rateInfo
+                    ? ` · ${formatCurrencyCompact(billable, rateInfo.currency)}`
+                    : ''}
+                </span>
+              </div>
+            )}
             {(task.focusSessions ?? []).length === 0 ? (
               <div className="py-10 text-center text-[12px] text-[var(--cu-text-muted)]">
                 No focus sessions logged yet.
@@ -815,70 +1138,139 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             )}
           </div>
         )}
-
-        {activeTab === 'waiting' && (
-          <div className="space-y-2.5 p-0.5">
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[var(--cu-text-secondary)]">
-                Waiting on
-              </label>
-              <input
-                type="text"
-                dir="auto"
-                disabled={readOnly}
-                value={waitingOn}
-                onChange={(e) => setWaitingOn(e.target.value)}
-                placeholder="e.g. Client approval"
-                className="w-full h-8 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-[13px] focus:outline-none focus:border-[#7b68ee]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[var(--cu-text-secondary)]">
-                Reason / details
-              </label>
-              <textarea
-                dir="auto"
-                disabled={readOnly}
-                rows={3}
-                value={waitingReason}
-                onChange={(e) => setWaitingReason(e.target.value)}
-                placeholder="What is needed to unblock?"
-                className="w-full p-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-[13px] resize-none focus:outline-none focus:border-[#7b68ee]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[var(--cu-text-secondary)]">
-                Follow-up date
-              </label>
-              <DatePicker
-                value={followUpDate || null}
-                onChange={(next) => setFollowUpDate(next ?? '')}
-                placeholder="Pick follow-up date"
-                showExpiryPresets={false}
-                disabled={readOnly}
-                ariaLabel="Follow-up date"
-              />
-            </div>
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={handleSaveWaiting}
-                className="w-full h-8 rounded-md bg-amber-500 hover:bg-amber-600 text-white text-[12.5px] font-semibold cursor-pointer transition-colors"
-              >
-                Save Waiting Context
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
+      {/* Rich Comment Composer Toolbar */}
       {activeTab === 'activity' && (
-        <form
-          onSubmit={handleAddNote}
-          className="p-2.5 border-t border-[var(--cu-border)] bg-[var(--cu-bg-elevated)] shrink-0"
+        <div
+          ref={composerRef}
+          className="relative p-2.5 border-t border-[var(--cu-border)] bg-[var(--cu-bg-elevated)] shrink-0"
         >
-          <div className="flex items-end gap-1.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] px-2.5 py-2 focus-within:border-[#7b68ee] transition-colors">
+          {/* Floating Composer Popovers (Emoji / Task # / Person @) */}
+          {composerPopover === 'emoji' && (
+            <div
+              data-work-popover="true"
+              className="absolute bottom-[calc(100%-4px)] left-2.5 z-40 w-60 p-2 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg grid grid-cols-6 gap-1"
+            >
+              {EMOJI_LIST.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => insertIntoComment(em)}
+                  className="h-8 rounded-md hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center text-base cursor-pointer"
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {composerPopover === 'task' && (
+            <div
+              data-work-popover="true"
+              className="absolute bottom-[calc(100%-4px)] left-2.5 z-40 w-[280px] p-1.5 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg space-y-1.5"
+            >
+              <div className="relative">
+                <Search
+                  className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                />
+                <input
+                  type="text"
+                  autoFocus
+                  dir="auto"
+                  value={taskMentionQuery}
+                  onChange={(e) => setTaskMentionQuery(e.target.value)}
+                  placeholder="Link a task..."
+                  className="w-full h-8 pl-8 pr-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[12.5px] focus:outline-none focus:border-[#7b68ee]"
+                />
+              </div>
+              <div className="max-h-48 overflow-y-auto space-y-0.5">
+                {mentionableTasks.length === 0 ? (
+                  <div className="py-4 text-center text-[11.5px] text-[var(--cu-text-muted)]">
+                    No matching tasks
+                  </div>
+                ) : (
+                  mentionableTasks.map((mt) => (
+                    <button
+                      key={mt.id}
+                      type="button"
+                      onClick={() => {
+                        insertIntoComment(`[[task:${mt.id}|${mt.title}]] `);
+                        setTaskMentionQuery('');
+                      }}
+                      className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-[12px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer text-start"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-[2px] shrink-0"
+                        style={{
+                          backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(mt)].color,
+                        }}
+                      />
+                      <span dir="auto" className="truncate">
+                        {mt.title}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {composerPopover === 'person' && (
+            <div
+              data-work-popover="true"
+              className="absolute bottom-[calc(100%-4px)] left-2.5 z-40 w-52 p-1 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg space-y-0.5 max-h-48 overflow-y-auto"
+            >
+              {mentionablePeople.map((person) => (
+                <button
+                  key={person}
+                  type="button"
+                  onClick={() => insertIntoComment(`@${person.replace(/\s+/g, '_')} `)}
+                  className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-[12.5px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer text-start"
+                >
+                  <span className="w-5 h-5 rounded-full bg-[#7b68ee]/15 text-[#7b68ee] text-[10px] font-bold flex items-center justify-center shrink-0">
+                    {person.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span dir="auto" className="truncate font-medium">
+                    {person}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSendComment}
+            className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] focus-within:border-[#7b68ee] transition-colors overflow-hidden"
+          >
+            {pendingCommentAtts.length > 0 && (
+              <div className="px-2 pt-2 flex flex-wrap gap-1">
+                {pendingCommentAtts.map((att) => (
+                  <span
+                    key={att.id}
+                    className="h-6 px-2 rounded-md bg-[#7b68ee]/12 text-[#7b68ee] text-[11px] font-medium inline-flex items-center gap-1 max-w-full"
+                  >
+                    <Paperclip className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                    <span dir="auto" className="truncate max-w-[140px]">
+                      {att.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingCommentAtts((prev) => prev.filter((p) => p.id !== att.id))
+                      }
+                      className="cursor-pointer opacity-75 hover:opacity-100"
+                    >
+                      <X className="w-3 h-3" strokeWidth={1.75} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
             <textarea
+              ref={commentTextareaRef}
               dir="auto"
               rows={2}
               value={noteDraft}
@@ -886,22 +1278,97 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  handleAddNote(e);
+                  handleSendComment();
+                } else if (e.key === '#') {
+                  setComposerPopover('task');
                 }
               }}
               placeholder="Write a comment..."
-              className="flex-1 bg-transparent text-[13px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none resize-none leading-snug"
+              className="w-full px-2.5 pt-2 pb-1 bg-transparent text-[13px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none resize-none leading-snug"
             />
-            <button
-              type="submit"
-              disabled={!noteDraft.trim()}
-              className="w-7 h-7 rounded-md bg-[#7b68ee] hover:bg-[#6c5ce7] text-white flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer transition-colors"
-              aria-label="Send note"
-            >
-              <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
-            </button>
-          </div>
-        </form>
+
+            <div className="px-2 pb-1.5 flex items-center justify-between gap-1">
+              <div className="flex items-center gap-0.5">
+                <input
+                  ref={commentFileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files?.length) {
+                      void uploadFiles(e.target.files, true);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={readOnly || uploading}
+                  onClick={() => commentFileInputRef.current?.click()}
+                  className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer disabled:opacity-40"
+                  title="Attach file"
+                  aria-label="Attach file to comment"
+                >
+                  <Paperclip className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setComposerPopover((prev) => (prev === 'emoji' ? null : 'emoji'))
+                  }
+                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
+                    composerPopover === 'emoji'
+                      ? 'bg-[#7b68ee]/15 text-[#7b68ee]'
+                      : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                  }`}
+                  title="Emoji"
+                  aria-label="Insert emoji"
+                >
+                  <Smile className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setComposerPopover((prev) => (prev === 'task' ? null : 'task'))
+                  }
+                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
+                    composerPopover === 'task'
+                      ? 'bg-[#7b68ee]/15 text-[#7b68ee]'
+                      : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                  }`}
+                  title="Mention task (#)"
+                  aria-label="Link a task"
+                >
+                  <Hash className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setComposerPopover((prev) => (prev === 'person' ? null : 'person'))
+                  }
+                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
+                    composerPopover === 'person'
+                      ? 'bg-[#7b68ee]/15 text-[#7b68ee]'
+                      : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                  }`}
+                  title="Mention person (@)"
+                  aria-label="Mention person"
+                >
+                  <AtSign className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!noteDraft.trim() && pendingCommentAtts.length === 0}
+                className="w-7 h-7 rounded-md bg-[#7b68ee] hover:bg-[#6c5ce7] text-white flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer transition-colors"
+                aria-label="Send comment"
+              >
+                <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );
@@ -910,7 +1377,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     <div
       dir="ltr"
       className={wrapperClass}
-      onPaste={handlePaste}
       onClick={() => {
         if (layout !== 'fullscreen') onClose();
       }}
@@ -930,7 +1396,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   onClick={() => prevTaskId && onSelectTask(prevTaskId)}
                   className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-30 cursor-pointer"
                   title="Previous task"
-                  aria-label="Previous task"
                 >
                   <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
@@ -940,7 +1405,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   onClick={() => nextTaskId && onSelectTask(nextTaskId)}
                   className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-30 cursor-pointer"
                   title="Next task"
-                  aria-label="Next task"
                 >
                   <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
@@ -966,7 +1430,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   {workstream && <span>/</span>}
                   <span className="flex items-center gap-1 min-w-0">
                     <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: folder.color }} strokeWidth={1.75} />
-                    <span dir="auto" className="truncate">{folder.name}</span>
+                    <span dir="auto" className="truncate">
+                      {folder.name}
+                    </span>
                   </span>
                 </>
               )}
@@ -1002,9 +1468,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     : 'text-[var(--cu-text-muted)] hover:text-amber-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
                 }`}
                 title="Favorite task"
-                aria-label="Favorite task"
               >
-                <Star className={`w-3.5 h-3.5 ${task.isFavorite ? 'fill-amber-400' : ''}`} strokeWidth={1.75} />
+                <Star
+                  className={`w-3.5 h-3.5 ${task.isFavorite ? 'fill-amber-400' : ''}`}
+                  strokeWidth={1.75}
+                />
               </button>
             )}
 
@@ -1023,10 +1491,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <Popover open={layoutPopoverOpen} onOpenChange={setLayoutPopoverOpen}>
               <PopoverTrigger asChild>
                 <button
+                  ref={layoutTriggerRef}
                   type="button"
                   className="w-7 h-7 rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)] flex items-center justify-center cursor-pointer transition-colors"
                   title="Switch layout"
-                  aria-label="Switch layout"
                 >
                   {layout === 'modal' ? (
                     <Columns2 className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -1037,7 +1505,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   )}
                 </button>
               </PopoverTrigger>
-              <PopoverContent dir="ltr" align="end" className="w-60 p-2 rounded-lg shadow-lg">
+              <PopoverContent
+                ref={layoutMenuRef}
+                data-work-popover="true"
+                dir="ltr"
+                align="end"
+                className="w-60 p-2 rounded-lg shadow-lg"
+              >
                 <div className="text-[11px] font-semibold text-[var(--cu-text-muted)] mb-1.5 px-1">
                   Switch layout
                 </div>
@@ -1077,7 +1551,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 }}
                 className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer transition-colors"
                 title="Delete task"
-                aria-label="Delete task"
               >
                 <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
@@ -1088,7 +1561,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               onClick={onClose}
               className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
               title="Close"
-              aria-label="Close"
             >
               <X className="w-4 h-4" strokeWidth={1.75} />
             </button>
@@ -1111,10 +1583,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-[12px] text-[var(--cu-text-muted)]">
                 <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] font-medium text-[var(--cu-text-secondary)]">
-                  <span
-                    className="w-2 h-2 rounded-[2px]"
-                    style={{ backgroundColor: statusMeta.color }}
-                  />
+                  <span className="w-2 h-2 rounded-[2px]" style={{ backgroundColor: statusMeta.color }} />
                   <span>Task</span>
                 </span>
                 {subStats.total > 0 && (
@@ -1135,11 +1604,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     {attachments.length}
                   </span>
                 )}
-                {readOnly && (
-                  <span className="h-5 px-1.5 rounded-md bg-amber-500/12 text-amber-600 dark:text-amber-300 text-[11px] font-semibold inline-flex items-center">
-                    Read only
-                  </span>
-                )}
               </div>
 
               <input
@@ -1158,7 +1622,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               />
             </div>
 
-            {/* Borderless Property Grid (30px–34px rows) */}
+            {/* Borderless Property Grid */}
             <div
               className={`grid gap-x-8 gap-y-1 text-[13px] ${
                 isSideLayout ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'
@@ -1167,14 +1631,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {/* Status */}
               <div className="flex items-center gap-2 min-h-[32px]">
                 <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: statusMeta.color }}
-                  />
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: statusMeta.color }} />
                   <span>Status</span>
                 </span>
                 <div className="flex items-center gap-1 relative">
                   <button
+                    ref={statusTriggerRef}
                     type="button"
                     disabled={readOnly}
                     onClick={() => setStatusMenuOpen((prev) => !prev)}
@@ -1208,7 +1670,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     </>
                   )}
                   {statusMenuOpen && !readOnly && (
-                    <div className="absolute top-8 left-0 z-30 w-44 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 space-y-0.5">
+                    <div
+                      ref={statusMenuRef}
+                      data-work-popover="true"
+                      className="absolute top-8 left-0 z-30 w-44 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 space-y-0.5"
+                    >
                       {CLICKUP_STATUSES.map((s) => (
                         <button
                           key={s.key}
@@ -1221,10 +1687,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           }`}
                         >
                           <span className="flex items-center gap-2">
-                            <span
-                              className="w-2.5 h-2.5 rounded-[3px]"
-                              style={{ backgroundColor: s.color }}
-                            />
+                            <span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: s.color }} />
                             <span>{s.labelAr}</span>
                           </span>
                           {status === s.key && <Check className="w-3.5 h-3.5" strokeWidth={2} />}
@@ -1238,11 +1701,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {/* Priority */}
               <div className="flex items-center gap-2 min-h-[32px]">
                 <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
-                  <Flag
-                    className="w-3.5 h-3.5"
-                    style={{ color: currentPriorityMeta.color }}
-                    strokeWidth={1.75}
-                  />
+                  <Flag className="w-3.5 h-3.5" style={{ color: currentPriorityMeta.color }} strokeWidth={1.75} />
                   <span>Priority</span>
                 </span>
                 <div className="flex-1 min-w-0 max-w-[210px]">
@@ -1263,7 +1722,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </div>
               </div>
 
-              {/* Unified Date Range Picker */}
+              {/* Dates */}
               <div className="flex items-center gap-2 min-h-[32px]">
                 <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -1303,7 +1762,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           type="button"
                           onClick={() => handleRemoveTag(t)}
                           className="opacity-70 hover:opacity-100 cursor-pointer"
-                          aria-label={`Remove tag ${t}`}
                         >
                           <X className="w-2.5 h-2.5" strokeWidth={2} />
                         </button>
@@ -1329,7 +1787,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </div>
               </div>
 
-              {/* Track Time */}
+              {/* ClickUp-Style Track Time Row */}
               <div className="flex items-center gap-2 min-h-[32px]">
                 <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -1339,29 +1797,33 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => void onToggleFocus(task.id)}
-                    className={`h-[26px] px-2 rounded-md text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      isFocused
-                        ? 'bg-emerald-500 text-white'
-                        : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)]'
-                    }`}
+                    className="h-[26px] px-1.5 -mx-1.5 rounded-md flex items-center gap-1.5 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors"
+                    title={isFocused ? 'Click to stop & save session' : 'Start tracking time'}
                   >
                     {isFocused ? (
-                      <Pause className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <>
+                        <span className="w-[18px] h-[18px] rounded-full bg-red-500 flex items-center justify-center shrink-0">
+                          <span className="w-[7px] h-[7px] rounded-[1.5px] bg-white block" />
+                        </span>
+                        <span className="text-[13px] font-mono font-semibold text-[var(--cu-text-primary)] tabular-nums">
+                          {formatHmsTimer(elapsedSeconds)}
+                        </span>
+                      </>
                     ) : (
-                      <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <>
+                        <span className="w-[18px] h-[18px] rounded-full bg-black/[0.08] dark:bg-white/[0.12] flex items-center justify-center shrink-0 text-[var(--cu-text-secondary)]">
+                          <Play className="w-2.5 h-2.5 fill-current ml-0.5" strokeWidth={1.75} />
+                        </span>
+                        <span className="text-[13px] font-medium text-[var(--cu-text-secondary)] tabular-nums">
+                          {liveTotalMins > 0
+                            ? formatMinutesCompact(liveTotalMins)
+                            : hasAnySession
+                            ? '<1m'
+                            : 'Start'}
+                        </span>
+                      </>
                     )}
-                    <span className="tabular-nums">
-                      {isFocused ? formatElapsedTimer(elapsedSeconds) : 'Start'}
-                    </span>
                   </button>
-                  {liveTotalMins > 0 && (
-                    <span className="font-mono text-[12px] text-[var(--cu-text-secondary)]">
-                      {formatMinutesCompact(liveTotalMins)}
-                      {billable > 0 && rateInfo
-                        ? ` · ${formatCurrencyCompact(billable, rateInfo.currency)}`
-                        : ''}
-                    </span>
-                  )}
                   {!readOnly && (
                     <input
                       type="number"
@@ -1370,13 +1832,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       onChange={(e) => setEstimateDraft(e.target.value)}
                       onBlur={handleSaveEstimate}
                       placeholder="Est (m)"
-                      className="h-[26px] w-20 px-1.5 rounded-md bg-transparent border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] focus:border-[var(--cu-border-strong)] focus:bg-[var(--cu-bg-input)] focus:outline-none text-[12px] font-mono placeholder:text-[var(--cu-text-muted)]"
+                      className="h-[26px] w-16 px-1.5 rounded-md bg-transparent border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] focus:border-[var(--cu-border-strong)] focus:bg-[var(--cu-bg-input)] focus:outline-none text-[12px] font-mono placeholder:text-[var(--cu-text-muted)]"
                     />
                   )}
                 </div>
               </div>
 
-              {/* Location (Space / List) — Vertical Searchable Select */}
+              {/* Location */}
               <div className="flex items-center gap-2 min-h-[32px]">
                 <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <List className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -1438,9 +1900,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       >
                         <span
                           className="w-2 h-2 rounded-full"
-                          style={{
-                            backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(bt)].color,
-                          }}
+                          style={{ backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(bt)].color }}
                         />
                         <span dir="auto" className="truncate max-w-[180px]">
                           {bt.title}
@@ -1464,9 +1924,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       >
                         <span
                           className="w-2 h-2 rounded-full"
-                          style={{
-                            backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(bt)].color,
-                          }}
+                          style={{ backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(bt)].color }}
                         />
                         <span dir="auto" className="truncate max-w-[180px]">
                           {bt.title}
@@ -1490,33 +1948,27 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               className="w-full px-2 py-1.5 -mx-2 rounded-md border border-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] focus:border-[var(--cu-border)] focus:bg-[var(--cu-bg-input)] focus:outline-none bg-transparent text-[13px] leading-relaxed text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-y transition-colors"
             />
 
-            {/* Subtasks Compact Table (Name | Priority | Due) */}
+            {/* Subtasks Compact Table */}
             <div className="space-y-2 pt-3 border-t border-[var(--cu-border)]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-bold flex items-center gap-1.5">
-                    <ListTree className="w-3.5 h-3.5 text-[#7b68ee]" strokeWidth={1.75} />
-                    <span>Subtasks</span>
-                  </span>
-                  {subStats.total > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="text-[13px] font-bold flex items-center gap-1.5">
+                  <ListTree className="w-3.5 h-3.5 text-[#7b68ee]" strokeWidth={1.75} />
+                  <span>Subtasks</span>
+                </span>
+                {subStats.total > 0 && (
+                  <>
                     <span className="text-[11px] font-medium text-[var(--cu-text-muted)] tabular-nums">
                       {subStats.total - subStats.completed} open
                     </span>
-                  )}
-                  {subStats.total > 0 && (
                     <div className="w-20 h-1 rounded-full bg-[var(--cu-border)] overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-500 transition-all"
-                        style={{ width: `${subStats.percent}%` }}
-                      />
+                      <div className="h-full bg-emerald-500 transition-all" style={{ width: `${subStats.percent}%` }} />
                     </div>
-                  )}
-                </div>
+                  </>
+                )}
               </div>
 
               {(subStats.total > 0 || addingSubtask) && (
                 <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
-                  {/* Table Header */}
                   <div className="h-7 px-2.5 grid grid-cols-[1fr_76px_96px_28px] gap-2 items-center border-b border-[var(--cu-border)] text-[11px] font-semibold text-[var(--cu-text-muted)] bg-[var(--cu-bg-app)]/60">
                     <span>Name</span>
                     <span className="text-center">Priority</span>
@@ -1524,7 +1976,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     <span />
                   </div>
 
-                  {/* Rows */}
                   {(task.subtasks ?? []).map((st) => {
                     const stPriority = st.priority || 'medium';
                     const stPMeta =
@@ -1544,7 +1995,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                                 ? 'bg-emerald-500 border-emerald-500 text-white'
                                 : 'border-[var(--cu-border-strong)] hover:border-emerald-500'
                             }`}
-                            aria-label="Toggle subtask"
                           >
                             {st.isCompleted && <Check className="w-3 h-3" strokeWidth={2.5} />}
                           </button>
@@ -1559,41 +2009,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         </div>
 
                         <div className="flex justify-center">
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <button
-                                type="button"
-                                disabled={readOnly || !onUpdateSubtask}
-                                className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer disabled:cursor-default"
-                                title={stPMeta.labelAr}
-                              >
-                                <Flag
-                                  className="w-3.5 h-3.5"
-                                  style={{ color: stPMeta.color, fill: stPMeta.color }}
-                                  strokeWidth={1.75}
-                                />
-                              </button>
-                            </PopoverTrigger>
-                            <PopoverContent dir="ltr" align="center" className="w-36 p-1 rounded-lg shadow-lg">
-                              {CLICKUP_PRIORITIES.map((p) => (
-                                <button
-                                  key={p.key}
-                                  type="button"
-                                  onClick={() =>
-                                    void onUpdateSubtask?.(task.id, st.id, { priority: p.key })
-                                  }
-                                  className="w-full h-7 px-2 rounded-md flex items-center gap-2 text-[12px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
-                                >
-                                  <Flag
-                                    className="w-3 h-3"
-                                    style={{ color: p.color, fill: p.color }}
-                                    strokeWidth={1.75}
-                                  />
-                                  <span>{p.labelAr}</span>
-                                </button>
-                              ))}
-                            </PopoverContent>
-                          </Popover>
+                          <WorkCompactSelect
+                            value={stPriority}
+                            onChange={(val) =>
+                              void onUpdateSubtask?.(task.id, st.id, {
+                                priority: val as TaskPriority,
+                              })
+                            }
+                            options={priorityOptions}
+                            searchable={false}
+                            menuWidth={150}
+                            align="center"
+                            disabled={readOnly || !onUpdateSubtask}
+                            className="h-6 px-1 justify-center"
+                            ariaLabel="Subtask priority"
+                          />
                         </div>
 
                         <div className="flex justify-center">
@@ -1615,6 +2045,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                               onClick={() => void onDeleteSubtask(task.id, st.id)}
                               className="opacity-0 group-hover:opacity-100 w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 cursor-pointer"
                               aria-label="Delete subtask"
+                              title={stPMeta.labelAr}
                             >
                               <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                             </button>
@@ -1624,7 +2055,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     );
                   })}
 
-                  {/* Inline Add Subtask Row */}
                   {addingSubtask && !readOnly && (
                     <div className="h-[36px] px-2.5 flex items-center gap-2 bg-[#7b68ee]/[0.04]">
                       <input
@@ -1648,8 +2078,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         type="button"
                         onClick={() => {
                           const order: TaskPriority[] = ['low', 'medium', 'high'];
-                          const idx = order.indexOf(subtaskPriority);
-                          setSubtaskPriority(order[(idx + 1) % order.length]);
+                          setSubtaskPriority(order[(order.indexOf(subtaskPriority) + 1) % order.length]);
                         }}
                         className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-black/[0.06] cursor-pointer"
                         title="Toggle priority"
@@ -1657,9 +2086,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         <Flag
                           className="w-3.5 h-3.5"
                           style={{
-                            color:
-                              CLICKUP_PRIORITIES.find((p) => p.key === subtaskPriority)?.color ||
-                              '#f59e0b',
+                            color: CLICKUP_PRIORITIES.find((p) => p.key === subtaskPriority)?.color || '#f59e0b',
                           }}
                           strokeWidth={1.75}
                         />
@@ -1705,7 +2132,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               )}
             </div>
 
-            {/* Dependencies — Clean Vertical Searchable Dropdown */}
+            {/* Dependencies */}
             <div className="space-y-2 pt-3 border-t border-[var(--cu-border)]">
               <span className="text-[13px] font-bold flex items-center gap-1.5">
                 <GitBranch className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" strokeWidth={1.75} />
@@ -1731,9 +2158,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       >
                         <span
                           className="w-2 h-2 rounded-[2px] shrink-0"
-                          style={{
-                            backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(bt)].color,
-                          }}
+                          style={{ backgroundColor: CLICKUP_STATUS_MAP[normalizeTaskStatus(bt)].color }}
                         />
                         <span dir="auto" className="truncate">
                           {bt.title}
@@ -1744,7 +2169,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           type="button"
                           onClick={() => toggleDependency(bt.id)}
                           className="w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 cursor-pointer shrink-0"
-                          aria-label="Remove dependency"
                         >
                           <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                         </button>
@@ -1772,7 +2196,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               )}
             </div>
 
-            {/* Checklists Section */}
+            {/* Checklists */}
             <div className="space-y-2.5 pt-3 border-t border-[var(--cu-border)]">
               <div className="flex items-center gap-2">
                 <span className="text-[13px] font-bold flex items-center gap-1.5">
@@ -1785,10 +2209,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       {clStats.open} open
                     </span>
                     <div className="w-20 h-1 rounded-full bg-[var(--cu-border)] overflow-hidden">
-                      <div
-                        className="h-full bg-[#7b68ee] transition-all"
-                        style={{ width: `${clStats.percent}%` }}
-                      />
+                      <div className="h-full bg-[#7b68ee] transition-all" style={{ width: `${clStats.percent}%` }} />
                     </div>
                   </>
                 )}
@@ -1813,9 +2234,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           setEditingChecklistTitleId(null);
                         }}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                            e.currentTarget.blur();
-                          }
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
                         }}
                         className="h-6 px-1.5 rounded-md border border-[#7b68ee] bg-[var(--cu-bg-input)] text-[12.5px] font-bold focus:outline-none"
                       />
@@ -1890,7 +2309,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                               void onPatchTask(task.id, { checklists: next.checklists });
                             }}
                             className="opacity-0 group-hover:opacity-100 w-5 h-5 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 cursor-pointer shrink-0"
-                            aria-label="Delete item"
                           >
                             <X className="w-3 h-3" strokeWidth={1.75} />
                           </button>
@@ -1935,26 +2353,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               )}
             </div>
 
-            {/* Attachments Section (Drag & Drop + Paste + Image Compression + Cover) */}
-            <div
-              className={`space-y-2.5 pt-3 border-t border-[var(--cu-border)] rounded-lg transition-colors ${
-                isDragOver ? 'bg-[#7b68ee]/10 ring-1 ring-[#7b68ee] p-2 -mx-2' : ''
-              }`}
-              onDragOver={(e) => {
-                if (readOnly) return;
-                e.preventDefault();
-                setIsDragOver(true);
-              }}
-              onDragLeave={() => setIsDragOver(false)}
-              onDrop={(e) => {
-                if (readOnly) return;
-                e.preventDefault();
-                setIsDragOver(false);
-                if (e.dataTransfer?.files?.length) {
-                  void handleUploadFiles(e.dataTransfer.files);
-                }
-              }}
-            >
+            {/* Attachments Section (Drop files here or browse + List/Grid + Ctrl+V anywhere) */}
+            <div className="space-y-2 pt-3 border-t border-[var(--cu-border)]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-bold flex items-center gap-1.5">
                   <Paperclip className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" strokeWidth={1.75} />
@@ -1966,92 +2366,211 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   )}
                 </span>
 
-                {!readOnly && (
-                  <>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => {
-                        if (e.target.files?.length) {
-                          void handleUploadFiles(e.target.files);
-                          e.target.value = '';
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={uploading}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="h-7 px-2.5 rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[12px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {uploading ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
-                      ) : (
-                        <Paperclip className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      )}
-                      <span>{uploading ? 'Uploading...' : 'Attach file'}</span>
-                    </button>
-                  </>
-                )}
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => changeAttachmentViewMode('list')}
+                    className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
+                      attachmentViewMode === 'list'
+                        ? 'bg-black/[0.08] dark:bg-white/[0.12] text-[var(--cu-text-primary)]'
+                        : 'text-[var(--cu-text-muted)] hover:bg-black/[0.04]'
+                    }`}
+                    title="List view"
+                  >
+                    <List className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeAttachmentViewMode('grid')}
+                    className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
+                      attachmentViewMode === 'grid'
+                        ? 'bg-black/[0.08] dark:bg-white/[0.12] text-[var(--cu-text-primary)]'
+                        : 'text-[var(--cu-text-muted)] hover:bg-black/[0.04]'
+                    }`}
+                    title="Grid view"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  </button>
+                </div>
               </div>
 
-              {attachments.length > 0 ? (
-                <div className="space-y-2">
-                  {/* Image Grid */}
-                  {attachments.some((a) => isImageMimeType(a.mimeType)) && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {attachments
-                        .filter((a) => isImageMimeType(a.mimeType))
-                        .map((att) => (
-                          <AttachmentThumbnail
-                            key={att.id}
-                            attachment={att}
-                            readOnly={readOnly}
-                            onPreview={(url) => setLightboxUrl(url)}
-                            onToggleCover={() => handleToggleCover(att.id)}
-                            onDelete={() => handleDeleteAttachment(att)}
-                          />
-                        ))}
-                    </div>
-                  )}
+              {!readOnly && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files?.length) {
+                        void uploadFiles(e.target.files, false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(true);
+                    }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(false);
+                      if (e.dataTransfer?.files?.length) {
+                        void uploadFiles(e.dataTransfer.files, false);
+                      }
+                    }}
+                    className={`h-10 rounded-lg border border-dashed flex items-center justify-center gap-1.5 text-[12px] transition-colors ${
+                      isDragOver
+                        ? 'border-[#7b68ee] bg-[#7b68ee]/10 text-[#7b68ee]'
+                        : 'border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-muted)]'
+                    }`}
+                  >
+                    {uploading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                        <span>Uploading...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Drop files here or</span>
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="underline font-semibold text-[var(--cu-text-primary)] hover:text-[#7b68ee] cursor-pointer"
+                        >
+                          browse
+                        </button>
+                        <span className="hidden sm:inline text-[11px] opacity-75">
+                          (or Ctrl+V to paste image)
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
 
-                  {/* Non-image Files */}
-                  {attachments
-                    .filter((a) => !isImageMimeType(a.mimeType))
-                    .map((att) => (
-                      <AttachmentThumbnail
+              {attachments.length > 0 &&
+                (attachmentViewMode === 'list' ? (
+                  <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
+                    <div className="h-7 px-2.5 grid grid-cols-[1fr_64px_76px_54px] gap-2 items-center border-b border-[var(--cu-border)] text-[11px] font-semibold text-[var(--cu-text-muted)] bg-[var(--cu-bg-app)]/60">
+                      <span>Name</span>
+                      <span className="text-right">Size</span>
+                      <span className="text-right">Modified</span>
+                      <span />
+                    </div>
+                    {attachments.map((att) => (
+                      <AttachmentItem
                         key={att.id}
                         attachment={att}
+                        mode="list"
                         readOnly={readOnly}
-                        onPreview={() => {}}
-                        onToggleCover={() => {}}
+                        onPreview={(url) => setLightboxUrl(url)}
+                        onToggleCover={() => handleToggleCover(att.id)}
                         onDelete={() => handleDeleteAttachment(att)}
                       />
                     ))}
-                </div>
-              ) : (
-                !readOnly && (
-                  <p className="text-[11.5px] text-[var(--cu-text-muted)]">
-                    Drop files here, paste an image (Ctrl+V), or click Attach file. Images are
-                    automatically compressed before upload (max 5 MB for other files).
-                  </p>
-                )
-              )}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {attachments.some((a) => isImageMimeType(a.mimeType)) && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {attachments
+                          .filter((a) => isImageMimeType(a.mimeType))
+                          .map((att) => (
+                            <AttachmentItem
+                              key={att.id}
+                              attachment={att}
+                              mode="grid"
+                              readOnly={readOnly}
+                              onPreview={(url) => setLightboxUrl(url)}
+                              onToggleCover={() => handleToggleCover(att.id)}
+                              onDelete={() => handleDeleteAttachment(att)}
+                            />
+                          ))}
+                      </div>
+                    )}
+                    {attachments
+                      .filter((a) => !isImageMimeType(a.mimeType))
+                      .map((att) => (
+                        <AttachmentItem
+                          key={att.id}
+                          attachment={att}
+                          mode="list"
+                          readOnly={readOnly}
+                          onPreview={() => {}}
+                          onToggleCover={() => {}}
+                          onDelete={() => handleDeleteAttachment(att)}
+                        />
+                      ))}
+                  </div>
+                ))}
             </div>
 
             {isSideLayout && (
               <div className="pt-3 border-t border-[var(--cu-border)] -mx-4">
-                <div className="h-[340px] flex flex-col">{activityPanel}</div>
+                <div className="h-[340px] flex flex-col">{activityPanelContent}</div>
               </div>
             )}
           </div>
 
-          {/* Slimmer Activity Right Column */}
+          {/* Collapsible Right Icon Rail + Panel (Modal & Fullscreen) */}
           {!isSideLayout && (
-            <div className="w-full md:w-[310px] shrink-0 border-t md:border-t-0 md:border-l border-[var(--cu-border)] flex flex-col h-[260px] md:h-full">
-              {activityPanel}
+            <div className="flex shrink-0 border-t md:border-t-0 md:border-l border-[var(--cu-border)] h-[280px] md:h-full">
+              {/* Thin Icon Rail */}
+              <div className="hidden md:flex flex-col items-center gap-1 w-[38px] py-2 border-r border-[var(--cu-border)] bg-[var(--cu-bg-surface)] shrink-0">
+                <button
+                  type="button"
+                  onClick={togglePanelCollapsed}
+                  className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                  title={panelCollapsed ? 'Expand panel' : 'Collapse panel'}
+                  aria-label={panelCollapsed ? 'Expand panel' : 'Collapse panel'}
+                >
+                  {panelCollapsed ? (
+                    <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} />
+                  ) : (
+                    <ChevronsRight className="w-4 h-4" strokeWidth={1.75} />
+                  )}
+                </button>
+                <div className="w-4 h-px bg-[var(--cu-border)] my-0.5" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('activity');
+                    if (panelCollapsed) togglePanelCollapsed();
+                  }}
+                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                    !panelCollapsed && activeTab === 'activity'
+                      ? 'bg-[#7b68ee]/15 text-[#7b68ee]'
+                      : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                  }`}
+                  title="Activity"
+                >
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('sessions');
+                    if (panelCollapsed) togglePanelCollapsed();
+                  }}
+                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                    !panelCollapsed && activeTab === 'sessions'
+                      ? 'bg-[#7b68ee]/15 text-[#7b68ee]'
+                      : 'text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                  }`}
+                  title="Focus Sessions"
+                >
+                  <Clock className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+              </div>
+
+              {!panelCollapsed && (
+                <div className="w-full md:w-[310px] h-full flex flex-col">
+                  {activityPanelContent}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2060,6 +2579,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       {/* Fullscreen Lightbox */}
       {lightboxUrl && (
         <div
+          data-work-popover="true"
           className="fixed inset-0 z-[220] bg-black/85 flex items-center justify-center p-4"
           onClick={(e) => {
             e.stopPropagation();
