@@ -284,6 +284,7 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
           <Input
             required
             autoFocus
+            dir="auto"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="مثال: مراجعة العرض التقديمي للعميل"
@@ -416,6 +417,7 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
           </label>
           <div className="flex items-center gap-2">
             <Input
+              dir="auto"
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -441,6 +443,7 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
               {tags.map((tag) => (
                 <span
                   key={tag}
+                  dir="auto"
                   className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-space-soft border border-space-border text-space-text text-[11px] font-bold"
                 >
                   <span>#{tag}</span>
@@ -491,6 +494,7 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
                 </label>
                 <Textarea
                   rows={2}
+                  dir="auto"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="نقاط إضافية للمهمة..."

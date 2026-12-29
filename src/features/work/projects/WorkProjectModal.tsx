@@ -240,6 +240,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
             </label>
             <Input
               required
+              dir="auto"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="مثال: إطلاق النسخة التجريبية للمنصة"
@@ -330,6 +331,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                     {idx + 1}
                   </span>
                   <Input
+                    dir="auto"
                     value={step.title}
                     onChange={(e) => handleStepTitleChange(idx, e.target.value)}
                     placeholder={`خطوة ${idx + 1}...`}
@@ -349,6 +351,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
             {/* Quick add step */}
             <div className="flex items-center gap-2 pt-1">
               <Input
+                dir="auto"
                 value={newStepText}
                 onChange={(e) => setNewStepText(e.target.value)}
                 onKeyDown={(e) => {
@@ -403,6 +406,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   </label>
                   <Textarea
                     rows={2}
+                    dir="auto"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="وصف مختصر لمخرجات المشروع..."
@@ -550,6 +554,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                           <label className="block text-[11px] font-bold text-text-muted mb-1">ملاحظات الإعداد (Setup Notes)</label>
                           <Textarea
                             rows={2}
+                            dir="auto"
                             value={setupNotes}
                             onChange={(e) => setSetupNotes(e.target.value)}
                             placeholder="متطلبات إضافية، خطوات تهيئة، أو اعتمادات محلية..."

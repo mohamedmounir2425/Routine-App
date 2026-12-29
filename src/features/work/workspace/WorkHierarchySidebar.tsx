@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Layers,
   List,
   MoreHorizontal,
+  PanelLeftClose,
   PanelRightClose,
   Plus,
   Star,
@@ -54,6 +56,7 @@ async function copyShareLink(url: string, label: string) {
 }
 
 interface WorkHierarchySidebarProps {
+  dir?: 'ltr' | 'rtl';
   isOpen: boolean;
   onCloseMobile: () => void;
   onCollapseDesktop: () => void;
@@ -95,6 +98,7 @@ type ActiveMenuState =
   | null;
 
 export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
+  dir = 'ltr',
   isOpen,
   onCloseMobile,
   onCollapseDesktop,
@@ -219,6 +223,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
         {isRenaming ? (
           <Input
             autoFocus
+            dir="auto"
             value={renaming.draft}
             onChange={(e) => setRenaming({ ...renaming, draft: e.target.value })}
             onBlur={commitRename}
@@ -247,7 +252,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                   style={{ color: project.color || fallbackColor }}
                 />
               )}
-              <span className="text-[11.5px] truncate">{project.title}</span>
+              <span dir="auto" className="text-[11.5px] truncate">{project.title}</span>
             </button>
 
             <div className="flex items-center gap-0.5 shrink-0">
@@ -329,6 +334,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
         {isRenaming ? (
           <Input
             autoFocus
+            dir="auto"
             value={renaming.draft}
             onChange={(e) => setRenaming({ ...renaming, draft: e.target.value })}
             onBlur={commitRename}
@@ -356,7 +362,11 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                   aria-label={isCollapsed ? 'توسيع' : 'طي'}
                 >
                   {isCollapsed ? (
-                    <ChevronLeft className="w-3 h-3" />
+                    dir === 'ltr' ? (
+                      <ChevronRight className="w-3 h-3" />
+                    ) : (
+                      <ChevronLeft className="w-3 h-3" />
+                    )
                   ) : (
                     <ChevronDown className="w-3 h-3" />
                   )}
@@ -374,7 +384,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                 >
                   {ws.icon || ws.name.slice(0, 1)}
                 </span>
-                <span className="text-xs font-bold truncate">{ws.name}</span>
+                <span dir="auto" className="text-xs font-bold truncate">{ws.name}</span>
               </button>
             </div>
 
@@ -437,7 +447,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
 
   const sidebarContent = (
     <aside
-      dir="rtl"
+      dir={dir}
       className="flex flex-col h-full w-[248px] shrink-0 bg-[var(--cu-bg-sidebar)] border-e border-[var(--cu-border)] text-[var(--cu-text-primary)] select-none"
     >
       {/* Clean Header: المساحات + (+) + Collapse */}
@@ -463,7 +473,11 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
             title="طي القائمة الجانبية"
             aria-label="طي القائمة الجانبية"
           >
-            <PanelRightClose className="w-3.5 h-3.5" />
+            {dir === 'ltr' ? (
+              <PanelLeftClose className="w-3.5 h-3.5" />
+            ) : (
+              <PanelRightClose className="w-3.5 h-3.5" />
+            )}
           </button>
         </div>
       </div>
@@ -623,6 +637,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
       {/* Context Menus & Quick Create Popover */}
       {activeSpaceForMenu && activeMenu?.kind === 'space' && (
         <SpaceContextMenu
+          dir={dir}
           workstream={activeSpaceForMenu}
           position={activeMenu.position}
           onClose={() => setActiveMenu(null)}
@@ -650,6 +665,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
 
       {activeProjectForMenu && activeMenu?.kind === 'project' && (
         <ProjectContextMenu
+          dir={dir}
           project={activeProjectForMenu}
           workstreams={workstreams}
           position={activeMenu.position}
@@ -687,6 +703,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
 
       {activeMenu?.kind === 'quick_create' && (
         <QuickCreatePopover
+          dir={dir}
           position={activeMenu.position}
           contextLabel={activeMenu.label}
           onClose={() => setActiveMenu(null)}

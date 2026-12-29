@@ -76,6 +76,7 @@ const SIDEBAR_OPEN_KEY = 'work_clickup_sidebar_open';
 const EXECUTION_QUEUE_KEY = 'work_show_execution_queue';
 const SCOPE_STORAGE_KEY = 'work_clickup_scope_v1';
 const BOARD_FIELDS_KEY = 'work_clickup_board_fields_v1';
+const WORKSPACE_DIR_KEY = 'work_clickup_dir_v1';
 
 function loadBoardCardFields(): WorkBoardCardFields {
   try {
@@ -156,6 +157,25 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
     loadBoardCardFields()
   );
   const [boardExpandSubtasks, setBoardExpandSubtasks] = useState(false);
+  const [workspaceDir, setWorkspaceDir] = useState<'ltr' | 'rtl'>(() => {
+    try {
+      return localStorage.getItem(WORKSPACE_DIR_KEY) === 'rtl' ? 'rtl' : 'ltr';
+    } catch {
+      return 'ltr';
+    }
+  });
+
+  const handleToggleWorkspaceDir = useCallback(() => {
+    setWorkspaceDir((prev) => {
+      const next = prev === 'ltr' ? 'rtl' : 'ltr';
+      try {
+        localStorage.setItem(WORKSPACE_DIR_KEY, next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   // Overlays & Modals
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -813,11 +833,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
   return (
     <div
-      dir="rtl"
+      dir={workspaceDir}
       className="flex h-[calc(100dvh-64px)] max-md:h-[calc(100dvh-120px)] min-h-[520px] w-full rounded-none sm:rounded-xl border-y sm:border border-[var(--cu-border)] bg-[var(--cu-bg-app)] overflow-hidden shadow-sm"
     >
       {/* Hierarchy Sidebar */}
       <WorkHierarchySidebar
+        dir={workspaceDir}
         isOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
         onCollapseDesktop={handleToggleSidebar}
@@ -864,6 +885,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         <WorkWorkspaceHeader
+          dir={workspaceDir}
+          onToggleDir={handleToggleWorkspaceDir}
           scope={scope}
           workstreams={workstreams}
           projects={projects}
@@ -933,6 +956,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
         {viewMode === 'list' ? (
           <WorkListView
+            dir={workspaceDir}
             groups={listGroups}
             groupBy={listGroupBy}
             projects={projects}
@@ -986,6 +1010,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
           <WorkOverview embedded />
         ) : (
           <WorkKanbanView
+            dir={workspaceDir}
             groups={boardGroups}
             allTasks={tasks}
             groupBy={boardGroupBy}
@@ -1034,6 +1059,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
       {/* Task Detail Side Drawer */}
       <TaskDetailDrawer
+        dir={workspaceDir}
         task={selectedTask}
         allTasks={tasks}
         projects={projects}
@@ -1051,6 +1077,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
       {/* Waiting Context Quick Popover */}
       <WaitingContextPopover
+        dir={workspaceDir}
         isOpen={Boolean(waitingPromptTask)}
         task={waitingPromptTask}
         onSave={handleSaveWaitingContext}
@@ -1059,6 +1086,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({ init
 
       {/* Workstream Modal */}
       <WorkstreamModal
+        dir={workspaceDir}
         isOpen={workstreamModalOpen}
         initialWorkstream={editingWorkstream}
         onClose={() => {

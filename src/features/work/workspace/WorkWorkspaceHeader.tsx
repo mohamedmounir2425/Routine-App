@@ -10,6 +10,7 @@ import {
   List,
   ListOrdered,
   ListTree,
+  PanelLeftOpen,
   PanelRightOpen,
   Pause,
   Plus,
@@ -39,6 +40,8 @@ import type {
 } from './workWorkspaceEngine';
 
 interface WorkWorkspaceHeaderProps {
+  dir?: 'ltr' | 'rtl';
+  onToggleDir?: () => void;
   scope: WorkScope;
   workstreams: Workstream[];
   projects: LifeProject[];
@@ -97,6 +100,8 @@ const CARD_FIELD_TOGGLES: Array<{ key: keyof WorkBoardCardFields; label: string 
 ];
 
 export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
+  dir = 'ltr',
+  onToggleDir,
   scope,
   workstreams,
   projects,
@@ -183,7 +188,11 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               title="إظهار الشجرة الجانبية"
               aria-label="إظهار الشجرة الجانبية"
             >
-              <PanelRightOpen className="w-4 h-4" />
+              {dir === 'ltr' ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelRightOpen className="w-4 h-4" />
+              )}
             </button>
           )}
           {sidebarOpen && (
@@ -194,7 +203,11 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               title="القائمة الجانبية"
               aria-label="القائمة الجانبية"
             >
-              <PanelRightOpen className="w-4 h-4" />
+              {dir === 'ltr' ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelRightOpen className="w-4 h-4" />
+              )}
             </button>
           )}
 
@@ -222,7 +235,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   >
                     {activeWorkstream.icon || activeWorkstream.name.slice(0, 1)}
                   </span>
-                  <span className="truncate">{activeWorkstream.name}</span>
+                  <span dir="auto" className="truncate">{activeWorkstream.name}</span>
                 </button>
               ) : (
                 <span className="flex items-center gap-1.5 min-w-0">
@@ -232,7 +245,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   >
                     {activeWorkstream.icon || activeWorkstream.name.slice(0, 1)}
                   </span>
-                  <span className="truncate text-[var(--cu-text-primary)] font-extrabold">
+                  <span dir="auto" className="truncate text-[var(--cu-text-primary)] font-extrabold">
                     {activeWorkstream.name}
                   </span>
                 </span>
@@ -252,7 +265,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                       }}
                     />
                   )}
-                  <span className="truncate">{activeProject.title}</span>
+                  <span dir="auto" className="truncate">{activeProject.title}</span>
                 </span>
               </>
             )}
@@ -305,31 +318,45 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         </div>
 
-        {/* Far end: Live focus timer */}
-        {focusedTask && (
-          <div className="flex items-center gap-1.5 h-7 px-2 rounded-md border border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-text-primary)] shrink-0">
-            <span className="w-2 h-2 rounded-full bg-[var(--cu-status-done)] animate-pulse shrink-0" />
+        {/* Far end: Live focus timer + LTR/RTL toggle */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {focusedTask && (
+            <div className="flex items-center gap-1.5 h-7 px-2 rounded-md border border-[var(--cu-status-done)]/40 bg-[var(--cu-status-done-soft)] text-[var(--cu-text-primary)] shrink-0">
+              <span className="w-2 h-2 rounded-full bg-[var(--cu-status-done)] animate-pulse shrink-0" />
+              <button
+                type="button"
+                onClick={onOpenFocusedTask}
+                dir="auto"
+                className="text-[11px] font-bold max-w-[120px] sm:max-w-[160px] truncate hover:underline cursor-pointer"
+                title={focusedTask.title}
+              >
+                {focusedTask.title}
+              </button>
+              <span className="font-mono text-[11px] font-extrabold text-[var(--cu-status-done)] tabular-nums">
+                {formatElapsedTimer(elapsedSeconds)}
+              </span>
+              <button
+                type="button"
+                onClick={onPauseFocus}
+                className="w-5 h-5 rounded flex items-center justify-center hover:bg-black/15 cursor-pointer transition-colors"
+                title="إيقاف التركيز مؤقتاً"
+              >
+                <Pause className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          {onToggleDir && (
             <button
               type="button"
-              onClick={onOpenFocusedTask}
-              className="text-[11px] font-bold max-w-[120px] sm:max-w-[160px] truncate hover:underline cursor-pointer"
-              title={focusedTask.title}
+              onClick={onToggleDir}
+              title="تبديل اتجاه مساحة العمل (LTR / RTL)"
+              aria-label="تبديل اتجاه مساحة العمل"
+              className="h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[10px] font-mono font-bold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-colors shrink-0"
             >
-              {focusedTask.title}
+              {dir.toUpperCase()}
             </button>
-            <span className="font-mono text-[11px] font-extrabold text-[var(--cu-status-done)] tabular-nums">
-              {formatElapsedTimer(elapsedSeconds)}
-            </span>
-            <button
-              type="button"
-              onClick={onPauseFocus}
-              className="w-5 h-5 rounded flex items-center justify-center hover:bg-black/15 cursor-pointer transition-colors"
-              title="إيقاف التركيز مؤقتاً"
-            >
-              <Pause className="w-3 h-3" />
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Row 2: View Switcher Bar */}
@@ -520,6 +547,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 <Search className="w-3 h-3 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
                   ref={searchInputRef}
+                  dir="auto"
                   value={filters.searchQuery}
                   onChange={(e) => onChangeFilters({ searchQuery: e.target.value })}
                   onKeyDown={(e) => {

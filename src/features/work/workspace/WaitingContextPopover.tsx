@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Hourglass, X } from 'lucide-react';
+import { DatePicker } from '../../../components/ui/date-picker';
+import { Input } from '../../../components/ui/input';
 import type { LifeTask, TaskWaitingContext } from '../../../types';
 
 interface WaitingContextPopoverProps {
+  dir?: 'ltr' | 'rtl';
   isOpen: boolean;
   task: LifeTask | null;
   onSave: (taskId: string, context: TaskWaitingContext) => Promise<void>;
@@ -11,6 +14,7 @@ interface WaitingContextPopoverProps {
 }
 
 export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
+  dir = 'ltr',
   isOpen,
   task,
   onSave,
@@ -56,7 +60,7 @@ export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
 
   return createPortal(
     <div
-      dir="rtl"
+      dir={dir}
       className="fixed inset-0 z-[var(--z-popover)] flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
       onClick={onSkip}
     >
@@ -79,7 +83,7 @@ export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-3">
-          <p className="text-[11px] font-bold text-[var(--cu-text-secondary)] truncate">
+          <p dir="auto" className="text-[11px] font-bold text-[var(--cu-text-secondary)] truncate">
             {task.title}
           </p>
 
@@ -87,13 +91,13 @@ export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
             <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
               مستني مين؟ (شخص / فريق / عميل)
             </label>
-            <input
-              type="text"
+            <Input
+              dir="auto"
               autoFocus
               value={waitingOn}
               onChange={(e) => setWaitingOn(e.target.value)}
               placeholder="مثال: م. أحمد (Backend API)"
-              className="w-full h-8 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-status-waiting)]"
+              className="h-8 px-2.5 py-0 rounded-md border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)]"
             />
           </div>
 
@@ -101,12 +105,12 @@ export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
             <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
               السبب / التفاصيل
             </label>
-            <input
-              type="text"
+            <Input
+              dir="auto"
               value={waitingReason}
               onChange={(e) => setWaitingReason(e.target.value)}
               placeholder="مثال: بانتظار رفع الـ endpoint على Staging"
-              className="w-full h-8 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-status-waiting)]"
+              className="h-8 px-2.5 py-0 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)]"
             />
           </div>
 
@@ -114,11 +118,13 @@ export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
             <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
               تاريخ المتابعة (اختياري)
             </label>
-            <input
-              type="date"
-              value={followUpDate}
-              onChange={(e) => setFollowUpDate(e.target.value)}
-              className="w-full h-8 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-status-waiting)]"
+            <DatePicker
+              value={followUpDate || null}
+              onChange={(next) => setFollowUpDate(next ?? '')}
+              placeholder="بدون تاريخ متابعة"
+              presetContext="schedule"
+              ariaLabel="تاريخ المتابعة"
+              className="h-8 text-xs rounded-md"
             />
           </div>
 

@@ -1,10 +1,11 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
   Check,
   CheckCircle2,
   ChevronLeft,
+  ChevronRight,
   Copy,
   FolderPlus,
   Link2,
@@ -27,6 +28,7 @@ export interface MenuAnchorPosition {
 }
 
 interface FloatingMenuProps {
+  dir?: 'ltr' | 'rtl';
   position: MenuAnchorPosition;
   width?: number;
   onClose: () => void;
@@ -34,6 +36,7 @@ interface FloatingMenuProps {
 }
 
 const FloatingMenu: React.FC<FloatingMenuProps> = ({
+  dir = 'ltr',
   position,
   width = 244,
   onClose,
@@ -45,17 +48,34 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
     top: position.y,
   }));
 
-  useLayoutEffect(() => {
+  const clampPosition = useCallback(() => {
     const el = menuRef.current;
     if (!el || typeof window === 'undefined') return;
     const rect = el.getBoundingClientRect();
     const pad = 8;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const clampedLeft = Math.max(pad, Math.min(position.x, vw - Math.max(rect.width, width) - pad));
+    const actualWidth = Math.max(rect.width, width);
+    const clampedLeft = Math.max(pad, Math.min(position.x, vw - actualWidth - pad));
     const clampedTop = Math.max(pad, Math.min(position.y, vh - rect.height - pad));
-    setCoords({ left: clampedLeft, top: clampedTop });
+    setCoords((prev) =>
+      prev.left === clampedLeft && prev.top === clampedTop
+        ? prev
+        : { left: clampedLeft, top: clampedTop }
+    );
   }, [position.x, position.y, width]);
+
+  useLayoutEffect(() => {
+    clampPosition();
+  }, [clampPosition]);
+
+  useEffect(() => {
+    const el = menuRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => clampPosition());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [clampPosition]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -79,7 +99,7 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
   return createPortal(
     <div
       ref={menuRef}
-      dir="rtl"
+      dir={dir}
       style={{ left: coords.left, top: coords.top, width }}
       className="fixed z-[var(--z-popover)] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 text-xs select-none max-h-[80dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-100"
       onClick={(e) => e.stopPropagation()}
@@ -125,7 +145,7 @@ const MenuItem: React.FC<MenuItemProps> = ({
   >
     <span className="flex items-center gap-2 min-w-0">
       <span className="shrink-0 opacity-85">{icon}</span>
-      <span className="truncate">{label}</span>
+      <span dir="auto" className="truncate">{label}</span>
     </span>
     {trailing && <span className="shrink-0 opacity-70">{trailing}</span>}
   </button>
@@ -177,6 +197,7 @@ const AppearancePanel: React.FC<{
 // 1. Space (Workstream) Context Menu
 // ============================================================================
 interface SpaceContextMenuProps {
+  dir?: 'ltr' | 'rtl';
   workstream: Workstream;
   position: MenuAnchorPosition;
   onClose: () => void;
@@ -193,6 +214,7 @@ interface SpaceContextMenuProps {
 }
 
 export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
+  dir = 'ltr',
   workstream,
   position,
   onClose,
@@ -210,7 +232,7 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
   const [expanded, setExpanded] = useState<'create' | 'appearance' | null>(null);
 
   return (
-    <FloatingMenu position={position} width={248} onClose={onClose}>
+    <FloatingMenu dir={dir} position={position} width={248} onClose={onClose}>
       <MenuItem
         icon={
           <Star
@@ -249,11 +271,19 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
         label="إنشاء جديد"
         active={expanded === 'create'}
         trailing={
-          <ChevronLeft
-            className={`w-3.5 h-3.5 transition-transform ${
-              expanded === 'create' ? '-rotate-90' : ''
-            }`}
-          />
+          dir === 'ltr' ? (
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform ${
+                expanded === 'create' ? 'rotate-90' : ''
+              }`}
+            />
+          ) : (
+            <ChevronLeft
+              className={`w-3.5 h-3.5 transition-transform ${
+                expanded === 'create' ? '-rotate-90' : ''
+              }`}
+            />
+          )
         }
         onClick={() => setExpanded((prev) => (prev === 'create' ? null : 'create'))}
       />
@@ -345,6 +375,7 @@ export const SpaceContextMenu: React.FC<SpaceContextMenuProps> = ({
 // 2. Project (List) Context Menu
 // ============================================================================
 interface ProjectContextMenuProps {
+  dir?: 'ltr' | 'rtl';
   project: LifeProject;
   workstreams: Workstream[];
   position: MenuAnchorPosition;
@@ -363,6 +394,7 @@ interface ProjectContextMenuProps {
 }
 
 export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
+  dir = 'ltr',
   project,
   workstreams,
   position,
@@ -382,7 +414,7 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
   const [expanded, setExpanded] = useState<'appearance' | 'move' | 'duplicate' | null>(null);
 
   return (
-    <FloatingMenu position={position} width={252} onClose={onClose}>
+    <FloatingMenu dir={dir} position={position} width={252} onClose={onClose}>
       <MenuItem
         icon={
           <Star
@@ -458,11 +490,19 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
         label="نقل إلى مساحة أخرى"
         active={expanded === 'move'}
         trailing={
-          <ChevronLeft
-            className={`w-3.5 h-3.5 transition-transform ${
-              expanded === 'move' ? '-rotate-90' : ''
-            }`}
-          />
+          dir === 'ltr' ? (
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform ${
+                expanded === 'move' ? 'rotate-90' : ''
+              }`}
+            />
+          ) : (
+            <ChevronLeft
+              className={`w-3.5 h-3.5 transition-transform ${
+                expanded === 'move' ? '-rotate-90' : ''
+              }`}
+            />
+          )
         }
         onClick={() => setExpanded((prev) => (prev === 'move' ? null : 'move'))}
       />
@@ -520,11 +560,19 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
         label="تكرار المشروع"
         active={expanded === 'duplicate'}
         trailing={
-          <ChevronLeft
-            className={`w-3.5 h-3.5 transition-transform ${
-              expanded === 'duplicate' ? '-rotate-90' : ''
-            }`}
-          />
+          dir === 'ltr' ? (
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform ${
+                expanded === 'duplicate' ? 'rotate-90' : ''
+              }`}
+            />
+          ) : (
+            <ChevronLeft
+              className={`w-3.5 h-3.5 transition-transform ${
+                expanded === 'duplicate' ? '-rotate-90' : ''
+              }`}
+            />
+          )
         }
         onClick={() => setExpanded((prev) => (prev === 'duplicate' ? null : 'duplicate'))}
       />
@@ -576,6 +624,7 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
 // 3. ClickUp-Style Quick Create Popover ("+" button next to Space / Project)
 // ============================================================================
 interface QuickCreatePopoverProps {
+  dir?: 'ltr' | 'rtl';
   position: MenuAnchorPosition;
   contextLabel: string;
   onClose: () => void;
@@ -584,16 +633,17 @@ interface QuickCreatePopoverProps {
 }
 
 export const QuickCreatePopover: React.FC<QuickCreatePopoverProps> = ({
+  dir = 'ltr',
   position,
   contextLabel,
   onClose,
   onCreateTask,
   onCreateProject,
 }) => (
-  <FloatingMenu position={position} width={264} onClose={onClose}>
+  <FloatingMenu dir={dir} position={position} width={264} onClose={onClose}>
     <div className="px-2.5 pt-1 pb-1.5 flex items-center justify-between gap-2">
       <span className="text-[11px] font-bold text-[var(--cu-text-muted)]">إنشاء جديد</span>
-      <span className="text-[10px] font-semibold text-[var(--cu-text-muted)] truncate max-w-[140px]">
+      <span dir="auto" className="text-[10px] font-semibold text-[var(--cu-text-muted)] truncate max-w-[140px]">
         {contextLabel}
       </span>
     </div>

@@ -29,6 +29,7 @@ import {
   Clock,
   Copy,
   CornerDownLeft,
+  CornerDownRight,
   Eye,
   Flag,
   Hourglass,
@@ -36,6 +37,7 @@ import {
   List,
   MoreHorizontal,
   PanelLeftClose,
+  PanelRightClose,
   Pause,
   Play,
   Plus,
@@ -109,6 +111,7 @@ export interface BoardQuickAddPayload {
 }
 
 interface WorkKanbanViewProps {
+  dir?: 'ltr' | 'rtl';
   groups: WorkTaskGroup[];
   allTasks: LifeTask[];
   groupBy: WorkBoardGroupBy;
@@ -146,6 +149,7 @@ const StatusPillIcon: React.FC<{ statusKey: string }> = ({ statusKey }) => {
 };
 
 interface CardContentProps {
+  dir: 'ltr' | 'rtl';
   task: LifeTask;
   projects: LifeProject[];
   project?: LifeProject;
@@ -165,6 +169,7 @@ interface CardContentProps {
 }
 
 const KanbanCardBody: React.FC<CardContentProps> = ({
+  dir,
   task,
   projects,
   project,
@@ -241,7 +246,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
             <Check className="w-3.5 h-3.5 stroke-[2.5]" />
           </button>
 
-          <DropdownMenu dir="rtl">
+          <DropdownMenu dir={dir}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
@@ -282,7 +287,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
                       className="w-2 h-2 rounded-full shrink-0"
                       style={{ backgroundColor: p.color || '#3b82f6' }}
                     />
-                    <span className="truncate flex-1">{p.title}</span>
+                    <span dir="auto" className="truncate flex-1">{p.title}</span>
                     {task.projectId === p.id && <Check className="w-3 h-3 opacity-70" />}
                   </DropdownMenuItem>
                 ))}
@@ -321,7 +326,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
             className="w-1.5 h-1.5 rounded-full shrink-0"
             style={{ backgroundColor: project?.color || workstream?.color || '#7b68ee' }}
           />
-          <span className="truncate">
+          <span dir="auto" className="truncate">
             {workstream && project
               ? `${workstream.name} • ${project.title}`
               : project?.title || workstream?.name}
@@ -332,6 +337,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
       {/* Title */}
       <button
         type="button"
+        dir="auto"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
@@ -359,7 +365,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
           {status === 'WAITING' && task.waitingContext?.waitingOn && (
             <span className="px-1.5 py-0.5 rounded-md bg-[var(--cu-status-waiting-soft)] text-[var(--cu-status-waiting)] text-[10px] font-semibold flex items-center gap-1 truncate max-w-full">
               <Hourglass className="w-2.5 h-2.5 shrink-0" />
-              <span className="truncate">بانتظار: {task.waitingContext.waitingOn}</span>
+              <span dir="auto" className="truncate">بانتظار: {task.waitingContext.waitingOn}</span>
             </span>
           )}
         </div>
@@ -461,6 +467,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
               tags.slice(0, 2).map((tag) => (
                 <span
                   key={tag}
+                  dir="auto"
                   className="h-5 px-1.5 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold inline-flex items-center"
                 >
                   #{tag}
@@ -529,7 +536,11 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
             className="w-full flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-colors"
           >
             <span className="flex items-center gap-1">
-              <CornerDownLeft className="w-3 h-3 shrink-0" />
+              {dir === 'ltr' ? (
+                <CornerDownRight className="w-3 h-3 shrink-0" />
+              ) : (
+                <CornerDownLeft className="w-3 h-3 shrink-0" />
+              )}
               <span>
                 {subStats.completed}/{subStats.total} مهام فرعية
               </span>
@@ -564,6 +575,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
                     {st.isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                   </span>
                   <span
+                    dir="auto"
                     className={`truncate ${
                       st.isCompleted
                         ? 'line-through text-[var(--cu-text-muted)]'
@@ -609,6 +621,7 @@ const SortableKanbanCard: React.FC<SortableCardProps> = (props) => {
 };
 
 interface KanbanColumnProps {
+  dir: 'ltr' | 'rtl';
   group: WorkTaskGroup;
   groupBy: WorkBoardGroupBy;
   projects: LifeProject[];
@@ -632,6 +645,7 @@ interface KanbanColumnProps {
 }
 
 const KanbanColumn: React.FC<KanbanColumnProps> = ({
+  dir,
   group,
   groupBy,
   projects,
@@ -753,7 +767,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 className="w-2.5 h-2.5 rounded-sm shrink-0"
                 style={{ backgroundColor: group.color }}
               />
-              <span className="truncate">{group.label}</span>
+              <span dir="auto" className="truncate">{group.label}</span>
             </span>
           )}
           <span className="text-[11px] font-mono font-bold text-[var(--cu-text-muted)]">
@@ -790,7 +804,11 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
             title="طي العمود"
             aria-label="طي العمود"
           >
-            <PanelLeftClose className="w-3.5 h-3.5" />
+            {dir === 'ltr' ? (
+              <PanelLeftClose className="w-3.5 h-3.5" />
+            ) : (
+              <PanelRightClose className="w-3.5 h-3.5" />
+            )}
           </button>
         </div>
       </div>
@@ -809,6 +827,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
             return (
               <SortableKanbanCard
                 key={task.id}
+                dir={dir}
                 task={task}
                 projects={projects}
                 project={project}
@@ -840,6 +859,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
           <div className="rounded-xl border border-[var(--cu-accent)] bg-[var(--cu-bg-surface)] p-2.5 space-y-2 shadow-sm">
             <Input
               ref={inputRef}
+              dir="auto"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -918,6 +938,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
 };
 
 export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
+  dir = 'ltr',
   groups,
   allTasks,
   groupBy,
@@ -1073,6 +1094,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
           {displayGroups.map((group) => (
             <KanbanColumn
               key={group.key}
+              dir={dir}
               group={group}
               groupBy={groupBy}
               projects={projects}
@@ -1155,6 +1177,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
           {activeTask ? (
             <div className="w-[288px]">
               <KanbanCardBody
+                dir={dir}
                 task={activeTask}
                 projects={projects}
                 project={activeTask.projectId ? projectMap.get(activeTask.projectId) : undefined}

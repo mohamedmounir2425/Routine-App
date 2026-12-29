@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Clock,
   Flag,
   Hourglass,
@@ -40,6 +41,7 @@ import {
 } from './workWorkspaceEngine';
 
 interface WorkListViewProps {
+  dir?: 'ltr' | 'rtl';
   groups: WorkTaskGroup[];
   groupBy: WorkListGroupBy;
   projects: LifeProject[];
@@ -56,9 +58,10 @@ interface WorkListViewProps {
 }
 
 const QuickAddRow: React.FC<{
+  dir: 'ltr' | 'rtl';
   groupKey: string;
   onQuickAdd: (title: string, groupKey: string) => Promise<void>;
-}> = ({ groupKey, onQuickAdd }) => {
+}> = ({ dir, groupKey, onQuickAdd }) => {
   const [value, setValue] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -93,6 +96,8 @@ const QuickAddRow: React.FC<{
       <input
         ref={inputRef}
         type="text"
+        dir="auto"
+        data-dir={dir}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         placeholder="اكتب اسم المهمة واضغط Enter..."
@@ -123,6 +128,7 @@ const QuickAddRow: React.FC<{
 };
 
 export const WorkListView: React.FC<WorkListViewProps> = ({
+  dir = 'ltr',
   groups,
   groupBy,
   projects,
@@ -231,7 +237,11 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                   aria-label={isCollapsed ? 'توسيع المجموعة' : 'طي المجموعة'}
                 >
                   {isCollapsed ? (
-                    <ChevronLeft className="w-3.5 h-3.5" />
+                    dir === 'ltr' ? (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    )
                   ) : (
                     <ChevronDown className="w-3.5 h-3.5" />
                   )}
@@ -251,7 +261,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                       className="w-2.5 h-2.5 rounded-sm shrink-0"
                       style={{ backgroundColor: group.color }}
                     />
-                    <span className="truncate">{group.label}</span>
+                    <span dir="auto" className="truncate">{group.label}</span>
                   </span>
                 )}
 
@@ -318,6 +328,8 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                           >
                             {isExpanded ? (
                               <ChevronDown className="w-3 h-3" />
+                            ) : dir === 'ltr' ? (
+                              <ChevronRight className="w-3 h-3" />
                             ) : (
                               <ChevronLeft className="w-3 h-3" />
                             )}
@@ -373,6 +385,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                           {/* Task Title */}
                           <button
                             type="button"
+                            dir="auto"
                             onClick={() => onSelectTask(task.id)}
                             className={`text-xs font-semibold text-start truncate cursor-pointer hover:text-[var(--cu-accent)] transition-colors ${
                               isDone
@@ -402,7 +415,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                           {status === 'WAITING' && task.waitingContext?.waitingOn && (
                             <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-[var(--cu-status-waiting-soft)] text-[var(--cu-status-waiting)] truncate max-w-[140px] shrink-0">
                               <Hourglass className="w-2.5 h-2.5 shrink-0" />
-                              <span className="truncate">{task.waitingContext.waitingOn}</span>
+                              <span dir="auto" className="truncate">{task.waitingContext.waitingOn}</span>
                             </span>
                           )}
 
@@ -577,7 +590,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                                   className="w-1.5 h-1.5 rounded-full shrink-0"
                                   style={{ backgroundColor: project.color || ws?.color || '#3b82f6' }}
                                 />
-                                <span className="truncate">{project.title}</span>
+                                <span dir="auto" className="truncate">{project.title}</span>
                               </span>
                             ) : ws ? (
                               <span
@@ -587,7 +600,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                                   className="w-1.5 h-1.5 rounded-full shrink-0"
                                   style={{ backgroundColor: ws.color }}
                                 />
-                                <span className="truncate">{ws.name}</span>
+                                <span dir="auto" className="truncate">{ws.name}</span>
                               </span>
                             ) : (
                               <span className="text-[10px] text-[var(--cu-text-muted)]">—</span>
@@ -617,6 +630,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                                   {st.isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                                 </button>
                                 <span
+                                  dir="auto"
                                   className={`text-[11px] truncate ${
                                     st.isCompleted
                                       ? 'line-through text-[var(--cu-text-muted)]'
@@ -642,6 +656,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                             <Plus className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
                             <input
                               type="text"
+                              dir="auto"
                               value={subtaskDrafts[task.id] ?? ''}
                               onChange={(e) =>
                                 setSubtaskDrafts((prev) => ({ ...prev, [task.id]: e.target.value }))
@@ -666,7 +681,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                 })}
 
                 {/* Quick Add Row */}
-                <QuickAddRow groupKey={group.key} onQuickAdd={onQuickAdd} />
+                <QuickAddRow dir={dir} groupKey={group.key} onQuickAdd={onQuickAdd} />
 
                 {/* Subtle Summary Footer */}
                 {showFooter && (

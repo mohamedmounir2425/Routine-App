@@ -46,6 +46,7 @@ import {
 } from './workWorkspaceEngine';
 
 interface TaskDetailDrawerProps {
+  dir?: 'ltr' | 'rtl';
   task: LifeTask | null;
   allTasks: LifeTask[];
   projects: LifeProject[];
@@ -62,6 +63,7 @@ interface TaskDetailDrawerProps {
 }
 
 export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
+  dir = 'ltr',
   task,
   allTasks,
   projects,
@@ -228,7 +230,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   return createPortal(
     <div
-      dir="rtl"
+      dir={dir}
       className="fixed inset-0 z-[var(--z-modal)] flex justify-end bg-black/50 backdrop-blur-[1px]"
       onClick={onClose}
     >
@@ -250,13 +252,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 >
                   {workstream.icon || workstream.name.slice(0, 1)}
                 </span>
-                <span className="truncate">{workstream.name}</span>
+                <span dir="auto" className="truncate">{workstream.name}</span>
               </span>
             ) : (
               <span>العمل</span>
             )}
             <span>/</span>
-            <span className="truncate font-semibold text-[var(--cu-text-primary)]">
+            <span dir="auto" className="truncate font-semibold text-[var(--cu-text-primary)]">
               {project ? project.title : 'مهمة عامة'}
             </span>
           </div>
@@ -388,6 +390,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
           {/* Inline Editable Title */}
           <Input
+            dir="auto"
             value={titleDraft}
             onChange={(e) => setTitleDraft(e.target.value)}
             onBlur={handleSaveTitle}
@@ -550,6 +553,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 {currentTags.map((tag) => (
                   <span
                     key={tag}
+                    dir="auto"
                     className="h-6 px-2 rounded-full bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold inline-flex items-center gap-1"
                   >
                     <span>#{tag}</span>
@@ -565,6 +569,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 ))}
                 <div className="flex items-center gap-1 min-w-[140px] flex-1">
                   <Input
+                    dir="auto"
                     value={tagDraft}
                     onChange={(e) => setTagDraft(e.target.value)}
                     onKeyDown={(e) => {
@@ -603,7 +608,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         className="w-2 h-2 rounded-full"
                         style={{ backgroundColor: depStatus.color }}
                       />
-                      <span className="truncate max-w-[180px]">{dep.title}</span>
+                      <span dir="auto" className="truncate max-w-[180px]">{dep.title}</span>
                       <X className="w-2.5 h-2.5 opacity-60" />
                     </button>
                   );
@@ -631,6 +636,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               الوصف
             </label>
             <Textarea
+              dir="auto"
               value={descDraft}
               onChange={(e) => setDescDraft(e.target.value)}
               onBlur={handleSaveDesc}
@@ -682,6 +688,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       {st.isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                     </button>
                     <span
+                      dir="auto"
                       className={`text-xs truncate ${
                         st.isCompleted
                           ? 'line-through text-[var(--cu-text-muted)]'
@@ -703,6 +710,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <div className="h-8 px-2.5 flex items-center gap-2">
                 <Plus className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" />
                 <Input
+                  dir="auto"
                   value={subtaskInput}
                   onChange={(e) => setSubtaskInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -787,6 +795,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     مستني مين؟
                   </label>
                   <Input
+                    dir="auto"
                     value={waitingOn}
                     onChange={(e) => setWaitingOn(e.target.value)}
                     placeholder="شخص / فريق / جهة"
@@ -798,6 +807,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     السبب
                   </label>
                   <Input
+                    dir="auto"
                     value={waitingReason}
                     onChange={(e) => setWaitingReason(e.target.value)}
                     placeholder="تفاصيل الانتظار"

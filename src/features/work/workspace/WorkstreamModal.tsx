@@ -12,6 +12,7 @@ import {
 } from '../design/clickupTokens';
 
 interface WorkstreamModalProps {
+  dir?: 'ltr' | 'rtl';
   isOpen: boolean;
   initialWorkstream?: Workstream | null;
   onClose: () => void;
@@ -31,6 +32,7 @@ interface WorkstreamModalProps {
 const CURRENCY_PICKER_OPTIONS = CURRENCY_OPTIONS.map((c) => ({ value: c, label: c }));
 
 export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
+  dir = 'ltr',
   isOpen,
   initialWorkstream,
   onClose,
@@ -128,7 +130,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
 
   return createPortal(
     <div
-      dir="rtl"
+      dir={dir}
       className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
       onClick={onClose}
     >
@@ -169,6 +171,7 @@ export const WorkstreamModal: React.FC<WorkstreamModalProps> = ({
             <Input
               required
               autoFocus
+              dir="auto"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="مثال: الشركة الأساسية، عميل X، مشاريع خاصة"
