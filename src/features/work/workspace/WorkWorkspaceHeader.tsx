@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Calendar,
@@ -16,6 +16,8 @@ import {
   ListOrdered,
   ListTree,
   Lock,
+  LogIn,
+  LogOut,
   Moon,
   MoonStar,
   MoreHorizontal,
@@ -28,6 +30,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   SlidersHorizontal,
   Snowflake,
   Sparkles,
@@ -35,7 +38,9 @@ import {
   Sun,
   Table2,
   Trophy,
+  UserRound,
   Users,
+  WifiOff,
   Wind,
   X,
   Zap,
@@ -263,13 +268,297 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   const isRtl = dir === 'rtl';
   const isMobile = useIsMobile();
   const navigate = useNavigate();
-  const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
+  const {
+    user,
+    syncStatus,
+    lastSyncedAt,
+    pendingCount,
+    isOfflineWorkspace,
+    openAuthModal,
+    triggerSync,
+    signOut,
+  } = useAuth();
   const [searchOpen, setSearchOpen] = useState(Boolean(filters.searchQuery));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [mobileBoardFilterOpen, setMobileBoardFilterOpen] = useState(false);
   const [mobileBoardOptionsOpen, setMobileBoardOptionsOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const activeFilterCount = getActiveFilterCount(filters);
+
+  const accountMeta = user?.user_metadata as
+    | { full_name?: string; name?: string; avatar_url?: string; picture?: string }
+    | undefined;
+  const accountName = (
+    accountMeta?.full_name ||
+    accountMeta?.name ||
+    user?.email?.split('@')[0] ||
+    (isOfflineWorkspace
+      ? isRtl
+        ? 'حساب محفوظ (أوفلاين)'
+        : 'Cached Account (Offline)'
+      : isRtl
+      ? 'زائر'
+      : 'Guest')
+  ).trim();
+  const accountEmail = user?.email || '';
+  const accountAvatarUrl = accountMeta?.avatar_url || accountMeta?.picture || '';
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [accountAvatarUrl]);
+
+  const accountInitials = (() => {
+    if (!user && !isOfflineWorkspace) return '';
+    const parts = accountName.split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+  })();
+
+  const formattedLastSync = lastSyncedAt
+    ? lastSyncedAt.toLocaleTimeString(isRtl ? 'ar-EG' : 'en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '';
+
+  const syncBadge = isOfflineWorkspace
+    ? {
+        dotClass: 'bg-amber-500',
+        label: isRtl ? 'أوفلاين (محلي)' : 'Offline (cached)',
+        textClass: 'text-amber-600 dark:text-amber-400',
+      }
+    : syncStatus === 'syncing'
+    ? {
+        dotClass: 'bg-[var(--cu-accent)] animate-pulse',
+        label: isRtl ? 'جارٍ المزامنة...' : 'Syncing...',
+        textClass: 'text-[var(--cu-accent)]',
+      }
+    : syncStatus === 'error'
+    ? {
+        dotClass: 'bg-rose-500',
+        label: isRtl ? 'تعذرت المزامنة' : 'Sync error',
+        textClass: 'text-rose-600 dark:text-rose-400',
+      }
+    : pendingCount > 0
+    ? {
+        dotClass: 'bg-amber-500',
+        label: isRtl ? `${pendingCount} تعديل معلّق` : `${pendingCount} pending`,
+        textClass: 'text-amber-600 dark:text-amber-400',
+      }
+    : user
+    ? {
+        dotClass: 'bg-emerald-500',
+        label: isRtl ? 'متصل ومزامن' : 'Synced',
+        textClass: 'text-emerald-600 dark:text-emerald-400',
+      }
+    : {
+        dotClass: 'bg-[var(--cu-text-muted)]',
+        label: isRtl ? 'غير مسجّل' : 'Not signed in',
+        textClass: 'text-[var(--cu-text-muted)]',
+      };
+
+  const handleSignOutClick = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+      setAccountMenuOpen(false);
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  const renderAvatarVisual = (sizeClass: string, textClass: string, iconClass: string) => {
+    if (accountAvatarUrl && !avatarLoadError) {
+      return (
+        <img
+          src={accountAvatarUrl}
+          alt={accountName}
+          onError={() => setAvatarLoadError(true)}
+          className={cn(sizeClass, 'rounded-full object-cover')}
+        />
+      );
+    }
+    if (user || isOfflineWorkspace) {
+      return (
+        <span
+          className={cn(
+            sizeClass,
+            textClass,
+            'rounded-full bg-[var(--cu-accent)] text-white font-bold flex items-center justify-center'
+          )}
+        >
+          {accountInitials || <UserRound className={iconClass} strokeWidth={2} />}
+        </span>
+      );
+    }
+    return (
+      <span
+        className={cn(
+          sizeClass,
+          'rounded-full bg-[var(--cu-bg-column)] text-[var(--cu-text-secondary)] flex items-center justify-center'
+        )}
+      >
+        <UserRound className={iconClass} strokeWidth={1.85} />
+      </span>
+    );
+  };
+
+  const accountTriggerButton = (
+    <button
+      type="button"
+      onClick={isMobile ? () => setAccountMenuOpen(true) : undefined}
+      title={accountEmail ? `${accountName} (${accountEmail})` : accountName}
+      aria-label={isRtl ? 'حساب المستخدم' : 'User account'}
+      className="min-w-9 min-h-9 md:min-w-7 md:min-h-7 md:w-7 md:h-7 rounded-full flex items-center justify-center relative cursor-pointer transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cu-accent)]/40"
+    >
+      <span className="rounded-full ring-1 ring-[var(--cu-border-strong)] hover:ring-[var(--cu-accent)] transition-all">
+        {renderAvatarVisual('w-7 h-7', 'text-[10.5px]', 'w-3.5 h-3.5')}
+      </span>
+      <span
+        className={cn(
+          'w-2 h-2 rounded-full ring-[1.5px] ring-[var(--cu-bg-surface)] absolute bottom-0.5 end-0.5 md:-bottom-0.5 md:-end-0.5',
+          syncBadge.dotClass
+        )}
+        aria-hidden="true"
+      />
+    </button>
+  );
+
+  const accountMenuBody = (
+    <div dir={dir} className="space-y-1 text-[var(--cu-text-primary)]">
+      {/* Identity Header Card */}
+      <div className="px-2 py-2 flex items-center gap-2.5">
+        <span className="shrink-0 ring-1 ring-[var(--cu-border)] rounded-full">
+          {renderAvatarVisual('w-9 h-9', 'text-[12px]', 'w-4 h-4')}
+        </span>
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div dir="auto" className="text-[13px] font-bold text-[var(--cu-text-primary)] truncate">
+            {accountName}
+          </div>
+          {accountEmail && (
+            <div dir="ltr" className="text-[11px] text-[var(--cu-text-muted)] truncate text-start">
+              {accountEmail}
+            </div>
+          )}
+          <div className={cn('inline-flex items-center gap-1.5 text-[10.5px] font-semibold pt-0.5', syncBadge.textClass)}>
+            {isOfflineWorkspace ? (
+              <WifiOff className="w-3 h-3 shrink-0" strokeWidth={2} />
+            ) : (
+              <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', syncBadge.dotClass)} />
+            )}
+            <span>{syncBadge.label}</span>
+            {user && !isOfflineWorkspace && formattedLastSync && syncStatus !== 'syncing' && (
+              <span className="text-[10px] font-mono text-[var(--cu-text-muted)] tabular-nums">
+                · {formattedLastSync}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="h-px bg-[var(--cu-border)] my-1" />
+
+      {user ? (
+        <>
+          <button
+            type="button"
+            disabled={syncStatus === 'syncing'}
+            onClick={() => {
+              setAccountMenuOpen(false);
+              void triggerSync();
+            }}
+            className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] disabled:opacity-50 cursor-pointer transition-colors text-start"
+          >
+            <RefreshCw className={cn('w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0', syncStatus === 'syncing' && 'animate-spin')} strokeWidth={1.75} />
+            <span>{isRtl ? 'مزامنة الآن' : 'Sync now'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              navigate('/settings');
+            }}
+            className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
+          >
+            <Settings className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+            <span>{isRtl ? 'إعدادات الحساب' : 'Account settings'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              navigate('/spaces');
+            }}
+            className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
+          >
+            <LayoutGrid className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+            <span>{isRtl ? 'كل المساحات' : 'All Spaces'}</span>
+          </button>
+
+          <div className="h-px bg-[var(--cu-border)] my-1" />
+
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => void handleSignOutClick()}
+            className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer transition-colors text-start"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} />
+            <span>
+              {signingOut
+                ? isRtl
+                  ? 'جارٍ تسجيل الخروج...'
+                  : 'Signing out...'
+                : isRtl
+                ? 'تسجيل الخروج'
+                : 'Sign out'}
+            </span>
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              openAuthModal('signin');
+            }}
+            className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-semibold text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] cursor-pointer transition-colors text-start"
+          >
+            <LogIn className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} />
+            <span>{isRtl ? 'تسجيل الدخول' : 'Sign in'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              navigate('/settings');
+            }}
+            className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
+          >
+            <Settings className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+            <span>{isRtl ? 'إعدادات التطبيق' : 'App settings'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              navigate('/spaces');
+            }}
+            className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
+          >
+            <LayoutGrid className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+            <span>{isRtl ? 'كل المساحات' : 'All Spaces'}</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
 
   const activeProject =
     scope.type === 'project' ? projects.find((p) => p.id === scope.projectId) : undefined;
@@ -346,13 +635,13 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   return (
     <header className="bg-[var(--cu-bg-surface)] border-b border-[var(--cu-border)] shrink-0">
       {/* Row 1: Space-Native Header (Desktop & Mobile — replaces global system Navbar) */}
-      <div className="h-12 md:h-11 px-2.5 md:px-3 flex items-center justify-between gap-2">
+      <div className="relative z-[6] h-12 md:h-11 px-2.5 md:px-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           {/* Desktop: Back to Spaces */}
           <button
             type="button"
             onClick={() => navigate('/spaces')}
-            className="hidden lg:flex w-7 h-7 rounded-md items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
+            className="hidden lg:flex w-7 h-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
             title={isRtl ? 'كل المساحات' : 'All Spaces'}
             aria-label={isRtl ? 'كل المساحات' : 'All Spaces'}
           >
@@ -363,7 +652,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="hidden lg:flex w-7 h-7 rounded-md items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
+              className="hidden lg:flex w-7 h-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] items-center justify-center text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
               title="إظهار الشجرة الجانبية"
               aria-label="إظهار الشجرة الجانبية"
             >
@@ -377,7 +666,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenMobileSidebar ?? onToggleSidebar}
-            className="lg:hidden min-w-9 min-h-9 rounded-md flex items-center justify-center text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
+            className="lg:hidden min-w-9 min-h-9 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)]/85 flex items-center justify-center text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] cursor-pointer transition-colors shrink-0"
             title="القائمة الجانبية"
             aria-label="القائمة الجانبية"
           >
@@ -887,6 +1176,25 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             </button>
           )}
 
+          {/* Account Avatar + Sync Status Menu (Desktop Popover / Mobile Bottom Sheet) */}
+          {isMobile ? (
+            accountTriggerButton
+          ) : (
+            <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+              <PopoverTrigger asChild>{accountTriggerButton}</PopoverTrigger>
+              <PopoverContent
+                data-work-popover="true"
+                dir={dir}
+                align="end"
+                sideOffset={6}
+                collisionPadding={12}
+                className="w-[260px] max-w-[calc(100vw-24px)] p-1.5 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-xl z-[var(--z-popover)]"
+              >
+                {accountMenuBody}
+              </PopoverContent>
+            </Popover>
+          )}
+
           {/* Mobile: Overflow Space Actions Sheet trigger */}
           <button
             type="button"
@@ -904,7 +1212,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         (workstreams.some((w) => w.isFavorite) ||
           folders.some((f) => f.isFavorite) ||
           projects.some((p) => p.isFavorite)) && (
-          <div className="min-h-[32px] px-3 py-1 flex items-center gap-1.5 border-t border-[var(--cu-border)] bg-[var(--cu-bg-app)]/70 overflow-x-auto no-scrollbar">
+          <div className="relative z-[6] min-h-[32px] px-3 py-1 flex items-center gap-1.5 border-t border-[var(--cu-border)] bg-[var(--cu-bg-app)]/70 overflow-x-auto no-scrollbar">
             <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
             {workstreams
               .filter((w) => w.isFavorite && !w.isArchived)
@@ -972,7 +1280,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         )}
 
       {/* Row 2: View Switcher Bar (Desktop only — mobile uses dedicated Work BottomNavBar) */}
-      <nav className="hidden md:flex min-h-9 h-9 px-3 items-center gap-1 border-b border-[var(--cu-border)] overflow-x-auto no-scrollbar">
+      <nav className="relative z-[6] hidden md:flex min-h-9 h-9 px-3 items-center gap-1 border-b border-[var(--cu-border)] overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const active = viewMode === tab.key;
           return (
@@ -998,7 +1306,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
       {/* Row 3: Unified View Toolbar for List & Table */}
       {(viewMode === 'list' || viewMode === 'table') && activeViewConfig && onChangeActiveViewConfig && onResetActiveViewConfig && (
-        <div className="min-h-[40px] px-3 py-1.5 flex items-center justify-between gap-2 bg-[var(--cu-bg-surface)]">
+        <div className="relative z-[6] min-h-[40px] px-3 py-1.5 flex items-center justify-between gap-2">
           <WorkViewToolbarControls
             dir={dir}
             allowedGroupBy={getAllowedListGroupBy(scope)}
@@ -1028,7 +1336,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
       {/* Row 3: Board Toolbar (Sleek single-row on mobile, full controls on desktop) */}
       {viewMode === 'board' && isMobile && (
-        <div className="px-2.5 py-1.5 flex items-center gap-1.5 bg-[var(--cu-bg-surface)]">
+        <div className="relative z-[6] px-2.5 py-1.5 flex items-center gap-1.5">
           <div className="relative flex-1 min-w-0">
             <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -1095,7 +1403,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
       )}
 
       {viewMode === 'board' && !isMobile && (
-        <div className="min-h-[40px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--cu-bg-surface)]">
+        <div className="relative z-[6] min-h-[40px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1 min-h-11 md:min-h-7 md:h-7 px-1.5 rounded-md bg-[var(--cu-accent-soft)]/70 border border-[var(--cu-accent-border)]/60 text-[11px] font-bold text-[var(--cu-accent)]">
               <span className="ps-1 text-[10.5px] opacity-85">{isRtl ? 'تجميع:' : 'Group:'}</span>
@@ -1560,6 +1868,19 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         </div>
       </ResponsiveOverlay>
+      {/* Mobile Account Bottom Sheet */}
+      {isMobile && (
+        <ResponsiveOverlay
+          open={accountMenuOpen}
+          onOpenChange={setAccountMenuOpen}
+          dir={dir}
+          kind="details"
+          title={isRtl ? 'حساب المستخدم' : 'Account'}
+          bodyClassName="py-3"
+        >
+          {accountMenuBody}
+        </ResponsiveOverlay>
+      )}
     </header>
   );
 };

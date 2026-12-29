@@ -83,9 +83,9 @@ const FrostCornerWeb: React.FC<{
           gradientUnits="userSpaceOnUse"
           gradientTransform="translate(0 0) rotate(26) scale(210 120)"
         >
-          <stop stopColor="#ffffff" stopOpacity="0.88" />
-          <stop offset="0.32" stopColor="#bae6fd" stopOpacity="0.44" />
-          <stop offset="0.62" stopColor="#7dd3fc" stopOpacity="0.14" />
+          <stop stopColor="#ffffff" stopOpacity="0.40" />
+          <stop offset="0.32" stopColor="#bae6fd" stopOpacity="0.22" />
+          <stop offset="0.62" stopColor="#7dd3fc" stopOpacity="0.10" />
           <stop offset="0.92" stopColor="#7dd3fc" stopOpacity="0" />
         </radialGradient>
       </defs>
@@ -163,12 +163,12 @@ export const WorkAtmosphereLayer: React.FC<WorkAtmosphereLayerProps> = ({ atmosp
 
           <FrostCornerWeb
             gradId="workAtmoFrostTopL"
-            className="absolute top-0 left-0 w-52 md:w-68 opacity-80 dark:opacity-70"
+            className="absolute top-0 left-0 w-44 md:w-56 opacity-65 dark:opacity-50"
           />
           <FrostCornerWeb
             gradId="workAtmoFrostTopR"
             mirror
-            className="absolute top-0 right-0 w-52 md:w-68 opacity-80 dark:opacity-70"
+            className="absolute top-0 right-0 w-44 md:w-56 opacity-65 dark:opacity-50"
           />
 
           {OUTER_SNOW_FLAKES.map((flake, i) =>

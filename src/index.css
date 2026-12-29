@@ -1075,7 +1075,7 @@ header::after {
 }
 
 /* Translucent Sticky Header and Floating Dock in Light Mode */
-html.light header {
+html.light:not([data-space="work"]) header {
   background-color: rgba(245, 247, 251, 0.86) !important;
   backdrop-filter: blur(20px) saturate(180%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
