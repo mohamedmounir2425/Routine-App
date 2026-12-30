@@ -1026,10 +1026,19 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     );
     if (!activeRow || !overRow || activeRow.group.key !== overRow.group.key) return;
 
-    const groupTaskIds = activeRow.group.tasks.map((t) => t.id);
+    const groupTaskIds = flatRows
+      .filter(
+        (r): r is Extract<FlatTableRow, { kind: 'task' }> =>
+          r.kind === 'task' && r.group.key === activeRow.group.key
+      )
+      .map((r) => r.task.id);
     const oldIdx = groupTaskIds.indexOf(activeRow.task.id);
     const newIdx = groupTaskIds.indexOf(overRow.task.id);
     if (oldIdx === -1 || newIdx === -1) return;
+    if (viewConfig.sortBy) {
+      onChangeViewConfig({ sortBy: null, sortDirection: 'asc' });
+      toast.info(isRtl ? 'تم حفظ الترتيب اليدوي' : 'Switched to manual row order');
+    }
     void onReorderTasks(activeRow.group.key, arrayMove(groupTaskIds, oldIdx, newIdx));
   };
 
@@ -1286,7 +1295,6 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
       !readOnly &&
       !isMobile &&
       !shouldVirtualize &&
-      !viewConfig.sortBy &&
       Boolean(onReorderTasks);
 
     return (
@@ -1324,7 +1332,8 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   {...attributes}
                   {...listeners}
                   aria-label={isRtl ? 'إعادة ترتيب الصف' : 'Reorder row'}
-                  className="hidden md:flex w-3.5 h-6 -ms-1 items-center justify-center text-[var(--cu-text-muted)] opacity-0 group-hover:opacity-70 hover:!opacity-100 cursor-grab active:cursor-grabbing shrink-0"
+                  title={isRtl ? 'اسحب لإعادة ترتيب الصف' : 'Drag to reorder row'}
+                  className="hidden md:flex w-3.5 h-6 -ms-1 items-center justify-center text-[var(--cu-text-muted)] opacity-30 group-hover:opacity-80 hover:!opacity-100 cursor-grab active:cursor-grabbing shrink-0 transition-opacity"
                 >
                   <GripVertical className="w-3 h-3" />
                 </button>
@@ -1586,6 +1595,39 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Active Column Sort Indicator (1-click clear back to manual order) */}
+      {viewConfig.sortBy && (() => {
+        const sortColLabel =
+          viewConfig.sortBy === 'name'
+            ? isRtl ? 'الاسم' : 'Name'
+            : viewConfig.sortBy.startsWith('cf:')
+            ? customFields.find((f) => f.id === viewConfig.sortBy?.slice(3))?.name ||
+              (isRtl ? 'حقل مخصص' : 'Custom Field')
+            : isRtl
+            ? WORK_COLUMN_MAP[viewConfig.sortBy as WorkColumnId]?.labelAr
+            : WORK_COLUMN_MAP[viewConfig.sortBy as WorkColumnId]?.labelEn;
+        return (
+          <div className="shrink-0 flex items-center gap-2 px-1">
+            <button
+              type="button"
+              onClick={() => onChangeViewConfig({ sortBy: null, sortDirection: 'asc' })}
+              className="h-6 px-2 rounded-md border border-[var(--cu-accent)]/35 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--cu-accent-soft)]/80 transition-colors"
+              title={isRtl ? 'إلغاء الترتيب والعودة للترتيب اليدوي' : 'Clear sort (manual order)'}
+            >
+              {viewConfig.sortDirection === 'desc' ? (
+                <ArrowDown className="w-3 h-3 shrink-0" />
+              ) : (
+                <ArrowUp className="w-3 h-3 shrink-0" />
+              )}
+              <span>
+                {isRtl ? `مرتّب حسب: ${sortColLabel}` : `Sorted by: ${sortColLabel}`}
+              </span>
+              <X className="w-3 h-3 shrink-0 opacity-75" />
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Spreadsheet Container */}
       <div className="max-h-full flex flex-col rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden [container-type:inline-size]">

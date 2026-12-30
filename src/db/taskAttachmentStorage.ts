@@ -250,7 +250,14 @@ export async function uploadTaskAttachment(
     });
 
   if (error) {
-    return { error: error.message || 'Upload failed.' };
+    const rawMsg = error.message || '';
+    if (/42725|is not unique/i.test(rawMsg)) {
+      return {
+        error:
+          'Database RLS overload error (42725) — please run supabase/migrations/20261230060000_fix_shared_work_attachments_and_dependency_rls.sql in Supabase SQL Editor.',
+      };
+    }
+    return { error: rawMsg || 'Upload failed.' };
   }
 
   const attachment: TaskAttachment = {
