@@ -198,10 +198,13 @@ import { WorkWindowDock } from './WorkWindowDock';
 import { WorkShortcutsModal } from './WorkShortcutsModal';
 import { WorkCustomFieldModal } from './WorkCustomFieldModal';
 import {
+  CUSTOM_FIELD_PRESETS,
   collectScopedCustomFields,
+  mergePresetCustomFields,
   removeProjectCustomField,
   upsertProjectCustomField,
   type ScopedCustomFieldDef,
+  type WorkCustomFieldPresetId,
 } from './workCustomFields';
 import { matchWorkShortcut, type WorkShortcutAction } from './workShortcuts';
 import type { WorkCustomFieldDef, WorkCustomFieldValue } from '../../../types';
@@ -1174,6 +1177,44 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     await updateProject(projectId, { customFields: nextFields.length > 0 ? nextFields : undefined });
     await loadData();
     toast.success(workspaceDir === 'rtl' ? 'تم حذف الحقل المخصص' : 'Custom field deleted');
+  };
+
+  const handleApplyCustomFieldPreset = async (
+    projectId: string,
+    presetId: WorkCustomFieldPresetId,
+    currency: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const project = projects.find((p) => p.id === projectId);
+    const preset = CUSTOM_FIELD_PRESETS.find((p) => p.id === presetId);
+    if (!project || !preset) {
+      return {
+        ok: false,
+        error: workspaceDir === 'rtl' ? 'القائمة أو القالب غير موجود' : 'List or preset not found',
+      };
+    }
+    const built = preset.buildFields(currency, workspaceDir);
+    const merged = mergePresetCustomFields(project.customFields, built);
+    if (merged.addedCount === 0) {
+      return {
+        ok: false,
+        error: merged.capped
+          ? workspaceDir === 'rtl'
+            ? 'القائمة وصلت للحد الأقصى (8 حقول)'
+            : 'List has reached the 8-field limit'
+          : workspaceDir === 'rtl'
+          ? 'جميع حقول هذا القالب مضافة بالفعل'
+          : 'All preset fields already exist',
+      };
+    }
+    await updateProject(projectId, { customFields: merged.fields });
+    await loadData();
+    const title = workspaceDir === 'rtl' ? preset.titleAr : preset.titleEn;
+    toast.success(
+      workspaceDir === 'rtl'
+        ? `تم تطبيق قالب "${title}" (${merged.addedCount} حقول جديدة${merged.capped ? ' · وصلت للحد الأقصى 8' : ''})`
+        : `Applied "${title}" (${merged.addedCount} added${merged.capped ? ' · capped at 8' : ''})`
+    );
+    return { ok: true };
   };
 
   // Desktop keyboard shortcuts handler ref (populated after all handlers are declared)
@@ -4149,6 +4190,17 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             readOnly={isSharedReadOnly}
             customFields={scopedCustomFields}
             canManageCustomFields={canManageCustomFields}
+            scopeTitle={
+              activeSharedBundle?.title ||
+              (scope.type === 'project'
+                ? activeProjects.find((p) => p.id === scope.projectId)?.title
+                : scope.type === 'folder'
+                ? activeFolders.find((f) => f.id === scope.folderId)?.name
+                : scope.type === 'workstream'
+                ? activeWorkstreams.find((w) => w.id === scope.workstreamId)?.name
+                : undefined) ||
+              (workspaceDir === 'rtl' ? 'كل المهام' : 'All Tasks')
+            }
             onAddCustomField={() => {
               setEditingCustomField(null);
               setCustomFieldModalOpen(true);
@@ -4626,6 +4678,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         }
         editingField={editingCustomField}
         onSave={handleSaveCustomField}
+        onApplyPreset={handleApplyCustomFieldPreset}
         onDelete={handleDeleteCustomField}
       />
 

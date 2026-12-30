@@ -1,6 +1,7 @@
 import type { LifeProject, LifeTask, WorkCustomFieldDef } from '../../../types';
 import { projectFromCloud, projectToCloud, taskFromCloud, taskToCloud } from '../../../db/cloudMappers';
 import {
+  CUSTOM_FIELD_PRESETS,
   FORMULA_BUILTIN_TRACKED_HOURS,
   MAX_CUSTOM_FIELDS_PER_LIST,
   collectScopedCustomFields,
@@ -12,10 +13,16 @@ import {
   formatMoneyValue,
   formatPercentValue,
   getDefaultSummaryOpForField,
+  mergePresetCustomFields,
   parsePhoneOrUrl,
   removeProjectCustomField,
   upsertProjectCustomField,
 } from './workCustomFields';
+import {
+  buildWorkTableCsv,
+  escapeCsvCell,
+  sanitizeCsvFilename,
+} from './workTableExport';
 import {
   buildFillPatches,
   isFillableColumn,
@@ -439,6 +446,58 @@ export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolea
       filteredPaid.map((t) => t.id).join(',') === 'st_a' &&
       roomGroups.map((g) => `${g.key}:${g.tasks.length}`).join(',') === 'kitchen:1,bath:1,__unset__:1' &&
       paidGroups.map((g) => `${g.key}:${g.tasks.length}`).join(',') === 'true:1,false:2'
+  );
+
+  // 1-Click Custom Field Presets & duplicate-safe formula rewiring
+  const renoPreset = CUSTOM_FIELD_PRESETS.find((p) => p.id === 'renovation_budget')!;
+  const builtReno = renoPreset.buildFields('ج.م', 'rtl', 'tp');
+  const mergedFull = mergePresetCustomFields([], builtReno);
+  const renoTotal = mergedFull.fields.find((f) => f.name === 'الإجمالي')!;
+  const renoRem = mergedFull.fields.find((f) => f.name === 'المتبقي')!;
+  const renoTask: Pick<LifeTask, 'customFieldValues' | 'estimatedMinutes' | 'actualMinutes'> = {
+    customFieldValues: { tp_qty: 5, tp_unit: 400, tp_paid: 750 },
+  };
+  const existingQty: WorkCustomFieldDef = { id: 'existing_qty_1', name: 'الكمية', type: 'number' };
+  const mergedWithExisting = mergePresetCustomFields([existingQty], builtReno);
+  const rewiredTotal = mergedWithExisting.fields.find((f) => f.name === 'الإجمالي')!;
+  const mergedCapped = mergePresetCustomFields(
+    [{ id: 'extra_1', name: 'ملاحظة خاصة', type: 'text' }],
+    builtReno
+  );
+  check(
+    'workCustomFields: renovation preset chains formulas, skips duplicates with ID rewiring, and respects 8-field cap',
+    mergedFull.addedCount === 8 &&
+      mergedFull.capped === false &&
+      evaluateCustomFieldNumericValue(renoTotal, renoTask, mergedFull.fields) === 2000 &&
+      evaluateCustomFieldNumericValue(renoRem, renoTask, mergedFull.fields) === 1250 &&
+      mergedWithExisting.addedCount === 7 &&
+      mergedWithExisting.skippedCount === 1 &&
+      rewiredTotal.formula?.left.kind === 'field' &&
+      rewiredTotal.formula.left.fieldId === 'existing_qty_1' &&
+      mergedCapped.fields.length === 8 &&
+      mergedCapped.capped === true
+  );
+
+  // Excel / CSV export (UTF-8 BOM, live fx formulas, summary row, CSV formula injection protection)
+  const csv = buildWorkTableCsv({
+    tasks: [sTaskA, sTaskB],
+    visibleColumns: ['priority', 'dueDate'],
+    customFields: [qtyField, unitPriceField, totalField, roomField, paidFlagField],
+    dir: 'rtl',
+    columnSummaries: { 'cf:cf_total': 'sum' },
+    includeSummaryRow: true,
+  });
+  check(
+    'workTableExport: emits UTF-8 BOM, live fx totals, summary row, and neutralizes CSV injection safely',
+    csv.startsWith('\uFEFF') &&
+      csv.includes('الإجمالي (ج.م)') &&
+      csv.includes(',2000,') &&
+      csv.includes(',5000,') &&
+      csv.includes('مجموع: 7,000 ج.م') &&
+      escapeCsvCell('=SUM(A1:A2)') === "'=SUM(A1:A2)" &&
+      escapeCsvCell(-500, { isNumeric: true }) === '-500' &&
+      escapeCsvCell('أ, "ب"') === '"أ, ""ب"""' &&
+      sanitizeCsvFilename('تشطيب الشقة / الدور 1') === 'تشطيب-الشقة-الدور-1'
   );
 
   return results;

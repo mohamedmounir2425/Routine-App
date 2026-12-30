@@ -26,6 +26,7 @@ import {
   ChevronRight,
   Copy,
   CornerDownRight,
+  Download,
   GripVertical,
   LayoutList,
   Maximize2,
@@ -91,6 +92,10 @@ import {
   type WorkBatchTaskUpdate,
 } from './workTableFillHandle';
 import {
+  buildWorkTableCsv,
+  downloadWorkTableCsv,
+} from './workTableExport';
+import {
   getContrastInkClass,
   inferStatusCategory,
   type WorkCustomStatus,
@@ -139,6 +144,7 @@ interface WorkTableViewProps {
   readOnly?: boolean;
   customFields?: ScopedCustomFieldDef[];
   canManageCustomFields?: boolean;
+  scopeTitle?: string;
   onAddCustomField?: () => void;
   onEditCustomField?: (field: ScopedCustomFieldDef) => void;
 }
@@ -336,6 +342,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   readOnly = false,
   customFields = [],
   canManageCustomFields = false,
+  scopeTitle,
   onAddCustomField,
   onEditCustomField,
 }) => {
@@ -797,6 +804,35 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   );
   const displayedTaskListRef = useRef(displayedTaskList);
   displayedTaskListRef.current = displayedTaskList;
+
+  const handleExportCsv = () => {
+    if (displayedTaskList.length === 0) {
+      toast.info(isRtl ? 'لا توجد مهام لتصديرها' : 'No tasks to export');
+      return;
+    }
+    const participantNames: Record<string, string> = {};
+    for (const opt of assigneeOptions) {
+      participantNames[opt.id] = opt.label;
+    }
+    const csv = buildWorkTableCsv({
+      tasks: displayedTaskList,
+      visibleColumns: viewConfig.visibleColumns,
+      customFields: visibleCustomFields,
+      dir,
+      projects,
+      statusList,
+      taskStatusOverrides,
+      participantNames,
+      columnSummaries: viewConfig.columnSummaries,
+      includeSummaryRow: true,
+    });
+    downloadWorkTableCsv(csv, scopeTitle || 'work-table');
+    toast.success(
+      isRtl
+        ? `تم تصدير ${displayedTaskList.length} مهمة إلى Excel (CSV)`
+        : `Exported ${displayedTaskList.length} tasks to Excel (CSV)`
+    );
+  };
 
   const isFillActive = Boolean(fillDrag);
   useEffect(() => {
@@ -1518,8 +1554,8 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               );
             })}
 
-            {/* Spacer under trailing '+' button */}
-            <div className="w-11 shrink-0" />
+            {/* Spacer under trailing Export + '+' buttons */}
+            <div className="w-[72px] shrink-0" />
           </>
         )}
       </SortableTaskRowShell>
@@ -1705,8 +1741,17 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   );
                 })}
 
-                {/* Trailing '+' Show/Hide Columns & Custom Fields button */}
-                <div className="w-11 shrink-0 flex items-center justify-center">
+                {/* Trailing Export CSV & '+' Show/Hide Columns buttons */}
+                <div className="w-[72px] shrink-0 flex items-center justify-center gap-0.5 px-1">
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    aria-label={isRtl ? 'تصدير الجدول إلى Excel (CSV)' : 'Export table to Excel (CSV)'}
+                    title={isRtl ? 'تصدير إلى Excel (CSV)' : 'Export to Excel (CSV)'}
+                    className="min-w-11 min-h-11 md:min-w-7 md:min-h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </button>
                   <WorkColumnsPopover
                     dir={dir}
                     visibleColumns={viewConfig.visibleColumns}
@@ -1786,26 +1831,37 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   <span className="font-bold text-[var(--cu-text-muted)]">
                     {isRtl ? 'ملخّص الأعمدة' : 'Summary'}
                   </span>
-                  <button
-                    type="button"
-                    aria-pressed={calculateMode}
-                    onClick={() => {
-                      setCalculateMode((prev) => {
-                        if (prev) setSelectedCalcCells({});
-                        return !prev;
-                      });
-                    }}
-                    title={isRtl ? 'تحديد خلايا رقمية للجمع الفوري' : 'Select numeric cells to calculate'}
-                    className={cn(
-                      'h-6 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors',
-                      calculateMode
-                        ? 'border-[var(--cu-accent)] bg-[var(--cu-accent)] text-white'
-                        : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)]'
-                    )}
-                  >
-                    <Calculator className="w-3 h-3" />
-                    <span>{isRtl ? 'تحديد للجمع' : 'Calculate'}</span>
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleExportCsv}
+                      title={isRtl ? 'تصدير إلى Excel (CSV)' : 'Export to Excel (CSV)'}
+                      className="h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[10.5px] font-bold text-[var(--cu-text-secondary)] hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Excel</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={calculateMode}
+                      onClick={() => {
+                        setCalculateMode((prev) => {
+                          if (prev) setSelectedCalcCells({});
+                          return !prev;
+                        });
+                      }}
+                      title={isRtl ? 'تحديد خلايا رقمية للجمع الفوري' : 'Select numeric cells to calculate'}
+                      className={cn(
+                        'h-6 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors',
+                        calculateMode
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent)] text-white'
+                          : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)]'
+                      )}
+                    >
+                      <Calculator className="w-3 h-3" />
+                      <span>{isRtl ? 'تحديد للجمع' : 'Calculate'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {viewConfig.visibleColumns.map((colId) => {
@@ -1961,7 +2017,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   );
                 })}
 
-                <div className="w-11 shrink-0" />
+                <div className="w-[72px] shrink-0" />
               </div>
             )}
           </div>

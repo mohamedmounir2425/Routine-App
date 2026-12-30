@@ -474,3 +474,236 @@ export function removeProjectCustomField(
   if (!Array.isArray(existing)) return [];
   return existing.filter((item) => item.id !== fieldId);
 }
+
+export type WorkCustomFieldPresetId =
+  | 'renovation_budget'
+  | 'client_billing'
+  | 'procurement';
+
+export interface WorkCustomFieldPreset {
+  id: WorkCustomFieldPresetId;
+  titleAr: string;
+  titleEn: string;
+  descAr: string;
+  descEn: string;
+  fieldsCount: number;
+  buildFields: (currency: string, dir: 'ltr' | 'rtl', idPrefix?: string) => WorkCustomFieldDef[];
+}
+
+export const CUSTOM_FIELD_PRESETS: WorkCustomFieldPreset[] = [
+  {
+    id: 'renovation_budget',
+    titleAr: 'تشطيبات وميزانية',
+    titleEn: 'Renovation & Budget',
+    descAr: 'الكمية × السعر = الإجمالي، المدفوع، المتبقي (fx)، الغرفة، المقاول، التسليم',
+    descEn: 'Qty × Price = Total, Paid, Remaining (fx), Room, Contractor, Delivered',
+    fieldsCount: 8,
+    buildFields: (currency, dir, idPrefix = `cf_reno_${Date.now()}`) => {
+      const isRtl = dir === 'rtl';
+      const qtyId = `${idPrefix}_qty`;
+      const unitId = `${idPrefix}_unit`;
+      const totalId = `${idPrefix}_total`;
+      const paidId = `${idPrefix}_paid`;
+      return [
+        { id: qtyId, name: isRtl ? 'الكمية' : 'Qty', type: 'number' },
+        { id: unitId, name: isRtl ? 'سعر الوحدة' : 'Unit Price', type: 'money', currency },
+        {
+          id: totalId,
+          name: isRtl ? 'الإجمالي' : 'Total',
+          type: 'formula',
+          formula: {
+            left: { kind: 'field', fieldId: qtyId },
+            op: 'multiply',
+            right: { kind: 'field', fieldId: unitId },
+            format: 'money',
+            currency,
+          },
+        },
+        { id: paidId, name: isRtl ? 'المدفوع' : 'Paid', type: 'money', currency },
+        {
+          id: `${idPrefix}_rem`,
+          name: isRtl ? 'المتبقي' : 'Remaining',
+          type: 'formula',
+          formula: {
+            left: { kind: 'field', fieldId: totalId },
+            op: 'subtract',
+            right: { kind: 'field', fieldId: paidId },
+            format: 'money',
+            currency,
+          },
+        },
+        {
+          id: `${idPrefix}_room`,
+          name: isRtl ? 'الغرفة' : 'Room',
+          type: 'dropdown',
+          options: [
+            { id: 'kitchen', label: isRtl ? 'المطبخ' : 'Kitchen', color: '#10b981' },
+            { id: 'bath', label: isRtl ? 'الحمام' : 'Bathroom', color: '#0ea5e9' },
+            { id: 'living', label: isRtl ? 'الصالة' : 'Living', color: '#6366f1' },
+            { id: 'bedroom', label: isRtl ? 'غرفة النوم' : 'Bedroom', color: '#8b5cf6' },
+            { id: 'general', label: isRtl ? 'عام' : 'General', color: '#64748b' },
+          ],
+        },
+        { id: `${idPrefix}_phone`, name: isRtl ? 'رقم المقاول' : 'Contractor Phone', type: 'phone_url' },
+        { id: `${idPrefix}_done`, name: isRtl ? 'تم التسليم' : 'Delivered', type: 'checkbox' },
+      ];
+    },
+  },
+  {
+    id: 'client_billing',
+    titleAr: 'تسعير ومشاريع عملاء',
+    titleEn: 'Client Billing',
+    descAr: 'سعر الساعة، تكلفة الوقت (fx)، الميزانية، المدفوع، المتبقي (fx)، التحصيل',
+    descEn: 'Hourly Rate, Time Cost (fx), Budget, Paid, Remaining (fx), Settled',
+    fieldsCount: 7,
+    buildFields: (currency, dir, idPrefix = `cf_bill_${Date.now()}`) => {
+      const isRtl = dir === 'rtl';
+      const rateId = `${idPrefix}_rate`;
+      const budgetId = `${idPrefix}_budget`;
+      const paidId = `${idPrefix}_paid`;
+      return [
+        { id: rateId, name: isRtl ? 'سعر الساعة' : 'Hourly Rate', type: 'money', currency },
+        {
+          id: `${idPrefix}_tcost`,
+          name: isRtl ? 'تكلفة الوقت' : 'Time Cost',
+          type: 'formula',
+          formula: {
+            left: { kind: 'field', fieldId: FORMULA_BUILTIN_TRACKED_HOURS },
+            op: 'multiply',
+            right: { kind: 'field', fieldId: rateId },
+            format: 'money',
+            currency,
+          },
+        },
+        { id: budgetId, name: isRtl ? 'المبلغ المتفق عليه' : 'Agreed Budget', type: 'money', currency },
+        { id: paidId, name: isRtl ? 'المدفوع' : 'Paid', type: 'money', currency },
+        {
+          id: `${idPrefix}_rem`,
+          name: isRtl ? 'المتبقي' : 'Remaining',
+          type: 'formula',
+          formula: {
+            left: { kind: 'field', fieldId: budgetId },
+            op: 'subtract',
+            right: { kind: 'field', fieldId: paidId },
+            format: 'money',
+            currency,
+          },
+        },
+        { id: `${idPrefix}_paid_ok`, name: isRtl ? 'تم التحصيل' : 'Paid in Full', type: 'checkbox' },
+        { id: `${idPrefix}_contact`, name: isRtl ? 'بيانات العميل' : 'Client Contact', type: 'phone_url' },
+      ];
+    },
+  },
+  {
+    id: 'procurement',
+    titleAr: 'مشتريات ومورّدين',
+    titleEn: 'Procurement',
+    descAr: 'الكمية × سعر القطعة = الإجمالي (fx)، مرحلة الشراء، المورّد، الاستلام',
+    descEn: 'Qty × Unit Price = Total (fx), Order Stage, Vendor, Received',
+    fieldsCount: 6,
+    buildFields: (currency, dir, idPrefix = `cf_proc_${Date.now()}`) => {
+      const isRtl = dir === 'rtl';
+      const qtyId = `${idPrefix}_qty`;
+      const unitId = `${idPrefix}_unit`;
+      return [
+        { id: qtyId, name: isRtl ? 'الكمية' : 'Qty', type: 'number' },
+        { id: unitId, name: isRtl ? 'سعر القطعة' : 'Unit Price', type: 'money', currency },
+        {
+          id: `${idPrefix}_total`,
+          name: isRtl ? 'الإجمالي' : 'Total',
+          type: 'formula',
+          formula: {
+            left: { kind: 'field', fieldId: qtyId },
+            op: 'multiply',
+            right: { kind: 'field', fieldId: unitId },
+            format: 'money',
+            currency,
+          },
+        },
+        {
+          id: `${idPrefix}_stage`,
+          name: isRtl ? 'حالة الشراء' : 'Order Stage',
+          type: 'dropdown',
+          options: [
+            { id: 'req', label: isRtl ? 'مطلوب' : 'Requested', color: '#64748b' },
+            { id: 'ordered', label: isRtl ? 'تم الطلب' : 'Ordered', color: '#f59e0b' },
+            { id: 'paid', label: isRtl ? 'مدفوع' : 'Paid', color: '#6366f1' },
+            { id: 'recv', label: isRtl ? 'مستلم' : 'Received', color: '#10b981' },
+          ],
+        },
+        { id: `${idPrefix}_vendor`, name: isRtl ? 'المورّد / الرابط' : 'Vendor / Link', type: 'phone_url' },
+        { id: `${idPrefix}_recv`, name: isRtl ? 'تم الاستلام' : 'Received', type: 'checkbox' },
+      ];
+    },
+  },
+];
+
+export interface MergePresetResult {
+  fields: WorkCustomFieldDef[];
+  addedCount: number;
+  skippedCount: number;
+  capped: boolean;
+}
+
+export function mergePresetCustomFields(
+  existing: WorkCustomFieldDef[] | undefined,
+  presetFields: WorkCustomFieldDef[]
+): MergePresetResult {
+  const result = Array.isArray(existing) ? existing.map((f) => ({ ...f })) : [];
+  const nameToId = new Map<string, string>();
+  for (const f of result) {
+    nameToId.set(f.name.trim().toLowerCase(), f.id);
+  }
+
+  const idRemap = new Map<string, string>();
+  let addedCount = 0;
+  let skippedCount = 0;
+  let capped = false;
+
+  for (const pf of presetFields) {
+    const normName = pf.name.trim().toLowerCase();
+    const existingId = nameToId.get(normName);
+    if (existingId) {
+      idRemap.set(pf.id, existingId);
+      skippedCount += 1;
+      continue;
+    }
+    if (result.length >= MAX_CUSTOM_FIELDS_PER_LIST) {
+      capped = true;
+      skippedCount += 1;
+      continue;
+    }
+
+    const cloned: WorkCustomFieldDef = {
+      ...pf,
+      ...(pf.options ? { options: pf.options.map((o) => ({ ...o })) } : {}),
+      ...(pf.formula
+        ? {
+            formula: {
+              ...pf.formula,
+              left:
+                pf.formula.left.kind === 'field'
+                  ? {
+                      kind: 'field',
+                      fieldId: idRemap.get(pf.formula.left.fieldId) ?? pf.formula.left.fieldId,
+                    }
+                  : pf.formula.left,
+              right:
+                pf.formula.right.kind === 'field'
+                  ? {
+                      kind: 'field',
+                      fieldId: idRemap.get(pf.formula.right.fieldId) ?? pf.formula.right.fieldId,
+                    }
+                  : pf.formula.right,
+            },
+          }
+        : {}),
+    };
+    result.push(cloned);
+    nameToId.set(normName, cloned.id);
+    idRemap.set(pf.id, cloned.id);
+    addedCount += 1;
+  }
+
+  return { fields: result, addedCount, skippedCount, capped };
+}

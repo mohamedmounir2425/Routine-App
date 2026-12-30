@@ -7,6 +7,7 @@ import {
   Phone,
   Plus,
   Sigma,
+  Sparkles,
   Trash2,
   Type,
   X,
@@ -27,6 +28,7 @@ import { WorkCompactSelect } from './WorkCompactSelect';
 import {
   CUSTOM_FIELD_CURRENCIES,
   CUSTOM_FIELD_OPTION_COLORS,
+  CUSTOM_FIELD_PRESETS,
   CUSTOM_FIELD_TYPES,
   FORMULA_BUILTIN_OPERANDS,
   FORMULA_CONSTANT_KEY,
@@ -35,6 +37,7 @@ import {
   MAX_CUSTOM_FIELDS_PER_LIST,
   describeFormulaExpression,
   detectFormulaCycle,
+  type WorkCustomFieldPresetId,
 } from './workCustomFields';
 
 function FieldTypeIcon({ type, className = 'w-4 h-4' }: { type: WorkCustomFieldType; className?: string }) {
@@ -65,6 +68,11 @@ interface WorkCustomFieldModalProps {
   defaultProjectId?: string;
   editingField?: (WorkCustomFieldDef & { projectId: string }) | null;
   onSave: (projectId: string, field: WorkCustomFieldDef) => Promise<{ ok: boolean; error?: string }>;
+  onApplyPreset?: (
+    projectId: string,
+    presetId: WorkCustomFieldPresetId,
+    currency: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   onDelete?: (projectId: string, fieldId: string) => Promise<void>;
 }
 
@@ -76,6 +84,7 @@ export const WorkCustomFieldModal: React.FC<WorkCustomFieldModalProps> = ({
   defaultProjectId,
   editingField,
   onSave,
+  onApplyPreset,
   onDelete,
 }) => {
   const isRtl = dir === 'rtl';
@@ -311,6 +320,22 @@ export const WorkCustomFieldModal: React.FC<WorkCustomFieldModalProps> = ({
     }
   };
 
+  const handleApplyPresetClick = async (presetId: WorkCustomFieldPresetId) => {
+    if (!onApplyPreset || !targetProjectId || saving) return;
+    setErrorMsg('');
+    setSaving(true);
+    try {
+      const res = await onApplyPreset(targetProjectId, presetId, currency);
+      if (!res.ok) {
+        setErrorMsg(res.error || (isRtl ? 'تعذر تطبيق القالب' : 'Could not apply preset'));
+        return;
+      }
+      onOpenChange(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <ResponsiveOverlay
       open={open}
@@ -349,6 +374,59 @@ export const WorkCustomFieldModal: React.FC<WorkCustomFieldModalProps> = ({
               placeholder={isRtl ? 'اختر قائمة...' : 'Select list...'}
               className="w-full h-9 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] px-2.5"
             />
+          </div>
+        )}
+
+        {/* 1-Click Presets (when creating a new field) */}
+        {!editingField && onApplyPreset && targetProjectId && currentFieldCount < MAX_CUSTOM_FIELDS_PER_LIST && (
+          <div className="space-y-1.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--cu-text-secondary)]">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+                <span>{isRtl ? 'قوالب جاهزة بضغطة واحدة' : '1-Click Presets'}</span>
+              </span>
+              <div className="flex items-center gap-1">
+                {CUSTOM_FIELD_CURRENCIES.slice(0, 3).map((curr) => (
+                  <button
+                    key={curr}
+                    type="button"
+                    onClick={() => setCurrency(curr)}
+                    className={cn(
+                      'h-5 px-1.5 rounded text-[10px] font-bold cursor-pointer transition-colors border',
+                      currency === curr
+                        ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                        : 'border-transparent text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
+                    )}
+                  >
+                    {curr}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              {CUSTOM_FIELD_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleApplyPresetClick(preset.id)}
+                  title={isRtl ? preset.descAr : preset.descEn}
+                  className="p-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] hover:border-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)]/50 text-start transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-bold text-[var(--cu-text-primary)] truncate">
+                      {isRtl ? preset.titleAr : preset.titleEn}
+                    </span>
+                    <span className="text-[9.5px] font-mono text-[var(--cu-accent)] shrink-0">
+                      {preset.fieldsCount}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[var(--cu-text-muted)] line-clamp-1 mt-0.5">
+                    {isRtl ? preset.descAr : preset.descEn}
+                  </p>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
