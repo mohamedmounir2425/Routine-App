@@ -524,7 +524,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           style={style}
           className="border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)]"
         >
-          <div className="sticky start-0 z-[var(--z-sticky)] w-[min(100cqi,680px)] max-w-[100cqi]">
+          <div className="sticky start-0 z-[var(--z-sticky)] w-[100cqi] max-w-[100cqi]">
             <WorkQuickAddRow
               dir={dir}
               groupKey={row.group.key}

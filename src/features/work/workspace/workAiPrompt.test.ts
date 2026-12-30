@@ -1,5 +1,5 @@
 import type { LifeProject, LifeTask, WorkFolder, Workstream } from '../../../types';
-import { formatTaskForAiPrompt } from './workAiPrompt';
+import { formatTaskForAiPrompt, formatTasksBulkForAiPrompt } from './workAiPrompt';
 
 export function runWorkAiPromptTests() {
   const results: Array<{ name: string; passed: boolean }> = [];
@@ -75,6 +75,18 @@ export function runWorkAiPromptTests() {
   check('workAiPrompt: includes description, subtasks, and checklists', md.includes('## Description') && md.includes('- [x] Unit tests') && md.includes('- [ ] Mobile check'));
   check('workAiPrompt: includes project dev context', md.includes('## Project Dev Context') && md.includes('feat/table-ux') && md.includes('npm run dev'));
   check('workAiPrompt: includes signed attachment link', md.includes('[mockup.png](https://example.com/signed)'));
+
+  const bulkMd = formatTasksBulkForAiPrompt([
+    { task, workstream: ws, folder, project, statusLabel: 'In Progress' },
+    { task: { ...task, id: 't2', title: 'Add live presence' }, statusLabel: 'To Do' },
+  ]);
+  check(
+    'workAiPrompt: formatTasksBulkForAiPrompt joins multiple tasks with separator',
+    bulkMd.includes('# Selected Tasks (2)') &&
+      bulkMd.includes('# Task: Fix table estimate input') &&
+      bulkMd.includes('\n\n---\n\n') &&
+      bulkMd.includes('# Task: Add live presence')
+  );
 
   return results;
 }

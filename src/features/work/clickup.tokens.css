@@ -599,3 +599,56 @@ html.dark[data-space="work"][data-work-theme="royal-violet"] {
   --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.44);
   --cu-shadow-card-hover: 0 6px 20px rgba(139, 123, 255, 0.22);
 }
+
+/* ===== ClickUp Neutral (كليك أب كلاسيك — أبيض ورمادي نقي بدون ألوان خلفية) ===== */
+:root[data-space="work"][data-work-theme="clickup-classic"],
+html.light[data-space="work"][data-work-theme="clickup-classic"] {
+  --cu-bg-app: #ffffff;
+  --cu-bg-sidebar: #f7f8f9;
+  --cu-bg-surface: #ffffff;
+  --cu-bg-surface-hover: #f3f4f6;
+  --cu-bg-column: #f7f8f9;
+  --cu-bg-elevated: #ffffff;
+  --cu-bg-input: #ffffff;
+  --cu-border: #e6e8ec;
+  --cu-border-strong: #d3d6dc;
+  --cu-text-primary: #1f2329;
+  --cu-text-secondary: #535a65;
+  --cu-text-muted: #828994;
+  --cu-accent: #7b68ee;
+  --cu-accent-hover: #6954e8;
+  --cu-accent-soft: rgba(123, 104, 238, 0.1);
+  --cu-accent-border: rgba(123, 104, 238, 0.3);
+  --cu-col-todo-bg: #f7f8f9;
+  --cu-col-in-progress-bg: #f7f8f9;
+  --cu-col-waiting-bg: #f7f8f9;
+  --cu-col-in-review-bg: #f7f8f9;
+  --cu-col-done-bg: #f7f8f9;
+  --cu-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --cu-shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+html.dark[data-space="work"][data-work-theme="clickup-classic"] {
+  --cu-bg-app: #111113;
+  --cu-bg-sidebar: #161618;
+  --cu-bg-surface: #1b1b1e;
+  --cu-bg-surface-hover: #242428;
+  --cu-bg-column: #17171a;
+  --cu-bg-elevated: #202024;
+  --cu-bg-input: #141417;
+  --cu-border: rgba(255, 255, 255, 0.08);
+  --cu-border-strong: rgba(255, 255, 255, 0.14);
+  --cu-text-primary: #ececef;
+  --cu-text-secondary: #a1a1aa;
+  --cu-text-muted: #71717a;
+  --cu-accent: #8b7bf3;
+  --cu-accent-hover: #a093f6;
+  --cu-accent-soft: rgba(139, 123, 243, 0.18);
+  --cu-accent-border: rgba(139, 123, 243, 0.36);
+  --cu-col-todo-bg: #17171a;
+  --cu-col-in-progress-bg: #17171a;
+  --cu-col-waiting-bg: #17171a;
+  --cu-col-in-review-bg: #17171a;
+  --cu-col-done-bg: #17171a;
+  --cu-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --cu-shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.44);
+}

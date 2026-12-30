@@ -656,7 +656,7 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
     <div
       dir={dir}
       className={cn(
-        'w-full min-w-0 min-h-11 md:min-h-10 px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-[var(--cu-bg-surface)] border-y border-e border-[var(--cu-accent)]/50 rounded-e-md',
+        'w-full min-w-0 min-h-11 md:min-h-10 px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-[var(--cu-bg-surface)] border-y border-[var(--cu-accent)]/55',
         className
       )}
     >

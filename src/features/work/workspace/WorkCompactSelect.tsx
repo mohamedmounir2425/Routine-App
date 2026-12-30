@@ -112,7 +112,8 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
       aria-label={ariaLabel}
       onClick={isMobile ? () => handleOpenChange(!open) : undefined}
       className={cn(
-        'w-full flex items-center text-start transition-colors cursor-pointer disabled:cursor-default disabled:opacity-65 min-w-0',
+        renderTrigger ? 'w-auto' : 'w-full',
+        'flex items-center text-start transition-colors cursor-pointer disabled:cursor-default disabled:opacity-65 min-w-0',
         renderTrigger ? undefined : cn('justify-between gap-1.5', triggerClass),
         className
       )}

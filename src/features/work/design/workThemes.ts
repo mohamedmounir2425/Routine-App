@@ -1,6 +1,7 @@
 import { workspaceStorage } from '../../../db/workspaceScope';
 
 export type WorkThemeId =
+  | 'clickup-classic'
   | 'electric-cobalt'
   | 'solar-pulse'
   | 'vivid-emerald'
@@ -118,6 +119,21 @@ export const WORK_THEMES: WorkThemePreset[] = [
     darkPreviewCard: '#1B1830',
   },
   // Restful Calm Palettes
+  {
+    id: 'clickup-classic',
+    category: 'calm',
+    nameEn: 'ClickUp Neutral',
+    nameAr: 'كليك أب كلاسيك',
+    taglineAr: 'أبيض ورمادي نقي زي ClickUp بدون ألوان خلفية',
+    swatch: '#7B68EE',
+    previewBg: '#FFFFFF',
+    previewSidebar: '#F7F8F9',
+    previewCard: '#FFFFFF',
+    previewBorder: '#E6E8EC',
+    darkPreviewBg: '#111113',
+    darkPreviewSidebar: '#161618',
+    darkPreviewCard: '#1B1B1E',
+  },
   {
     id: 'studio',
     category: 'calm',

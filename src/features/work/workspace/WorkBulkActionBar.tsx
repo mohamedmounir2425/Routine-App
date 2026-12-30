@@ -2,9 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   Archive,
   Calendar,
+  Code2,
   Copy,
+  Download,
   Flag,
   FolderInput,
+  Loader2,
   MoreHorizontal,
   Tag,
   Trash2,
@@ -43,6 +46,9 @@ export interface WorkBulkActionBarProps {
   onBulkPriority: (priority: TaskPriority) => Promise<void>;
   onBulkArchive: () => Promise<void>;
   onBulkDelete: () => Promise<void>;
+  selectedAttachmentCount?: number;
+  onBulkCopyForAi?: () => Promise<void>;
+  onBulkDownloadAttachments?: () => Promise<void>;
 }
 
 export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
@@ -66,11 +72,36 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
   onBulkPriority,
   onBulkArchive,
   onBulkDelete,
+  selectedAttachmentCount = 0,
+  onBulkCopyForAi,
+  onBulkDownloadAttachments,
 }) => {
   const isMobile = useIsMobile();
   const isRtl = dir === 'rtl';
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [copyingAi, setCopyingAi] = useState(false);
+  const [downloadingAll, setDownloadingAll] = useState(false);
+
+  const handleCopyAi = async () => {
+    if (!onBulkCopyForAi || copyingAi) return;
+    setCopyingAi(true);
+    try {
+      await onBulkCopyForAi();
+    } finally {
+      setCopyingAi(false);
+    }
+  };
+
+  const handleDownloadAll = async () => {
+    if (!onBulkDownloadAttachments || downloadingAll || selectedAttachmentCount === 0) return;
+    setDownloadingAll(true);
+    try {
+      await onBulkDownloadAttachments();
+    } finally {
+      setDownloadingAll(false);
+    }
+  };
 
   const statusOptions = useMemo<WorkCompactSelectOption[]>(
     () =>
@@ -163,7 +194,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
               if (found) void onBulkStatus(found);
             }}
             ariaLabel={isRtl ? 'تغيير الحالة' : 'Change status'}
-            className="border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-11 md:min-h-8 px-2.5 shrink-0"
+            className="w-auto border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-11 md:min-h-8 px-2.5 shrink-0 whitespace-nowrap"
             renderTrigger={() => (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-inherit whitespace-nowrap">
                 <WorkStatusIcon category="active" color="var(--cu-accent)" size="xs" />
@@ -226,7 +257,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 options={moveOptions}
                 onChange={(loc) => void onBulkMove(loc)}
                 ariaLabel={isRtl ? 'نقل' : 'Move'}
-                className="border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-8 px-2.5 shrink-0"
+                className="w-auto border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-8 px-2.5 shrink-0 whitespace-nowrap"
                 renderTrigger={() => (
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-inherit whitespace-nowrap">
                     <FolderInput className="w-3.5 h-3.5" />
@@ -253,7 +284,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 options={priorityOptions}
                 onChange={(p) => void onBulkPriority(p as TaskPriority)}
                 ariaLabel={isRtl ? 'الأولوية' : 'Priority'}
-                className="border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-8 px-2.5 shrink-0"
+                className="w-auto border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-8 px-2.5 shrink-0 whitespace-nowrap"
                 renderTrigger={() => (
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-inherit whitespace-nowrap">
                     <Flag className="w-3.5 h-3.5" />
@@ -271,6 +302,53 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 <Archive className="w-3.5 h-3.5" />
                 <span>{isRtl ? 'أرشفة' : 'Archive'}</span>
               </button>
+
+              {onBulkCopyForAi && (
+                <button
+                  type="button"
+                  disabled={copyingAi}
+                  onClick={() => void handleCopyAi()}
+                  className={btnCls}
+                  title={isRtl ? 'نسخ المهام المحددة كـ Markdown للـ AI' : 'Copy selected tasks for AI'}
+                >
+                  {copyingAi ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--cu-accent)]" />
+                  ) : (
+                    <Code2 className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+                  )}
+                  <span>{isRtl ? 'نسخ للـ AI' : 'Copy for AI'}</span>
+                </button>
+              )}
+
+              {onBulkDownloadAttachments && (
+                <button
+                  type="button"
+                  disabled={downloadingAll || selectedAttachmentCount === 0}
+                  onClick={() => void handleDownloadAll()}
+                  className={`${btnCls} disabled:opacity-40 disabled:cursor-default`}
+                  title={
+                    selectedAttachmentCount > 0
+                      ? isRtl
+                        ? `تحميل جميع المرفقات (${selectedAttachmentCount})`
+                        : `Download all attachments (${selectedAttachmentCount})`
+                      : isRtl
+                      ? 'لا توجد مرفقات في المهام المحددة'
+                      : 'No attachments in selected tasks'
+                  }
+                >
+                  {downloadingAll ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isRtl ? 'المرفقات' : 'Download'}</span>
+                  {selectedAttachmentCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold tabular-nums leading-none">
+                      {selectedAttachmentCount}
+                    </span>
+                  )}
+                </button>
+              )}
             </>
           )}
 
@@ -399,6 +477,41 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
               <Copy className="w-4 h-4" />
               <span>{isRtl ? 'نسخ المهام' : 'Duplicate tasks'}</span>
             </button>
+
+            {onBulkCopyForAi && (
+              <button
+                type="button"
+                disabled={copyingAi}
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  void handleCopyAi();
+                }}
+                className="min-h-11 px-3 rounded-md border border-[var(--cu-border)] text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Code2 className="w-4 h-4 text-[var(--cu-accent)]" />
+                <span>{isRtl ? 'نسخ المهام للـ AI (Markdown)' : 'Copy selected tasks for AI'}</span>
+              </button>
+            )}
+
+            {onBulkDownloadAttachments && (
+              <button
+                type="button"
+                disabled={downloadingAll || selectedAttachmentCount === 0}
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  void handleDownloadAll();
+                }}
+                className="min-h-11 px-3 rounded-md border border-[var(--cu-border)] text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer disabled:opacity-45"
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="w-4 h-4" />
+                  <span>{isRtl ? 'تحميل صور ومرفقات المهام' : 'Download attachments'}</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold tabular-nums">
+                  {selectedAttachmentCount}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

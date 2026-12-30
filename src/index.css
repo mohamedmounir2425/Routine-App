@@ -2107,3 +2107,8 @@ html.light [data-sonner-toast] {
     animation: none;
   }
 }
+
+/* Pure Neutral ClickUp Classic theme: keep board columns neutral gray/charcoal */
+[data-work-theme="clickup-classic"] [data-cu-board-col="true"] {
+  background-color: var(--cu-bg-column) !important;
+}

@@ -986,6 +986,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
         type="button"
         onClick={onToggleCollapse}
         style={colBgStyle}
+        data-cu-board-col="true"
         className={`w-10 shrink-0 h-fit rounded-[var(--cu-radius-lg)] border flex flex-col items-center justify-start gap-2.5 py-3 px-1.5 cursor-pointer transition-all hover:brightness-95 dark:hover:brightness-110 ${
           isOver || isActiveDropTarget
             ? 'border-[var(--cu-accent)] ring-1 ring-[var(--cu-accent)]/40'
@@ -1027,6 +1028,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
     <div
       ref={setNodeRef}
       style={colBgStyle}
+      data-cu-board-col="true"
       data-board-col={group.key}
       className={`w-[86vw] max-w-[336px] md:w-[300px] shrink-0 snap-center md:snap-align-none flex flex-col max-h-full rounded-[var(--cu-radius-lg)] border transition-colors ${
         isOver || isActiveDropTarget

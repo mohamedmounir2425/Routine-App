@@ -115,3 +115,14 @@ export function formatTaskForAiPrompt(ctx: TaskAiPromptContext): string {
 
   return sections.join('\n\n').trim();
 }
+
+/**
+ * Formats multiple selected tasks as one cohesive Markdown bundle for AI editors.
+ */
+export function formatTasksBulkForAiPrompt(contexts: TaskAiPromptContext[]): string {
+  if (contexts.length === 0) return '';
+  if (contexts.length === 1) return formatTaskForAiPrompt(contexts[0]);
+  const header = `# Selected Tasks (${contexts.length})`;
+  const bodies = contexts.map((ctx) => formatTaskForAiPrompt(ctx));
+  return `${header}\n\n---\n\n${bodies.join('\n\n---\n\n')}`.trim();
+}
