@@ -344,6 +344,7 @@ interface WorkViewToolbarControlsProps {
   unassignedCount: number;
   availableTags: string[];
   statusList?: WorkCustomStatus[];
+  customFields?: WorkCustomFieldDef[];
   canPinDescription: boolean;
   isDescriptionPinned: boolean;
   onTogglePinDescription: () => void;
@@ -378,6 +379,7 @@ export const WorkViewToolbarControls: React.FC<WorkViewToolbarControlsProps> = (
   unassignedCount,
   availableTags,
   statusList,
+  customFields = [],
   canPinDescription,
   isDescriptionPinned,
   onTogglePinDescription,
@@ -419,10 +421,26 @@ export const WorkViewToolbarControls: React.FC<WorkViewToolbarControlsProps> = (
         : GROUP_OPTIONS,
     [allowedGroupBy]
   );
-  const activeGroupMeta =
-    visibleGroupOptions.find((g) => g.value === viewConfig.groupBy) ??
-    visibleGroupOptions[0] ??
-    GROUP_OPTIONS[0];
+  const groupableCustomFields = useMemo(
+    () =>
+      customFields.filter(
+        (cf) => cf.type === 'dropdown' || cf.type === 'checkbox' || cf.type === 'text'
+      ),
+    [customFields]
+  );
+  const activeCustomGroupField =
+    typeof viewConfig.groupBy === 'string' && viewConfig.groupBy.startsWith('cf:')
+      ? customFields.find((cf) => cf.id === viewConfig.groupBy.slice(3))
+      : undefined;
+  const activeGroupMeta = activeCustomGroupField
+    ? {
+        value: viewConfig.groupBy,
+        labelEn: activeCustomGroupField.name,
+        labelAr: activeCustomGroupField.name,
+      }
+    : visibleGroupOptions.find((g) => g.value === viewConfig.groupBy) ??
+      visibleGroupOptions[0] ??
+      GROUP_OPTIONS[0];
 
   const handleToggleColumn = (colId: WorkColumnId) => {
     const exists = viewConfig.visibleColumns.includes(colId);
@@ -446,6 +464,7 @@ export const WorkViewToolbarControls: React.FC<WorkViewToolbarControlsProps> = (
       statusList={statusList}
       availableTags={availableTags}
       assigneeOptions={assigneeOptions}
+      customFields={customFields}
     />
   );
 
@@ -496,6 +515,35 @@ export const WorkViewToolbarControls: React.FC<WorkViewToolbarControlsProps> = (
           </button>
         );
       })}
+      {groupableCustomFields.length > 0 && (
+        <div className="pt-1 mt-1 border-t border-[var(--cu-border)] space-y-0.5">
+          <div className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+            {isRtl ? 'الحقول المخصصة' : 'Custom Fields'}
+          </div>
+          {groupableCustomFields.map((cf) => {
+            const key = `cf:${cf.id}` as WorkListGroupBy;
+            const active = viewConfig.groupBy === key;
+            return (
+              <button
+                key={cf.id}
+                type="button"
+                onClick={() => onChangeViewConfig({ groupBy: key })}
+                className={cn(
+                  'w-full min-h-11 md:min-h-8 px-2 rounded-md flex items-center justify-between gap-2 text-xs hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer text-start',
+                  active
+                    ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-bold'
+                    : 'text-[var(--cu-text-primary)]'
+                )}
+              >
+                <span dir="auto" className="truncate">
+                  {cf.name}
+                </span>
+                {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 

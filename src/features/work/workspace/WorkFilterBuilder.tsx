@@ -3,14 +3,21 @@ import {
   Archive,
   Calendar,
   Check,
+  CheckSquare,
   ChevronDown,
   Circle,
+  Coins,
   Filter,
   Flag,
+  Hash,
+  ListFilter,
+  Phone,
   Plus,
   Search,
+  Sigma,
   Tag,
   Trash2,
+  Type,
   UserRound,
   X,
 } from 'lucide-react';
@@ -18,6 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
+import type { WorkCustomFieldDef } from '../../../types';
 import { CLICKUP_PRIORITIES } from '../design/clickupTokens';
 import type { WorkAssigneeOption } from './WorkAssigneePopover';
 import { WorkCompactSelect } from './WorkCompactSelect';
@@ -89,6 +97,8 @@ const OPERATOR_LABELS: Record<WorkFilterOperator, { en: string; ar: string }> = 
   is_not: { en: 'Is not', ar: 'لا يساوي' },
   is_set: { en: 'Is set', ar: 'محدد' },
   is_not_set: { en: 'Is not set', ar: 'غير محدد' },
+  gt: { en: 'Greater than', ar: 'أكبر من' },
+  lt: { en: 'Less than', ar: 'أصغر من' },
 };
 
 const DUE_PRESETS = [
@@ -285,6 +295,27 @@ export interface WorkFilterBuilderProps {
   statusList?: WorkCustomStatus[];
   availableTags?: string[];
   assigneeOptions?: WorkAssigneeOption[];
+  customFields?: WorkCustomFieldDef[];
+}
+
+function getCustomFieldFilterIcon(cf: WorkCustomFieldDef): React.ReactNode {
+  switch (cf.type) {
+    case 'money':
+      return <Coins className="w-3.5 h-3.5" />;
+    case 'number':
+      return <Hash className="w-3.5 h-3.5" />;
+    case 'dropdown':
+      return <ListFilter className="w-3.5 h-3.5" />;
+    case 'checkbox':
+      return <CheckSquare className="w-3.5 h-3.5" />;
+    case 'phone_url':
+      return <Phone className="w-3.5 h-3.5" />;
+    case 'formula':
+      return <Sigma className="w-3.5 h-3.5" />;
+    case 'text':
+    default:
+      return <Type className="w-3.5 h-3.5" />;
+  }
 }
 
 export const WorkFilterBuilderBody: React.FC<WorkFilterBuilderProps> = ({
@@ -295,6 +326,7 @@ export const WorkFilterBuilderBody: React.FC<WorkFilterBuilderProps> = ({
   statusList = DEFAULT_WORKSPACE_STATUSES,
   availableTags = [],
   assigneeOptions = [],
+  customFields = [],
 }) => {
   const isRtl = dir === 'rtl';
   const [starterRule] = useState<WorkFilterRule>(() => createWorkFilterRule('tags'));
@@ -302,6 +334,22 @@ export const WorkFilterBuilderBody: React.FC<WorkFilterBuilderProps> = ({
   const displayedRules = storedRules.length > 0 ? storedRules : [starterRule];
   const activeCount = getActiveFilterCount(filters);
   const matchMode = filters.rulesMatch === 'or' ? 'or' : 'and';
+
+  const allFilterFields = useMemo<FilterFieldMeta[]>(() => {
+    const cfMetas: FilterFieldMeta[] = customFields.map((cf) => ({
+      key: `cf:${cf.id}` as WorkFilterRuleField,
+      labelEn: cf.type === 'formula' ? `fx ${cf.name}` : cf.name,
+      labelAr: cf.type === 'formula' ? `fx ${cf.name}` : cf.name,
+      icon: getCustomFieldFilterIcon(cf),
+      operators:
+        cf.type === 'money' || cf.type === 'number' || cf.type === 'formula'
+          ? ['gt', 'lt', 'is', 'is_not', 'is_set', 'is_not_set']
+          : cf.type === 'checkbox'
+          ? ['is', 'is_not']
+          : ['is', 'is_not', 'is_set', 'is_not_set'],
+    }));
+    return [...FILTER_FIELDS, ...cfMetas];
+  }, [customFields]);
 
   const commitRules = (next: WorkFilterRule[]) => {
     onChangeFilters({ rules: next });
@@ -326,6 +374,24 @@ export const WorkFilterBuilderBody: React.FC<WorkFilterBuilderProps> = ({
   };
 
   const getValueOptions = (field: WorkFilterRuleField): ValueOption[] => {
+    if (field.startsWith('cf:')) {
+      const cf = customFields.find((f) => f.id === field.slice(3));
+      if (!cf) return [];
+      if (cf.type === 'dropdown') {
+        return (cf.options ?? []).map((opt) => ({
+          value: opt.id,
+          label: opt.label,
+          color: opt.color,
+        }));
+      }
+      if (cf.type === 'checkbox') {
+        return [
+          { value: 'true', label: isRtl ? 'نعم (محدد)' : 'Checked' },
+          { value: 'false', label: isRtl ? 'لا (غير محدد)' : 'Unchecked' },
+        ];
+      }
+      return [];
+    }
     if (field === 'status') {
       return statusList.map((s) => ({
         value: s.id,
@@ -395,8 +461,22 @@ export const WorkFilterBuilderBody: React.FC<WorkFilterBuilderProps> = ({
       <div className="space-y-2">
         {displayedRules.map((rule, idx) => {
           const fieldMeta =
-            FILTER_FIELDS.find((f) => f.key === rule.field) ?? FILTER_FIELDS[0];
-          const needsValue = rule.operator === 'is' || rule.operator === 'is_not';
+            allFilterFields.find((f) => f.key === rule.field) ?? allFilterFields[0];
+          const customField = rule.field.startsWith('cf:')
+            ? customFields.find((f) => f.id === rule.field.slice(3))
+            : undefined;
+          const isScalarCf =
+            customField &&
+            (customField.type === 'money' ||
+              customField.type === 'number' ||
+              customField.type === 'formula' ||
+              customField.type === 'text' ||
+              customField.type === 'phone_url');
+          const needsValue =
+            rule.operator === 'is' ||
+            rule.operator === 'is_not' ||
+            rule.operator === 'gt' ||
+            rule.operator === 'lt';
           const valueOptions = getValueOptions(rule.field);
 
           return (
@@ -427,18 +507,18 @@ export const WorkFilterBuilderBody: React.FC<WorkFilterBuilderProps> = ({
                     value={rule.field}
                     onChange={(nextField) => {
                       const targetField = nextField as WorkFilterRuleField;
-                      const meta = FILTER_FIELDS.find((f) => f.key === targetField);
+                      const meta = allFilterFields.find((f) => f.key === targetField);
                       const nextOp: WorkFilterOperator =
                         meta && meta.operators.includes(rule.operator)
                           ? rule.operator
-                          : 'is';
+                          : meta?.operators[0] ?? 'is';
                       updateRule(rule.id, {
                         field: targetField,
                         operator: nextOp,
                         values: [],
                       });
                     }}
-                    options={FILTER_FIELDS.map((f) => ({
+                    options={allFilterFields.map((f) => ({
                       value: f.key,
                       label: isRtl ? f.labelAr : f.labelEn,
                       icon: f.icon,
@@ -472,16 +552,55 @@ export const WorkFilterBuilderBody: React.FC<WorkFilterBuilderProps> = ({
                   />
                 </div>
 
-                {/* Value multi-select (shown only for is / is_not) */}
+                {/* Value input / multi-select */}
                 {needsValue && (
                   <div className="flex-1 min-w-[140px]">
-                    <RuleValueMultiSelect
-                      dir={dir}
-                      options={valueOptions}
-                      values={rule.values}
-                      onChange={(vals) => updateRule(rule.id, { values: vals })}
-                      placeholder={isRtl ? 'اختر قيمة...' : 'Select value...'}
-                    />
+                    {isScalarCf ? (
+                      <input
+                        type="text"
+                        inputMode={
+                          customField.type === 'money' ||
+                          customField.type === 'number' ||
+                          customField.type === 'formula'
+                            ? 'decimal'
+                            : 'text'
+                        }
+                        dir={
+                          customField.type === 'money' ||
+                          customField.type === 'number' ||
+                          customField.type === 'formula' ||
+                          customField.type === 'phone_url'
+                            ? 'ltr'
+                            : 'auto'
+                        }
+                        value={rule.values[0] ?? ''}
+                        onChange={(e) =>
+                          updateRule(rule.id, {
+                            values: e.target.value ? [e.target.value] : [],
+                          })
+                        }
+                        placeholder={
+                          customField.type === 'money' ||
+                          customField.type === 'number' ||
+                          customField.type === 'formula'
+                            ? isRtl
+                              ? 'أدخل رقماً...'
+                              : 'Enter number...'
+                            : isRtl
+                            ? 'ابحث بنص...'
+                            : 'Contains text...'
+                        }
+                        className="w-full min-h-10 md:min-h-8 md:h-8 px-2.5 rounded-[var(--cu-radius-sm)] border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs font-mono tabular-nums text-[var(--cu-text-primary)] placeholder:font-sans placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] focus:ring-2 focus:ring-[var(--cu-accent)]/20"
+                      />
+                    ) : (
+                      <RuleValueMultiSelect
+                        dir={dir}
+                        options={valueOptions}
+                        values={rule.values}
+                        onChange={(vals) => updateRule(rule.id, { values: vals })}
+                        placeholder={isRtl ? 'اختر قيمة...' : 'Select value...'}
+                      />
+                    )}
                   </div>
                 )}
 

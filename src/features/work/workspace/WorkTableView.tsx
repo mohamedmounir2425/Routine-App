@@ -17,6 +17,8 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
+  ArrowDown,
+  ArrowUp,
   Calculator,
   Check,
   ChevronDown,
@@ -80,8 +82,14 @@ import {
   getDefaultColumnWidthPx,
   type WorkColumnId,
   type WorkResizableColumnKey,
+  type WorkSortColumnKey,
   type WorkViewConfig,
 } from './workViewPrefs';
+import {
+  buildFillPatches,
+  isFillableColumn,
+  type WorkBatchTaskUpdate,
+} from './workTableFillHandle';
 import {
   getContrastInkClass,
   inferStatusCategory,
@@ -92,6 +100,7 @@ import { WorkMobileTaskCard } from './WorkMobileTaskCard';
 import {
   buildProjectMap,
   buildWorkstreamMap,
+  sortTasksByColumn,
   type WorkListGroupBy,
   type WorkTaskGroup,
 } from './workWorkspaceEngine';
@@ -113,6 +122,7 @@ interface WorkTableViewProps {
   onChangeTaskStatus?: (taskId: string, status: WorkCustomStatus) => Promise<void>;
   onSelectTask: (taskId: string) => void;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
+  onBatchPatchTasks?: (updates: WorkBatchTaskUpdate[], labelEn: string, labelAr: string) => Promise<void>;
   onQuickAdd: (payload: QuickAddSubmitPayload) => Promise<void>;
   onAddSubtask?: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
@@ -176,6 +186,8 @@ const SortableColumnHeader: React.FC<{
   widthStyle?: React.CSSProperties;
   isResizing?: boolean;
   isRtl?: boolean;
+  sortDir?: 'asc' | 'desc' | null;
+  onToggleSort?: () => void;
   onResizePointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
   onResizeDoubleClick?: () => void;
 }> = ({
@@ -185,6 +197,8 @@ const SortableColumnHeader: React.FC<{
   widthStyle,
   isResizing = false,
   isRtl = false,
+  sortDir = null,
+  onToggleSort,
   onResizePointerDown,
   onResizeDoubleClick,
 }) => {
@@ -202,14 +216,20 @@ const SortableColumnHeader: React.FC<{
       }}
       {...attributes}
       {...listeners}
+      onClick={() => onToggleSort?.()}
       className={cn(
-        'relative shrink-0 px-2 border-e border-[var(--cu-border)]/70 truncate min-h-11 md:min-h-9 flex items-center gap-1 select-none',
+        'relative shrink-0 px-2 border-e border-[var(--cu-border)]/70 truncate min-h-11 md:min-h-9 flex items-center justify-between gap-1 select-none',
         !widthStyle && getColumnWidthClass(colId),
-        !disabled && 'cursor-grab active:cursor-grabbing hover:bg-black/[0.03] dark:hover:bg-white/[0.04]',
+        !disabled
+          ? 'cursor-grab active:cursor-grabbing hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
+          : 'cursor-pointer hover:bg-black/[0.03] dark:hover:bg-white/[0.04]',
+        sortDir && 'text-[var(--cu-accent)]',
         isDragging && 'opacity-70 bg-[var(--cu-bg-elevated)] shadow-md z-[var(--z-popover)] rounded-sm'
       )}
     >
       <span className="truncate">{label}</span>
+      {sortDir === 'asc' && <ArrowUp className="w-3 h-3 shrink-0" />}
+      {sortDir === 'desc' && <ArrowDown className="w-3 h-3 shrink-0" />}
       {!disabled && onResizePointerDown && onResizeDoubleClick && (
         <ColumnResizeHandle
           label={isRtl ? 'اسحب لتغيير عرض العمود (نقر مزدوج لإعادة الضبط)' : 'Drag to resize column (double-click to reset)'}
@@ -299,6 +319,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   onChangeTaskStatus,
   onSelectTask,
   onPatchTask,
+  onBatchPatchTasks,
   onQuickAdd,
   onAddSubtask,
   onToggleSubtask,
@@ -329,6 +350,15 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   >({});
   const dragCalcRef = useRef<{ active: boolean; mode: 'add' | 'remove'; colKey: string } | null>(null);
   const lastCalcAnchorRef = useRef<{ colKey: string; taskId: string } | null>(null);
+  const [fillDrag, setFillDrag] = useState<{
+    colKey: string;
+    sourceTaskId: string;
+    sourceIdx: number;
+    currentIdx: number;
+    altKey: boolean;
+  } | null>(null);
+  const fillDragRef = useRef(fillDrag);
+  fillDragRef.current = fillDrag;
 
   const visibleCustomFields = useMemo(
     () =>
@@ -690,6 +720,19 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     onChangeViewConfig({ visibleColumns: next });
   };
 
+  const handleToggleSort = (colKey: WorkSortColumnKey) => {
+    if (viewConfig.sortBy !== colKey) {
+      onChangeViewConfig({ sortBy: colKey, sortDirection: 'asc' });
+    } else if (viewConfig.sortDirection !== 'desc') {
+      onChangeViewConfig({ sortBy: colKey, sortDirection: 'desc' });
+    } else {
+      onChangeViewConfig({ sortBy: null, sortDirection: 'asc' });
+    }
+  };
+
+  const getSortDirFor = (colKey: WorkSortColumnKey): 'asc' | 'desc' | null =>
+    viewConfig.sortBy === colKey ? viewConfig.sortDirection ?? 'asc' : null;
+
   const flatRows = useMemo<FlatTableRow[]>(() => {
     const rows: FlatTableRow[] = [];
     let rowIdx = 1;
@@ -698,7 +741,16 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
         rows.push({ kind: 'group_header', key: `tgh:${group.key}`, group });
       }
       if (collapsedGroups.has(group.key)) continue;
-      for (const task of group.tasks) {
+      const orderedTasks = viewConfig.sortBy
+        ? sortTasksByColumn(
+            group.tasks,
+            viewConfig.sortBy,
+            viewConfig.sortDirection ?? 'asc',
+            customFields,
+            { statusList, taskStatusOverrides, projectMap }
+          )
+        : group.tasks;
+      for (const task of orderedTasks) {
         rows.push({ kind: 'task', key: `tt:${group.key}:${task.id}`, index: rowIdx++, group, task });
         const subs = showClosedSubtasks
           ? task.subtasks ?? []
@@ -721,7 +773,176 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
       }
     }
     return rows;
-  }, [groups, groupBy, collapsedGroups, viewConfig.subtasksMode, showClosedSubtasks, readOnly]);
+  }, [
+    groups,
+    groupBy,
+    collapsedGroups,
+    viewConfig.subtasksMode,
+    viewConfig.sortBy,
+    viewConfig.sortDirection,
+    customFields,
+    statusList,
+    taskStatusOverrides,
+    projectMap,
+    showClosedSubtasks,
+    readOnly,
+  ]);
+
+  const displayedTaskList = useMemo(
+    () =>
+      flatRows
+        .filter((r): r is Extract<FlatTableRow, { kind: 'task' }> => r.kind === 'task')
+        .map((r) => r.task),
+    [flatRows]
+  );
+  const displayedTaskListRef = useRef(displayedTaskList);
+  displayedTaskListRef.current = displayedTaskList;
+
+  const isFillActive = Boolean(fillDrag);
+  useEffect(() => {
+    if (!isFillActive) return;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'crosshair';
+    document.body.style.userSelect = 'none';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        fillDragRef.current = null;
+        setFillDrag(null);
+      } else if (e.key === 'Alt') {
+        setFillDrag((prev) => (prev ? { ...prev, altKey: true } : null));
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') {
+        setFillDrag((prev) => (prev ? { ...prev, altKey: false } : null));
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      const curr = fillDragRef.current;
+      if (!curr) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      const cellEl = el?.closest('[data-fill-col][data-fill-idx]') as HTMLElement | null;
+      if (!cellEl) return;
+      if (cellEl.dataset.fillCol !== curr.colKey) return;
+      const idx = Number(cellEl.dataset.fillIdx);
+      if (Number.isFinite(idx) && idx !== curr.currentIdx) {
+        setFillDrag((prev) => (prev ? { ...prev, currentIdx: idx, altKey: e.altKey } : null));
+      }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      const curr = fillDragRef.current;
+      fillDragRef.current = null;
+      setFillDrag(null);
+      if (!curr || curr.currentIdx === curr.sourceIdx || !onBatchPatchTasks) return;
+
+      const list = displayedTaskListRef.current;
+      const sourceTask = list[curr.sourceIdx];
+      if (!sourceTask || sourceTask.id !== curr.sourceTaskId) return;
+
+      const stepDirection: 1 | -1 = curr.currentIdx > curr.sourceIdx ? 1 : -1;
+      const targets: LifeTask[] = [];
+      for (
+        let i = curr.sourceIdx + stepDirection;
+        stepDirection === 1 ? i <= curr.currentIdx : i >= curr.currentIdx;
+        i += stepDirection
+      ) {
+        const t = list[i];
+        if (t) targets.push(t);
+      }
+      if (targets.length === 0) return;
+
+      const autoIncrement = e.altKey || curr.altKey;
+      const patches = buildFillPatches(sourceTask, targets, curr.colKey, {
+        customFields,
+        statusList,
+        taskStatusOverrides,
+        stepDirection,
+        autoIncrement,
+      });
+      if (patches.length === 0) return;
+
+      const count = patches.length;
+      const labelEn = autoIncrement
+        ? `Auto-filled ${count} rows (series)`
+        : `Filled ${count} rows`;
+      const labelAr = autoIncrement
+        ? `تعبئة تسلسلية لـ ${count} صفوف`
+        : `تعبئة ${count} صفوف`;
+      void onBatchPatchTasks(patches, labelEn, labelAr);
+    };
+    const onPointerCancel = () => {
+      fillDragRef.current = null;
+      setFillDrag(null);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+    };
+  }, [isFillActive, onBatchPatchTasks, customFields, statusList, taskStatusOverrides]);
+
+  const getFillCellClasses = (colKey: string, zeroBasedIdx: number): string => {
+    if (!fillDrag || fillDrag.colKey !== colKey) return '';
+    if (zeroBasedIdx === fillDrag.sourceIdx) {
+      return 'ring-2 ring-inset ring-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/35 z-[1]';
+    }
+    const minIdx = Math.min(fillDrag.sourceIdx, fillDrag.currentIdx);
+    const maxIdx = Math.max(fillDrag.sourceIdx, fillDrag.currentIdx);
+    if (zeroBasedIdx < minIdx || zeroBasedIdx > maxIdx) return '';
+    const isBottomEdge = zeroBasedIdx === maxIdx && fillDrag.currentIdx > fillDrag.sourceIdx;
+    const isTopEdge = zeroBasedIdx === minIdx && fillDrag.currentIdx < fillDrag.sourceIdx;
+    return cn(
+      'border-x-2 border-dashed border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/22 z-[1]',
+      isBottomEdge && 'border-b-2',
+      isTopEdge && 'border-t-2'
+    );
+  };
+
+  const renderFillHandleDot = (colKey: string, taskId: string, zeroBasedIdx: number) => {
+    if (isMobile || readOnly || calculateMode || !onBatchPatchTasks) return null;
+    if (!isFillableColumn(colKey, customFields)) return null;
+    const isSource = fillDrag?.colKey === colKey && fillDrag.sourceIdx === zeroBasedIdx;
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={isRtl ? 'اسحب لتعبئة الصفوف التالية' : 'Drag to fill cells'}
+        title={isRtl ? 'اسحب للتعبئة · مع Alt للتسلسل' : 'Drag to fill · hold Alt for series'}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setFillDrag({
+            colKey,
+            sourceTaskId: taskId,
+            sourceIdx: zeroBasedIdx,
+            currentIdx: zeroBasedIdx,
+            altKey: e.altKey,
+          });
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        className={cn(
+          'hidden md:block absolute -bottom-[3px] -end-[3px] w-[8px] h-[8px] rounded-[2px] bg-[var(--cu-accent)] border border-white dark:border-slate-900 shadow-sm cursor-crosshair z-[calc(var(--z-sticky)+1)] transition-opacity',
+          isSource ? 'opacity-100 scale-110' : 'opacity-0 group-hover/cell:opacity-100'
+        )}
+      />
+    );
+  };
 
   const visibleTaskIds = useMemo(
     () => flatRows.filter((r): r is Extract<FlatTableRow, { kind: 'task' }> => r.kind === 'task').map((r) => r.task.id),
@@ -1026,7 +1247,12 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     const status = normalizeTaskStatus(task);
     const isDone = status === 'DONE';
     const isSelected = Boolean(selectedTaskIds?.has(task.id));
-    const canDragRow = !readOnly && !isMobile && !shouldVirtualize && Boolean(onReorderTasks);
+    const canDragRow =
+      !readOnly &&
+      !isMobile &&
+      !shouldVirtualize &&
+      !viewConfig.sortBy &&
+      Boolean(onReorderTasks);
 
     return (
       <SortableTaskRowShell
@@ -1176,9 +1402,12 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   : null;
               const calcKey = `${task.id}:${colId}`;
               const isCalcSelected = Boolean(selectedCalcCells[calcKey]);
+              const zeroBasedIdx = index - 1;
               return (
                 <div
                   key={colId}
+                  data-fill-col={colId}
+                  data-fill-idx={zeroBasedIdx}
                   style={colWidthStyle}
                   onPointerDownCapture={(e) => {
                     if (
@@ -1207,10 +1436,11 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                     }
                   }}
                   className={cn(
-                    'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
+                    'relative group/cell shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
                     !colWidthStyle && getColumnWidthClass(colId),
                     isCalcSelected && 'ring-2 ring-inset ring-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/70',
-                    calculateMode && isNumericBuiltin && builtinNum !== null && 'cursor-pointer select-none'
+                    calculateMode && isNumericBuiltin && builtinNum !== null && 'cursor-pointer select-none',
+                    getFillCellClasses(colId, zeroBasedIdx)
                   )}
                 >
                   <WorkTaskFieldCell
@@ -1234,6 +1464,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                     onCreateExternalAssignee={onCreateExternalAssignee}
                     onRemoveExternalAssignee={onRemoveExternalAssignee}
                   />
+                  {renderFillHandleDot(colId, task.id, zeroBasedIdx)}
                 </div>
               );
             })}
@@ -1246,13 +1477,17 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               const isCalcSelected = Boolean(selectedCalcCells[calcKey]);
                   const numericKind = getCustomFieldNumericKind(cf);
                   const numericCurrency = getCustomFieldCurrency(cf);
+                  const zeroBasedIdx = index - 1;
                   return (
                 <div
                   key={cf.id}
+                  data-fill-col={colKey}
+                  data-fill-idx={zeroBasedIdx}
                   style={cfWidthStyle}
                   className={cn(
-                    'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
-                    !cfWidthStyle && 'w-32'
+                    'relative group/cell shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
+                    !cfWidthStyle && 'w-32',
+                    getFillCellClasses(colKey, zeroBasedIdx)
                   )}
                 >
                   <WorkCustomFieldCell
@@ -1278,6 +1513,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                     }
                     onChange={(nextVal) => handleUpdateCustomFieldValue(task, cf.id, nextVal)}
                   />
+                  {renderFillHandleDot(colKey, task.id, zeroBasedIdx)}
                 </div>
               );
             })}
@@ -1364,7 +1600,18 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   ) : (
                     <span className="w-6 text-center font-mono">#</span>
                   )}
-                  <span>{isRtl ? 'الاسم' : 'Name'}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSort('name')}
+                    className={cn(
+                      'inline-flex items-center gap-1 cursor-pointer hover:text-[var(--cu-text-primary)] transition-colors',
+                      getSortDirFor('name') && 'text-[var(--cu-accent)]'
+                    )}
+                  >
+                    <span>{isRtl ? 'الاسم' : 'Name'}</span>
+                    {getSortDirFor('name') === 'asc' && <ArrowUp className="w-3 h-3 shrink-0" />}
+                    {getSortDirFor('name') === 'desc' && <ArrowDown className="w-3 h-3 shrink-0" />}
+                  </button>
                   {!isMobile && (
                     <ColumnResizeHandle
                       label={isRtl ? 'اسحب لتغيير عرض عمود الاسم (نقر مزدوج لإعادة الضبط)' : 'Drag to resize Name column (double-click to reset)'}
@@ -1387,6 +1634,8 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                         widthStyle={getColumnWidthStyle(colId)}
                         isResizing={resizingCol?.key === colId}
                         isRtl={isRtl}
+                        sortDir={getSortDirFor(colId)}
+                        onToggleSort={() => handleToggleSort(colId)}
                         onResizePointerDown={(e) => startColumnResize(colId, e)}
                         onResizeDoubleClick={() => resetColumnWidth(colId)}
                       />
@@ -1407,13 +1656,18 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                         !cfWidthStyle && 'w-32'
                       )}
                     >
-                      <span
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort(colKey)}
                         title={
                           cf.type === 'formula' && cf.formula
                             ? `fx: ${describeFormulaExpression(cf.formula, customFields, dir)}`
                             : cf.name
                         }
-                        className="flex items-center gap-1 flex-1 min-w-0"
+                        className={cn(
+                          'flex items-center gap-1 flex-1 min-w-0 cursor-pointer text-start hover:text-[var(--cu-text-primary)] transition-colors',
+                          getSortDirFor(colKey) && 'text-[var(--cu-accent)]'
+                        )}
                       >
                         {cf.type === 'formula' && (
                           <span className="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] leading-none shrink-0">
@@ -1423,7 +1677,9 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                         <span dir="auto" className="truncate flex-1 min-w-0">
                           {cf.name}
                         </span>
-                      </span>
+                        {getSortDirFor(colKey) === 'asc' && <ArrowUp className="w-3 h-3 shrink-0" />}
+                        {getSortDirFor(colKey) === 'desc' && <ArrowDown className="w-3 h-3 shrink-0" />}
+                      </button>
                       {canManageCustomFields && onEditCustomField && (
                         <button
                           type="button"
@@ -1724,6 +1980,25 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Floating Fill Handle Drag Indicator */}
+      {fillDrag && fillDrag.currentIdx !== fillDrag.sourceIdx && (
+        <div
+          dir={dir}
+          className="fixed bottom-16 md:bottom-4 start-1/2 -translate-x-1/2 z-[var(--z-overlay)] px-3 py-1.5 rounded-xl border border-[var(--cu-accent)] bg-[var(--cu-bg-elevated)]/95 backdrop-blur-md shadow-2xl text-xs font-bold text-[var(--cu-text-primary)] flex items-center gap-2 pointer-events-none"
+        >
+          <span className="w-2 h-2 rounded-[2px] bg-[var(--cu-accent)]" />
+          <span className="tabular-nums">
+            {fillDrag.altKey
+              ? isRtl
+                ? `تعبئة تسلسلية (${Math.abs(fillDrag.currentIdx - fillDrag.sourceIdx)} صفوف)`
+                : `Auto-fill series (${Math.abs(fillDrag.currentIdx - fillDrag.sourceIdx)} rows)`
+              : isRtl
+              ? `تعبئة ${Math.abs(fillDrag.currentIdx - fillDrag.sourceIdx)} صفوف · Alt للتسلسل`
+              : `Fill ${Math.abs(fillDrag.currentIdx - fillDrag.sourceIdx)} rows · Alt for series`}
+          </span>
+        </div>
+      )}
 
       {/* Floating Excel-style Selected Cells Calculator Bar */}
       {calcStats && (

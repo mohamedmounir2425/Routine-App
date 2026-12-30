@@ -96,6 +96,7 @@ export const DEFAULT_TABLE_COLUMNS: WorkColumnId[] = [
 ];
 
 export type WorkResizableColumnKey = 'name' | WorkColumnId | `cf:${string}`;
+export type WorkSortColumnKey = 'name' | WorkColumnId | `cf:${string}`;
 
 export function isValidResizableColumnKey(key: string): key is WorkResizableColumnKey {
   return key === 'name' || VALID_COLUMN_IDS.has(key) || (key.startsWith('cf:') && key.length > 3);
@@ -150,6 +151,8 @@ export interface WorkViewConfig {
   columnWidths?: Partial<Record<WorkResizableColumnKey, number>>;
   columnSummaries?: Record<string, WorkColumnSummaryOp>;
   hiddenCustomFieldIds?: string[];
+  sortBy?: WorkSortColumnKey | null;
+  sortDirection?: 'asc' | 'desc';
   wrapText: boolean;
   showEmptyStatuses: boolean;
   showTaskLocations: boolean;
@@ -253,9 +256,17 @@ export function loadWorkViewConfig(view: 'list' | 'table'): WorkViewConfig {
     const hiddenCustomFieldIds = Array.isArray(parsed.hiddenCustomFieldIds)
       ? parsed.hiddenCustomFieldIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
       : undefined;
+    const sortBy =
+      typeof parsed.sortBy === 'string' && isValidResizableColumnKey(parsed.sortBy)
+        ? (parsed.sortBy as WorkSortColumnKey)
+        : undefined;
+    const sortDirection: 'asc' | 'desc' | undefined =
+      parsed.sortDirection === 'desc' ? 'desc' : parsed.sortDirection === 'asc' ? 'asc' : undefined;
     return {
       groupBy:
-        typeof parsed.groupBy === 'string' && VALID_GROUP_BY.has(parsed.groupBy)
+        typeof parsed.groupBy === 'string' &&
+        (VALID_GROUP_BY.has(parsed.groupBy) ||
+          (parsed.groupBy.startsWith('cf:') && parsed.groupBy.length > 3))
           ? (parsed.groupBy as WorkListGroupBy)
           : fallback.groupBy,
       groupDirection: parsed.groupDirection === 'desc' ? 'desc' : 'asc',
@@ -267,6 +278,8 @@ export function loadWorkViewConfig(view: 'list' | 'table'): WorkViewConfig {
       ...(columnWidths ? { columnWidths } : {}),
       ...(columnSummaries ? { columnSummaries } : {}),
       ...(hiddenCustomFieldIds && hiddenCustomFieldIds.length > 0 ? { hiddenCustomFieldIds } : {}),
+      ...(sortBy ? { sortBy } : {}),
+      ...(sortDirection ? { sortDirection } : {}),
       wrapText: typeof parsed.wrapText === 'boolean' ? parsed.wrapText : fallback.wrapText,
       showEmptyStatuses:
         typeof parsed.showEmptyStatuses === 'boolean'

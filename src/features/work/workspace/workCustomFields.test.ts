@@ -16,6 +16,16 @@ import {
   removeProjectCustomField,
   upsertProjectCustomField,
 } from './workCustomFields';
+import {
+  buildFillPatches,
+  isFillableColumn,
+  shiftIsoDateByDays,
+} from './workTableFillHandle';
+import {
+  filterWorkTasks,
+  groupTasks,
+  sortTasksByColumn,
+} from './workWorkspaceEngine';
 
 export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolean }> {
   const results: Array<{ name: string; passed: boolean }> = [];
@@ -258,6 +268,177 @@ export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolea
       roundTrippedTotal?.formula?.op === 'multiply' &&
       roundTrippedTotal?.formula?.format === 'money' &&
       roundTrippedTotal?.formula?.currency === 'ج.م'
+  );
+
+  // Fill Handle: date copy & series rollover, money/number preserving siblings, formula rejection
+  const srcFill: LifeTask = {
+    id: 'ft_0',
+    spaceId: 'work',
+    title: 'Source',
+    priority: 'high',
+    isCompleted: false,
+    createdAt: '2026-12-30T10:00:00Z',
+    dueDate: '2026-12-30',
+    customFieldValues: { cf_unit: 500, cf_qty: 2 },
+  };
+  const tgtFill1: LifeTask = {
+    id: 'ft_1',
+    spaceId: 'work',
+    title: 'T1',
+    priority: 'low',
+    isCompleted: false,
+    createdAt: '2026-12-30T10:00:00Z',
+    customFieldValues: { cf_qty: 9 },
+  };
+  const tgtFill2: LifeTask = {
+    id: 'ft_2',
+    spaceId: 'work',
+    title: 'T2',
+    priority: 'low',
+    isCompleted: false,
+    createdAt: '2026-12-30T10:00:00Z',
+  };
+  const dateCopy = buildFillPatches(srcFill, [tgtFill1, tgtFill2], 'dueDate', {
+    customFields: allFormulaFields,
+    stepDirection: 1,
+    autoIncrement: false,
+  });
+  const dateSeries = buildFillPatches(srcFill, [tgtFill1, tgtFill2], 'dueDate', {
+    customFields: allFormulaFields,
+    stepDirection: 1,
+    autoIncrement: true,
+  });
+  const moneyCopy = buildFillPatches(srcFill, [tgtFill1, tgtFill2], 'cf:cf_unit', {
+    customFields: allFormulaFields,
+    stepDirection: 1,
+    autoIncrement: false,
+  });
+  const moneySeries = buildFillPatches(srcFill, [tgtFill1, tgtFill2], 'cf:cf_unit', {
+    customFields: allFormulaFields,
+    stepDirection: 1,
+    autoIncrement: true,
+  });
+  check(
+    'workTableFillHandle: copies/increments dates & custom fields without wiping siblings and blocks formula fill',
+    isFillableColumn('dueDate', allFormulaFields) === true &&
+      isFillableColumn('cf:cf_unit', allFormulaFields) === true &&
+      isFillableColumn('cf:cf_total', allFormulaFields) === false &&
+      shiftIsoDateByDays('2026-12-30', 2) === '2027-01-01' &&
+      dateCopy[0]?.patch.dueDate === '2026-12-30' &&
+      dateCopy[1]?.patch.dueDate === '2026-12-30' &&
+      dateSeries[0]?.patch.dueDate === '2026-12-31' &&
+      dateSeries[1]?.patch.dueDate === '2027-01-01' &&
+      moneyCopy[0]?.patch.customFieldValues?.cf_unit === 500 &&
+      moneyCopy[0]?.patch.customFieldValues?.cf_qty === 9 &&
+      moneySeries[1]?.patch.customFieldValues?.cf_unit === 502
+  );
+
+  // Sort, Filter & Group by Custom Fields
+  const roomField: WorkCustomFieldDef = {
+    id: 'cf_room',
+    name: 'الغرفة',
+    type: 'dropdown',
+    options: [
+      { id: 'kitchen', label: 'المطبخ', color: '#10b981' },
+      { id: 'bath', label: 'الحمام', color: '#3b82f6' },
+    ],
+  };
+  const paidFlagField: WorkCustomFieldDef = {
+    id: 'cf_is_paid',
+    name: 'تم الدفع',
+    type: 'checkbox',
+  };
+  const cfgFields = [qtyField, unitPriceField, totalField, roomField, paidFlagField];
+  const sTaskA: LifeTask = {
+    id: 'st_a',
+    spaceId: 'work',
+    title: 'A',
+    priority: 'medium',
+    isCompleted: false,
+    createdAt: '2026-12-30T10:00:00Z',
+    projectId: 'p_cf',
+    dueDate: '2026-12-31',
+    customFieldValues: { cf_qty: 2, cf_unit: 1000, cf_room: 'kitchen', cf_is_paid: true },
+  };
+  const sTaskB: LifeTask = {
+    id: 'st_b',
+    spaceId: 'work',
+    title: 'B',
+    priority: 'medium',
+    isCompleted: false,
+    createdAt: '2026-12-30T10:00:00Z',
+    projectId: 'p_cf',
+    dueDate: '2026-12-20',
+    customFieldValues: { cf_qty: 5, cf_unit: 1000, cf_room: 'bath', cf_is_paid: false },
+  };
+  const sTaskC: LifeTask = {
+    id: 'st_c',
+    spaceId: 'work',
+    title: 'C',
+    priority: 'medium',
+    isCompleted: false,
+    createdAt: '2026-12-30T10:00:00Z',
+    projectId: 'p_cf',
+  };
+
+  const sortedDesc = sortTasksByColumn([sTaskA, sTaskC, sTaskB], 'cf:cf_total', 'desc', cfgFields);
+  const sortedAsc = sortTasksByColumn([sTaskA, sTaskC, sTaskB], 'cf:cf_total', 'asc', cfgFields);
+  const filteredGt = filterWorkTasks(
+    [sTaskA, sTaskB, sTaskC],
+    [proj],
+    { type: 'all' },
+    {
+      searchQuery: '',
+      priority: 'all',
+      showCompleted: true,
+      rules: [{ id: 'r1', field: 'cf:cf_total', operator: 'gt', values: ['3000'] }],
+    },
+    { customFields: cfgFields }
+  );
+  const filteredRoom = filterWorkTasks(
+    [sTaskA, sTaskB, sTaskC],
+    [proj],
+    { type: 'all' },
+    {
+      searchQuery: '',
+      priority: 'all',
+      showCompleted: true,
+      rules: [{ id: 'r2', field: 'cf:cf_room', operator: 'is', values: ['kitchen'] }],
+    },
+    { customFields: cfgFields }
+  );
+  const filteredPaid = filterWorkTasks(
+    [sTaskA, sTaskB, sTaskC],
+    [proj],
+    { type: 'all' },
+    {
+      searchQuery: '',
+      priority: 'all',
+      showCompleted: true,
+      rules: [{ id: 'r3', field: 'cf:cf_is_paid', operator: 'is', values: ['true'] }],
+    },
+    { customFields: cfgFields }
+  );
+  const roomGroups = groupTasks([sTaskA, sTaskB, sTaskC], [proj], [], 'cf:cf_room', {
+    includeEmptyGroups: false,
+    customFields: cfgFields,
+    dir: 'rtl',
+  });
+  const paidGroups = groupTasks([sTaskA, sTaskB, sTaskC], [proj], [], 'cf:cf_is_paid', {
+    includeEmptyGroups: false,
+    customFields: cfgFields,
+    dir: 'rtl',
+  });
+
+  check(
+    'workCustomFields: sort, filter (gt/dropdown/checkbox), and group by custom fields work accurately with nulls last',
+    sortedDesc.map((t) => t.id).join(',') === 'st_b,st_a,st_c' &&
+      sortedAsc.map((t) => t.id).join(',') === 'st_a,st_b,st_c' &&
+      filteredGt.map((t) => t.id).join(',') === 'st_b' &&
+      filteredRoom.map((t) => t.id).join(',') === 'st_a' &&
+      filteredPaid.map((t) => t.id).join(',') === 'st_a' &&
+      roomGroups.map((g) => `${g.key}:${g.tasks.length}`).join(',') === 'kitchen:1,bath:1,__unset__:1' &&
+      paidGroups.map((g) => `${g.key}:${g.tasks.length}`).join(',') === 'true:1,false:2'
   );
 
   return results;

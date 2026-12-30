@@ -5,10 +5,12 @@ import type {
   TaskPriority,
   TaskStatus,
   TaskSubtask,
+  WorkCustomFieldDef,
   WorkFolder,
   Workstream,
 } from '../../../types';
 import { resolveTaskAssignees, taskMatchesAssigneeIds } from './workAssignees';
+import { evaluateCustomFieldNumericValue } from './workCustomFields';
 import { getLocalDateString } from '../../../utils/dateUtils';
 import {
   CLICKUP_PRIORITIES,
@@ -64,7 +66,8 @@ export type WorkListGroupBy =
   | 'dueDate'
   | 'workstream'
   | 'project'
-  | 'none';
+  | 'none'
+  | `cf:${string}`;
 export type WorkBoardGroupBy = 'status' | 'project' | 'priority' | 'workstream';
 
 /**
@@ -129,9 +132,10 @@ export type WorkFilterRuleField =
   | 'dueDate'
   | 'priority'
   | 'assignee'
-  | 'archived';
+  | 'archived'
+  | `cf:${string}`;
 
-export type WorkFilterOperator = 'is' | 'is_not' | 'is_set' | 'is_not_set';
+export type WorkFilterOperator = 'is' | 'is_not' | 'is_set' | 'is_not_set' | 'gt' | 'lt';
 
 export interface WorkFilterRule {
   id: string;
@@ -447,9 +451,60 @@ function matchesFilterRule(
   rule: WorkFilterRule,
   today: string,
   customStatuses?: WorkCustomStatus[],
-  taskStatusOverrides?: Record<string, string>
+  taskStatusOverrides?: Record<string, string>,
+  customFields?: WorkCustomFieldDef[]
 ): boolean {
   const { field, operator, values } = rule;
+
+  if (field.startsWith('cf:')) {
+    const fieldId = field.slice(3);
+    const cf = customFields?.find((f) => f.id === fieldId);
+    if (!cf) return true;
+
+    if (cf.type === 'money' || cf.type === 'number' || cf.type === 'formula') {
+      const val = evaluateCustomFieldNumericValue(cf, task, customFields ?? []);
+      if (operator === 'is_set') return val !== null;
+      if (operator === 'is_not_set') return val === null;
+      const rawTarget = (values[0] ?? '').replace(/,/g, '').trim();
+      if (!rawTarget) return true;
+      const target = Number(rawTarget);
+      if (!Number.isFinite(target)) return true;
+      if (operator === 'is') return val !== null && Math.abs(val - target) < 1e-6;
+      if (operator === 'is_not') return val === null || Math.abs(val - target) >= 1e-6;
+      if (operator === 'gt') return val !== null && val > target;
+      if (operator === 'lt') return val !== null && val < target;
+      return true;
+    }
+
+    if (cf.type === 'checkbox') {
+      const checked = task.customFieldValues?.[cf.id] === true;
+      if (operator === 'is_set') return checked;
+      if (operator === 'is_not_set') return !checked;
+      if (values.length === 0) return true;
+      const hit = values.some((v) => (v === 'true' ? checked : !checked));
+      return operator === 'is_not' ? !hit : hit;
+    }
+
+    if (cf.type === 'dropdown') {
+      const sel = typeof task.customFieldValues?.[cf.id] === 'string' ? (task.customFieldValues[cf.id] as string) : '';
+      if (operator === 'is_set') return Boolean(sel);
+      if (operator === 'is_not_set') return !sel;
+      if (values.length === 0) return true;
+      const hit = values.includes(sel);
+      return operator === 'is_not' ? !hit : hit;
+    }
+
+    const str =
+      typeof task.customFieldValues?.[cf.id] === 'string'
+        ? (task.customFieldValues[cf.id] as string).trim().toLowerCase()
+        : '';
+    if (operator === 'is_set') return str.length > 0;
+    if (operator === 'is_not_set') return str.length === 0;
+    const q = (values[0] ?? '').trim().toLowerCase();
+    if (!q) return true;
+    const hit = str.includes(q);
+    return operator === 'is_not' ? !hit : hit;
+  }
 
   if (field === 'status') {
     const taskStatusKey =
@@ -520,6 +575,7 @@ export function filterWorkTasks(
     currentUserId?: string | null;
     customStatuses?: WorkCustomStatus[];
     taskStatusOverrides?: Record<string, string>;
+    customFields?: WorkCustomFieldDef[];
   }
 ): LifeTask[] {
   const projectMap = buildProjectMap(projects);
@@ -547,10 +603,10 @@ export function filterWorkTasks(
       const ruleMatches =
         matchMode === 'or'
           ? activeRules.some((rule) =>
-              matchesFilterRule(task, rule, today, options?.customStatuses, options?.taskStatusOverrides)
+              matchesFilterRule(task, rule, today, options?.customStatuses, options?.taskStatusOverrides, options?.customFields)
             )
           : activeRules.every((rule) =>
-              matchesFilterRule(task, rule, today, options?.customStatuses, options?.taskStatusOverrides)
+              matchesFilterRule(task, rule, today, options?.customStatuses, options?.taskStatusOverrides, options?.customFields)
             );
       if (!ruleMatches) return false;
     }
@@ -679,6 +735,7 @@ export function groupTasks(
     todayStr?: string;
     customStatuses?: WorkCustomStatus[];
     taskStatusOverrides?: Record<string, string>;
+    customFields?: WorkCustomFieldDef[];
   }
 ): WorkTaskGroup[] {
   const projectMap = buildProjectMap(projects);
@@ -689,6 +746,110 @@ export function groupTasks(
   const todayStr = options?.todayStr ?? getLocalDateString();
   const finalize = (groups: WorkTaskGroup[]): WorkTaskGroup[] =>
     direction === 'desc' ? [...groups].reverse() : groups;
+
+  if (typeof groupBy === 'string' && groupBy.startsWith('cf:')) {
+    const fieldId = groupBy.slice(3);
+    const cf = options?.customFields?.find((f) => f.id === fieldId);
+    if (cf) {
+      if (cf.type === 'dropdown') {
+        const opts = cf.options ?? [];
+        const buckets = new Map<string, LifeTask[]>();
+        for (const opt of opts) buckets.set(opt.id, []);
+        buckets.set('__unset__', []);
+        for (const task of tasks) {
+          const val = task.customFieldValues?.[cf.id];
+          const key = typeof val === 'string' && buckets.has(val) ? val : '__unset__';
+          buckets.get(key)?.push(task);
+        }
+        const groups: WorkTaskGroup[] = opts.map((opt) => {
+          const sorted = sortTasksForColumn(buckets.get(opt.id) ?? []);
+          return {
+            key: opt.id,
+            label: opt.label,
+            color: opt.color,
+            softBg: statusColorToSoftBg(opt.color),
+            tasks: sorted,
+            ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+          };
+        });
+        const unsetTasks = sortTasksForColumn(buckets.get('__unset__') ?? []);
+        if (includeEmpty || unsetTasks.length > 0) {
+          groups.push({
+            key: '__unset__',
+            label: dir === 'rtl' ? 'غير محدد' : 'Unset',
+            color: '#87909e',
+            softBg: 'var(--cu-status-todo-soft)',
+            tasks: unsetTasks,
+            ...summarizeGroupTasks(unsetTasks, projectMap, workstreamMap),
+          });
+        }
+        return finalize(groups.filter((g) => includeEmpty || g.tasks.length > 0));
+      }
+
+      if (cf.type === 'checkbox') {
+        const yesTasks = sortTasksForColumn(
+          tasks.filter((t) => t.customFieldValues?.[cf.id] === true)
+        );
+        const noTasks = sortTasksForColumn(
+          tasks.filter((t) => t.customFieldValues?.[cf.id] !== true)
+        );
+        const groups: WorkTaskGroup[] = [
+          {
+            key: 'true',
+            label: dir === 'rtl' ? `${cf.name}: نعم` : `${cf.name}: Checked`,
+            color: '#10b981',
+            softBg: statusColorToSoftBg('#10b981'),
+            tasks: yesTasks,
+            ...summarizeGroupTasks(yesTasks, projectMap, workstreamMap),
+          },
+          {
+            key: 'false',
+            label: dir === 'rtl' ? `${cf.name}: لا` : `${cf.name}: Unchecked`,
+            color: '#87909e',
+            softBg: 'var(--cu-status-todo-soft)',
+            tasks: noTasks,
+            ...summarizeGroupTasks(noTasks, projectMap, workstreamMap),
+          },
+        ];
+        return finalize(groups.filter((g) => includeEmpty || g.tasks.length > 0));
+      }
+
+      // text / phone_url / money / number / formula
+      const buckets = new Map<string, LifeTask[]>();
+      for (const task of tasks) {
+        const raw = task.customFieldValues?.[cf.id];
+        const key =
+          typeof raw === 'string' && raw.trim()
+            ? raw.trim()
+            : typeof raw === 'number' && Number.isFinite(raw)
+            ? String(raw)
+            : '__unset__';
+        const arr = buckets.get(key) ?? [];
+        arr.push(task);
+        buckets.set(key, arr);
+      }
+      const keys = [...buckets.keys()].sort((a, b) => {
+        if (a === '__unset__') return 1;
+        if (b === '__unset__') return -1;
+        return a.localeCompare(b, undefined, { numeric: true });
+      });
+      const groups: WorkTaskGroup[] = keys.map((key) => {
+        const sorted = sortTasksForColumn(buckets.get(key) ?? []);
+        return {
+          key,
+          label: key === '__unset__' ? (dir === 'rtl' ? 'غير محدد' : 'Unset') : key,
+          color: key === '__unset__' ? '#87909e' : '#6366f1',
+          softBg:
+            key === '__unset__'
+              ? 'var(--cu-status-todo-soft)'
+              : statusColorToSoftBg('#6366f1'),
+          tasks: sorted,
+          ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
+        };
+      });
+      return finalize(groups.filter((g) => includeEmpty || g.tasks.length > 0));
+    }
+  }
 
   if (groupBy === 'none') {
     const sorted = sortTasksForColumn(tasks);
@@ -972,6 +1133,118 @@ export function groupTasks(
   }
 
   return finalize(groups.filter((g) => includeEmpty || g.tasks.length > 0));
+}
+
+const PRIORITY_SORT_RANK: Record<TaskPriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+export function sortTasksByColumn(
+  tasks: LifeTask[],
+  sortBy: string | null | undefined,
+  sortDirection: 'asc' | 'desc' = 'asc',
+  customFields: WorkCustomFieldDef[] = [],
+  options?: {
+    statusList?: WorkCustomStatus[];
+    taskStatusOverrides?: Record<string, string>;
+    projectMap?: Map<string, LifeProject>;
+    participantNames?: Record<string, string>;
+  }
+): LifeTask[] {
+  if (!sortBy) return tasks;
+  const dirMul = sortDirection === 'desc' ? -1 : 1;
+
+  const getSortValue = (task: LifeTask): string | number | null => {
+    if (sortBy.startsWith('cf:')) {
+      const cf = customFields.find((f) => f.id === sortBy.slice(3));
+      if (!cf) return null;
+      if (cf.type === 'money' || cf.type === 'number' || cf.type === 'formula') {
+        return evaluateCustomFieldNumericValue(cf, task, customFields);
+      }
+      if (cf.type === 'checkbox') {
+        return task.customFieldValues?.[cf.id] === true ? 1 : 0;
+      }
+      if (cf.type === 'dropdown') {
+        const val = task.customFieldValues?.[cf.id];
+        if (typeof val !== 'string' || !val) return null;
+        return cf.options?.find((o) => o.id === val)?.label ?? val;
+      }
+      const str = task.customFieldValues?.[cf.id];
+      return typeof str === 'string' && str.trim() ? str.trim().toLowerCase() : null;
+    }
+
+    switch (sortBy) {
+      case 'name':
+        return task.title.toLowerCase();
+      case 'status': {
+        if (options?.statusList && options.statusList.length > 0) {
+          const key = resolveTaskStatusKey(
+            task,
+            options.statusList,
+            options.taskStatusOverrides ?? {}
+          );
+          const idx = options.statusList.findIndex((s) => s.id === key);
+          return idx >= 0 ? idx : options.statusList.length;
+        }
+        return CLICKUP_STATUSES.findIndex((s) => s.key === normalizeTaskStatus(task));
+      }
+      case 'priority':
+        return PRIORITY_SORT_RANK[task.priority || 'medium'] ?? 2;
+      case 'dueDate':
+        return task.dueDate || null;
+      case 'startDate':
+        return task.startDate || null;
+      case 'deadline':
+        return task.deadlineAt || null;
+      case 'assignee': {
+        const first = resolveTaskAssignees(task)[0];
+        if (!first) return null;
+        return (options?.participantNames?.[first.id] || first.name || first.id).toLowerCase();
+      }
+      case 'estimate':
+        return typeof task.estimatedMinutes === 'number' && Number.isFinite(task.estimatedMinutes)
+          ? task.estimatedMinutes
+          : null;
+      case 'tracked':
+        return typeof task.actualMinutes === 'number' && Number.isFinite(task.actualMinutes)
+          ? task.actualMinutes
+          : null;
+      case 'progress':
+        return computeTaskAutoProgress(task).percent;
+      case 'subtasksCount':
+        return (task.subtasks ?? []).length;
+      case 'attachmentsCount':
+        return (task.attachments ?? []).length;
+      case 'dependencies':
+        return (task.dependsOnTaskIds ?? []).length;
+      case 'tags': {
+        const firstTag = (task.tags ?? []).find((t) => t.trim().length > 0);
+        return firstTag ? firstTag.toLowerCase() : null;
+      }
+      case 'recurring':
+        return task.isRecurring ? task.recurrenceRule || 'recurring' : null;
+      case 'project':
+        return task.projectId
+          ? options?.projectMap?.get(task.projectId)?.title?.toLowerCase() || null
+          : null;
+      default:
+        return null;
+    }
+  };
+
+  return [...tasks].sort((a, b) => {
+    const va = getSortValue(a);
+    const vb = getSortValue(b);
+    if (va === null && vb === null) return 0;
+    if (va === null) return 1; // Always push empty/null values last
+    if (vb === null) return -1;
+    if (typeof va === 'number' && typeof vb === 'number') {
+      return (va - vb) * dirMul;
+    }
+    return String(va).localeCompare(String(vb), undefined, { numeric: true }) * dirMul;
+  });
 }
 
 export interface KanbanDropResult {

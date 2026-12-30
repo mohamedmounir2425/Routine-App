@@ -59,7 +59,7 @@ import { WorkViewToolbarControls } from './WorkViewToolbarControls';
 import type { WorkAssigneeOption } from './WorkAssigneePopover';
 import { getContrastInkClass, type WorkCustomStatus } from './workStatusConfig';
 import type { WorkViewConfig } from './workViewPrefs';
-import type { LifeProject, LifeTask, WorkFolder, Workstream } from '../../../types';
+import type { LifeProject, LifeTask, WorkCustomFieldDef, WorkFolder, Workstream } from '../../../types';
 import {
   formatCurrencyCompact,
   formatElapsedTimer,
@@ -175,6 +175,7 @@ interface WorkWorkspaceHeaderProps {
   unassignedCount?: number;
   availableTags?: string[];
   statusList?: WorkCustomStatus[];
+  customFields?: WorkCustomFieldDef[];
   isDescriptionPinned?: boolean;
   onTogglePinDescription?: () => void;
   sidebarOpen: boolean;
@@ -262,6 +263,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   unassignedCount = 0,
   availableTags = [],
   statusList,
+  customFields = [],
   isDescriptionPinned = false,
   onTogglePinDescription,
   sidebarOpen,
@@ -1644,6 +1646,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             unassignedCount={unassignedCount}
             availableTags={availableTags}
             statusList={statusList}
+            customFields={customFields}
             canPinDescription={Boolean(activeProject?.description)}
             isDescriptionPinned={isDescriptionPinned}
             onTogglePinDescription={onTogglePinDescription ?? (() => {})}
@@ -1810,6 +1813,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   }))
               }
               statusList={statusList}
+              customFields={customFields}
               availableTags={availableTags}
               assigneeOptions={assigneeOptions}
             />
@@ -2089,6 +2093,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           onChangeFilters={onChangeFilters}
           onClearFilters={clearAllFilters}
           statusList={statusList}
+          customFields={customFields}
           availableTags={availableTags}
           assigneeOptions={assigneeOptions}
         />

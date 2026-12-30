@@ -104,6 +104,7 @@ import {
 } from '../design/workThemes';
 import { WorkListView } from './WorkListView';
 import { WorkTableView } from './WorkTableView';
+import type { WorkBatchTaskUpdate } from './workTableFillHandle';
 import { WorkKanbanView, type BoardQuickAddPayload } from './WorkKanbanView';
 import { WorkStatusesModal } from './WorkStatusesEditor';
 import { WorkRichTextView } from './WorkRichTextView';
@@ -203,7 +204,7 @@ import {
   type ScopedCustomFieldDef,
 } from './workCustomFields';
 import { matchWorkShortcut, type WorkShortcutAction } from './workShortcuts';
-import type { WorkCustomFieldDef } from '../../../types';
+import type { WorkCustomFieldDef, WorkCustomFieldValue } from '../../../types';
 import type { WorkSnapDirection } from './workWindowMath';
 import {
   isEditableElement,
@@ -1246,8 +1247,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         currentUserId: sharingState.currentUserId,
         customStatuses: activeScopeStatuses,
         taskStatusOverrides: statusStore.taskOverrides,
+        customFields: scopedCustomFields,
       }),
-    [activeTasks, activeProjects, effectiveFilterScope, filters, sharingState.currentUserId, activeScopeStatuses, statusStore.taskOverrides]
+    [activeTasks, activeProjects, effectiveFilterScope, filters, sharingState.currentUserId, activeScopeStatuses, statusStore.taskOverrides, scopedCustomFields]
   );
 
   const boardTasks = useMemo(
@@ -1257,8 +1259,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         currentUserId: sharingState.currentUserId,
         customStatuses: activeScopeStatuses,
         taskStatusOverrides: statusStore.taskOverrides,
+        customFields: scopedCustomFields,
       }),
-    [activeTasks, activeProjects, effectiveFilterScope, filters, sharingState.currentUserId, activeScopeStatuses, statusStore.taskOverrides]
+    [activeTasks, activeProjects, effectiveFilterScope, filters, sharingState.currentUserId, activeScopeStatuses, statusStore.taskOverrides, scopedCustomFields]
   );
 
   const authUserAvatar = useMemo(() => {
@@ -1574,12 +1577,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
 
   const allowedListGroupBy = useMemo(() => getAllowedListGroupBy(scope), [scope]);
   const allowedBoardGroupBy = useMemo(() => getAllowedBoardGroupBy(scope), [scope]);
-  const effectiveListGroupBy = allowedListGroupBy.includes(listViewConfig.groupBy)
-    ? listViewConfig.groupBy
-    : 'status';
-  const effectiveTableGroupBy = allowedListGroupBy.includes(tableViewConfig.groupBy)
-    ? tableViewConfig.groupBy
-    : 'status';
+  const isValidCustomGroupBy = (val: string) =>
+    val.startsWith('cf:') && scopedCustomFields.some((f) => f.id === val.slice(3));
+  const effectiveListGroupBy =
+    allowedListGroupBy.includes(listViewConfig.groupBy) || isValidCustomGroupBy(listViewConfig.groupBy)
+      ? listViewConfig.groupBy
+      : 'status';
+  const effectiveTableGroupBy =
+    allowedListGroupBy.includes(tableViewConfig.groupBy) || isValidCustomGroupBy(tableViewConfig.groupBy)
+      ? tableViewConfig.groupBy
+      : 'status';
   const effectiveBoardGroupBy = allowedBoardGroupBy.includes(boardGroupBy)
     ? boardGroupBy
     : 'status';
@@ -1594,8 +1601,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         dir: workspaceDir,
         customStatuses: activeScopeStatuses,
         taskStatusOverrides: statusStore.taskOverrides,
+        customFields: scopedCustomFields,
       }),
-    [filteredTasks, activeProjects, activeWorkstreams, effectiveListGroupBy, listViewConfig.showEmptyStatuses, listViewConfig.groupDirection, resolvedParticipantNames, sharingState.currentUserId, workspaceDir, activeScopeStatuses, statusStore.taskOverrides]
+    [filteredTasks, activeProjects, activeWorkstreams, effectiveListGroupBy, listViewConfig.showEmptyStatuses, listViewConfig.groupDirection, resolvedParticipantNames, sharingState.currentUserId, workspaceDir, activeScopeStatuses, statusStore.taskOverrides, scopedCustomFields]
   );
 
   const tableGroups = useMemo(
@@ -1608,8 +1616,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         dir: workspaceDir,
         customStatuses: activeScopeStatuses,
         taskStatusOverrides: statusStore.taskOverrides,
+        customFields: scopedCustomFields,
       }),
-    [filteredTasks, activeProjects, activeWorkstreams, effectiveTableGroupBy, tableViewConfig.showEmptyStatuses, tableViewConfig.groupDirection, resolvedParticipantNames, sharingState.currentUserId, workspaceDir, activeScopeStatuses, statusStore.taskOverrides]
+    [filteredTasks, activeProjects, activeWorkstreams, effectiveTableGroupBy, tableViewConfig.showEmptyStatuses, tableViewConfig.groupDirection, resolvedParticipantNames, sharingState.currentUserId, workspaceDir, activeScopeStatuses, statusStore.taskOverrides, scopedCustomFields]
   );
 
   const boardGroups = useMemo(() => {
@@ -1840,6 +1849,88 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (promptWaiting) {
       setWaitingPromptTaskId(taskId);
     }
+  };
+
+  const handleBatchPatchTasks = async (
+    updates: WorkBatchTaskUpdate[],
+    labelEn: string,
+    labelAr: string
+  ) => {
+    if (isSharedReadOnly || updates.length === 0) return;
+    const taskById = new Map(activeTasks.map((t) => [t.id, t]));
+    const now = new Date().toISOString();
+    const prevSnapshot: LifeTask[] = [];
+    const nextTasks: LifeTask[] = [];
+    const statusOverrideRollback: Array<{ taskId: string; prevStatusId: string | undefined }> = [];
+
+    for (const upd of updates) {
+      const existing = taskById.get(upd.taskId);
+      if (!existing) continue;
+      prevSnapshot.push(existing);
+      if (upd.customStatusId !== undefined) {
+        statusOverrideRollback.push({
+          taskId: upd.taskId,
+          prevStatusId: statusStore.taskOverrides[upd.taskId],
+        });
+        if (upd.customStatusId) setTaskCustomStatus(upd.taskId, upd.customStatusId);
+        else clearTaskCustomStatus(upd.taskId);
+      }
+      nextTasks.push({
+        ...existing,
+        ...upd.patch,
+        updatedAt: now,
+      });
+    }
+
+    if (nextTasks.length === 0) return;
+    if (statusOverrideRollback.length > 0) {
+      refreshStatusStore();
+    }
+
+    if (activeSharedBundle) {
+      const res = await batchUpsertSharedWorkTasks(
+        activeSharedBundle.grant.invitedByUserId,
+        nextTasks
+      );
+      if (!res.success) {
+        for (const item of statusOverrideRollback) {
+          if (item.prevStatusId) setTaskCustomStatus(item.taskId, item.prevStatusId);
+          else clearTaskCustomStatus(item.taskId);
+        }
+        if (statusOverrideRollback.length > 0) refreshStatusStore();
+        toast.error(res.error || (workspaceDir === 'rtl' ? 'تعذر تحديث المهام المشتركة' : 'Failed to update shared tasks'));
+        return;
+      }
+      const grantId = activeSharedBundle.grant.id;
+      const updatedMap = new Map(nextTasks.map((t) => [t.id, t]));
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((b) =>
+          b.grant.id === grantId
+            ? { ...b, tasks: b.tasks.map((t) => updatedMap.get(t.id) ?? t) }
+            : b
+        ),
+      }));
+    } else {
+      await saveTasksBatch(nextTasks);
+      const updatedMap = new Map(nextTasks.map((t) => [t.id, t]));
+      setTasks((prev) => prev.map((t) => updatedMap.get(t.id) ?? t));
+      bumpCalendarRefresh();
+    }
+
+    pushUndo({
+      kind: 'patch_tasks',
+      labelEn,
+      labelAr,
+      isSharedScope: Boolean(activeSharedBundle),
+      ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+      previousTasks: prevSnapshot,
+      statusOverrideRollback:
+        statusOverrideRollback.length > 0 ? statusOverrideRollback : undefined,
+    });
+    toast.success(
+      workspaceDir === 'rtl' ? `${labelAr} (Ctrl+Z للتراجع)` : `${labelEn} (Ctrl+Z to undo)`
+    );
   };
 
   const handleChangeTaskStatus = async (taskId: string, customStatus: WorkCustomStatus) => {
@@ -2124,6 +2215,26 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       }
     }
 
+    let customFieldValues: Record<string, WorkCustomFieldValue> | undefined;
+    if (
+      typeof activeGroupBy === 'string' &&
+      activeGroupBy.startsWith('cf:') &&
+      groupKey !== '__unset__'
+    ) {
+      const cfId = activeGroupBy.slice(3);
+      const cf = scopedCustomFields.find((f) => f.id === cfId);
+      if (cf) {
+        if (cf.type === 'checkbox') {
+          customFieldValues = { [cf.id]: groupKey === 'true' };
+        } else if (cf.type === 'dropdown' || cf.type === 'text' || cf.type === 'phone_url') {
+          customFieldValues = { [cf.id]: groupKey };
+        } else if (cf.type === 'money' || cf.type === 'number') {
+          const parsed = Number(groupKey);
+          if (Number.isFinite(parsed)) customFieldValues = { [cf.id]: parsed };
+        }
+      }
+    }
+
     const groupTasksList = activeGroups.find((g) => g.key === groupKey)?.tasks ?? [];
     const maxOrder = groupTasksList.reduce(
       (max, t) => Math.max(max, typeof t.boardOrder === 'number' ? t.boardOrder : 0),
@@ -2147,6 +2258,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       workstreamId,
       sourceType: projectId ? 'project' : 'manual',
       boardOrder: maxOrder + 1000,
+      ...(customFieldValues ? { customFieldValues } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -3905,6 +4017,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           unassignedCount={unassignedTaskCount}
           availableTags={availableWorkspaceTags}
           statusList={activeScopeStatuses}
+          customFields={scopedCustomFields}
           isDescriptionPinned={isActiveDescriptionPinned}
           onTogglePinDescription={
             activeScopedProject
@@ -4019,6 +4132,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onChangeTaskStatus={handleChangeTaskStatus}
             onSelectTask={setSelectedTaskId}
             onPatchTask={handlePatchTask}
+            onBatchPatchTasks={handleBatchPatchTasks}
             onQuickAdd={(payload) => handleQuickAdd(payload)}
             onAddSubtask={handleAddSubtask}
             onToggleSubtask={handleToggleSubtask}
