@@ -1,11 +1,58 @@
 import type {
   LifeProject,
+  LifeTask,
   WorkCustomFieldDef,
   WorkCustomFieldType,
+  WorkFormulaConfig,
+  WorkFormulaFormat,
+  WorkFormulaOp,
+  WorkFormulaOperand,
 } from '../../../types';
 import { formatMinutesCompact } from '../design/clickupTokens';
 
 export const MAX_CUSTOM_FIELDS_PER_LIST = 8;
+
+export const FORMULA_BUILTIN_ESTIMATE_HOURS = '__estimate_hours__';
+export const FORMULA_BUILTIN_TRACKED_HOURS = '__tracked_hours__';
+export const FORMULA_CONSTANT_KEY = '__constant__';
+export const MAX_FORMULA_DEPTH = 3;
+
+export const FORMULA_BUILTIN_OPERANDS = [
+  {
+    id: FORMULA_BUILTIN_ESTIMATE_HOURS,
+    labelAr: 'الوقت المتوقع (ساعات)',
+    labelEn: 'Estimate (hours)',
+  },
+  {
+    id: FORMULA_BUILTIN_TRACKED_HOURS,
+    labelAr: 'الوقت المسجّل (ساعات)',
+    labelEn: 'Tracked (hours)',
+  },
+] as const;
+
+export const FORMULA_OP_OPTIONS: Array<{
+  op: WorkFormulaOp;
+  symbol: string;
+  labelAr: string;
+  labelEn: string;
+}> = [
+  { op: 'multiply', symbol: '×', labelAr: 'ضرب', labelEn: 'Multiply' },
+  { op: 'divide', symbol: '÷', labelAr: 'قسمة', labelEn: 'Divide' },
+  { op: 'add', symbol: '+', labelAr: 'جمع', labelEn: 'Add' },
+  { op: 'subtract', symbol: '−', labelAr: 'طرح', labelEn: 'Subtract' },
+];
+
+export const FORMULA_FORMAT_OPTIONS: Array<{
+  format: WorkFormulaFormat;
+  labelAr: string;
+  labelEn: string;
+}> = [
+  { format: 'money', labelAr: 'مبلغ مالي', labelEn: 'Money' },
+  { format: 'number', labelAr: 'رقم', labelEn: 'Number' },
+  { format: 'percent', labelAr: 'نسبة %', labelEn: 'Percent %' },
+];
+
+export type WorkNumericKind = 'money' | 'number' | 'minutes' | 'percent';
 
 export const CUSTOM_FIELD_CURRENCIES = ['ج.م', '$', 'ر.س', 'د.إ', '€'] as const;
 
@@ -71,6 +118,13 @@ export const CUSTOM_FIELD_TYPES: WorkCustomFieldTypeMeta[] = [
     hintAr: 'اتصال، واتساب، أو رابط منتج',
     hintEn: 'Call, WhatsApp, or product link',
   },
+  {
+    type: 'formula',
+    labelAr: 'صيغة حسابية (fx)',
+    labelEn: 'Formula (fx)',
+    hintAr: 'حساب تلقائي مثل: الكمية × السعر أو الإجمالي − المدفوع',
+    hintEn: 'Auto-calc e.g. Qty × Price or Total − Paid',
+  },
 ];
 
 export type WorkColumnSummaryOp = 'none' | 'sum' | 'avg' | 'min' | 'max' | 'count';
@@ -103,11 +157,31 @@ export function isValidSummaryOp(value: unknown): value is WorkColumnSummaryOp {
 
 export function getDefaultSummaryOpForField(
   colKey: string,
-  fieldType?: WorkCustomFieldType
+  fieldType?: WorkCustomFieldType,
+  formulaFormat?: WorkFormulaFormat
 ): WorkColumnSummaryOp {
   if (fieldType === 'money') return 'sum';
+  if (fieldType === 'formula') {
+    if (formulaFormat === 'money') return 'sum';
+    if (formulaFormat === 'percent') return 'avg';
+    return 'none';
+  }
   if (colKey === 'estimate' || colKey === 'tracked') return 'none';
   return 'none';
+}
+
+export function getCustomFieldNumericKind(
+  field: WorkCustomFieldDef
+): 'money' | 'number' | 'percent' | null {
+  if (field.type === 'money') return 'money';
+  if (field.type === 'number') return 'number';
+  if (field.type === 'formula') return field.formula?.format ?? 'number';
+  return null;
+}
+
+export function getCustomFieldCurrency(field: WorkCustomFieldDef): string | undefined {
+  if (field.type === 'formula') return field.formula?.currency || field.currency;
+  return field.currency;
 }
 
 export function computeNumericSummary(
@@ -168,10 +242,20 @@ export function formatMoneyValue(
   return dir === 'rtl' ? `${formatted} ${curr}` : `${formatted} ${curr}`;
 }
 
+export function formatPercentValue(ratio: number): string {
+  if (!Number.isFinite(ratio)) return '0%';
+  const pct = ratio * 100;
+  const isWhole = Math.abs(pct - Math.round(pct)) < 1e-6;
+  return `${new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: isWhole ? 0 : 1,
+  }).format(pct)}%`;
+}
+
 export function formatSummaryResult(
   value: number | null,
   op: WorkColumnSummaryOp,
-  kind: 'money' | 'number' | 'minutes',
+  kind: WorkNumericKind,
   currency = 'ج.م',
   dir: 'ltr' | 'rtl' = 'rtl'
 ): string {
@@ -179,7 +263,124 @@ export function formatSummaryResult(
   if (op === 'count') return formatNumberValue(value);
   if (kind === 'money') return formatMoneyValue(value, currency, dir);
   if (kind === 'minutes') return formatMinutesCompact(Math.round(value));
+  if (kind === 'percent') return formatPercentValue(value);
   return formatNumberValue(value);
+}
+
+export function evaluateCustomFieldNumericValue(
+  field: WorkCustomFieldDef,
+  task: Pick<LifeTask, 'customFieldValues' | 'estimatedMinutes' | 'actualMinutes'>,
+  allFields: WorkCustomFieldDef[],
+  visited: Set<string> = new Set(),
+  depth = 0
+): number | null {
+  if (field.type === 'money' || field.type === 'number') {
+    const raw = task.customFieldValues?.[field.id];
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+  }
+  if (field.type !== 'formula' || !field.formula) return null;
+  if (depth > MAX_FORMULA_DEPTH || visited.has(field.id)) return null;
+
+  const nextVisited = new Set(visited);
+  nextVisited.add(field.id);
+
+  const resolveOperand = (operand: WorkFormulaOperand): number | null => {
+    if (operand.kind === 'constant') {
+      return Number.isFinite(operand.value) ? operand.value : null;
+    }
+    if (operand.fieldId === FORMULA_BUILTIN_ESTIMATE_HOURS) {
+      return typeof task.estimatedMinutes === 'number' && Number.isFinite(task.estimatedMinutes)
+        ? task.estimatedMinutes / 60
+        : null;
+    }
+    if (operand.fieldId === FORMULA_BUILTIN_TRACKED_HOURS) {
+      return typeof task.actualMinutes === 'number' && Number.isFinite(task.actualMinutes)
+        ? task.actualMinutes / 60
+        : null;
+    }
+    const refField = allFields.find((f) => f.id === operand.fieldId);
+    if (!refField) return null;
+    return evaluateCustomFieldNumericValue(refField, task, allFields, nextVisited, depth + 1);
+  };
+
+  const leftVal = resolveOperand(field.formula.left);
+  const rightVal = resolveOperand(field.formula.right);
+  if (leftVal === null || rightVal === null) return null;
+
+  let result: number;
+  switch (field.formula.op) {
+    case 'multiply':
+      result = leftVal * rightVal;
+      break;
+    case 'add':
+      result = leftVal + rightVal;
+      break;
+    case 'subtract':
+      result = leftVal - rightVal;
+      break;
+    case 'divide':
+      if (rightVal === 0) return null;
+      result = leftVal / rightVal;
+      break;
+    default:
+      return null;
+  }
+  return Number.isFinite(result) ? result : null;
+}
+
+export function detectFormulaCycle(
+  fieldId: string,
+  formula: WorkFormulaConfig,
+  allFields: WorkCustomFieldDef[]
+): boolean {
+  const visit = (operand: WorkFormulaOperand, stack: Set<string>, depth: number): boolean => {
+    if (operand.kind !== 'field') return false;
+    if (
+      operand.fieldId === FORMULA_BUILTIN_ESTIMATE_HOURS ||
+      operand.fieldId === FORMULA_BUILTIN_TRACKED_HOURS
+    ) {
+      return false;
+    }
+    if (operand.fieldId === fieldId || stack.has(operand.fieldId)) return true;
+    if (depth >= MAX_FORMULA_DEPTH) return true;
+    const target = allFields.find((f) => f.id === operand.fieldId);
+    if (!target || target.type !== 'formula' || !target.formula) return false;
+    const nextStack = new Set(stack);
+    nextStack.add(operand.fieldId);
+    return (
+      visit(target.formula.left, nextStack, depth + 1) ||
+      visit(target.formula.right, nextStack, depth + 1)
+    );
+  };
+  const root = new Set<string>([fieldId]);
+  return visit(formula.left, root, 0) || visit(formula.right, root, 0);
+}
+
+export function describeFormulaOperand(
+  operand: WorkFormulaOperand,
+  allFields: WorkCustomFieldDef[],
+  dir: 'ltr' | 'rtl' = 'rtl'
+): string {
+  const isRtl = dir === 'rtl';
+  if (operand.kind === 'constant') {
+    return formatNumberValue(operand.value);
+  }
+  const builtin = FORMULA_BUILTIN_OPERANDS.find((b) => b.id === operand.fieldId);
+  if (builtin) return isRtl ? builtin.labelAr : builtin.labelEn;
+  const field = allFields.find((f) => f.id === operand.fieldId);
+  return field?.name || (isRtl ? 'حقل محذوف' : 'Missing field');
+}
+
+export function describeFormulaExpression(
+  formula: WorkFormulaConfig,
+  allFields: WorkCustomFieldDef[],
+  dir: 'ltr' | 'rtl' = 'rtl'
+): string {
+  const opMeta = FORMULA_OP_OPTIONS.find((o) => o.op === formula.op);
+  const symbol = opMeta?.symbol ?? '×';
+  const left = describeFormulaOperand(formula.left, allFields, dir);
+  const right = describeFormulaOperand(formula.right, allFields, dir);
+  return `${left} ${symbol} ${right}`;
 }
 
 export function parsePhoneOrUrl(raw: string): {

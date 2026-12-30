@@ -234,8 +234,15 @@ export const WorkColumnsPopover: React.FC<WorkColumnsPopoverProps> = ({
                   onClick={() => onToggleCustomField?.(cf.id)}
                   className="min-h-11 md:min-h-8 px-2 rounded-md flex items-center justify-between gap-2 text-xs text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
-                  <span dir="auto" className="truncate font-medium flex-1 min-w-0">
-                    {cf.name}
+                  <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                    {cf.type === 'formula' && (
+                      <span className="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] leading-none shrink-0">
+                        fx
+                      </span>
+                    )}
+                    <span dir="auto" className="truncate font-medium">
+                      {cf.name}
+                    </span>
                   </span>
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                     {canManageCustomFields && onEditCustomField && (

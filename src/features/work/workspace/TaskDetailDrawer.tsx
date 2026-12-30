@@ -2641,6 +2641,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         <WorkCustomFieldCell
                           field={cf}
                           value={task.customFieldValues?.[cf.id]}
+                          allFields={project.customFields}
+                          task={task}
                           dir={dir}
                           readOnly={readOnly}
                           onChange={(nextVal: WorkCustomFieldValue) => {

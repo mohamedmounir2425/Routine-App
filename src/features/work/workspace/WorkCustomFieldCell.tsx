@@ -2,28 +2,43 @@ import React, { useState } from 'react';
 import { Check, ExternalLink, MessageCircle, Pencil, Phone, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { cn } from '../../../lib/utils';
-import type { WorkCustomFieldDef, WorkCustomFieldValue } from '../../../types';
-import { formatMoneyValue, formatNumberValue, parsePhoneOrUrl } from './workCustomFields';
+import type { LifeTask, WorkCustomFieldDef, WorkCustomFieldValue } from '../../../types';
+import {
+  describeFormulaExpression,
+  evaluateCustomFieldNumericValue,
+  formatMoneyValue,
+  formatNumberValue,
+  formatPercentValue,
+  parsePhoneOrUrl,
+} from './workCustomFields';
 
 interface WorkCustomFieldCellProps {
   field: WorkCustomFieldDef;
   value: WorkCustomFieldValue | undefined;
+  allFields?: WorkCustomFieldDef[];
+  task?: Pick<LifeTask, 'customFieldValues' | 'estimatedMinutes' | 'actualMinutes'>;
   dir?: 'ltr' | 'rtl';
   readOnly?: boolean;
   calculateMode?: boolean;
   isSelectedForCalc?: boolean;
   onSelectForCalc?: (e: React.MouseEvent, numericValue: number) => void;
+  onPointerDownForCalc?: (e: React.PointerEvent, numericValue: number) => void;
+  onPointerEnterForCalc?: (numericValue: number) => void;
   onChange: (nextValue: WorkCustomFieldValue) => void;
 }
 
 export const WorkCustomFieldCell: React.FC<WorkCustomFieldCellProps> = ({
   field,
   value,
+  allFields,
+  task,
   dir = 'rtl',
   readOnly = false,
   calculateMode = false,
   isSelectedForCalc = false,
   onSelectForCalc,
+  onPointerDownForCalc,
+  onPointerEnterForCalc,
   onChange,
 }) => {
   const isRtl = dir === 'rtl';
@@ -144,6 +159,75 @@ export const WorkCustomFieldCell: React.FC<WorkCustomFieldCellProps> = ({
     );
   }
 
+  if (field.type === 'formula') {
+    const fieldsList = allFields ?? [];
+    const evalVal = task
+      ? evaluateCustomFieldNumericValue(field, task, fieldsList)
+      : null;
+    const fmt = field.formula?.format ?? 'number';
+    const display =
+      evalVal === null
+        ? '-'
+        : fmt === 'money'
+        ? formatMoneyValue(evalVal, field.formula?.currency || field.currency, dir)
+        : fmt === 'percent'
+        ? formatPercentValue(evalVal)
+        : formatNumberValue(evalVal);
+    const exprTitle = field.formula
+      ? `fx: ${describeFormulaExpression(field.formula, fieldsList, dir)}`
+      : field.name;
+
+    return (
+      <button
+        type="button"
+        title={exprTitle}
+        onPointerDown={(e) => {
+          if (
+            evalVal !== null &&
+            onPointerDownForCalc &&
+            (calculateMode || e.ctrlKey || e.metaKey || e.shiftKey)
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            onPointerDownForCalc(e, evalVal);
+          }
+        }}
+        onPointerEnter={() => {
+          if (evalVal !== null && onPointerEnterForCalc) {
+            onPointerEnterForCalc(evalVal);
+          }
+        }}
+        onClick={(e) => {
+          if (evalVal !== null && (calculateMode || e.ctrlKey || e.metaKey || e.shiftKey)) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!onPointerDownForCalc && onSelectForCalc) {
+              onSelectForCalc(e, evalVal);
+            }
+          }
+        }}
+        className={cn(
+          'w-full min-h-8 px-1.5 rounded flex items-center justify-end gap-1 text-end text-xs font-mono tabular-nums transition-colors truncate select-none',
+          evalVal !== null && (calculateMode || onPointerDownForCalc || onSelectForCalc)
+            ? 'cursor-pointer'
+            : 'cursor-default',
+          isSelectedForCalc
+            ? 'ring-2 ring-inset ring-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/70 font-bold text-[var(--cu-text-primary)]'
+            : evalVal === null
+            ? 'text-[var(--cu-text-muted)]'
+            : 'font-semibold text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+        )}
+      >
+        {evalVal !== null && (
+          <span className="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-[var(--cu-accent-soft)]/75 text-[var(--cu-accent)] leading-none shrink-0 me-auto">
+            fx
+          </span>
+        )}
+        <span className="truncate">{display}</span>
+      </button>
+    );
+  }
+
   if (field.type === 'money' || field.type === 'number') {
     const numVal = typeof value === 'number' && Number.isFinite(value) ? value : null;
 
@@ -191,17 +275,35 @@ export const WorkCustomFieldCell: React.FC<WorkCustomFieldCellProps> = ({
     return (
       <button
         type="button"
-        onClick={(e) => {
-          if (numVal !== null && onSelectForCalc && (calculateMode || e.ctrlKey || e.metaKey || e.shiftKey)) {
+        onPointerDown={(e) => {
+          if (
+            numVal !== null &&
+            onPointerDownForCalc &&
+            (calculateMode || e.ctrlKey || e.metaKey || e.shiftKey)
+          ) {
             e.preventDefault();
             e.stopPropagation();
-            onSelectForCalc(e, numVal);
+            onPointerDownForCalc(e, numVal);
+          }
+        }}
+        onPointerEnter={() => {
+          if (numVal !== null && onPointerEnterForCalc) {
+            onPointerEnterForCalc(numVal);
+          }
+        }}
+        onClick={(e) => {
+          if (numVal !== null && (calculateMode || e.ctrlKey || e.metaKey || e.shiftKey)) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!onPointerDownForCalc && onSelectForCalc) {
+              onSelectForCalc(e, numVal);
+            }
             return;
           }
           startEdit(numVal !== null ? String(numVal) : '');
         }}
         className={cn(
-          'w-full min-h-8 px-1.5 rounded flex items-center justify-end text-end text-xs font-mono tabular-nums transition-colors cursor-pointer truncate',
+          'w-full min-h-8 px-1.5 rounded flex items-center justify-end text-end text-xs font-mono tabular-nums transition-colors cursor-pointer truncate select-none',
           isSelectedForCalc
             ? 'ring-2 ring-inset ring-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/70 font-bold text-[var(--cu-text-primary)]'
             : numVal === null

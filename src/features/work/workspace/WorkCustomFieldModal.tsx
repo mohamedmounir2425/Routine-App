@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckSquare,
   Coins,
@@ -6,6 +6,7 @@ import {
   ListFilter,
   Phone,
   Plus,
+  Sigma,
   Trash2,
   Type,
   X,
@@ -17,13 +18,23 @@ import type {
   WorkCustomFieldDef,
   WorkCustomFieldOption,
   WorkCustomFieldType,
+  WorkFormulaConfig,
+  WorkFormulaFormat,
+  WorkFormulaOp,
+  WorkFormulaOperand,
 } from '../../../types';
 import { WorkCompactSelect } from './WorkCompactSelect';
 import {
   CUSTOM_FIELD_CURRENCIES,
   CUSTOM_FIELD_OPTION_COLORS,
   CUSTOM_FIELD_TYPES,
+  FORMULA_BUILTIN_OPERANDS,
+  FORMULA_CONSTANT_KEY,
+  FORMULA_FORMAT_OPTIONS,
+  FORMULA_OP_OPTIONS,
   MAX_CUSTOM_FIELDS_PER_LIST,
+  describeFormulaExpression,
+  detectFormulaCycle,
 } from './workCustomFields';
 
 function FieldTypeIcon({ type, className = 'w-4 h-4' }: { type: WorkCustomFieldType; className?: string }) {
@@ -38,6 +49,8 @@ function FieldTypeIcon({ type, className = 'w-4 h-4' }: { type: WorkCustomFieldT
       return <CheckSquare className={className} />;
     case 'phone_url':
       return <Phone className={className} />;
+    case 'formula':
+      return <Sigma className={className} />;
     case 'text':
     default:
       return <Type className={className} />;
@@ -74,8 +87,18 @@ export const WorkCustomFieldModal: React.FC<WorkCustomFieldModalProps> = ({
   const [options, setOptions] = useState<WorkCustomFieldOption[]>([]);
   const [newOptionLabel, setNewOptionLabel] = useState('');
   const [newOptionColor, setNewOptionColor] = useState<string>(CUSTOM_FIELD_OPTION_COLORS[0]);
+  const [leftSource, setLeftSource] = useState<string>('');
+  const [leftConst, setLeftConst] = useState<string>('1');
+  const [formulaOp, setFormulaOp] = useState<WorkFormulaOp>('multiply');
+  const [rightSource, setRightSource] = useState<string>(FORMULA_CONSTANT_KEY);
+  const [rightConst, setRightConst] = useState<string>('1');
+  const [formulaFormat, setFormulaFormat] = useState<WorkFormulaFormat>('money');
   const [errorMsg, setErrorMsg] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const targetProject = activeProjects.find((p) => p.id === targetProjectId);
+  const targetFields = useMemo(() => targetProject?.customFields ?? [], [targetProject?.customFields]);
+  const currentFieldCount = targetFields.length;
 
   useEffect(() => {
     if (!open) return;
@@ -85,24 +108,111 @@ export const WorkCustomFieldModal: React.FC<WorkCustomFieldModalProps> = ({
       setTargetProjectId(editingField.projectId);
       setName(editingField.name);
       setType(editingField.type);
-      setCurrency(editingField.currency || 'ج.م');
+      setCurrency(editingField.formula?.currency || editingField.currency || 'ج.م');
       setOptions(editingField.options ? editingField.options.map((o) => ({ ...o })) : []);
+      if (editingField.formula) {
+        setFormulaOp(editingField.formula.op);
+        setFormulaFormat(editingField.formula.format);
+        if (editingField.formula.left.kind === 'constant') {
+          setLeftSource(FORMULA_CONSTANT_KEY);
+          setLeftConst(String(editingField.formula.left.value));
+        } else {
+          setLeftSource(editingField.formula.left.fieldId);
+          setLeftConst('1');
+        }
+        if (editingField.formula.right.kind === 'constant') {
+          setRightSource(FORMULA_CONSTANT_KEY);
+          setRightConst(String(editingField.formula.right.value));
+        } else {
+          setRightSource(editingField.formula.right.fieldId);
+          setRightConst('1');
+        }
+      }
     } else {
       const initialProjId =
         defaultProjectId && activeProjects.some((p) => p.id === defaultProjectId)
           ? defaultProjectId
           : activeProjects[0]?.id ?? '';
+      const projFields = activeProjects.find((p) => p.id === initialProjId)?.customFields ?? [];
+      const numericFields = projFields.filter(
+        (f) => f.type === 'money' || f.type === 'number' || f.type === 'formula'
+      );
       setTargetProjectId(initialProjId);
       setName('');
       setType('money');
       setCurrency('ج.م');
       setOptions([]);
+      setFormulaOp('multiply');
+      setFormulaFormat('money');
+      setLeftSource(numericFields[0]?.id || FORMULA_BUILTIN_OPERANDS[1].id);
+      setLeftConst('1');
+      setRightSource(numericFields[1]?.id || FORMULA_CONSTANT_KEY);
+      setRightConst('1');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editingField?.id, defaultProjectId]);
 
-  const targetProject = activeProjects.find((p) => p.id === targetProjectId);
-  const currentFieldCount = targetProject?.customFields?.length ?? 0;
+  const numericOperandFields = useMemo(
+    () =>
+      targetFields.filter(
+        (f) =>
+          f.id !== editingField?.id &&
+          (f.type === 'money' || f.type === 'number' || f.type === 'formula')
+      ),
+    [targetFields, editingField?.id]
+  );
+
+  const operandSelectOptions = useMemo(
+    () => [
+      ...numericOperandFields.map((f) => ({
+        value: f.id,
+        label:
+          f.type === 'formula'
+            ? `fx ${f.name}`
+            : f.type === 'money'
+            ? `${f.name} (${f.currency || 'ج.م'})`
+            : f.name,
+      })),
+      ...FORMULA_BUILTIN_OPERANDS.map((b) => ({
+        value: b.id,
+        label: isRtl ? b.labelAr : b.labelEn,
+      })),
+      {
+        value: FORMULA_CONSTANT_KEY,
+        label: isRtl ? 'رقم ثابت...' : 'Constant number...',
+      },
+    ],
+    [numericOperandFields, isRtl]
+  );
+
+  const parseFormulaOperand = (
+    source: string,
+    constDraft: string
+  ): WorkFormulaOperand | null => {
+    if (!source) return null;
+    if (source === FORMULA_CONSTANT_KEY) {
+      const cleaned = constDraft.replace(/,/g, '').trim();
+      if (!cleaned) return null;
+      const num = Number(cleaned);
+      if (!Number.isFinite(num)) return null;
+      return { kind: 'constant', value: num };
+    }
+    return { kind: 'field', fieldId: source };
+  };
+
+  const previewFormulaConfig = useMemo<WorkFormulaConfig | null>(() => {
+    if (type !== 'formula') return null;
+    const left = parseFormulaOperand(leftSource, leftConst);
+    const right = parseFormulaOperand(rightSource, rightConst);
+    if (!left || !right) return null;
+    return {
+      left,
+      op: formulaOp,
+      right,
+      format: formulaFormat,
+      ...(formulaFormat === 'money' ? { currency } : {}),
+    };
+  }, [type, leftSource, leftConst, formulaOp, rightSource, rightConst, formulaFormat, currency]);
 
   const handleAddOption = () => {
     const label = newOptionLabel.trim();
@@ -136,12 +246,45 @@ export const WorkCustomFieldModal: React.FC<WorkCustomFieldModalProps> = ({
       return;
     }
 
+    const fieldId =
+      editingField?.id || `cf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+    let formulaConfig: WorkFormulaConfig | undefined;
+    if (type === 'formula') {
+      const left = parseFormulaOperand(leftSource, leftConst);
+      const right = parseFormulaOperand(rightSource, rightConst);
+      if (!left || !right) {
+        setErrorMsg(
+          isRtl
+            ? 'اختر الطرفين وتأكد من صحة الأرقام الثابتة في الصيغة'
+            : 'Select both operands and enter valid numbers'
+        );
+        return;
+      }
+      formulaConfig = {
+        left,
+        op: formulaOp,
+        right,
+        format: formulaFormat,
+        ...(formulaFormat === 'money' ? { currency } : {}),
+      };
+      if (detectFormulaCycle(fieldId, formulaConfig, targetFields)) {
+        setErrorMsg(
+          isRtl
+            ? 'الصيغة تحتوي على مرجع دائري أو تجاوزت عمق الربط المسموح (3 مستويات)'
+            : 'Formula creates a circular reference or exceeds max nesting depth (3)'
+        );
+        return;
+      }
+    }
+
     const field: WorkCustomFieldDef = {
-      id: editingField?.id || `cf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: fieldId,
       name: trimmed,
       type,
       ...(type === 'money' ? { currency } : {}),
       ...(type === 'dropdown' ? { options } : {}),
+      ...(type === 'formula' && formulaConfig ? { formula: formulaConfig } : {}),
     };
 
     setSaving(true);
@@ -241,6 +384,10 @@ export const WorkCustomFieldModal: React.FC<WorkCustomFieldModalProps> = ({
                 ? isRtl
                   ? 'مثال: رقم المقاول / رابط المنتج'
                   : 'e.g. Contractor phone / Link'
+                : type === 'formula'
+                ? isRtl
+                  ? 'مثال: الإجمالي / المتبقي / نسبة الإنجاز'
+                  : 'e.g. Total / Remaining / Progress %'
                 : isRtl
                 ? 'مثال: ملاحظة أو كود'
                 : 'e.g. Note or code'
@@ -282,6 +429,183 @@ export const WorkCustomFieldModal: React.FC<WorkCustomFieldModalProps> = ({
             })}
           </div>
         </div>
+
+        {/* Formula Builder (for Formula) */}
+        {type === 'formula' && (
+          <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] p-3 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-bold text-[var(--cu-text-secondary)] inline-flex items-center gap-1.5">
+                <Sigma className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+                <span>{isRtl ? 'بناء الصيغة الحسابية' : 'Formula Builder'}</span>
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-bold">
+                fx
+              </span>
+            </div>
+
+            {numericOperandFields.length === 0 && (
+              <p className="text-[11px] text-[var(--cu-text-muted)]">
+                {isRtl
+                  ? 'ملاحظة: أضف حقول مبلغ/رقم أولاً للربط بينها، أو استخدم الوقت المتوقع/المسجّل مع رقم ثابت.'
+                  : 'Tip: add Money/Number fields first to link them, or multiply Estimate/Tracked hours by a constant.'}
+              </p>
+            )}
+
+            {/* Left Operand */}
+            <div className="space-y-1">
+              <label className="text-[10.5px] font-semibold text-[var(--cu-text-muted)]">
+                {isRtl ? 'الطرف الأول' : 'Left operand'}
+              </label>
+              <div className="flex items-center gap-2">
+                <WorkCompactSelect
+                  dir={dir}
+                  value={leftSource}
+                  onChange={setLeftSource}
+                  options={operandSelectOptions}
+                  placeholder={isRtl ? 'اختر حقلاً أو رقماً...' : 'Select field or constant...'}
+                  className="flex-1 h-9 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] px-2.5"
+                />
+                {leftSource === FORMULA_CONSTANT_KEY && (
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    dir="ltr"
+                    value={leftConst}
+                    onChange={(e) => setLeftConst(e.target.value)}
+                    placeholder="1"
+                    className="w-24 h-9 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono tabular-nums text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Operator Segmented Row */}
+            <div className="space-y-1">
+              <label className="text-[10.5px] font-semibold text-[var(--cu-text-muted)]">
+                {isRtl ? 'العملية الحسابية' : 'Operator'}
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {FORMULA_OP_OPTIONS.map((opOpt) => {
+                  const active = formulaOp === opOpt.op;
+                  return (
+                    <button
+                      key={opOpt.op}
+                      type="button"
+                      onClick={() => setFormulaOp(opOpt.op)}
+                      className={cn(
+                        'min-h-9 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors',
+                        active
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent)] text-white'
+                          : 'border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                      )}
+                    >
+                      <span className="font-mono text-sm leading-none">{opOpt.symbol}</span>
+                      <span className="text-[10.5px]">{isRtl ? opOpt.labelAr : opOpt.labelEn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right Operand */}
+            <div className="space-y-1">
+              <label className="text-[10.5px] font-semibold text-[var(--cu-text-muted)]">
+                {isRtl ? 'الطرف الثاني' : 'Right operand'}
+              </label>
+              <div className="flex items-center gap-2">
+                <WorkCompactSelect
+                  dir={dir}
+                  value={rightSource}
+                  onChange={setRightSource}
+                  options={operandSelectOptions}
+                  placeholder={isRtl ? 'اختر حقلاً أو رقماً...' : 'Select field or constant...'}
+                  className="flex-1 h-9 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] px-2.5"
+                />
+                {rightSource === FORMULA_CONSTANT_KEY && (
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    dir="ltr"
+                    value={rightConst}
+                    onChange={(e) => setRightConst(e.target.value)}
+                    placeholder="1"
+                    className="w-24 h-9 px-2.5 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs font-mono tabular-nums text-[var(--cu-text-primary)] focus:outline-none focus:border-[var(--cu-accent)]"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Output Format */}
+            <div className="space-y-1.5">
+              <label className="text-[10.5px] font-semibold text-[var(--cu-text-muted)]">
+                {isRtl ? 'تنسيق النتيجة' : 'Result format'}
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {FORMULA_FORMAT_OPTIONS.map((fmt) => {
+                  const active = formulaFormat === fmt.format;
+                  return (
+                    <button
+                      key={fmt.format}
+                      type="button"
+                      onClick={() => setFormulaFormat(fmt.format)}
+                      className={cn(
+                        'min-h-8 rounded-lg border text-xs font-bold cursor-pointer transition-colors',
+                        active
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                          : 'border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                      )}
+                    >
+                      {isRtl ? fmt.labelAr : fmt.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Currency selector if Formula outputs Money */}
+            {formulaFormat === 'money' && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {CUSTOM_FIELD_CURRENCIES.map((curr) => (
+                  <button
+                    key={curr}
+                    type="button"
+                    onClick={() => setCurrency(curr)}
+                    className={cn(
+                      'min-h-8 px-2.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors',
+                      currency === curr
+                        ? 'border-[var(--cu-accent)] bg-[var(--cu-accent)] text-white'
+                        : 'border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                    )}
+                  >
+                    {curr}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Live Preview Strip */}
+            {previewFormulaConfig && (
+              <div className="px-2.5 py-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] flex items-center gap-2 text-xs">
+                <span className="font-mono font-bold text-[10px] px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] shrink-0">
+                  fx
+                </span>
+                <span dir="auto" className="font-semibold text-[var(--cu-text-primary)] truncate">
+                  {describeFormulaExpression(previewFormulaConfig, targetFields, dir)}
+                </span>
+                {formulaFormat === 'money' && (
+                  <span className="ms-auto text-[10.5px] font-mono text-[var(--cu-text-muted)] shrink-0">
+                    {currency}
+                  </span>
+                )}
+                {formulaFormat === 'percent' && (
+                  <span className="ms-auto text-[10.5px] font-mono text-[var(--cu-text-muted)] shrink-0">
+                    %
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Currency Selector (for Money) */}
         {type === 'money' && (

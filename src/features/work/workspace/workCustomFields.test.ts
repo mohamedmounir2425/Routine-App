@@ -1,11 +1,17 @@
 import type { LifeProject, LifeTask, WorkCustomFieldDef } from '../../../types';
 import { projectFromCloud, projectToCloud, taskFromCloud, taskToCloud } from '../../../db/cloudMappers';
 import {
+  FORMULA_BUILTIN_TRACKED_HOURS,
   MAX_CUSTOM_FIELDS_PER_LIST,
   collectScopedCustomFields,
   computeCellSelectionStats,
   computeNumericSummary,
+  describeFormulaExpression,
+  detectFormulaCycle,
+  evaluateCustomFieldNumericValue,
   formatMoneyValue,
+  formatPercentValue,
+  getDefaultSummaryOpForField,
   parsePhoneOrUrl,
   removeProjectCustomField,
   upsertProjectCustomField,
@@ -100,6 +106,158 @@ export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolea
       mappedTask.customFieldValues?.cf_price === 8500 &&
       scoped.length === 1 &&
       scoped[0].projectId === 'p_cf'
+  );
+
+  // Simple Formula evaluation, chaining, built-in hours, divide-by-zero, cycles & round-trip
+  const qtyField: WorkCustomFieldDef = { id: 'cf_qty', name: 'الكمية', type: 'number' };
+  const unitPriceField: WorkCustomFieldDef = {
+    id: 'cf_unit',
+    name: 'سعر الوحدة',
+    type: 'money',
+    currency: 'ج.م',
+  };
+  const paidField: WorkCustomFieldDef = {
+    id: 'cf_paid',
+    name: 'المدفوع',
+    type: 'money',
+    currency: 'ج.م',
+  };
+  const totalField: WorkCustomFieldDef = {
+    id: 'cf_total',
+    name: 'الإجمالي',
+    type: 'formula',
+    formula: {
+      left: { kind: 'field', fieldId: 'cf_qty' },
+      op: 'multiply',
+      right: { kind: 'field', fieldId: 'cf_unit' },
+      format: 'money',
+      currency: 'ج.م',
+    },
+  };
+  const remainingField: WorkCustomFieldDef = {
+    id: 'cf_remaining',
+    name: 'المتبقي',
+    type: 'formula',
+    formula: {
+      left: { kind: 'field', fieldId: 'cf_total' },
+      op: 'subtract',
+      right: { kind: 'field', fieldId: 'cf_paid' },
+      format: 'money',
+      currency: 'ج.م',
+    },
+  };
+  const paidPctField: WorkCustomFieldDef = {
+    id: 'cf_paid_pct',
+    name: 'نسبة الدفع',
+    type: 'formula',
+    formula: {
+      left: { kind: 'field', fieldId: 'cf_paid' },
+      op: 'divide',
+      right: { kind: 'field', fieldId: 'cf_total' },
+      format: 'percent',
+    },
+  };
+  const vatField: WorkCustomFieldDef = {
+    id: 'cf_vat',
+    name: 'شامل الضريبة',
+    type: 'formula',
+    formula: {
+      left: { kind: 'field', fieldId: 'cf_total' },
+      op: 'multiply',
+      right: { kind: 'constant', value: 1.14 },
+      format: 'money',
+      currency: 'ج.م',
+    },
+  };
+  const laborField: WorkCustomFieldDef = {
+    id: 'cf_labor',
+    name: 'تكلفة الوقت',
+    type: 'formula',
+    formula: {
+      left: { kind: 'field', fieldId: FORMULA_BUILTIN_TRACKED_HOURS },
+      op: 'multiply',
+      right: { kind: 'constant', value: 200 },
+      format: 'money',
+      currency: 'ج.م',
+    },
+  };
+  const allFormulaFields = [
+    qtyField,
+    unitPriceField,
+    paidField,
+    totalField,
+    remainingField,
+    paidPctField,
+    vatField,
+    laborField,
+  ];
+  const formulaTask: Pick<LifeTask, 'customFieldValues' | 'estimatedMinutes' | 'actualMinutes'> = {
+    customFieldValues: { cf_qty: 10, cf_unit: 1000, cf_paid: 6500 },
+    estimatedMinutes: 120,
+    actualMinutes: 90,
+  };
+  const zeroTask: Pick<LifeTask, 'customFieldValues' | 'estimatedMinutes' | 'actualMinutes'> = {
+    customFieldValues: { cf_qty: 0, cf_unit: 1000, cf_paid: 500 },
+  };
+
+  check(
+    'workCustomFields: evaluates multiply, chained subtract, percent divide, constant, built-in hours, and divide-by-zero',
+    evaluateCustomFieldNumericValue(totalField, formulaTask, allFormulaFields) === 10000 &&
+      evaluateCustomFieldNumericValue(remainingField, formulaTask, allFormulaFields) === 3500 &&
+      evaluateCustomFieldNumericValue(paidPctField, formulaTask, allFormulaFields) === 0.65 &&
+      formatPercentValue(0.65) === '65%' &&
+      formatPercentValue(1 / 3) === '33.3%' &&
+      Math.abs((evaluateCustomFieldNumericValue(vatField, formulaTask, allFormulaFields) ?? 0) - 11400) < 0.001 &&
+      evaluateCustomFieldNumericValue(laborField, formulaTask, allFormulaFields) === 300 &&
+      evaluateCustomFieldNumericValue(paidPctField, zeroTask, allFormulaFields) === null &&
+      describeFormulaExpression(totalField.formula!, allFormulaFields, 'rtl') === 'الكمية × سعر الوحدة'
+  );
+
+  // Cycle detection & summary defaults
+  const cycA: WorkCustomFieldDef = {
+    id: 'cf_a',
+    name: 'A',
+    type: 'formula',
+    formula: {
+      left: { kind: 'field', fieldId: 'cf_b' },
+      op: 'add',
+      right: { kind: 'constant', value: 1 },
+      format: 'number',
+    },
+  };
+  const cycB: WorkCustomFieldDef = {
+    id: 'cf_b',
+    name: 'B',
+    type: 'formula',
+    formula: {
+      left: { kind: 'field', fieldId: 'cf_a' },
+      op: 'add',
+      right: { kind: 'constant', value: 1 },
+      format: 'number',
+    },
+  };
+  check(
+    'workCustomFields: detects circular formulas and sets correct default summary ops',
+    detectFormulaCycle('cf_a', cycA.formula!, [cycA, cycB]) === true &&
+      evaluateCustomFieldNumericValue(cycA, formulaTask, [cycA, cycB]) === null &&
+      getDefaultSummaryOpForField('cf:cf_total', 'formula', 'money') === 'sum' &&
+      getDefaultSummaryOpForField('cf:cf_paid_pct', 'formula', 'percent') === 'avg' &&
+      getDefaultSummaryOpForField('cf:cf_num', 'formula', 'number') === 'none'
+  );
+
+  // Formula field cloud round-trip via projects.custom_fields JSONB
+  const projWithFormula: LifeProject = {
+    ...proj,
+    customFields: [qtyField, unitPriceField, totalField],
+  };
+  const mappedFormulaProj = projectFromCloud(projectToCloud('u1', projWithFormula));
+  const roundTrippedTotal = mappedFormulaProj.customFields?.find((f) => f.id === 'cf_total');
+  check(
+    'workCustomFields: cloud mappers round-trip formula config cleanly',
+    roundTrippedTotal?.type === 'formula' &&
+      roundTrippedTotal?.formula?.op === 'multiply' &&
+      roundTrippedTotal?.formula?.format === 'money' &&
+      roundTrippedTotal?.formula?.currency === 'ج.م'
   );
 
   return results;

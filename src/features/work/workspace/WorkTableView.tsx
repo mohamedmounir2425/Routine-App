@@ -43,6 +43,7 @@ import type {
   TaskSubtask,
   WorkCustomFieldDef,
   WorkCustomFieldValue,
+  WorkFormulaFormat,
   Workstream,
 } from '../../../types';
 import { normalizeTaskStatus } from '../focus/focusEngine';
@@ -51,12 +52,18 @@ import {
   SUMMARY_OP_OPTIONS,
   computeCellSelectionStats,
   computeNumericSummary,
+  describeFormulaExpression,
+  evaluateCustomFieldNumericValue,
   formatMoneyValue,
   formatNumberValue,
+  formatPercentValue,
   formatSummaryResult,
+  getCustomFieldCurrency,
+  getCustomFieldNumericKind,
   getDefaultSummaryOpForField,
   type ScopedCustomFieldDef,
   type WorkColumnSummaryOp,
+  type WorkNumericKind,
 } from './workCustomFields';
 import type { WorkAssigneeOption } from './WorkAssigneePopover';
 import {
@@ -318,8 +325,10 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   const [renameDraft, setRenameDraft] = useState('');
   const [calculateMode, setCalculateMode] = useState(false);
   const [selectedCalcCells, setSelectedCalcCells] = useState<
-    Record<string, { value: number; kind: 'money' | 'number' | 'minutes'; currency?: string }>
+    Record<string, { value: number; kind: WorkNumericKind; currency?: string }>
   >({});
+  const dragCalcRef = useRef<{ active: boolean; mode: 'add' | 'remove'; colKey: string } | null>(null);
+  const lastCalcAnchorRef = useRef<{ colKey: string; taskId: string } | null>(null);
 
   const visibleCustomFields = useMemo(
     () =>
@@ -334,7 +343,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     () => computeCellSelectionStats(selectedCalcEntries.map((c) => c.value)),
     [selectedCalcEntries]
   );
-  const calcDisplayMeta = useMemo<{ kind: 'money' | 'number' | 'minutes'; currency: string }>(() => {
+  const calcDisplayMeta = useMemo<{ kind: WorkNumericKind; currency: string }>(() => {
     if (selectedCalcEntries.length === 0) return { kind: 'number', currency: 'ج.م' };
     const first = selectedCalcEntries[0];
     const sameKind = selectedCalcEntries.every((c) => c.kind === first.kind);
@@ -347,30 +356,30 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   }, [selectedCalcEntries]);
 
   useEffect(() => {
+    const endDrag = () => {
+      dragCalcRef.current = null;
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    return () => {
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+    };
+  }, []);
+
+  useEffect(() => {
     if (selectedCalcEntries.length === 0 && !calculateMode) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSelectedCalcCells({});
         setCalculateMode(false);
+        dragCalcRef.current = null;
+        lastCalcAnchorRef.current = null;
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedCalcEntries.length, calculateMode]);
-
-  const toggleCalcCell = (
-    cellKey: string,
-    value: number,
-    kind: 'money' | 'number' | 'minutes',
-    currency?: string
-  ) => {
-    setSelectedCalcCells((prev) => {
-      const next = { ...prev };
-      if (cellKey in next) delete next[cellKey];
-      else next[cellKey] = { value, kind, currency };
-      return next;
-    });
-  };
 
   const handleToggleCustomFieldVisibility = (fieldId: string) => {
     const curr = viewConfig.hiddenCustomFieldIds ?? [];
@@ -378,10 +387,14 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     onChangeViewConfig({ hiddenCustomFieldIds: next });
   };
 
-  const getColumnSummaryOp = (colKey: string, fieldType?: WorkCustomFieldDef['type']): WorkColumnSummaryOp => {
+  const getColumnSummaryOp = (
+    colKey: string,
+    fieldType?: WorkCustomFieldDef['type'],
+    formulaFormat?: WorkFormulaFormat
+  ): WorkColumnSummaryOp => {
     const saved = viewConfig.columnSummaries?.[colKey];
     if (saved) return saved;
-    return getDefaultSummaryOpForField(colKey, fieldType);
+    return getDefaultSummaryOpForField(colKey, fieldType, formulaFormat);
   };
 
   const setColumnSummaryOp = (colKey: string, op: WorkColumnSummaryOp) => {
@@ -412,11 +425,101 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     [groups]
   );
 
+  const getTaskNumericCell = (
+    task: LifeTask,
+    colKey: string
+  ): { value: number; kind: WorkNumericKind; currency?: string } | null => {
+    if (colKey === 'estimate') {
+      return typeof task.estimatedMinutes === 'number' && Number.isFinite(task.estimatedMinutes)
+        ? { value: task.estimatedMinutes, kind: 'minutes' }
+        : null;
+    }
+    if (colKey === 'tracked') {
+      return typeof task.actualMinutes === 'number' && Number.isFinite(task.actualMinutes)
+        ? { value: task.actualMinutes, kind: 'minutes' }
+        : null;
+    }
+    if (colKey.startsWith('cf:')) {
+      const cfId = colKey.slice(3);
+      const cf = customFields.find((f) => f.id === cfId);
+      if (!cf) return null;
+      const kind = getCustomFieldNumericKind(cf);
+      if (!kind) return null;
+      const value = evaluateCustomFieldNumericValue(cf, task, customFields);
+      if (value === null) return null;
+      return { value, kind, currency: getCustomFieldCurrency(cf) };
+    }
+    return null;
+  };
+
+  const handleCalcPointerDown = (
+    e: React.PointerEvent,
+    taskId: string,
+    colKey: string,
+    value: number,
+    kind: WorkNumericKind,
+    currency?: string
+  ) => {
+    if (e.button !== 0) return;
+    if (e.shiftKey && lastCalcAnchorRef.current?.colKey === colKey) {
+      const anchorIdx = allShownTasks.findIndex((t) => t.id === lastCalcAnchorRef.current?.taskId);
+      const targetIdx = allShownTasks.findIndex((t) => t.id === taskId);
+      if (anchorIdx !== -1 && targetIdx !== -1) {
+        const start = Math.min(anchorIdx, targetIdx);
+        const end = Math.max(anchorIdx, targetIdx);
+        setSelectedCalcCells((prev) => {
+          const next = { ...prev };
+          for (let i = start; i <= end; i += 1) {
+            const t = allShownTasks[i];
+            const cell = getTaskNumericCell(t, colKey);
+            if (cell) next[`${t.id}:${colKey}`] = cell;
+          }
+          return next;
+        });
+        return;
+      }
+    }
+
+    const cellKey = `${taskId}:${colKey}`;
+    const willAdd = !(cellKey in selectedCalcCells);
+    setSelectedCalcCells((prev) => {
+      const next = { ...prev };
+      if (willAdd) next[cellKey] = { value, kind, currency };
+      else delete next[cellKey];
+      return next;
+    });
+    lastCalcAnchorRef.current = { colKey, taskId };
+    dragCalcRef.current = { active: true, mode: willAdd ? 'add' : 'remove', colKey };
+  };
+
+  const handleCalcPointerEnter = (
+    taskId: string,
+    colKey: string,
+    value: number,
+    kind: WorkNumericKind,
+    currency?: string
+  ) => {
+    const drag = dragCalcRef.current;
+    if (!drag?.active) return;
+    const cellKey = `${taskId}:${colKey}`;
+    setSelectedCalcCells((prev) => {
+      const exists = cellKey in prev;
+      if (drag.mode === 'add' && exists) return prev;
+      if (drag.mode === 'remove' && !exists) return prev;
+      const next = { ...prev };
+      if (drag.mode === 'add') next[cellKey] = { value, kind, currency };
+      else delete next[cellKey];
+      return next;
+    });
+  };
+
   const hasAnySummaryColumn = useMemo(
     () =>
       viewConfig.visibleColumns.includes('estimate') ||
       viewConfig.visibleColumns.includes('tracked') ||
-      visibleCustomFields.some((cf) => cf.type === 'money' || cf.type === 'number'),
+      visibleCustomFields.some(
+        (cf) => cf.type === 'money' || cf.type === 'number' || cf.type === 'formula'
+      ),
     [viewConfig.visibleColumns, visibleCustomFields]
   );
   const [resizingCol, setResizingCol] = useState<{
@@ -802,22 +905,22 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
             {row.group.tasks.length}
           </span>
           {visibleCustomFields
-            .filter((cf) => cf.type === 'money' || cf.type === 'number')
+            .filter((cf) => cf.type === 'money' || cf.type === 'number' || cf.type === 'formula')
             .slice(0, 2)
             .map((cf) => {
-              const op = getColumnSummaryOp(`cf:${cf.id}`, cf.type);
+              const op = getColumnSummaryOp(`cf:${cf.id}`, cf.type, cf.formula?.format);
               if (op === 'none') return null;
-              const nums = row.group.tasks.map((t) => {
-                const v = t.customFieldValues?.[cf.id];
-                return typeof v === 'number' ? v : null;
-              });
+              const nums = row.group.tasks.map((t) =>
+                evaluateCustomFieldNumericValue(cf, t, customFields)
+              );
               const val = computeNumericSummary(nums, op);
               if (val === null) return null;
+              const kind = getCustomFieldNumericKind(cf) ?? 'number';
               const formatted = formatSummaryResult(
                 val,
                 op,
-                cf.type === 'money' ? 'money' : 'number',
-                cf.currency,
+                kind,
+                getCustomFieldCurrency(cf),
                 dir
               );
               return (
@@ -1077,6 +1180,22 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                 <div
                   key={colId}
                   style={colWidthStyle}
+                  onPointerDownCapture={(e) => {
+                    if (
+                      isNumericBuiltin &&
+                      builtinNum !== null &&
+                      (calculateMode || e.ctrlKey || e.metaKey || e.shiftKey)
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleCalcPointerDown(e, task.id, colId, builtinNum, 'minutes');
+                    }
+                  }}
+                  onPointerEnter={() => {
+                    if (isNumericBuiltin && builtinNum !== null) {
+                      handleCalcPointerEnter(task.id, colId, builtinNum, 'minutes');
+                    }
+                  }}
                   onClickCapture={(e) => {
                     if (
                       isNumericBuiltin &&
@@ -1085,14 +1204,13 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                     ) {
                       e.preventDefault();
                       e.stopPropagation();
-                      toggleCalcCell(calcKey, builtinNum, 'minutes');
                     }
                   }}
                   className={cn(
                     'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
                     !colWidthStyle && getColumnWidthClass(colId),
                     isCalcSelected && 'ring-2 ring-inset ring-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/70',
-                    calculateMode && isNumericBuiltin && builtinNum !== null && 'cursor-pointer'
+                    calculateMode && isNumericBuiltin && builtinNum !== null && 'cursor-pointer select-none'
                   )}
                 >
                   <WorkTaskFieldCell
@@ -1126,7 +1244,9 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               const cfWidthStyle = getColumnWidthStyle(colKey);
               const calcKey = `${task.id}:${colKey}`;
               const isCalcSelected = Boolean(selectedCalcCells[calcKey]);
-              return (
+                  const numericKind = getCustomFieldNumericKind(cf);
+                  const numericCurrency = getCustomFieldCurrency(cf);
+                  return (
                 <div
                   key={cf.id}
                   style={cfWidthStyle}
@@ -1138,19 +1258,22 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   <WorkCustomFieldCell
                     field={cf}
                     value={task.customFieldValues?.[cf.id]}
+                    allFields={customFields}
+                    task={task}
                     dir={dir}
                     readOnly={readOnly}
                     calculateMode={calculateMode}
                     isSelectedForCalc={isCalcSelected}
-                    onSelectForCalc={
-                      cf.type === 'money' || cf.type === 'number'
-                        ? (_e, num) =>
-                            toggleCalcCell(
-                              calcKey,
-                              num,
-                              cf.type === 'money' ? 'money' : 'number',
-                              cf.currency
-                            )
+                    onPointerDownForCalc={
+                      numericKind
+                        ? (e, num) =>
+                            handleCalcPointerDown(e, task.id, colKey, num, numericKind, numericCurrency)
+                        : undefined
+                    }
+                    onPointerEnterForCalc={
+                      numericKind
+                        ? (num) =>
+                            handleCalcPointerEnter(task.id, colKey, num, numericKind, numericCurrency)
                         : undefined
                     }
                     onChange={(nextVal) => handleUpdateCustomFieldValue(task, cf.id, nextVal)}
@@ -1284,8 +1407,22 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                         !cfWidthStyle && 'w-32'
                       )}
                     >
-                      <span dir="auto" className="truncate flex-1 min-w-0">
-                        {cf.name}
+                      <span
+                        title={
+                          cf.type === 'formula' && cf.formula
+                            ? `fx: ${describeFormulaExpression(cf.formula, customFields, dir)}`
+                            : cf.name
+                        }
+                        className="flex items-center gap-1 flex-1 min-w-0"
+                      >
+                        {cf.type === 'formula' && (
+                          <span className="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] leading-none shrink-0">
+                            fx
+                          </span>
+                        )}
+                        <span dir="auto" className="truncate flex-1 min-w-0">
+                          {cf.name}
+                        </span>
                       </span>
                       {canManageCustomFields && onEditCustomField && (
                         <button
@@ -1494,8 +1631,8 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                 {visibleCustomFields.map((cf) => {
                   const colKey = `cf:${cf.id}` as WorkResizableColumnKey;
                   const cfWidthStyle = getColumnWidthStyle(colKey);
-                  const isNumeric = cf.type === 'money' || cf.type === 'number';
-                  if (!isNumeric) {
+                  const numericKind = getCustomFieldNumericKind(cf);
+                  if (!numericKind) {
                     return (
                       <div
                         key={cf.id}
@@ -1504,17 +1641,16 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                       />
                     );
                   }
-                  const op = getColumnSummaryOp(colKey, cf.type);
-                  const nums = allShownTasks.map((t) => {
-                    const v = t.customFieldValues?.[cf.id];
-                    return typeof v === 'number' ? v : null;
-                  });
+                  const op = getColumnSummaryOp(colKey, cf.type, cf.formula?.format);
+                  const nums = allShownTasks.map((t) =>
+                    evaluateCustomFieldNumericValue(cf, t, customFields)
+                  );
                   const summaryVal = computeNumericSummary(nums, op);
                   const formatted = formatSummaryResult(
                     summaryVal,
                     op,
-                    cf.type === 'money' ? 'money' : 'number',
-                    cf.currency,
+                    numericKind,
+                    getCustomFieldCurrency(cf),
                     dir
                   );
                   const opMeta = SUMMARY_OP_OPTIONS.find((o) => o.op === op) ?? SUMMARY_OP_OPTIONS[5];
@@ -1601,20 +1737,32 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               {isRtl ? `${calcStats.count} خلايا` : `${calcStats.count} cells`}
             </span>
           </span>
-          <span className="text-[var(--cu-text-secondary)] font-mono tabular-nums">
-            <strong className="font-sans text-[var(--cu-text-muted)] me-1">
-              {isRtl ? 'المجموع:' : 'Sum:'}
-            </strong>
-            <strong className="text-[var(--cu-text-primary)]">
-              {formatSummaryResult(calcStats.sum, 'sum', calcDisplayMeta.kind, calcDisplayMeta.currency, dir)}
-            </strong>
-          </span>
+          {calcDisplayMeta.kind !== 'percent' && (
+            <span className="text-[var(--cu-text-secondary)] font-mono tabular-nums">
+              <strong className="font-sans text-[var(--cu-text-muted)] me-1">
+                {isRtl ? 'المجموع:' : 'Sum:'}
+              </strong>
+              <strong className="text-[var(--cu-text-primary)]">
+                {formatSummaryResult(calcStats.sum, 'sum', calcDisplayMeta.kind, calcDisplayMeta.currency, dir)}
+              </strong>
+            </span>
+          )}
           <span className="text-[var(--cu-text-secondary)] font-mono tabular-nums">
             <strong className="font-sans text-[var(--cu-text-muted)] me-1">
               {isRtl ? 'المتوسط:' : 'Avg:'}
             </strong>
-            {formatSummaryResult(calcStats.avg, 'avg', calcDisplayMeta.kind, calcDisplayMeta.currency, dir)}
+            <strong className={cn(calcDisplayMeta.kind === 'percent' && 'text-[var(--cu-text-primary)]')}>
+              {formatSummaryResult(calcStats.avg, 'avg', calcDisplayMeta.kind, calcDisplayMeta.currency, dir)}
+            </strong>
           </span>
+          {calcDisplayMeta.kind === 'percent' && (
+            <span className="hidden sm:inline text-[var(--cu-text-secondary)] font-mono tabular-nums">
+              <strong className="font-sans text-[var(--cu-text-muted)] me-1">
+                {isRtl ? 'الأقل:' : 'Min:'}
+              </strong>
+              {formatSummaryResult(calcStats.min, 'min', calcDisplayMeta.kind, calcDisplayMeta.currency, dir)}
+            </span>
+          )}
           <span className="hidden sm:inline text-[var(--cu-text-secondary)] font-mono tabular-nums">
             <strong className="font-sans text-[var(--cu-text-muted)] me-1">
               {isRtl ? 'الأعلى:' : 'Max:'}
@@ -1624,12 +1772,23 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              const targetVal = calcDisplayMeta.kind === 'percent' ? calcStats.avg : calcStats.sum;
               const raw =
                 calcDisplayMeta.kind === 'money'
-                  ? formatMoneyValue(calcStats.sum, calcDisplayMeta.currency, dir)
-                  : formatNumberValue(calcStats.sum);
+                  ? formatMoneyValue(targetVal, calcDisplayMeta.currency, dir)
+                  : calcDisplayMeta.kind === 'percent'
+                  ? formatPercentValue(targetVal)
+                  : formatNumberValue(targetVal);
               void navigator.clipboard.writeText(raw).then(() => {
-                toast.success(isRtl ? `تم نسخ المجموع: ${raw}` : `Copied sum: ${raw}`);
+                toast.success(
+                  isRtl
+                    ? calcDisplayMeta.kind === 'percent'
+                      ? `تم نسخ المتوسط: ${raw}`
+                      : `تم نسخ المجموع: ${raw}`
+                    : calcDisplayMeta.kind === 'percent'
+                    ? `Copied avg: ${raw}`
+                    : `Copied sum: ${raw}`
+                );
               });
             }}
             className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-accent-soft)] hover:text-[var(--cu-accent)] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"

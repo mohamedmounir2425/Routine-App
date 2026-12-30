@@ -58,12 +58,27 @@ export type WorkCustomFieldType =
   | 'dropdown'
   | 'checkbox'
   | 'text'
-  | 'phone_url';
+  | 'phone_url'
+  | 'formula';
 
 export interface WorkCustomFieldOption {
   id: string;
   label: string;
   color: string;
+}
+
+export type WorkFormulaOp = 'multiply' | 'divide' | 'add' | 'subtract';
+export type WorkFormulaFormat = 'money' | 'number' | 'percent';
+export type WorkFormulaOperand =
+  | { kind: 'field'; fieldId: string } // another custom field id OR '__estimate_hours__' | '__tracked_hours__'
+  | { kind: 'constant'; value: number };
+
+export interface WorkFormulaConfig {
+  left: WorkFormulaOperand;
+  op: WorkFormulaOp;
+  right: WorkFormulaOperand;
+  format: WorkFormulaFormat;
+  currency?: string;
 }
 
 export interface WorkCustomFieldDef {
@@ -72,6 +87,7 @@ export interface WorkCustomFieldDef {
   type: WorkCustomFieldType;
   currency?: string;
   options?: WorkCustomFieldOption[];
+  formula?: WorkFormulaConfig;
 }
 
 export type WorkCustomFieldValue = string | number | boolean | null;
