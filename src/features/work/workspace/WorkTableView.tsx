@@ -1107,6 +1107,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               onSelectTask={onSelectTask}
               onPatchTask={onPatchTask}
               onOpenTaskMenu={onOpenTaskMenu}
+              customFields={visibleCustomFields}
             />
           );
         })}

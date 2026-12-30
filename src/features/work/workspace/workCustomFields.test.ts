@@ -13,6 +13,7 @@ import {
   formatMoneyValue,
   formatPercentValue,
   getDefaultSummaryOpForField,
+  getPopulatedCustomFieldBadges,
   mergePresetCustomFields,
   parsePhoneOrUrl,
   removeProjectCustomField,
@@ -498,6 +499,36 @@ export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolea
       escapeCsvCell(-500, { isNumeric: true }) === '-500' &&
       escapeCsvCell('أ, "ب"') === '"أ, ""ب"""' &&
       sanitizeCsvFilename('تشطيب الشقة / الدور 1') === 'تشطيب-الشقة-الدور-1'
+  );
+
+  // Populated custom field badges for Board / List / Mobile cards
+  const phoneField: WorkCustomFieldDef = { id: 'cf_phone', name: 'هاتف', type: 'phone_url' };
+  const badgeTask: Pick<LifeTask, 'customFieldValues' | 'estimatedMinutes' | 'actualMinutes'> = {
+    customFieldValues: {
+      cf_qty: 2,
+      cf_unit: 1000,
+      cf_room: 'kitchen',
+      cf_is_paid: true,
+      cf_phone: '01012345678',
+    },
+  };
+  const emptyCheckTask: Pick<LifeTask, 'customFieldValues' | 'estimatedMinutes' | 'actualMinutes'> = {
+    customFieldValues: { cf_is_paid: false },
+  };
+  const badges = getPopulatedCustomFieldBadges(
+    badgeTask,
+    [qtyField, unitPriceField, totalField, roomField, paidFlagField, phoneField],
+    'rtl'
+  );
+  const emptyBadges = getPopulatedCustomFieldBadges(emptyCheckTask, [paidFlagField, phoneField], 'rtl');
+  check(
+    'workCustomFields: getPopulatedCustomFieldBadges formats money, fx formula, dropdown, checked checkbox, phone link, and hides empty values',
+    badges.some((b) => b.fieldId === 'cf_unit' && b.display === '1,000 ج.م' && b.isNumeric) &&
+      badges.some((b) => b.fieldId === 'cf_total' && b.display === '2,000 ج.م' && b.isFormula) &&
+      badges.some((b) => b.fieldId === 'cf_room' && b.display === 'المطبخ' && b.color === '#10b981') &&
+      badges.some((b) => b.fieldId === 'cf_is_paid' && b.isChecked === true) &&
+      badges.some((b) => b.fieldId === 'cf_phone' && b.href === 'tel:01012345678') &&
+      emptyBadges.length === 0
   );
 
   return results;

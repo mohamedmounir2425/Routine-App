@@ -4154,6 +4154,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
             readOnly={isSharedReadOnly}
+            customFields={scopedCustomFields}
           />
         ) : viewMode === 'table' ? (
           <WorkTableView

@@ -707,3 +707,148 @@ export function mergePresetCustomFields(
 
   return { fields: result, addedCount, skippedCount, capped };
 }
+
+export interface WorkCustomFieldBadgeItem {
+  fieldId: string;
+  fieldName: string;
+  type: WorkCustomFieldType;
+  display: string;
+  title: string;
+  color?: string;
+  href?: string;
+  linkKind?: 'url' | 'phone';
+  isFormula?: boolean;
+  isNumeric?: boolean;
+  isChecked?: boolean;
+}
+
+export function getPopulatedCustomFieldBadges(
+  task: Pick<LifeTask, 'customFieldValues' | 'estimatedMinutes' | 'actualMinutes'>,
+  fields: WorkCustomFieldDef[],
+  dir: 'ltr' | 'rtl' = 'rtl'
+): WorkCustomFieldBadgeItem[] {
+  if (!Array.isArray(fields) || fields.length === 0) return [];
+  const items: WorkCustomFieldBadgeItem[] = [];
+
+  for (const field of fields) {
+    if (field.type === 'money') {
+      const raw = task.customFieldValues?.[field.id];
+      if (typeof raw === 'number' && Number.isFinite(raw)) {
+        const display = formatMoneyValue(raw, field.currency, dir);
+        items.push({
+          fieldId: field.id,
+          fieldName: field.name,
+          type: field.type,
+          display,
+          title: `${field.name}: ${display}`,
+          isNumeric: true,
+        });
+      }
+      continue;
+    }
+
+    if (field.type === 'number') {
+      const raw = task.customFieldValues?.[field.id];
+      if (typeof raw === 'number' && Number.isFinite(raw)) {
+        const display = formatNumberValue(raw);
+        items.push({
+          fieldId: field.id,
+          fieldName: field.name,
+          type: field.type,
+          display,
+          title: `${field.name}: ${display}`,
+          isNumeric: true,
+        });
+      }
+      continue;
+    }
+
+    if (field.type === 'formula') {
+      const val = evaluateCustomFieldNumericValue(field, task, fields);
+      if (val !== null) {
+        const fmt = field.formula?.format ?? 'number';
+        const display =
+          fmt === 'money'
+            ? formatMoneyValue(val, field.formula?.currency || field.currency, dir)
+            : fmt === 'percent'
+            ? formatPercentValue(val)
+            : formatNumberValue(val);
+        const expr = field.formula ? describeFormulaExpression(field.formula, fields, dir) : '';
+        items.push({
+          fieldId: field.id,
+          fieldName: field.name,
+          type: field.type,
+          display,
+          title: expr ? `${field.name}: ${display} (fx: ${expr})` : `${field.name}: ${display}`,
+          isFormula: true,
+          isNumeric: true,
+        });
+      }
+      continue;
+    }
+
+    if (field.type === 'dropdown') {
+      const raw = task.customFieldValues?.[field.id];
+      if (typeof raw === 'string' && raw) {
+        const opt = field.options?.find((o) => o.id === raw);
+        if (opt) {
+          items.push({
+            fieldId: field.id,
+            fieldName: field.name,
+            type: field.type,
+            display: opt.label,
+            title: `${field.name}: ${opt.label}`,
+            color: opt.color,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (field.type === 'checkbox') {
+      if (task.customFieldValues?.[field.id] === true) {
+        items.push({
+          fieldId: field.id,
+          fieldName: field.name,
+          type: field.type,
+          display: field.name,
+          title: field.name,
+          isChecked: true,
+        });
+      }
+      continue;
+    }
+
+    if (field.type === 'phone_url') {
+      const raw = task.customFieldValues?.[field.id];
+      if (typeof raw === 'string' && raw.trim()) {
+        const parsed = parsePhoneOrUrl(raw);
+        items.push({
+          fieldId: field.id,
+          fieldName: field.name,
+          type: field.type,
+          display: parsed.display,
+          title: `${field.name}: ${raw.trim()}`,
+          href: parsed.href,
+          linkKind: parsed.kind === 'url' ? 'url' : parsed.kind === 'phone' ? 'phone' : undefined,
+        });
+      }
+      continue;
+    }
+
+    // text
+    const raw = task.customFieldValues?.[field.id];
+    if (typeof raw === 'string' && raw.trim()) {
+      const text = raw.trim();
+      items.push({
+        fieldId: field.id,
+        fieldName: field.name,
+        type: field.type,
+        display: text,
+        title: `${field.name}: ${text}`,
+      });
+    }
+  }
+
+  return items;
+}

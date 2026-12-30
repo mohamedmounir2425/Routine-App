@@ -18,7 +18,13 @@ import {
 } from 'lucide-react';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
-import type { LifeProject, LifeTask, TaskSubtask, Workstream } from '../../../types';
+import type {
+  LifeProject,
+  LifeTask,
+  TaskSubtask,
+  WorkCustomFieldDef,
+  Workstream,
+} from '../../../types';
 import {
   formatCurrencyCompact,
   formatElapsedTimer,
@@ -27,6 +33,7 @@ import {
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import type { WorkAssigneeOption } from './WorkAssigneePopover';
 import { WorkMobileTaskCard } from './WorkMobileTaskCard';
+import { WorkCustomFieldBadges } from './WorkCustomFieldBadges';
 import {
   WorkQuickAddRow,
   WorkTaskFieldCell,
@@ -83,6 +90,7 @@ interface WorkListViewProps {
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
   readOnly?: boolean;
+  customFields?: WorkCustomFieldDef[];
 }
 
 type FlatRow =
@@ -124,6 +132,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
   onCommitRename,
   onCancelRename,
   readOnly = false,
+  customFields = [],
 }) => {
   const isMobile = useIsMobile();
   const isRtl = dir === 'rtl';
@@ -355,6 +364,11 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
     const subStats = getSubtaskStats(task);
     const clStats = getChecklistStats(task);
     const expanded = isTaskExpanded(task);
+    const rawTaskFields =
+      (task.projectId ? projectMap.get(task.projectId)?.customFields : undefined) ?? customFields;
+    const taskCustomFields = rawTaskFields.filter(
+      (f) => !(viewConfig.hiddenCustomFieldIds ?? []).includes(f.id)
+    );
 
     // Mobile (< md) unified ClickUp Board-style card
     if (isMobile) {
@@ -378,6 +392,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
             isFocused={isFocused}
             elapsedSeconds={elapsedSeconds}
             onToggleFocus={onToggleFocus}
+            customFields={taskCustomFields}
             renamingContent={renamingTaskId === task.id ? renderTitleInput(task) : undefined}
           />
         </div>
@@ -502,6 +517,17 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
               <Paperclip className="w-2.5 h-2.5" strokeWidth={1.75} />
               <span>{(task.attachments ?? []).length}</span>
             </span>
+          )}
+
+          {taskCustomFields.length > 0 && (
+            <WorkCustomFieldBadges
+              task={task}
+              fields={taskCustomFields}
+              dir={dir}
+              maxVisible={2}
+              compact
+              className="hidden lg:flex shrink min-w-0"
+            />
           )}
 
           <button

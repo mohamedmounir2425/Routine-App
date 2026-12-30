@@ -70,6 +70,7 @@ import {
   type WorkStatusCategory,
 } from './workStatusConfig';
 import { WorkStatusIcon } from './WorkStatusIcon';
+import { WorkCustomFieldBadges } from './WorkCustomFieldBadges';
 import {
   buildProjectMap,
   buildWorkstreamMap,
@@ -732,6 +733,17 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
             </button>
           )}
         </div>
+      )}
+
+      {/* Custom Field Badges (money, live fx formulas, dropdown, checked, phone/link) */}
+      {project?.customFields && project.customFields.length > 0 && (
+        <WorkCustomFieldBadges
+          task={task}
+          fields={project.customFields}
+          dir={dir}
+          maxVisible={3}
+          compact
+        />
       )}
 
       {/* Expandable Inline Subtasks */}

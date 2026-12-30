@@ -10,7 +10,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { LifeTask, TaskPriority } from '../../../types';
+import type { LifeTask, TaskPriority, WorkCustomFieldDef } from '../../../types';
 import { CLICKUP_PRIORITY_MAP, formatElapsedTimer } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
@@ -18,6 +18,7 @@ import { WorkAssigneePopover, type WorkAssigneeOption } from './WorkAssigneePopo
 import { WorkCompactSelect } from './WorkCompactSelect';
 import { WorkTagsPopover } from './WorkTagsPopover';
 import { WorkTaskStatusSquare } from './WorkTaskCellControls';
+import { WorkCustomFieldBadges } from './WorkCustomFieldBadges';
 import { buildPriorityOptions } from './workTaskCellHelpers';
 import type { WorkCustomStatus } from './workStatusConfig';
 import {
@@ -46,6 +47,7 @@ interface WorkMobileTaskCardProps {
   elapsedSeconds?: number;
   onToggleFocus?: (taskId: string) => Promise<void>;
   renamingContent?: React.ReactNode;
+  customFields?: WorkCustomFieldDef[];
 }
 
 /**
@@ -72,6 +74,7 @@ export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
   elapsedSeconds = 0,
   onToggleFocus,
   renamingContent,
+  customFields = [],
 }) => {
   const isRtl = dir === 'rtl';
   const isDone = normalizeTaskStatus(task) === 'DONE';
@@ -330,6 +333,17 @@ export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
           </button>
         )}
       </div>
+
+      {/* Custom Field Badges (money, live fx formulas, dropdown, checked, phone/link) */}
+      {customFields.length > 0 && (
+        <WorkCustomFieldBadges
+          task={task}
+          fields={customFields}
+          dir={dir}
+          maxVisible={3}
+          compact
+        />
+      )}
     </div>
   );
 };
