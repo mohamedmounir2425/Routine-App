@@ -37,13 +37,27 @@ export interface ConflictAnalysis {
   summaryAr: string;
 }
 
+export interface ConflictAnalyzeOptions {
+  currentUserId?: string;
+  userNames?: Record<string, string>;
+}
+
 const IGNORED_KEYS = new Set([
   'id',
   'user_id',
   'client_data_version',
   'created_at',
   'updated_at',
+  'board_order',
+  'sort_order',
+  'completed_by_user_id',
+  'space_id',
+  'source_type',
+  'source_id',
 ]);
+
+const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ENTITY_META: Record<
   string,
@@ -244,6 +258,32 @@ function isEmptyValue(value: unknown): boolean {
 
 function canonicalizeValue(key: string, value: unknown): unknown {
   if (isEmptyValue(value)) return null;
+  if (key === 'attachments' && Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (!item || typeof item !== 'object') return canonicalizeValue('', item);
+        const rec = item as Record<string, unknown>;
+        return {
+          id: String(rec.id ?? rec.storagePath ?? ''),
+          name: String(rec.name ?? rec.fileName ?? ''),
+          storagePath: String(rec.storagePath ?? rec.storage_path ?? ''),
+          isCover: Boolean(rec.isCover),
+        };
+      })
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  }
+  if (key === 'assignees' && Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (!item || typeof item !== 'object') return canonicalizeValue('', item);
+        const rec = item as Record<string, unknown>;
+        return {
+          id: String(rec.id ?? ''),
+          name: String(rec.name ?? '').trim(),
+        };
+      })
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  }
   if (Array.isArray(value)) {
     return value.map((item) => canonicalizeValue('', item));
   }
@@ -287,12 +327,23 @@ function extractItemTitle(item: unknown): string {
   return 'عنصر مسجل';
 }
 
-export function formatConflictValue(key: string, value: unknown): string {
+export function formatConflictValue(
+  key: string,
+  value: unknown,
+  options?: ConflictAnalyzeOptions
+): string {
   if (isEmptyValue(value)) return 'غير محدد';
   if (typeof value === 'boolean') return value ? 'نعم' : 'لا';
 
   if (key === 'theme' && typeof value === 'string') {
     return THEME_WORDS[value] ?? value;
+  }
+
+  if (key === 'assigned_user_id' && typeof value === 'string') {
+    if (options?.currentUserId && value === options.currentUserId) return 'أنا';
+    if (options?.userNames?.[value]) return options.userNames[value];
+    if (UUID_RE.test(value)) return 'مستخدم مسجل';
+    return value;
   }
 
   if (key === 'subtasks' && Array.isArray(value)) {
@@ -325,6 +376,9 @@ export function formatConflictValue(key: string, value: unknown): string {
   }
 
   if (key === 'attachments' && Array.isArray(value)) {
+    const hasCover = value.some(
+      (item) => item && typeof item === 'object' && (item as Record<string, unknown>).isCover === true
+    );
     const sample = value
       .slice(0, 2)
       .map((item) => {
@@ -336,8 +390,23 @@ export function formatConflictValue(key: string, value: unknown): string {
         return 'ملف';
       })
       .join('، ');
-    const more = value.length > 2 ? ` (+${value.length - 2})` : '';
-    return `${value.length} مرفقات${sample ? ` (${sample}${more})` : ''}`;
+    const more = value.length > 2 ? ` +${value.length - 2}` : '';
+    const coverHint = hasCover ? ' · مع غلاف' : '';
+    return `${value.length} مرفقات${sample ? `: ${sample}${more}` : ''}${coverHint}`;
+  }
+
+  if (key === 'assignees' && Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          const id = typeof rec.id === 'string' ? rec.id : '';
+          if (options?.currentUserId && id === options.currentUserId) return 'أنا';
+          if (typeof rec.name === 'string' && rec.name.trim()) return rec.name.trim();
+        }
+        return 'مسؤول';
+      })
+      .join('، ');
   }
 
   if (key === 'tags' && Array.isArray(value)) {
@@ -359,13 +428,16 @@ export function formatConflictValue(key: string, value: unknown): string {
     if (entries.length === 0) return 'غير محدد';
     const preview = entries
       .slice(0, 6)
-      .map(([k, v]) => `${humanizeFieldKey(k)}: ${formatConflictValue(k, v)}`)
+      .map(([k, v]) => `${humanizeFieldKey(k)}: ${formatConflictValue(k, v, options)}`)
       .join('، ');
     const more = entries.length > 6 ? ` (+${entries.length - 6})` : '';
     return `${preview}${more}`;
   }
 
   const str = String(value);
+  if (ISO_DATETIME_RE.test(str) && Number.isFinite(Date.parse(str))) {
+    return formatConflictTimestamp(str);
+  }
   return ENUM_VALUE_KEYS.has(key) ? (VALUE_WORDS[str] ?? str) : str;
 }
 
@@ -439,7 +511,10 @@ function buildRecordTitle(
   return entityLabel;
 }
 
-export function analyzeSyncConflict(conflict: SyncConflict): ConflictAnalysis {
+export function analyzeSyncConflict(
+  conflict: SyncConflict,
+  options?: ConflictAnalyzeOptions
+): ConflictAnalysis {
   const meta = ENTITY_META[conflict.table] ?? {
     label: 'سجل بيانات',
     category: 'other' as ConflictEntityCategory,
@@ -475,16 +550,28 @@ export function analyzeSyncConflict(conflict: SyncConflict): ConflictAnalysis {
       return a.localeCompare(b);
     });
 
+    const hasAssigneesArray =
+      (Array.isArray(local?.assignees) && local.assignees.length > 0) ||
+      (Array.isArray(remote?.assignees) && remote.assignees.length > 0);
+    const sameCompletionState =
+      local?.status === remote?.status &&
+      Boolean(local?.is_completed) === Boolean(remote?.is_completed);
+
     for (const key of orderedKeys) {
+      if (key === 'assigned_user_id' && hasAssigneesArray) continue;
+      if (key === 'completed_at' && sameCompletionState) continue;
       const lv = local?.[key];
       const rv = remote?.[key];
       if (isEmptyValue(lv) && isEmptyValue(rv)) continue;
-      const isChanged = !valuesEqualForDiff(key, lv, rv);
+      const localFormatted = formatConflictValue(key, lv, options);
+      const remoteFormatted = formatConflictValue(key, rv, options);
+      const semanticallyDifferent = !valuesEqualForDiff(key, lv, rv);
+      const isChanged = semanticallyDifferent && localFormatted !== remoteFormatted;
       const entry: ConflictFieldDiff = {
         key,
         label: humanizeFieldKey(key),
-        localValue: formatConflictValue(key, lv),
-        remoteValue: formatConflictValue(key, rv),
+        localValue: localFormatted,
+        remoteValue: remoteFormatted,
         isChanged,
       };
       if (isChanged) changedFields.push(entry);
@@ -507,18 +594,18 @@ export function analyzeSyncConflict(conflict: SyncConflict): ConflictAnalysis {
       previewFields.push({
         key,
         label: humanizeFieldKey(key),
-        value: formatConflictValue(key, existing[key]),
+        value: formatConflictValue(key, existing[key], options),
       });
     }
   }
 
   let summaryAr = '';
   if (kind === 'local_edit_vs_remote_deleted') {
-    summaryAr = 'حُذف هذا العنصر من السحابة (جهاز آخر)، لكنه ما زال محفوظاً ومعدّلاً على هذا الجهاز.';
+    summaryAr = 'حُذف هذا العنصر من السحابة، لكنه ما زال محفوظاً ومعدّلاً على هذا الجهاز.';
   } else if (kind === 'local_deleted_vs_remote_edit') {
-    summaryAr = 'حذفتَ هذا العنصر من هذا الجهاز، لكن توجد نسخة معدّلة منه على السحابة.';
+    summaryAr = 'حذفتَ هذا العنصر من هذا الجهاز، وتوجد نسخة معدّلة منه على السحابة.';
   } else if (changedFields.length === 0) {
-    summaryAr = 'البيانات الظاهرة متطابقة بين النسختين؛ اختلاف رقم النسخة فقط.';
+    summaryAr = 'لا يوجد فرق حقيقي في المحتوى — فقط اختلاف بسيط في وقت الحفظ أو الترتيب.';
   } else {
     const names = changedFields
       .slice(0, 3)

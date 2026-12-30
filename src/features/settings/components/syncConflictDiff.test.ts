@@ -169,5 +169,90 @@ export function runSyncConflictDiffTests(): Array<{ name: string; passed: boolea
       edgeAnalysis.changedFields[0].remoteValue === 'DONE'
   );
 
+  // 6. Suppresses technical noise: mirror assigned_user_id UUID, board_order, completed_at (same status), identical attachments
+  const noiseConflict: SyncConflict = {
+    key: 'life_tasks:t5',
+    table: 'life_tasks',
+    entityId: 't5',
+    local: {
+      id: 't5',
+      title: 'table view',
+      status: 'DONE',
+      is_completed: true,
+      completed_at: '2026-12-30T09:53:59.588Z',
+      board_order: 2000,
+      assigned_user_id: '85e018da-a0f7-48ef-acf3-ae8183fd9bdb',
+      assignees: [{ id: '85e018da-a0f7-48ef-acf3-ae8183fd9bdb', name: 'أنا' }],
+      attachments: [
+        { id: 'a1', name: 'image.png', storagePath: 'u/t5/a1.png', isCover: false },
+      ],
+      updated_at: '2026-12-30T09:53:59.588Z',
+    },
+    remote: {
+      id: 't5',
+      title: 'table view',
+      status: 'DONE',
+      is_completed: true,
+      completed_at: '2026-12-30T11:41:46.319+00:00',
+      board_order: 1000,
+      assigned_user_id: null,
+      assignees: null,
+      attachments: [
+        { id: 'a1', name: 'image.png', storagePath: 'u/t5/a1.png' },
+      ],
+      updated_at: '2026-12-30T11:41:46.319+00:00',
+    },
+    remoteRevision: 5,
+    remoteDeleted: false,
+    detectedAt: '2026-12-30T11:42:00.000Z',
+  };
+  const noiseAnalysis = analyzeSyncConflict(noiseConflict, {
+    currentUserId: '85e018da-a0f7-48ef-acf3-ae8183fd9bdb',
+  });
+  check(
+    'Suppresses board_order, redundant completed_at, mirror assigned_user_id UUID, and identical attachment noise',
+    noiseAnalysis.changedFields.length === 1 &&
+      noiseAnalysis.changedFields[0].key === 'assignees' &&
+      noiseAnalysis.changedFields[0].localValue === 'أنا' &&
+      !noiseAnalysis.summaryAr.includes('85e018da')
+  );
+
+  // 7. Standalone UUID assigned_user_id and ISO strings are humanized
+  const humanConflict: SyncConflict = {
+    key: 'life_tasks:t6',
+    table: 'life_tasks',
+    entityId: 't6',
+    local: {
+      id: 't6',
+      title: 'Humanized',
+      status: 'TODO',
+      is_completed: false,
+      assigned_user_id: '85e018da-a0f7-48ef-acf3-ae8183fd9bdb',
+      completed_at: '2026-12-30T09:53:59.588Z',
+    },
+    remote: {
+      id: 't6',
+      title: 'Humanized',
+      status: 'DONE',
+      is_completed: true,
+      assigned_user_id: '11111111-2222-3333-4444-555555555555',
+      completed_at: '2026-12-30T11:41:46.319+00:00',
+    },
+    remoteRevision: 6,
+    remoteDeleted: false,
+    detectedAt: '2026-12-30T11:42:00.000Z',
+  };
+  const humanAnalysis = analyzeSyncConflict(humanConflict, {
+    currentUserId: '85e018da-a0f7-48ef-acf3-ae8183fd9bdb',
+  });
+  const assigneeField = humanAnalysis.changedFields.find((f) => f.key === 'assigned_user_id');
+  const completedAtField = humanAnalysis.changedFields.find((f) => f.key === 'completed_at');
+  check(
+    'Humanizes standalone UUIDs and ISO timestamps instead of showing raw strings',
+    assigneeField?.localValue === 'أنا' &&
+      assigneeField?.remoteValue === 'مستخدم مسجل' &&
+      Boolean(completedAtField && !completedAtField.localValue.includes('T09:53:59') && !completedAtField.remoteValue.includes('T11:41:46'))
+  );
+
   return results;
 }

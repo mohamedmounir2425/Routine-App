@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { db, type SyncConflict } from '../../db/database';
 import { resolveSyncConflict, resolveSyncConflictsBulk } from '../../db/versionedSync';
 import { cn } from '../../lib/utils';
-import { analyzeSyncConflict } from './syncConflictDiff';
+import { analyzeSyncConflict, formatConflictTimestamp } from './syncConflictDiff';
 
 export interface SyncConflictResolverModalProps {
   open: boolean;
@@ -101,6 +101,56 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
     }
   };
 
+  const analyzed = conflicts.map((conflict) => ({
+    conflict,
+    analysis: analyzeSyncConflict(conflict, { currentUserId: user?.id }),
+  }));
+  const noiseOnlyConflicts = analyzed.filter(
+    ({ analysis }) => analysis.kind === 'edit_vs_edit' && analysis.changedFields.length === 0
+  );
+
+  const handleAutoResolveNoise = async () => {
+    if (!user || noiseOnlyConflicts.length === 0 || busyKey) return;
+    setBusyKey('__noise__');
+    try {
+      const localNewer = noiseOnlyConflicts
+        .filter(({ analysis }) => analysis.newerSide === 'local')
+        .map(({ conflict }) => conflict.key);
+      const remoteOrEqual = noiseOnlyConflicts
+        .filter(({ analysis }) => analysis.newerSide !== 'local')
+        .map(({ conflict }) => conflict.key);
+      let resolvedCount = 0;
+      const allErrors: string[] = [];
+      if (localNewer.length > 0) {
+        const res = await resolveSyncConflictsBulk(db, user.id, localNewer, 'local');
+        resolvedCount += res.resolved;
+        allErrors.push(...res.errors);
+      }
+      if (remoteOrEqual.length > 0) {
+        const res = await resolveSyncConflictsBulk(db, user.id, remoteOrEqual, 'remote');
+        resolvedCount += res.resolved;
+        allErrors.push(...res.errors);
+      }
+      if (allErrors.length > 0) {
+        toast.error(allErrors[0]);
+      } else {
+        toast.success(
+          isRtl
+            ? `تمت التسوية التلقائية لـ ${resolvedCount} عناصر`
+            : `Auto-resolved ${resolvedCount} items`
+        );
+      }
+      void triggerSync();
+      onResolved?.();
+      const remaining = await db.syncConflicts.count();
+      if (remaining === 0) onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : isRtl ? 'تعذرت التسوية' : 'Failed');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   return (
     <ResponsiveOverlay
       open={open}
@@ -131,6 +181,21 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
         <>
           {conflicts.length > 1 && (
             <div className="flex flex-wrap items-center justify-end gap-2 pb-1 border-b border-border-default">
+              {noiseOnlyConflicts.length > 0 && (
+                <button
+                  type="button"
+                  disabled={Boolean(busyKey)}
+                  onClick={() => void handleAutoResolveNoise()}
+                  className="min-h-10 md:min-h-7 px-2.5 rounded-md border border-success-border bg-success-soft text-success-text text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 me-auto"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {isRtl
+                      ? `تسوية التلقائيات (${noiseOnlyConflicts.length})`
+                      : `Auto-resolve safe (${noiseOnlyConflicts.length})`}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={Boolean(busyKey)}
@@ -153,9 +218,10 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
           )}
 
           <div className="space-y-2.5">
-            {conflicts.map((conflict) => {
-              const analysis = analyzeSyncConflict(conflict);
-              const isBusy = busyKey === conflict.key || busyKey === '__all__';
+            {analyzed.map(({ conflict, analysis }) => {
+              const isBusy = busyKey === conflict.key || busyKey === '__all__' || busyKey === '__noise__';
+              const isNoiseOnly = analysis.kind === 'edit_vs_edit' && analysis.changedFields.length === 0;
+              const autoChoice = analysis.newerSide === 'local' ? 'local' : 'remote';
               return (
                 <article
                   key={conflict.key}
@@ -172,13 +238,20 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
                       </h3>
                     </div>
                     {analysis.kind === 'edit_vs_edit' && (
-                      <span className="text-[10px] font-semibold text-text-muted tabular-nums shrink-0">
-                        {analysis.changedFields.length === 0
+                      <span
+                        className={cn(
+                          'text-[10px] font-semibold tabular-nums shrink-0 px-1.5 py-0.5 rounded',
+                          isNoiseOnly
+                            ? 'bg-success-soft text-success-text'
+                            : 'text-text-muted'
+                        )}
+                      >
+                        {isNoiseOnly
                           ? isRtl
-                            ? 'تطابق البيانات'
-                            : 'Version mismatch'
+                            ? 'بدون فرق فعلي'
+                            : 'No real diff'
                           : isRtl
-                          ? `${analysis.changedFields.length} حقل مختلف`
+                          ? `${analysis.changedFields.length} فرق`
                           : `${analysis.changedFields.length} changed`}
                       </span>
                     )}
@@ -203,95 +276,133 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
                           : 'Deleted locally, edited on cloud.'}
                       </span>
                     </div>
-                  ) : analysis.changedFields.length === 0 ? (
-                    <p className="text-[11px] text-text-muted px-1">
-                      {isRtl
-                        ? 'القيم متطابقة — اختلاف رقم النسخة فقط. اختر أي نسخة لإكمال المزامنة.'
-                        : 'Values match — pick either version to finish syncing.'}
-                    </p>
-                  ) : (
-                    <div className="rounded-md border border-border-default overflow-hidden bg-bg-surface">
-                      <div className="grid grid-cols-2 text-[10px] font-bold border-b border-border-default bg-bg-subtle">
-                        <div className="px-2.5 py-1 flex items-center gap-1 border-e border-border-default">
-                          <Smartphone className="w-3 h-3 text-text-muted shrink-0" />
-                          <span>{isRtl ? 'هذا الجهاز' : 'This device'}</span>
-                          {analysis.newerSide === 'local' && (
-                            <span className="ms-auto px-1 rounded bg-success-soft text-success-text text-[9px]">
-                              {isRtl ? 'الأحدث' : 'Newer'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="px-2.5 py-1 flex items-center gap-1">
-                          <Cloud className="w-3 h-3 text-text-muted shrink-0" />
-                          <span>{isRtl ? 'السحابة' : 'Cloud'}</span>
-                          {analysis.newerSide === 'remote' && (
-                            <span className="ms-auto px-1 rounded bg-success-soft text-success-text text-[9px]">
-                              {isRtl ? 'الأحدث' : 'Newer'}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="divide-y divide-border-subtle">
-                        {analysis.changedFields.map((field) => (
-                          <div key={field.key} className="text-[11px]">
-                            <div className="px-2.5 pt-1 text-[9.5px] font-bold text-text-muted">
-                              {field.label}
-                            </div>
-                            <div className="grid grid-cols-2 pb-1.5">
-                              <div
-                                dir="auto"
-                                className={cn(
-                                  'px-2.5 border-e border-border-subtle break-words line-clamp-2',
-                                  analysis.newerSide === 'local' && 'font-semibold text-text-primary'
-                                )}
-                              >
-                                {field.localValue}
-                              </div>
-                              <div
-                                dir="auto"
-                                className={cn(
-                                  'px-2.5 break-words line-clamp-2',
-                                  analysis.newerSide === 'remote' && 'font-semibold text-text-primary'
-                                )}
-                              >
-                                {field.remoteValue}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                  ) : isNoiseOnly ? (
+                    <div className="px-2.5 py-2 rounded-md border border-success-border bg-success-soft text-[11px] text-success-text flex items-center gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{analysis.summaryAr}</span>
                     </div>
+                  ) : (
+                    <>
+                      <p className="text-[11px] text-text-secondary leading-relaxed">
+                        {analysis.summaryAr}
+                      </p>
+                      <div className="rounded-md border border-border-default overflow-hidden bg-bg-surface">
+                        <div className="grid grid-cols-2 text-[10px] font-bold border-b border-border-default bg-bg-subtle">
+                          <div className="px-2.5 py-1.5 flex items-center gap-1 border-e border-border-default min-w-0">
+                            <Smartphone className="w-3 h-3 text-text-muted shrink-0" />
+                            <span className="truncate">
+                              {isRtl ? 'هذا الجهاز' : 'This device'}
+                              {analysis.localUpdatedAt ? ` · ${formatConflictTimestamp(analysis.localUpdatedAt)}` : ''}
+                            </span>
+                            {analysis.newerSide === 'local' && (
+                              <span className="ms-auto px-1 rounded bg-success-soft text-success-text text-[9px] shrink-0">
+                                {isRtl ? 'الأحدث' : 'Newer'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="px-2.5 py-1.5 flex items-center gap-1 min-w-0">
+                            <Cloud className="w-3 h-3 text-text-muted shrink-0" />
+                            <span className="truncate">
+                              {isRtl ? 'السحابة' : 'Cloud'}
+                              {analysis.remoteUpdatedAt ? ` · ${formatConflictTimestamp(analysis.remoteUpdatedAt)}` : ''}
+                            </span>
+                            {analysis.newerSide === 'remote' && (
+                              <span className="ms-auto px-1 rounded bg-success-soft text-success-text text-[9px] shrink-0">
+                                {isRtl ? 'الأحدث' : 'Newer'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="divide-y divide-border-subtle">
+                          {analysis.changedFields.map((field) => {
+                            const localEmpty = field.localValue === 'غير محدد';
+                            const remoteEmpty = field.remoteValue === 'غير محدد';
+                            return (
+                              <div key={field.key} className="text-[11px]">
+                                <div className="px-2.5 pt-1 text-[9.5px] font-bold text-text-muted">
+                                  {field.label}
+                                </div>
+                                <div className="grid grid-cols-2 pb-1.5">
+                                  <div
+                                    dir="auto"
+                                    className={cn(
+                                      'px-2.5 border-e border-border-subtle break-words line-clamp-2',
+                                      localEmpty
+                                        ? 'text-text-muted italic'
+                                        : 'font-semibold text-text-primary'
+                                    )}
+                                  >
+                                    {field.localValue}
+                                  </div>
+                                  <div
+                                    dir="auto"
+                                    className={cn(
+                                      'px-2.5 break-words line-clamp-2',
+                                      remoteEmpty
+                                        ? 'text-text-muted italic'
+                                        : 'font-semibold text-text-primary'
+                                    )}
+                                  >
+                                    {field.remoteValue}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
                   )}
 
                   {/* Per-conflict Actions */}
-                  <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  {isNoiseOnly ? (
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => void handleResolveOne(conflict.key, 'local')}
-                      className="min-h-10 md:min-h-8 px-2.5 rounded-md border border-border-strong bg-bg-surface hover:bg-bg-subtle text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      onClick={() => void handleResolveOne(conflict.key, autoChoice)}
+                      className="w-full min-h-10 md:min-h-8 px-3 rounded-md bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       {isBusy ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Smartphone className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5" />
                       )}
-                      <span>{isRtl ? 'نسخة الجهاز' : 'Keep local'}</span>
+                      <span>
+                        {isRtl
+                          ? `تسوية تلقائية (${autoChoice === 'local' ? 'نسخة الجهاز الأحدث' : 'نسخة السحابة الأحدث'})`
+                          : `Auto-resolve (${autoChoice === 'local' ? 'newer local' : 'newer cloud'})`}
+                      </span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleResolveOne(conflict.key, 'remote')}
-                      className="min-h-10 md:min-h-8 px-2.5 rounded-md bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {isBusy ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Cloud className="w-3.5 h-3.5" />
-                      )}
-                      <span>{isRtl ? 'نسخة السحابة' : 'Use cloud'}</span>
-                    </button>
-                  </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleResolveOne(conflict.key, 'local')}
+                        className="min-h-10 md:min-h-8 px-2.5 rounded-md border border-border-strong bg-bg-surface hover:bg-bg-subtle text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Smartphone className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isRtl ? 'نسخة الجهاز' : 'Keep local'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleResolveOne(conflict.key, 'remote')}
+                        className="min-h-10 md:min-h-8 px-2.5 rounded-md bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Cloud className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isRtl ? 'نسخة السحابة' : 'Use cloud'}</span>
+                      </button>
+                    </div>
+                  )}
                 </article>
               );
             })}
