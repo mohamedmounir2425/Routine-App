@@ -41,8 +41,20 @@ function sanitizeZipEntryName(rawName: string): string {
   return cleaned || 'attachment';
 }
 
-function deduplicateZipName(name: string, used: Set<string>): string {
-  const base = sanitizeZipEntryName(name);
+function sanitizeZipEntryPath(rawPath: string): string {
+  const normalized = (rawPath || 'entry')
+    .replace(/\\/g, '/')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[<>:"|?*\u0000-\u001F]/g, '_')
+    .split('/')
+    .map((seg) => seg.trim())
+    .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..')
+    .join('/');
+  return normalized || 'entry';
+}
+
+function deduplicateZipName(name: string, used: Set<string>, preservePaths = false): string {
+  const base = preservePaths ? sanitizeZipEntryPath(name) : sanitizeZipEntryName(name);
   if (!used.has(base.toLowerCase())) {
     used.add(base.toLowerCase());
     return base;
@@ -78,7 +90,11 @@ function writeDosDateTime(view: DataView, offset: number, date: Date): void {
  * Sets general-purpose flag bit 11 (0x0800) so Arabic filenames extract cleanly
  * on Windows Explorer, macOS Finder, and mobile archive apps.
  */
-export function buildZipBytes(entries: ZipEntryInput[], now = new Date()): Uint8Array {
+export function buildZipBytes(
+  entries: ZipEntryInput[],
+  now = new Date(),
+  options?: { preservePaths?: boolean }
+): Uint8Array {
   const encoder = new TextEncoder();
   const usedNames = new Set<string>();
   const localParts: Uint8Array[] = [];
@@ -86,7 +102,7 @@ export function buildZipBytes(entries: ZipEntryInput[], now = new Date()): Uint8
   let offset = 0;
 
   for (const entry of entries) {
-    const safeName = deduplicateZipName(entry.name, usedNames);
+    const safeName = deduplicateZipName(entry.name, usedNames, Boolean(options?.preservePaths));
     const nameBytes = encoder.encode(safeName);
     const data = entry.data;
     const checksum = crc32(data);

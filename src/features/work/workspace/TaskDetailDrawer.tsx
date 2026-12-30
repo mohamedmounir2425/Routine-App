@@ -753,15 +753,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     [workstreams]
   );
 
-  const projectOptions = useMemo(
-    () =>
-      projects.map((p) => ({
-        value: p.id,
-        label: p.title,
-        color: p.color || '#3b82f6',
-      })),
-    [projects]
-  );
+  const projectOptions = useMemo(() => {
+    const filtered = task?.workstreamId
+      ? projects.filter((p) => {
+          if (p.id === task.projectId) return true;
+          const wsId =
+            p.workstreamId || (p.folderId ? folderMap.get(p.folderId)?.workstreamId : undefined);
+          return !wsId || wsId === task.workstreamId;
+        })
+      : projects;
+    return filtered.map((p) => ({
+      value: p.id,
+      label: p.title,
+      color: p.color || '#3b82f6',
+    }));
+  }, [projects, task?.workstreamId, task?.projectId, folderMap]);
 
   const depOptions = useMemo(() => {
     if (!task) return [];
@@ -2568,21 +2574,33 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
               {/* Location */}
               {visibleFields.includes('location') && (
-              <div className="flex items-center gap-2 min-h-[32px]">
+              <div className={`flex items-center gap-2 min-h-[32px] ${!isSideLayout ? 'lg:col-span-2' : ''}`}>
                 <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <List className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>{isRtl ? 'الموقع' : 'Location'}</span>
                 </span>
-                <div className="flex-1 min-w-0 grid grid-cols-2 gap-1">
+                <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
                   <WorkCompactSelect
                     dir={dir}
+                    fitContent
+                    allowClear
+                    className="max-w-[210px]"
                     value={task.workstreamId || ''}
-                    onChange={(val) =>
+                    onChange={(val) => {
+                      const nextWs = val || undefined;
+                      const currProj = task.projectId ? projectMap.get(task.projectId) : undefined;
+                      const currProjWs =
+                        currProj?.workstreamId ||
+                        (currProj?.folderId ? folderMap.get(currProj.folderId)?.workstreamId : undefined);
+                      const shouldClearProject = Boolean(task.projectId && nextWs !== currProjWs);
                       void patchAndLog(
-                        { workstreamId: val || undefined },
+                        {
+                          workstreamId: nextWs,
+                          ...(shouldClearProject ? { projectId: undefined, sourceType: 'manual' } : {}),
+                        },
                         val ? 'Moved to Space' : 'Cleared Space'
-                      )
-                    }
+                      );
+                    }}
                     options={workstreamOptions}
                     placeholder={isRtl ? 'بدون مساحة' : 'No Space'}
                     emptyLabel={isRtl ? 'بدون مساحة' : 'No Space'}
@@ -2592,16 +2610,24 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   />
                   <WorkCompactSelect
                     dir={dir}
+                    fitContent
+                    allowClear
+                    className="max-w-[230px]"
                     value={task.projectId || ''}
-                    onChange={(val) =>
+                    onChange={(val) => {
+                      const targetProj = val ? projectMap.get(val) : undefined;
+                      const targetWs =
+                        targetProj?.workstreamId ||
+                        (targetProj?.folderId ? folderMap.get(targetProj.folderId)?.workstreamId : undefined);
                       void patchAndLog(
                         {
                           projectId: val || undefined,
+                          ...(val && targetWs ? { workstreamId: targetWs } : {}),
                           sourceType: val ? 'project' : 'manual',
                         },
                         val ? 'Moved to List' : 'Cleared List'
-                      )
-                    }
+                      );
+                    }}
                     options={projectOptions}
                     placeholder={isRtl ? 'بدون قائمة' : 'No List'}
                     emptyLabel={isRtl ? 'بدون قائمة' : 'No List'}

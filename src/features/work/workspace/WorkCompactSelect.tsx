@@ -30,6 +30,8 @@ interface WorkCompactSelectProps {
   ariaLabel?: string;
   align?: 'start' | 'center' | 'end';
   dir?: 'ltr' | 'rtl';
+  allowClear?: boolean;
+  fitContent?: boolean;
   renderTrigger?: () => React.ReactNode;
 }
 
@@ -47,6 +49,8 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
   ariaLabel,
   align = 'start',
   dir = 'ltr',
+  allowClear,
+  fitContent = false,
   renderTrigger,
 }) => {
   const isMobile = useIsMobile();
@@ -103,6 +107,8 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
       ? 'h-8 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] hover:bg-[var(--cu-bg-surface-hover)] text-[13px] font-medium'
       : 'h-[30px] px-2 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] data-[state=open]:bg-black/[0.05] dark:data-[state=open]:bg-white/[0.08] data-[state=open]:border-[var(--cu-border)] text-[13px] font-medium';
 
+  const canClear = Boolean((allowClear ?? Boolean(emptyLabel)) && !disabled && selected && value !== '');
+
   const triggerButton = (
     <button
       ref={triggerRef}
@@ -112,9 +118,11 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
       aria-label={ariaLabel}
       onClick={isMobile ? () => handleOpenChange(!open) : undefined}
       className={cn(
-        renderTrigger ? 'w-auto' : 'w-full',
+        renderTrigger || fitContent ? 'w-auto max-w-full' : 'w-full',
         'flex items-center text-start transition-colors cursor-pointer disabled:cursor-default disabled:opacity-65 min-w-0',
-        renderTrigger ? undefined : cn('justify-between gap-1.5', triggerClass),
+        renderTrigger
+          ? undefined
+          : cn(fitContent ? 'justify-start gap-1.5' : 'justify-between gap-1.5', triggerClass),
         className
       )}
     >
@@ -122,7 +130,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
         renderTrigger()
       ) : (
         <>
-          <span className="flex items-center gap-1.5 min-w-0 flex-1">
+          <span className={cn('flex items-center gap-1.5 min-w-0', fitContent ? 'shrink' : 'flex-1')}>
             {selected?.icon ? (
               <span className="shrink-0 flex items-center">{selected.icon}</span>
             ) : selected?.color ? (
@@ -141,10 +149,39 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
             </span>
           </span>
           {!disabled && (
-            <ChevronDown
-              className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0 opacity-70"
-              strokeWidth={1.75}
-            />
+            <span className="flex items-center gap-0.5 shrink-0">
+              {canClear && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label={isRtl ? 'مسح الاختيار' : 'Clear selection'}
+                  title={isRtl ? 'مسح الاختيار' : 'Clear'}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onChange('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      onChange('');
+                    }
+                  }}
+                  className="w-4 h-4 rounded hover:bg-black/10 dark:hover:bg-white/15 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-colors"
+                >
+                  <X className="w-3 h-3" strokeWidth={2} />
+                </span>
+              )}
+              <ChevronDown
+                className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0 opacity-70"
+                strokeWidth={1.75}
+              />
+            </span>
           )}
         </>
       )}

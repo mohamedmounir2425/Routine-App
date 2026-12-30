@@ -285,7 +285,12 @@ export async function getAttachmentSignedUrl(storagePath: string): Promise<strin
     const { data, error } = await supabase.storage
       .from(TASK_ATTACHMENTS_BUCKET)
       .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS);
-    if (error || !data?.signedUrl) return null;
+    if (error || !data?.signedUrl) {
+      if (error) {
+        console.warn('Could not sign task attachment URL:', error.message);
+      }
+      return null;
+    }
 
     const entry: CachedSignedUrl = {
       url: data.signedUrl,

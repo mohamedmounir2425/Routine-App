@@ -21,6 +21,8 @@ import {
 } from './workCustomFields';
 import {
   buildWorkTableCsv,
+  buildWorkTableXlsxBytes,
+  colIndexToExcelLetter,
   escapeCsvCell,
   sanitizeCsvFilename,
 } from './workTableExport';
@@ -529,6 +531,37 @@ export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolea
       badges.some((b) => b.fieldId === 'cf_is_paid' && b.isChecked === true) &&
       badges.some((b) => b.fieldId === 'cf_phone' && b.href === 'tel:01012345678') &&
       emptyBadges.length === 0
+  );
+
+  // Styled OpenXML (.xlsx) Excel export validation
+  const xlsxBytes = buildWorkTableXlsxBytes({
+    tasks: [sTaskA, sTaskB],
+    visibleColumns: ['priority', 'dueDate'],
+    customFields: [qtyField, unitPriceField, totalField, roomField, paidFlagField],
+    dir: 'rtl',
+    columnSummaries: { 'cf:cf_total': 'sum' },
+    includeSummaryRow: true,
+    sheetTitle: 'تشطيب الشقة',
+  });
+  const xlsxText = new TextDecoder('utf-8').decode(xlsxBytes);
+  check(
+    'workTableExport: buildWorkTableXlsxBytes emits valid styled RTL OpenXML workbook with live Excel formulas',
+    xlsxBytes[0] === 0x50 &&
+      xlsxBytes[1] === 0x4b &&
+      xlsxBytes[2] === 0x03 &&
+      xlsxBytes[3] === 0x04 &&
+      colIndexToExcelLetter(0) === 'A' &&
+      colIndexToExcelLetter(26) === 'AA' &&
+      xlsxText.includes('[Content_Types].xml') &&
+      xlsxText.includes('xl/styles.xml') &&
+      xlsxText.includes('xl/worksheets/sheet1.xml') &&
+      xlsxText.includes('rightToLeft="1"') &&
+      xlsxText.includes('state="frozen"') &&
+      xlsxText.includes('<autoFilter') &&
+      xlsxText.includes('=SUM(') === false &&
+      xlsxText.includes('<f>SUM(') &&
+      xlsxText.includes('تشطيب الشقة') &&
+      xlsxText.includes('الإجمالي (ج.م)')
   );
 
   return results;

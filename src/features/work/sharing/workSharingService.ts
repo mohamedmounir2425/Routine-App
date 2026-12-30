@@ -1176,6 +1176,48 @@ export async function saveSharedWorkTask(
     updateRes = await runUpdate(legacyBody, LIFE_TASKS_COLUMNS_LEGACY);
   }
 
+  // Handle timestamp serialization mismatch (e.g. ".000Z" vs "+00:00") safely:
+  // re-check the server's actual epoch ms before declaring a real conflict.
+  if (!updateRes.error && !updateRes.data && options?.expectedUpdatedAt) {
+    const expectedMs = Date.parse(options.expectedUpdatedAt);
+    const { data: currentRow, error: checkErr } = await supabase
+      .from('life_tasks')
+      .select('updated_at')
+      .eq('user_id', ownerId)
+      .eq('space_id', 'work')
+      .eq('id', task.id)
+      .maybeSingle();
+    if (!checkErr && currentRow) {
+      const serverUpdatedAt =
+        typeof (currentRow as { updated_at?: unknown }).updated_at === 'string'
+          ? ((currentRow as { updated_at: string }).updated_at)
+          : null;
+      const serverMs = serverUpdatedAt ? Date.parse(serverUpdatedAt) : NaN;
+      const isSameVersion =
+        !serverUpdatedAt ||
+        (!Number.isNaN(expectedMs) && !Number.isNaN(serverMs) && Math.abs(serverMs - expectedMs) < 1000);
+      if (isSameVersion) {
+        const retryUpdate = async (body: Record<string, unknown>, cols: string) =>
+          supabase
+            .from('life_tasks')
+            .update(body)
+            .eq('user_id', ownerId)
+            .eq('space_id', 'work')
+            .eq('id', task.id)
+            .select(cols)
+            .maybeSingle();
+        updateRes = await retryUpdate(updatePayload, WORK_SHARING_COLUMNS.life_tasks);
+        if (isMissingAssigneesColumnError(updateRes.error)) {
+          const legacyBody = { ...updatePayload };
+          delete legacyBody.assignees;
+          delete legacyBody.custom_field_values;
+          if (typeof legacyBody.client_data_version === 'number') legacyBody.client_data_version = 5;
+          updateRes = await retryUpdate(legacyBody, LIFE_TASKS_COLUMNS_LEGACY);
+        }
+      }
+    }
+  }
+
   if (updateRes.error) {
     return { success: false, error: formatSharedWorkWriteError(updateRes.error, 'تعذر حفظ تعديل المهمة المشتركة.') };
   }
@@ -1245,6 +1287,7 @@ export async function batchUpdateSharedWorkTasks(
     if (isMissingAssigneesColumnError(res.error)) {
       const legacy = { ...body };
       delete legacy.assignees;
+      delete legacy.custom_field_values;
       if (typeof legacy.client_data_version === 'number') legacy.client_data_version = 5;
       res = await runBatch(legacy);
     }

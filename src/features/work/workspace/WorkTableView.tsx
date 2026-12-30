@@ -91,10 +91,7 @@ import {
   isFillableColumn,
   type WorkBatchTaskUpdate,
 } from './workTableFillHandle';
-import {
-  buildWorkTableCsv,
-  downloadWorkTableCsv,
-} from './workTableExport';
+import { downloadWorkTableXlsx } from './workTableExport';
 import {
   getContrastInkClass,
   inferStatusCategory,
@@ -814,7 +811,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     for (const opt of assigneeOptions) {
       participantNames[opt.id] = opt.label;
     }
-    const csv = buildWorkTableCsv({
+    downloadWorkTableXlsx({
       tasks: displayedTaskList,
       visibleColumns: viewConfig.visibleColumns,
       customFields: visibleCustomFields,
@@ -825,12 +822,13 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
       participantNames,
       columnSummaries: viewConfig.columnSummaries,
       includeSummaryRow: true,
+      sheetTitle: scopeTitle || (isRtl ? 'جدول المهام' : 'Work Tasks'),
+      filenameBase: scopeTitle || 'work-table',
     });
-    downloadWorkTableCsv(csv, scopeTitle || 'work-table');
     toast.success(
       isRtl
-        ? `تم تصدير ${displayedTaskList.length} مهمة إلى Excel (CSV)`
-        : `Exported ${displayedTaskList.length} tasks to Excel (CSV)`
+        ? `تم تصدير ${displayedTaskList.length} مهمة إلى Excel (.xlsx)`
+        : `Exported ${displayedTaskList.length} tasks to Excel (.xlsx)`
     );
   };
 
@@ -1747,8 +1745,8 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   <button
                     type="button"
                     onClick={handleExportCsv}
-                    aria-label={isRtl ? 'تصدير الجدول إلى Excel (CSV)' : 'Export table to Excel (CSV)'}
-                    title={isRtl ? 'تصدير إلى Excel (CSV)' : 'Export to Excel (CSV)'}
+                    aria-label={isRtl ? 'تصدير الجدول إلى Excel (.xlsx)' : 'Export table to Excel (.xlsx)'}
+                    title={isRtl ? 'تصدير إلى Excel (.xlsx)' : 'Export to Excel (.xlsx)'}
                     className="min-w-11 min-h-11 md:min-w-7 md:min-h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -1836,7 +1834,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                     <button
                       type="button"
                       onClick={handleExportCsv}
-                      title={isRtl ? 'تصدير إلى Excel (CSV)' : 'Export to Excel (CSV)'}
+                      title={isRtl ? 'تصدير إلى Excel (.xlsx)' : 'Export to Excel (.xlsx)'}
                       className="h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[10.5px] font-bold text-[var(--cu-text-secondary)] hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 cursor-pointer transition-colors"
                     >
                       <Download className="w-3 h-3" />

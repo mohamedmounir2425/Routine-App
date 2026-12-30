@@ -1135,6 +1135,45 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const activeProjects = activeSharedBundle ? activeSharedBundle.projects : projects;
   const activeTasks = activeSharedBundle ? activeSharedBundle.tasks : tasks;
 
+  // Move destinations: allow moving tasks between ALL editable shared spaces/folders/lists
+  // that belong to the SAME owner (never crossing owners or mixing with local Dexie).
+  const moveTargets = useMemo(() => {
+    if (!activeSharedBundle || isSharedReadOnly) {
+      return {
+        workstreams: activeWorkstreams,
+        folders: activeFolders,
+        projects: activeProjects,
+      };
+    }
+    const ownerId = activeSharedBundle.grant.invitedByUserId;
+    const editableSameOwner = sharingState.sharedBundles.filter(
+      (b) => b.grant.invitedByUserId === ownerId && b.grant.permission === 'edit'
+    );
+    const wsMap = new Map<string, Workstream>();
+    const fldMap = new Map<string, WorkFolder>();
+    const projMap = new Map<string, LifeProject>();
+    for (const bundle of editableSameOwner) {
+      for (const ws of bundle.workstreams) wsMap.set(ws.id, ws);
+      for (const f of bundle.folders) fldMap.set(f.id, f);
+      for (const p of bundle.projects) projMap.set(p.id, p);
+    }
+    for (const ws of activeWorkstreams) wsMap.set(ws.id, ws);
+    for (const f of activeFolders) fldMap.set(f.id, f);
+    for (const p of activeProjects) projMap.set(p.id, p);
+    return {
+      workstreams: [...wsMap.values()],
+      folders: [...fldMap.values()],
+      projects: [...projMap.values()],
+    };
+  }, [
+    activeSharedBundle,
+    isSharedReadOnly,
+    sharingState.sharedBundles,
+    activeWorkstreams,
+    activeFolders,
+    activeProjects,
+  ]);
+
   const scopedCustomFields = useMemo<ScopedCustomFieldDef[]>(() => {
     if (scope.type === 'project' || scope.type === 'shared_project') {
       return collectScopedCustomFields(activeProjects, new Set([scope.projectId]));
@@ -1822,6 +1861,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       if (res.task) {
         upsertSharedTaskInState(grantId, res.task);
       }
+      // Refresh shared bundles when a task moves to another Space/Folder/List of the same owner
+      if (options?.patch?.workstreamId !== undefined || options?.patch?.projectId !== undefined) {
+        void loadSharing(true);
+      }
       return true;
     }
     const prevSnapshot = tasks;
@@ -1871,7 +1914,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     };
     const ok = await persistWorkTask(updated, {
       patch,
-      expectedUpdatedAt: existing.updatedAt ?? existing.createdAt,
+      expectedUpdatedAt: existing.updatedAt || undefined,
     });
     if (ok) {
       pushUndo({
@@ -2215,22 +2258,35 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     let tags: string[] | undefined = overrideTags;
     const isFavorite: boolean | undefined = scope.type === 'favorites' ? true : undefined;
     let projectId: string | undefined =
-      activeSharedBundle?.targetKind === 'project'
+      scope.type === 'shared_project'
+        ? scope.projectId
+        : scope.type === 'shared_folder'
+        ? activeProjects.find((p) => p.folderId === scope.folderId)?.id
+        : scope.type === 'project'
+        ? scope.projectId
+        : activeSharedBundle?.targetKind === 'project'
         ? activeSharedBundle.targetId
         : activeSharedBundle?.targetKind === 'folder'
         ? activeSharedBundle.projects[0]?.id
-        : scope.type === 'project'
-        ? scope.projectId
         : undefined;
+    const resolvedQuickAddProject = projectId
+      ? activeProjects.find((p) => p.id === projectId)
+      : undefined;
     let workstreamId: string | undefined =
-      activeSharedBundle?.targetKind === 'workstream'
+      scope.type === 'shared_workstream'
+        ? scope.workstreamId
+        : scope.type === 'shared_folder'
+        ? activeFolders.find((f) => f.id === scope.folderId)?.workstreamId
+        : scope.type === 'workstream'
+        ? scope.workstreamId
+        : resolvedQuickAddProject?.workstreamId
+        ? resolvedQuickAddProject.workstreamId
+        : resolvedQuickAddProject?.folderId
+        ? activeFolders.find((f) => f.id === resolvedQuickAddProject.folderId)?.workstreamId
+        : activeSharedBundle?.targetKind === 'workstream'
         ? activeSharedBundle.targetId
         : activeSharedBundle?.targetKind === 'folder'
         ? activeSharedBundle.folders[0]?.workstreamId
-        : scope.type === 'workstream'
-        ? scope.workstreamId
-        : scope.type === 'project'
-        ? activeProjects.find((p) => p.id === scope.projectId)?.workstreamId
         : undefined;
 
     if (activeGroupBy === 'status' && groupKey !== '__all__') {
@@ -3790,9 +3846,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             dir={workspaceDir}
             task={selectedTask}
             allTasks={activeTasks}
-            projects={activeProjects}
-            folders={activeFolders}
-            workstreams={activeWorkstreams}
+            projects={moveTargets.projects}
+            folders={moveTargets.folders}
+            workstreams={moveTargets.workstreams}
             focusedTaskId={activeFocus.focusedTaskId}
             elapsedSeconds={elapsedSeconds}
             ownerUserId={
@@ -4217,9 +4273,15 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               dir={workspaceDir}
               mode="space"
               spaceId="work"
-              projectId={!isSharedView && scope.type === 'project' ? scope.projectId : undefined}
+              projectId={
+                scope.type === 'project' || scope.type === 'shared_project'
+                  ? scope.projectId
+                  : undefined
+              }
               workstreamId={
-                !isSharedView && scope.type === 'workstream' ? scope.workstreamId : undefined
+                scope.type === 'workstream' || scope.type === 'shared_workstream'
+                  ? scope.workstreamId
+                  : undefined
               }
               unassignedOnly={!isSharedView && scope.type === 'unassigned'}
               refreshKey={calendarRefreshKey}
@@ -4255,9 +4317,15 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               }}
               scopeKey={`work:${scope.type}:${scope.type === 'project' ? scope.projectId : scope.type === 'workstream' ? scope.workstreamId : scope.type === 'folder' ? scope.folderId : isSharedView ? activeSharedBundle?.grant.id ?? 'shared' : 'all'}`}
               spaceId="work"
-              projectId={!isSharedView && scope.type === 'project' ? scope.projectId : undefined}
+              projectId={
+                scope.type === 'project' || scope.type === 'shared_project'
+                  ? scope.projectId
+                  : undefined
+              }
               workstreamId={
-                !isSharedView && scope.type === 'workstream' ? scope.workstreamId : undefined
+                scope.type === 'workstream' || scope.type === 'shared_workstream'
+                  ? scope.workstreamId
+                  : undefined
               }
               unassignedOnly={!isSharedView && scope.type === 'unassigned'}
               defaultGroupBy={
@@ -4543,9 +4611,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           dir={workspaceDir}
           task={selectedTask}
           allTasks={activeTasks}
-          projects={activeProjects}
-          folders={activeFolders}
-          workstreams={activeWorkstreams}
+          projects={moveTargets.projects}
+          folders={moveTargets.folders}
+          workstreams={moveTargets.workstreams}
           focusedTaskId={activeFocus.focusedTaskId}
           elapsedSeconds={elapsedSeconds}
           orderedTaskIds={orderedTaskIds}
@@ -4598,9 +4666,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
                     task={winTask}
                     floatingWindow={controls}
                     allTasks={activeTasks}
-                    projects={activeProjects}
-                    folders={activeFolders}
-                    workstreams={activeWorkstreams}
+                    projects={moveTargets.projects}
+                    folders={moveTargets.folders}
+                    workstreams={moveTargets.workstreams}
                     focusedTaskId={activeFocus.focusedTaskId}
                     elapsedSeconds={elapsedSeconds}
                     orderedTaskIds={orderedTaskIds}
@@ -4882,8 +4950,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           dir={workspaceDir}
           task={activeTaskForMenu}
           allTasks={activeTasks}
-          projects={activeProjects}
-          workstreams={activeWorkstreams}
+          projects={moveTargets.projects}
+          workstreams={moveTargets.workstreams}
           position={taskMenuState.position}
           isFocused={activeFocus.focusedTaskId === activeTaskForMenu.id}
           readOnly={isSharedReadOnly}
