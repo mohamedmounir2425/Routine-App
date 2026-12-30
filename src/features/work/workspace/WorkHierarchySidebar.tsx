@@ -42,7 +42,11 @@ import { useBackClose } from '../../../hooks/useBackClose';
 import type { ShareGrant } from '../../../db/sharing/shareModel';
 import { cn } from '../../../lib/utils';
 import type { LifeProject, LifeTask, WorkFolder, Workstream, WorkstreamEngagementType } from '../../../types';
-import type { SharedWorkBundle, WorkShareTarget } from '../sharing/workSharingService';
+import {
+  describeWorkShareScope,
+  type SharedWorkBundle,
+  type WorkShareTarget,
+} from '../sharing/workSharingService';
 import { computeSidebarCounts, type WorkScope } from './workWorkspaceEngine';
 import {
   FolderContextMenu,
@@ -222,6 +226,7 @@ interface WorkHierarchySidebarProps {
   onDeleteProject: (projectId: string) => void;
   onEditStatuses?: (target: { kind: 'workstream' | 'folder' | 'project'; id: string; name: string }) => void;
   onOpenShare?: (target: WorkShareTarget) => void;
+  onShareWorkspace?: () => void;
   onRespondShareGrant?: (grantId: string, accept: boolean) => void;
 }
 
@@ -307,11 +312,21 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   onDeleteProject,
   onEditStatuses,
   onOpenShare,
+  onShareWorkspace,
   onRespondShareGrant,
 }) => {
   const isRtl = dir === 'rtl';
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => loadCollapsedIds());
+  const [expandedSharedIds, setExpandedSharedIds] = useState<Set<string>>(() => new Set());
   const [activeMenu, setActiveMenu] = useState<ActiveMenuState>(null);
+  const toggleSharedExpand = (key: string) => {
+    setExpandedSharedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   const activeTriggerRef = useRef<HTMLElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -516,14 +531,17 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
     if (candidate.type === 'project' && scope.type === 'project') {
       return candidate.projectId === scope.projectId;
     }
-    if (candidate.type === 'shared_workstream' && scope.type === 'shared_workstream') {
+    if (candidate.type === 'shared_workspace' && scope.type === 'shared_workspace') {
       return candidate.grantId === scope.grantId;
+    }
+    if (candidate.type === 'shared_workstream' && scope.type === 'shared_workstream') {
+      return candidate.grantId === scope.grantId && candidate.workstreamId === scope.workstreamId;
     }
     if (candidate.type === 'shared_folder' && scope.type === 'shared_folder') {
-      return candidate.grantId === scope.grantId;
+      return candidate.grantId === scope.grantId && candidate.folderId === scope.folderId;
     }
     if (candidate.type === 'shared_project' && scope.type === 'shared_project') {
-      return candidate.grantId === scope.grantId;
+      return candidate.grantId === scope.grantId && candidate.projectId === scope.projectId;
     }
     return true;
   };
@@ -1408,15 +1426,35 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                 const inviter =
                   participantNames[grant.invitedByUserId] ||
                   grant.partnerDisplayName ||
-                  'Collaborator';
-                const kindLabel = grant.workstreamId ? 'Space' : grant.folderId ? 'Folder' : 'List';
+                  (isRtl ? 'متعاون' : 'Collaborator');
+                const grantKind =
+                  grant.userSpaceId === 'work'
+                    ? 'workspace'
+                    : grant.workstreamId
+                    ? 'workstream'
+                    : grant.folderId
+                    ? 'folder'
+                    : 'project';
+                const scopeDesc = describeWorkShareScope(
+                  grantKind,
+                  grant.includeChildren !== false,
+                  dir
+                );
                 return (
                   <div
                     key={grant.id}
                     className="mx-1 p-2 rounded-lg border border-[var(--cu-accent)]/35 bg-[var(--cu-accent-soft)] space-y-1.5"
                   >
                     <div dir="auto" className="text-[11px] font-bold text-[var(--cu-text-primary)] truncate">
-                      {inviter} shared a {kindLabel}
+                      {grant.targetTitle || `${inviter} · ${scopeDesc.kindLabel}`}
+                    </div>
+                    <div className="flex items-center flex-wrap gap-1 text-[9.5px] text-[var(--cu-text-secondary)]">
+                      <span dir="auto" className="truncate max-w-[110px]">{inviter}</span>
+                      <span>·</span>
+                      <span className="font-semibold text-[var(--cu-accent)]">{scopeDesc.modeBadge}</span>
+                      <span className="px-1 py-0.2 rounded bg-[var(--cu-bg-elevated)] border border-[var(--cu-border)] font-bold">
+                        {grant.permission === 'edit' ? (isRtl ? 'تعديل' : 'Edit') : isRtl ? 'عرض' : 'View'}
+                      </span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -1424,14 +1462,14 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                         onClick={() => onRespondShareGrant?.(grant.id, true)}
                         className="flex-1 min-h-9 md:min-h-6 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[10.5px] font-bold cursor-pointer"
                       >
-                        Accept
+                        {isRtl ? 'قبول' : 'Accept'}
                       </button>
                       <button
                         type="button"
                         onClick={() => onRespondShareGrant?.(grant.id, false)}
                         className="flex-1 min-h-9 md:min-h-6 rounded-md border border-[var(--cu-border-strong)] hover:bg-[var(--cu-bg-surface-hover)] text-[10.5px] font-semibold cursor-pointer"
                       >
-                        Decline
+                        {isRtl ? 'رفض' : 'Decline'}
                       </button>
                     </div>
                   </div>
@@ -1439,53 +1477,286 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
               })}
 
               {sharedBundles.map((bundle) => {
+                const ownerId = bundle.grant.invitedByUserId;
+                const grantId = bundle.grant.id;
+                const rootKey = `root:${grantId}`;
+                const hasChildren =
+                  (bundle.targetKind === 'workspace' &&
+                    (bundle.workstreams.length > 0 || bundle.projects.length > 0)) ||
+                  (bundle.targetKind === 'workstream' &&
+                    (bundle.folders.length > 0 || bundle.projects.length > 0)) ||
+                  (bundle.targetKind === 'folder' && bundle.projects.length > 0);
+                const rootExpanded = expandedSharedIds.has(rootKey);
                 const bundleScope: WorkScope =
-                  bundle.targetKind === 'workstream'
-                    ? { type: 'shared_workstream', grantId: bundle.grant.id, ownerId: bundle.grant.invitedByUserId, workstreamId: bundle.targetId }
+                  bundle.targetKind === 'workspace'
+                    ? { type: 'shared_workspace', grantId, ownerId }
+                    : bundle.targetKind === 'workstream'
+                    ? { type: 'shared_workstream', grantId, ownerId, workstreamId: bundle.targetId }
                     : bundle.targetKind === 'folder'
-                    ? { type: 'shared_folder', grantId: bundle.grant.id, ownerId: bundle.grant.invitedByUserId, folderId: bundle.targetId }
-                    : { type: 'shared_project', grantId: bundle.grant.id, ownerId: bundle.grant.invitedByUserId, projectId: bundle.targetId };
+                    ? { type: 'shared_folder', grantId, ownerId, folderId: bundle.targetId }
+                    : { type: 'shared_project', grantId, ownerId, projectId: bundle.targetId };
                 const active = isScopeActive(bundleScope);
-                return (
-                  <button
-                    key={bundle.grant.id}
-                    type="button"
-                    onClick={() => handleSelect(bundleScope)}
-                    className={cn(
-                      'w-full min-h-11 md:min-h-8 px-2 py-1.5 rounded-md flex items-center justify-between gap-1.5 text-start cursor-pointer transition-colors',
-                      active
-                        ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                        : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
-                    )}
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      {bundle.targetKind === 'folder' ? (
-                        <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: bundle.color }} />
-                      ) : bundle.targetKind === 'project' ? (
-                        <List className="w-3.5 h-3.5 shrink-0" style={{ color: bundle.color }} />
-                      ) : (
-                        <span
-                          className={cn(
-                            'w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center shrink-0',
-                            getContrastInkClass(bundle.color)
-                          )}
-                          style={{ backgroundColor: bundle.color }}
-                        >
-                          <WorkEntityIcon
-                            icon={bundle.icon}
-                            fallbackLetter={bundle.title.slice(0, 1)}
-                            className="w-2.5 h-2.5"
-                          />
+                const bundleDesc = describeWorkShareScope(
+                  bundle.targetKind,
+                  bundle.includeChildren !== false,
+                  dir
+                );
+
+                const renderSharedProjectRow = (proj: LifeProject, indentClass: string) => {
+                  const pScope: WorkScope = {
+                    type: 'shared_project',
+                    grantId,
+                    ownerId,
+                    projectId: proj.id,
+                  };
+                  const pCount = bundle.tasks.filter((t) => t.projectId === proj.id && !t.isCompleted).length;
+                  return (
+                    <button
+                      key={`sp:${grantId}:${proj.id}`}
+                      type="button"
+                      onClick={() => handleSelect(pScope)}
+                      className={cn(
+                        'w-full min-h-9 md:min-h-7 py-1 pe-2 rounded-md flex items-center justify-between gap-1.5 text-start cursor-pointer transition-colors',
+                        indentClass,
+                        isScopeActive(pScope)
+                          ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                          : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                      )}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <List className="w-3 h-3 shrink-0" style={{ color: proj.color || bundle.color }} />
+                        <span dir="auto" className="text-[11px] truncate">{proj.title}</span>
+                      </span>
+                      {bundle.includeChildren !== false && pCount > 0 && (
+                        <span className="text-[9.5px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
+                          {pCount}
                         </span>
                       )}
-                      <span dir="auto" className="text-[11px] font-semibold truncate">
-                        {bundle.title}
-                      </span>
-                    </span>
-                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--cu-bg-elevated)] border border-[var(--cu-border)] text-[var(--cu-text-muted)] shrink-0">
-                      {bundle.grant.permission === 'edit' ? 'Edit' : 'View'}
-                    </span>
-                  </button>
+                    </button>
+                  );
+                };
+
+                const renderSharedFolderNode = (fld: WorkFolder, indentClass: string, childIndent: string) => {
+                  const fldKey = `fld:${grantId}:${fld.id}`;
+                  const fldExpanded = expandedSharedIds.has(fldKey);
+                  const fProjects = bundle.projects.filter((p) => p.folderId === fld.id);
+                  const fScope: WorkScope = {
+                    type: 'shared_folder',
+                    grantId,
+                    ownerId,
+                    folderId: fld.id,
+                  };
+                  return (
+                    <div key={fldKey} className="space-y-0.5">
+                      <div className={cn('flex items-center gap-0.5', indentClass)}>
+                        {fProjects.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleSharedExpand(fldKey)}
+                            className="w-5 h-5 flex items-center justify-center rounded hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-muted)] cursor-pointer shrink-0"
+                            aria-label={isRtl ? 'تبديل المجلد' : 'Toggle folder'}
+                          >
+                            {fldExpanded ? (
+                              <ChevronDown className="w-3 h-3" />
+                            ) : isRtl ? (
+                              <ChevronLeft className="w-3 h-3" />
+                            ) : (
+                              <ChevronRight className="w-3 h-3" />
+                            )}
+                          </button>
+                        ) : (
+                          <span className="w-5 shrink-0" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSelect(fScope)}
+                          className={cn(
+                            'flex-1 min-h-9 md:min-h-7 px-1.5 py-1 rounded-md flex items-center gap-1.5 text-start cursor-pointer transition-colors min-w-0',
+                            isScopeActive(fScope)
+                              ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                              : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                          )}
+                        >
+                          <Folder className="w-3 h-3 shrink-0" style={{ color: fld.color || bundle.color }} />
+                          <span dir="auto" className="text-[11px] font-medium truncate">{fld.name}</span>
+                        </button>
+                      </div>
+                      {fldExpanded && fProjects.map((p) => renderSharedProjectRow(p, childIndent))}
+                    </div>
+                  );
+                };
+
+                return (
+                  <div key={grantId} className="space-y-0.5">
+                    <div className="flex items-center gap-0.5">
+                      {hasChildren && (
+                        <button
+                          type="button"
+                          onClick={() => toggleSharedExpand(rootKey)}
+                          className="w-5 h-5 flex items-center justify-center rounded hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-muted)] cursor-pointer shrink-0"
+                          aria-label={isRtl ? 'توسيع أو طي' : 'Expand or collapse'}
+                        >
+                          {rootExpanded ? (
+                            <ChevronDown className="w-3 h-3" />
+                          ) : isRtl ? (
+                            <ChevronLeft className="w-3 h-3" />
+                          ) : (
+                            <ChevronRight className="w-3 h-3" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSelect(bundleScope)}
+                        title={`${bundleDesc.kindLabel} · ${bundleDesc.modeBadge}`}
+                        className={cn(
+                          'flex-1 min-w-0 min-h-11 md:min-h-8 px-2 py-1.5 rounded-md flex items-center justify-between gap-1.5 text-start cursor-pointer transition-colors',
+                          active
+                            ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                            : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                        )}
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          {bundle.targetKind === 'workspace' ? (
+                            <Layers className="w-3.5 h-3.5 shrink-0 text-[var(--cu-accent)]" />
+                          ) : bundle.targetKind === 'folder' ? (
+                            <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: bundle.color }} />
+                          ) : bundle.targetKind === 'project' ? (
+                            <List className="w-3.5 h-3.5 shrink-0" style={{ color: bundle.color }} />
+                          ) : (
+                            <span
+                              className={cn(
+                                'w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center shrink-0',
+                                getContrastInkClass(bundle.color)
+                              )}
+                              style={{ backgroundColor: bundle.color }}
+                            >
+                              <WorkEntityIcon
+                                icon={bundle.icon}
+                                fallbackLetter={bundle.title.slice(0, 1)}
+                                className="w-2.5 h-2.5"
+                              />
+                            </span>
+                          )}
+                          <span dir="auto" className="text-[11px] font-semibold truncate">
+                            {bundle.title}
+                          </span>
+                        </span>
+                        <span className="flex items-center gap-1 shrink-0">
+                          {bundle.targetKind !== 'workspace' && bundle.includeChildren === false && (
+                            <span className="text-[8.5px] font-bold px-1 py-0.5 rounded bg-[var(--cu-bg-column)] text-[var(--cu-text-muted)]">
+                              {isRtl ? 'فقط' : 'Only'}
+                            </span>
+                          )}
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--cu-bg-elevated)] border border-[var(--cu-border)] text-[var(--cu-text-muted)]">
+                            {bundle.grant.permission === 'edit' ? (isRtl ? 'تعديل' : 'Edit') : isRtl ? 'عرض' : 'View'}
+                          </span>
+                        </span>
+                      </button>
+                    </div>
+
+                    {rootExpanded && hasChildren && (
+                      <div className="space-y-0.5 pt-0.5">
+                        {bundle.targetKind === 'workspace' && (
+                          <>
+                            {bundle.workstreams.map((ws) => {
+                              const wsKey = `ws:${grantId}:${ws.id}`;
+                              const wsExpanded = expandedSharedIds.has(wsKey);
+                              const wsFolders = bundle.folders.filter((f) => f.workstreamId === ws.id);
+                              const wsDirectProjects = bundle.projects.filter(
+                                (p) => p.workstreamId === ws.id && !p.folderId
+                              );
+                              const wsHasKids = wsFolders.length > 0 || wsDirectProjects.length > 0;
+                              const wsScope: WorkScope = {
+                                type: 'shared_workstream',
+                                grantId,
+                                ownerId,
+                                workstreamId: ws.id,
+                              };
+                              return (
+                                <div key={wsKey} className="space-y-0.5">
+                                  <div className="flex items-center gap-0.5 ps-3">
+                                    {wsHasKids ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleSharedExpand(wsKey)}
+                                        className="w-5 h-5 flex items-center justify-center rounded hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-muted)] cursor-pointer shrink-0"
+                                        aria-label={isRtl ? 'تبديل المساحة' : 'Toggle space'}
+                                      >
+                                        {wsExpanded ? (
+                                          <ChevronDown className="w-3 h-3" />
+                                        ) : isRtl ? (
+                                          <ChevronLeft className="w-3 h-3" />
+                                        ) : (
+                                          <ChevronRight className="w-3 h-3" />
+                                        )}
+                                      </button>
+                                    ) : (
+                                      <span className="w-5 shrink-0" />
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSelect(wsScope)}
+                                      className={cn(
+                                        'flex-1 min-h-9 md:min-h-7 px-1.5 py-1 rounded-md flex items-center gap-1.5 text-start cursor-pointer transition-colors min-w-0',
+                                        isScopeActive(wsScope)
+                                          ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                                          : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
+                                      )}
+                                    >
+                                      <span
+                                        className={cn(
+                                          'w-3.5 h-3.5 rounded text-[8px] font-bold flex items-center justify-center shrink-0',
+                                          getContrastInkClass(ws.color)
+                                        )}
+                                        style={{ backgroundColor: ws.color }}
+                                      >
+                                        <WorkEntityIcon
+                                          icon={ws.icon}
+                                          fallbackLetter={ws.name.slice(0, 1)}
+                                          className="w-2.5 h-2.5"
+                                        />
+                                      </span>
+                                      <span dir="auto" className="text-[11px] font-semibold truncate">
+                                        {ws.name}
+                                      </span>
+                                    </button>
+                                  </div>
+                                  {wsExpanded && (
+                                    <div className="space-y-0.5">
+                                      {wsFolders.map((fld) =>
+                                        renderSharedFolderNode(fld, 'ps-7', 'ps-12')
+                                      )}
+                                      {wsDirectProjects.map((proj) =>
+                                        renderSharedProjectRow(proj, 'ps-9')
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                            {bundle.projects
+                              .filter((p) => !p.workstreamId && !p.folderId)
+                              .map((proj) => renderSharedProjectRow(proj, 'ps-6'))}
+                          </>
+                        )}
+
+                        {bundle.targetKind === 'workstream' && (
+                          <>
+                            {bundle.folders.map((fld) =>
+                              renderSharedFolderNode(fld, 'ps-4', 'ps-9')
+                            )}
+                            {bundle.projects
+                              .filter((p) => !p.folderId)
+                              .map((proj) => renderSharedProjectRow(proj, 'ps-6'))}
+                          </>
+                        )}
+
+                        {bundle.targetKind === 'folder' &&
+                          bundle.projects.map((proj) => renderSharedProjectRow(proj, 'ps-6'))}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -1518,6 +1789,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
           showArchived={showArchived}
           onClose={() => setActiveMenu(null)}
           onCreateSpace={() => onCreateWorkstream()}
+          onShareWorkspace={onShareWorkspace}
           onManageSpaces={() => setManageSpacesOpen(true)}
           onToggleShowAllSpaces={() => onToggleShowAllSpaces?.()}
           onToggleShowArchived={() => onToggleShowArchived?.()}

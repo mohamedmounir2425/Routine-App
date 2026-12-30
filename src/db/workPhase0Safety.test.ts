@@ -7,6 +7,8 @@ import {
 import {
   applyRealtimeEventToSharedBundles,
   buildCloudTaskPatch,
+  computeWorkShareImpact,
+  describeWorkShareScope,
   findMatchingSharedScope,
   subscribeWorkSharingRealtime,
   WORK_SHARING_COLUMNS,
@@ -320,6 +322,7 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
     },
     targetKind: 'workstream',
     targetId: 'ws_shared_1',
+    includeChildren: true,
     title: 'Shared Space',
     color: '#7b68ee',
     ownerName: 'Partner',
@@ -458,12 +461,99 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
   const homeGrantOk = Boolean(sgInc?.({ userSpaceId: 'home', goalPlanId: null, workstreamId: null, folderId: null, projectId: null }));
   const planGrantOk = Boolean(sgInc?.({ userSpaceId: null, goalPlanId: 'plan_1', workstreamId: null, folderId: null, projectId: null }));
   const workWsExcluded = !sgInc?.({ userSpaceId: null, goalPlanId: null, workstreamId: 'ws_1', folderId: null, projectId: null });
+  const workSpaceExcluded = !sgInc?.({ userSpaceId: 'work', goalPlanId: null, workstreamId: null, folderId: null, projectId: null });
   const workFldExcluded = !sgInc?.({ userSpaceId: null, goalPlanId: null, workstreamId: null, folderId: 'fld_1', projectId: null });
   const workProjExcluded = !sgInc?.({ userSpaceId: null, goalPlanId: null, workstreamId: null, folderId: null, projectId: 'proj_1' });
   check(
     'share_grants sync include excludes Work grants and keeps Home/Plans grants',
-    homeGrantOk && planGrantOk && workWsExcluded && workFldExcluded && workProjExcluded,
-    JSON.stringify({ homeGrantOk, planGrantOk, workWsExcluded, workFldExcluded, workProjExcluded })
+    homeGrantOk && planGrantOk && workSpaceExcluded && workWsExcluded && workFldExcluded && workProjExcluded,
+    JSON.stringify({ homeGrantOk, planGrantOk, workSpaceExcluded, workWsExcluded, workFldExcluded, workProjExcluded })
+  );
+
+  // 17. Whole Workspace & selective includeChildren scope helpers
+  const impactData = {
+    workstreams: [
+      { id: 'ws_a', name: 'IDSC', engagementType: 'full_time' as const, color: '#5e6ad2', sortOrder: 0, createdAt: '2026-12-29T00:00:00.000Z', updatedAt: '2026-12-29T00:00:00.000Z' },
+    ],
+    folders: [
+      { id: 'fld_a', workstreamId: 'ws_a', name: 'MES', color: '#7b68ee', isFavorite: false, isPrivate: false, isArchived: false, sortOrder: 0, createdAt: '2026-12-29T00:00:00.000Z', updatedAt: '2026-12-29T00:00:00.000Z' },
+    ],
+    projects: [
+      { id: 'p_direct', spaceId: 'work' as const, workstreamId: 'ws_a', folderId: null, title: 'Direct', status: 'in_progress' as const, steps: [], createdAt: '2026-12-29T00:00:00.000Z' },
+      { id: 'p_nested', spaceId: 'work' as const, workstreamId: 'ws_a', folderId: 'fld_a', title: 'Nested', status: 'in_progress' as const, steps: [], createdAt: '2026-12-29T00:00:00.000Z' },
+    ],
+    tasks: [
+      { ...p0Task, id: 't_direct', projectId: 'p_direct', workstreamId: 'ws_a', dependsOnTaskIds: ['t_nested'] },
+      { ...p0Task, id: 't_nested', projectId: 'p_nested', workstreamId: 'ws_a' },
+    ],
+  };
+  const impAll = computeWorkShareImpact({ kind: 'workspace', id: 'work', name: 'All' }, true, impactData);
+  const impWsFull = computeWorkShareImpact({ kind: 'workstream', id: 'ws_a', name: 'IDSC' }, true, impactData);
+  const impWsDirect = computeWorkShareImpact({ kind: 'workstream', id: 'ws_a', name: 'IDSC' }, false, impactData);
+  const impFldOverview = computeWorkShareImpact({ kind: 'folder', id: 'fld_a', name: 'MES' }, false, impactData);
+  const impProjWithDeps = computeWorkShareImpact({ kind: 'project', id: 'p_direct', name: 'Direct' }, true, impactData);
+  const impProjOnly = computeWorkShareImpact({ kind: 'project', id: 'p_direct', name: 'Direct' }, false, impactData);
+  const descWsAr = describeWorkShareScope('workspace', true, 'rtl');
+  const descProjOnlyEn = describeWorkShareScope('project', false, 'ltr');
+  check(
+    'computeWorkShareImpact and describeWorkShareScope match all 4 targets accurately',
+    impAll.spaces === 1 && impAll.folders === 1 && impAll.lists === 2 && impAll.tasks === 2 &&
+      impWsFull.folders === 1 && impWsFull.lists === 2 && impWsFull.tasks === 2 &&
+      impWsDirect.folders === 0 && impWsDirect.lists === 1 && impWsDirect.tasks === 1 &&
+      impFldOverview.lists === 1 && impFldOverview.tasks === 0 &&
+      impProjWithDeps.tasks === 1 && impProjWithDeps.linkedDeps === 1 &&
+      impProjOnly.tasks === 1 && impProjOnly.linkedDeps === 0 &&
+      descWsAr.kindLabel.length > 0 && descProjOnlyEn.modeBadge === 'List only',
+    JSON.stringify({ impAll, impWsFull, impWsDirect, impFldOverview, impProjWithDeps, impProjOnly })
+  );
+
+  // 18. findMatchingSharedScope + realtime on whole workspace and direct-only space
+  const fullWsBundle: SharedWorkBundle = {
+    ...sampleBundle,
+    grant: { ...sampleBundle.grant, id: 'sg_full_ws', userSpaceId: 'work', workstreamId: null },
+    targetKind: 'workspace',
+    targetId: 'work',
+    includeChildren: true,
+    title: 'Whole Workspace',
+  };
+  const matchWorkspace = findMatchingSharedScope([fullWsBundle], { kind: 'workspace', id: 'work' });
+  const wsRtInsert = applyRealtimeEventToSharedBundles([fullWsBundle], {
+    table: 'workstreams',
+    eventType: 'INSERT',
+    newRow: {
+      id: 'ws_new',
+      user_id: 'partner_1',
+      name: 'New Space',
+      engagement_type: 'full_time',
+      color: '#5e6ad2',
+      created_at: '2026-12-30T00:00:00.000Z',
+      updated_at: '2026-12-30T00:00:00.000Z',
+    },
+    oldRow: null,
+  });
+  const directOnlyBundle: SharedWorkBundle = { ...sampleBundle, includeChildren: false };
+  const directSkipFolder = applyRealtimeEventToSharedBundles([directOnlyBundle], {
+    table: 'work_folders',
+    eventType: 'INSERT',
+    newRow: {
+      id: 'fld_skip',
+      user_id: 'partner_1',
+      workstream_id: 'ws_shared_1',
+      name: 'Hidden Folder',
+      color: '#7b68ee',
+      created_at: '2026-12-30T00:00:00.000Z',
+      updated_at: '2026-12-30T00:00:00.000Z',
+    },
+    oldRow: null,
+  });
+  check(
+    'whole-workspace deep-link & realtime patching respect includeChildren',
+    matchWorkspace?.type === 'shared_workspace' &&
+      matchWorkspace.grantId === 'sg_full_ws' &&
+      wsRtInsert.changed &&
+      wsRtInsert.bundles[0].workstreams.length === 1 &&
+      !directSkipFolder.changed &&
+      directSkipFolder.bundles[0].folders.length === 0
   );
 
   // 16. Auth Gate: block guest scope whenever Supabase is configured, keep Offline-First for signed-in users

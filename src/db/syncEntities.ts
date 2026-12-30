@@ -360,13 +360,13 @@ export const SYNC_ENTITIES: SyncEntity[] = [
     }),
   },
   {
-    ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name'),
+    ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id includeChildren:include_children targetTitle:target_title sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name'),
     optional: true,
-    // Work share_grants (workstream/folder/work-project) are managed exclusively via direct REST in workSharingService.ts
+    // Work share_grants (whole workspace or workstream/folder/work-project) are managed exclusively via direct REST in workSharingService.ts
     // to prevent duplicate sync conflicts; Home & Plans share_grants continue using versioned sync.
-    include: row => !(!row.userSpaceId && !row.goalPlanId && Boolean(row.workstreamId || row.folderId || row.projectId)),
+    include: row => !(row.userSpaceId === 'work' || (!row.userSpaceId && !row.goalPlanId && Boolean(row.workstreamId || row.folderId || row.projectId))),
     fromCloud: row => ({
-      ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name').fromCloud(row),
+      ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id includeChildren:include_children targetTitle:target_title sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name').fromCloud(row),
       sharedWithUserId: row.shared_with_user_id ?? null,
       invitedEmail: row.invited_email ?? null,
       userSpaceId: row.user_space_id ?? null,
@@ -375,6 +375,8 @@ export const SYNC_ENTITIES: SyncEntity[] = [
       goalPlanId: row.goal_plan_id ?? null,
       workstreamId: row.workstream_id ?? null,
       folderId: row.folder_id ?? null,
+      includeChildren: row.include_children === false ? false : true,
+      targetTitle: row.target_title ?? null,
       respondedAt: row.responded_at ?? null,
       revokedAt: row.revoked_at ?? null,
       partnerDisplayName: row.partner_display_name ?? null,

@@ -26,6 +26,8 @@ export interface ShareGrant {
   goalPlanId: string | null;
   workstreamId?: string | null;
   folderId?: string | null;
+  includeChildren?: boolean;
+  targetTitle?: string | null;
   sectionScope: ShareSectionScope;
   permission: SharePermission;
   status: ShareStatus;
@@ -45,6 +47,8 @@ export interface CreateShareGrantInput {
   goalPlanId?: string | null;
   workstreamId?: string | null;
   folderId?: string | null;
+  includeChildren?: boolean;
+  targetTitle?: string | null;
   sectionScope: ShareSectionScope;
   permission: SharePermission;
   partnerDisplayName?: string | null;

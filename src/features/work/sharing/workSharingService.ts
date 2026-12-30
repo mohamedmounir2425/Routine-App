@@ -16,7 +16,7 @@ import type {
 import { normalizeShareEmail } from '../../../db/sharing/shareModel';
 import type { LifeProject, LifeTask, WorkFolder, Workstream } from '../../../types';
 
-export type WorkShareTargetKind = 'workstream' | 'folder' | 'project';
+export type WorkShareTargetKind = 'workspace' | 'workstream' | 'folder' | 'project';
 
 export interface WorkShareTarget {
   kind: WorkShareTargetKind;
@@ -27,12 +27,14 @@ export interface WorkShareTarget {
   workstreamId?: string;
   folderId?: string | null;
   isPrivate?: boolean;
+  includeChildren?: boolean;
 }
 
 export interface SharedWorkBundle {
   grant: ShareGrant;
   targetKind: WorkShareTargetKind;
   targetId: string;
+  includeChildren: boolean;
   title: string;
   color: string;
   icon?: string;
@@ -41,6 +43,7 @@ export interface SharedWorkBundle {
   folders: WorkFolder[];
   projects: LifeProject[];
   tasks: LifeTask[];
+  linkedDependencyTaskIds?: string[];
 }
 
 export interface WorkSharingState {
@@ -63,7 +66,7 @@ export const WORK_SHARING_LIMITS = {
 
 export const WORK_SHARING_COLUMNS = {
   share_grants:
-    'id,user_id,invited_by_user_id,shared_with_user_id,invited_email,user_space_id,task_id,project_id,goal_plan_id,workstream_id,folder_id,section_scope,permission,status,partner_display_name,invited_at,responded_at,revoked_at',
+    'id,user_id,invited_by_user_id,shared_with_user_id,invited_email,user_space_id,task_id,project_id,goal_plan_id,workstream_id,folder_id,include_children,target_title,section_scope,permission,status,partner_display_name,invited_at,responded_at,revoked_at',
   workstreams:
     'id,user_id,name,description,engagement_type,color,icon,default_permission,is_private,hourly_rate,currency,weekly_target_hours,sort_order,is_favorite,is_archived,created_at,updated_at',
   work_folders:
@@ -74,6 +77,10 @@ export const WORK_SHARING_COLUMNS = {
     'id,user_id,space_id,title,description,due_date,scheduled_time,estimated_minutes,priority,status,is_completed,completed_at,is_recurring,recurrence_rule,recurring_completion_dates,source_type,source_id,project_id,plan_id,milestone_id,focus_sessions,actual_minutes,waiting_context,interruption_context,deadline_at,commitment,goal_impact,depends_on_task_ids,available_from,is_someday,review_date,task_category,household_id,visibility,assigned_user_id,completed_by_user_id,workstream_id,start_date,board_order,subtasks,is_all_day,start_at,end_at,calendar_item_type,tags,is_favorite,is_archived,checklists,attachments,assignees,created_at,updated_at,client_data_version',
 } as const;
 
+const SHARE_GRANTS_COLUMNS_LEGACY = WORK_SHARING_COLUMNS.share_grants.replace(
+  ',include_children,target_title,',
+  ','
+);
 const LIFE_TASKS_COLUMNS_LEGACY = WORK_SHARING_COLUMNS.life_tasks.replace(',assignees,', ',');
 
 function isMissingAssigneesColumnError(error: { code?: string; message?: string } | null): boolean {
@@ -81,6 +88,16 @@ function isMissingAssigneesColumnError(error: { code?: string; message?: string 
   return (
     error.code === '42703' ||
     (error.message?.toLowerCase().includes('assignees') ?? false)
+  );
+}
+
+function isMissingShareScopeColumnsError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = error.message?.toLowerCase() ?? '';
+  return (
+    error.code === '42703' ||
+    msg.includes('include_children') ||
+    msg.includes('target_title')
   );
 }
 
@@ -124,6 +141,8 @@ function mapGrantRow(row: Record<string, unknown>): ShareGrant {
     goalPlanId: row.goal_plan_id ? String(row.goal_plan_id) : null,
     workstreamId: row.workstream_id ? String(row.workstream_id) : null,
     folderId: row.folder_id ? String(row.folder_id) : null,
+    includeChildren: row.include_children === false ? false : true,
+    targetTitle: row.target_title ? String(row.target_title) : null,
     sectionScope: (row.section_scope || 'all') as ShareSectionScope,
     permission: (row.permission || 'view') as SharePermission,
     status: (row.status || 'pending') as ShareStatus,
@@ -135,10 +154,15 @@ function mapGrantRow(row: Record<string, unknown>): ShareGrant {
 }
 
 function isWorkGrant(g: ShareGrant): boolean {
-  return !g.userSpaceId && !g.goalPlanId && Boolean(g.workstreamId || g.folderId || g.projectId);
+  if (g.goalPlanId) return false;
+  if (g.userSpaceId === 'work') return true;
+  return !g.userSpaceId && Boolean(g.workstreamId || g.folderId || g.projectId);
 }
 
-function getTargetFilter(target: WorkShareTarget): { column: 'workstream_id' | 'folder_id' | 'project_id'; id: string } {
+function getTargetFilter(
+  target: WorkShareTarget
+): { column: 'workspace' | 'workstream_id' | 'folder_id' | 'project_id'; id: string } {
+  if (target.kind === 'workspace') return { column: 'workspace', id: 'work' };
   if (target.kind === 'workstream') return { column: 'workstream_id', id: target.id };
   if (target.kind === 'folder') return { column: 'folder_id', id: target.id };
   return { column: 'project_id', id: target.id };
@@ -147,11 +171,167 @@ function getTargetFilter(target: WorkShareTarget): { column: 'workstream_id' | '
 export function getGrantsForWorkTarget(grants: ShareGrant[], target: WorkShareTarget): ShareGrant[] {
   return grants.filter((g) => {
     if (g.status !== 'pending' && g.status !== 'accepted') return false;
-    if (g.userSpaceId || g.goalPlanId) return false;
+    if (g.goalPlanId) return false;
+    if (target.kind === 'workspace') return g.userSpaceId === 'work';
+    if (g.userSpaceId) return false;
     if (target.kind === 'workstream') return g.workstreamId === target.id;
     if (target.kind === 'folder') return g.folderId === target.id;
     return g.projectId === target.id;
   });
+}
+
+export function describeWorkShareScope(
+  kind: WorkShareTargetKind,
+  includeChildren: boolean,
+  dir: 'ltr' | 'rtl' = 'ltr'
+): { kindLabel: string; modeBadge: string; description: string } {
+  const isRtl = dir === 'rtl';
+  if (kind === 'workspace') {
+    return {
+      kindLabel: isRtl ? 'مساحة العمل بالكامل' : 'Whole Workspace',
+      modeBadge: isRtl ? 'الكل + التوابع' : 'Everything',
+      description: isRtl
+        ? 'كل المساحات والمجلدات والقوائم والمهام داخل مساحة العمل'
+        : 'All Spaces, Folders, Lists, and Tasks in Work Space',
+    };
+  }
+  if (kind === 'workstream') {
+    return includeChildren
+      ? {
+          kindLabel: isRtl ? 'مساحة' : 'Space',
+          modeBadge: isRtl ? 'مع كل التوابع' : 'With contents',
+          description: isRtl
+            ? 'المساحة + جميع المجلدات والقوائم والمهام بداخلها'
+            : 'Space + all nested Folders, Lists, and Tasks',
+        }
+      : {
+          kindLabel: isRtl ? 'مساحة' : 'Space',
+          modeBadge: isRtl ? 'مباشرة فقط' : 'Direct only',
+          description: isRtl
+            ? 'المساحة وقوائمها المباشرة فقط (بدون المجلدات)'
+            : 'Space & direct Lists only (excludes Folders)',
+        };
+  }
+  if (kind === 'folder') {
+    return includeChildren
+      ? {
+          kindLabel: isRtl ? 'مجلد' : 'Folder',
+          modeBadge: isRtl ? 'مع قوائمه ومهامه' : 'With Lists & Tasks',
+          description: isRtl
+            ? 'المجلد + جميع قوائمه والمهام بداخلها'
+            : 'Folder + all Lists and Tasks inside it',
+        }
+      : {
+          kindLabel: isRtl ? 'مجلد' : 'Folder',
+          modeBadge: isRtl ? 'الهيكل فقط' : 'Overview only',
+          description: isRtl
+            ? 'المجلد وأسماء قوائمه فقط (بدون المهام)'
+            : 'Folder & List structure only (no Tasks)',
+        };
+  }
+  return includeChildren
+    ? {
+        kindLabel: isRtl ? 'قائمة / مشروع' : 'List / Project',
+        modeBadge: isRtl ? 'مع الاعتمادات' : 'With dependencies',
+        description: isRtl
+          ? 'القائمة ومهامها + المهام المرتبطة بها (عرض للقراءة)'
+          : 'List & tasks + linked dependency tasks (read-only)',
+      }
+    : {
+        kindLabel: isRtl ? 'قائمة / مشروع' : 'List / Project',
+        modeBadge: isRtl ? 'القائمة فقط' : 'List only',
+        description: isRtl
+          ? 'القائمة ومهامها المباشرة فقط بدون اعتمادات خارجية'
+          : 'List & its direct tasks only (no external deps)',
+      };
+}
+
+export interface WorkShareImpact {
+  spaces: number;
+  folders: number;
+  lists: number;
+  tasks: number;
+  linkedDeps: number;
+}
+
+export function computeWorkShareImpact(
+  target: WorkShareTarget,
+  includeChildren: boolean,
+  data: {
+    workstreams: Workstream[];
+    folders: WorkFolder[];
+    projects: LifeProject[];
+    tasks: LifeTask[];
+  }
+): WorkShareImpact {
+  if (target.kind === 'workspace') {
+    return {
+      spaces: data.workstreams.length,
+      folders: data.folders.length,
+      lists: data.projects.length,
+      tasks: data.tasks.length,
+      linkedDeps: 0,
+    };
+  }
+  if (target.kind === 'workstream') {
+    const foldersInWs = includeChildren
+      ? data.folders.filter((f) => f.workstreamId === target.id)
+      : [];
+    const folderIds = new Set(foldersInWs.map((f) => f.id));
+    const listsInWs = data.projects.filter((p) =>
+      includeChildren
+        ? p.workstreamId === target.id || Boolean(p.folderId && folderIds.has(p.folderId))
+        : p.workstreamId === target.id && !p.folderId
+    );
+    const listIds = new Set(listsInWs.map((p) => p.id));
+    const tasksInWs = data.tasks.filter((t) =>
+      includeChildren
+        ? t.workstreamId === target.id || Boolean(t.projectId && listIds.has(t.projectId))
+        : (t.workstreamId === target.id && !t.projectId) ||
+          Boolean(t.projectId && listIds.has(t.projectId))
+    );
+    return {
+      spaces: data.workstreams.some((w) => w.id === target.id) ? 1 : 0,
+      folders: foldersInWs.length,
+      lists: listsInWs.length,
+      tasks: tasksInWs.length,
+      linkedDeps: 0,
+    };
+  }
+  if (target.kind === 'folder') {
+    const listsInFld = data.projects.filter((p) => p.folderId === target.id);
+    const listIds = new Set(listsInFld.map((p) => p.id));
+    const tasksInFld = includeChildren
+      ? data.tasks.filter((t) => Boolean(t.projectId && listIds.has(t.projectId)))
+      : [];
+    return {
+      spaces: 0,
+      folders: data.folders.some((f) => f.id === target.id) ? 1 : 0,
+      lists: listsInFld.length,
+      tasks: tasksInFld.length,
+      linkedDeps: 0,
+    };
+  }
+  // project
+  const directTasks = data.tasks.filter((t) => t.projectId === target.id);
+  const directIds = new Set(directTasks.map((t) => t.id));
+  let linkedDeps = 0;
+  if (includeChildren) {
+    const depIds = new Set<string>();
+    for (const t of directTasks) {
+      for (const depId of t.dependsOnTaskIds ?? []) {
+        if (depId && !directIds.has(depId)) depIds.add(depId);
+      }
+    }
+    linkedDeps = data.tasks.filter((t) => depIds.has(t.id)).length;
+  }
+  return {
+    spaces: 0,
+    folders: 0,
+    lists: data.projects.some((p) => p.id === target.id) ? 1 : 0,
+    tasks: directTasks.length,
+    linkedDeps,
+  };
 }
 
 async function fetchParticipantProfiles(): Promise<{
@@ -234,24 +414,31 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
       }
     }
 
+    const fetchGrantsWithFallback = async (direction: 'outgoing' | 'incoming') => {
+      const run = (cols: string) => {
+        const base = supabase.from('share_grants').select(cols);
+        const scoped =
+          direction === 'outgoing'
+            ? base.eq('invited_by_user_id', currentUserId)
+            : base
+                .eq('shared_with_user_id', currentUserId)
+                .neq('invited_by_user_id', currentUserId);
+        return scoped
+          .or('user_space_id.is.null,user_space_id.eq.work')
+          .is('goal_plan_id', null)
+          .order('invited_at', { ascending: false })
+          .limit(WORK_SHARING_LIMITS.grants);
+      };
+      const primary = await run(WORK_SHARING_COLUMNS.share_grants);
+      if (isMissingShareScopeColumnsError(primary.error)) {
+        return run(SHARE_GRANTS_COLUMNS_LEGACY);
+      }
+      return primary;
+    };
+
     const [outgoingRes, incomingRes, participantMeta] = await Promise.all([
-      supabase
-        .from('share_grants')
-        .select(WORK_SHARING_COLUMNS.share_grants)
-        .eq('invited_by_user_id', currentUserId)
-        .is('user_space_id', null)
-        .is('goal_plan_id', null)
-        .order('invited_at', { ascending: false })
-        .limit(WORK_SHARING_LIMITS.grants),
-      supabase
-        .from('share_grants')
-        .select(WORK_SHARING_COLUMNS.share_grants)
-        .eq('shared_with_user_id', currentUserId)
-        .neq('invited_by_user_id', currentUserId)
-        .is('user_space_id', null)
-        .is('goal_plan_id', null)
-        .order('invited_at', { ascending: false })
-        .limit(WORK_SHARING_LIMITS.grants),
+      fetchGrantsWithFallback('outgoing'),
+      fetchGrantsWithFallback('incoming'),
       fetchParticipantProfiles(),
     ]);
     const participantNames = participantMeta.names;
@@ -355,28 +542,69 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
       const ownerId = grant.invitedByUserId;
       const ownerName =
         participantNames[ownerId] || grant.partnerDisplayName || 'Partner';
+      const includeChildren = grant.includeChildren !== false;
 
-      if (grant.workstreamId) {
+      if (grant.userSpaceId === 'work') {
+        const wsRows = partnerWorkstreams.filter((r) => String(r.user_id) === ownerId);
+        const fldRows = partnerFolders.filter((r) => String(r.user_id) === ownerId);
+        const projRows = partnerProjects.filter((r) => String(r.user_id) === ownerId);
+        const tRows = partnerTasks.filter((r) => String(r.user_id) === ownerId);
+
+        sharedBundles.push({
+          grant,
+          targetKind: 'workspace',
+          targetId: 'work',
+          includeChildren: true,
+          title: grant.targetTitle || `${ownerName}'s Work Space`,
+          color: '#5e6ad2',
+          ownerName,
+          workstreams: wsRows.map((r) =>
+            workstreamFromCloud(r as Parameters<typeof workstreamFromCloud>[0])
+          ),
+          folders: fldRows.map((r) =>
+            workFolderFromCloud(r as Parameters<typeof workFolderFromCloud>[0])
+          ),
+          projects: projRows.map((r) =>
+            projectFromCloud(r as Parameters<typeof projectFromCloud>[0])
+          ),
+          tasks: tRows.map((r) =>
+            taskFromCloud(r as Parameters<typeof taskFromCloud>[0])
+          ),
+        });
+      } else if (grant.workstreamId) {
         const wsRows = partnerWorkstreams.filter(
           (r) => String(r.user_id) === ownerId && String(r.id) === grant.workstreamId
         );
-        const fldRows = partnerFolders.filter(
-          (r) => String(r.user_id) === ownerId && String(r.workstream_id) === grant.workstreamId
-        );
+        const fldRows = includeChildren
+          ? partnerFolders.filter(
+              (r) => String(r.user_id) === ownerId && String(r.workstream_id) === grant.workstreamId
+            )
+          : [];
         const fldIds = new Set(fldRows.map((r) => String(r.id)));
-        const projRows = partnerProjects.filter(
-          (r) =>
-            String(r.user_id) === ownerId &&
-            (String(r.workstream_id ?? '') === grant.workstreamId ||
-              (r.folder_id && fldIds.has(String(r.folder_id))))
-        );
+        const projRows = partnerProjects.filter((r) => {
+          if (String(r.user_id) !== ownerId) return false;
+          if (includeChildren) {
+            return (
+              String(r.workstream_id ?? '') === grant.workstreamId ||
+              Boolean(r.folder_id && fldIds.has(String(r.folder_id)))
+            );
+          }
+          return String(r.workstream_id ?? '') === grant.workstreamId && !r.folder_id;
+        });
         const projIds = new Set(projRows.map((r) => String(r.id)));
-        const tRows = partnerTasks.filter(
-          (r) =>
-            String(r.user_id) === ownerId &&
-            (String(r.workstream_id ?? '') === grant.workstreamId ||
-              (r.project_id && projIds.has(String(r.project_id))))
-        );
+        const tRows = partnerTasks.filter((r) => {
+          if (String(r.user_id) !== ownerId) return false;
+          if (includeChildren) {
+            return (
+              String(r.workstream_id ?? '') === grant.workstreamId ||
+              Boolean(r.project_id && projIds.has(String(r.project_id)))
+            );
+          }
+          return (
+            (String(r.workstream_id ?? '') === grant.workstreamId && !r.project_id) ||
+            Boolean(r.project_id && projIds.has(String(r.project_id)))
+          );
+        });
 
         const mappedWs = wsRows.map((r) =>
           workstreamFromCloud(r as Parameters<typeof workstreamFromCloud>[0])
@@ -386,7 +614,8 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
           grant,
           targetKind: 'workstream',
           targetId: grant.workstreamId,
-          title: primaryWs?.name || 'Shared Space',
+          includeChildren,
+          title: primaryWs?.name || grant.targetTitle || 'Shared Space',
           color: primaryWs?.color || '#7b68ee',
           icon: primaryWs?.icon,
           ownerName,
@@ -409,9 +638,11 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
           (r) => String(r.user_id) === ownerId && String(r.folder_id ?? '') === grant.folderId
         );
         const projIds = new Set(projRows.map((r) => String(r.id)));
-        const tRows = partnerTasks.filter(
-          (r) => String(r.user_id) === ownerId && r.project_id && projIds.has(String(r.project_id))
-        );
+        const tRows = includeChildren
+          ? partnerTasks.filter(
+              (r) => String(r.user_id) === ownerId && r.project_id && projIds.has(String(r.project_id))
+            )
+          : [];
         const primaryFld = fldRows[0]
           ? workFolderFromCloud(fldRows[0] as Parameters<typeof workFolderFromCloud>[0])
           : undefined;
@@ -420,7 +651,8 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
           grant,
           targetKind: 'folder',
           targetId: grant.folderId,
-          title: primaryFld?.name || 'Shared Folder',
+          includeChildren,
+          title: primaryFld?.name || grant.targetTitle || 'Shared Folder',
           color: primaryFld?.color || '#7b68ee',
           icon: primaryFld?.icon,
           ownerName,
@@ -437,9 +669,27 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
         const projRows = partnerProjects.filter(
           (r) => String(r.user_id) === ownerId && String(r.id) === grant.projectId
         );
-        const tRows = partnerTasks.filter(
+        const directTaskRows = partnerTasks.filter(
           (r) => String(r.user_id) === ownerId && String(r.project_id ?? '') === grant.projectId
         );
+        const directIds = new Set(directTaskRows.map((r) => String(r.id)));
+        const linkedDepIds = new Set<string>();
+        if (includeChildren) {
+          for (const row of directTaskRows) {
+            const deps = Array.isArray(row.depends_on_task_ids)
+              ? (row.depends_on_task_ids as unknown[])
+              : [];
+            for (const depId of deps) {
+              const s = String(depId ?? '');
+              if (s && !directIds.has(s)) linkedDepIds.add(s);
+            }
+          }
+        }
+        const linkedDepRows = includeChildren
+          ? partnerTasks.filter(
+              (r) => String(r.user_id) === ownerId && linkedDepIds.has(String(r.id))
+            )
+          : [];
         const primaryProj = projRows[0]
           ? projectFromCloud(projRows[0] as Parameters<typeof projectFromCloud>[0])
           : undefined;
@@ -448,16 +698,18 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
           grant,
           targetKind: 'project',
           targetId: grant.projectId,
-          title: primaryProj?.title || 'Shared List',
+          includeChildren,
+          title: primaryProj?.title || grant.targetTitle || 'Shared List',
           color: primaryProj?.color || '#3b82f6',
           icon: primaryProj?.icon,
           ownerName,
           workstreams: [],
           folders: [],
           projects: primaryProj ? [primaryProj] : [],
-          tasks: tRows.map((r) =>
+          tasks: [...directTaskRows, ...linkedDepRows].map((r) =>
             taskFromCloud(r as Parameters<typeof taskFromCloud>[0])
           ),
+          linkedDependencyTaskIds: linkedDepRows.map((r) => String(r.id)),
         });
       }
     }
@@ -480,6 +732,9 @@ function formatShareGrantError(
   fallback: string
 ): string {
   const msg = err?.message ?? '';
+  if (err?.code === '23505' || /duplicate key value violates unique constraint/i.test(msg)) {
+    return 'هذا البريد الإلكتروني مشارك بالفعل على هذا العنصر — يمكنك تعديل صلاحيته أو نطاقه من القائمة بالأسفل.';
+  }
   if (err?.code === '42501' || /permission denied for table share_grants/i.test(msg)) {
     return 'صلاحية الكتابة على جدول share_grants غير مفعّلة بعد — طبّق ملف الترحيل 20261230010000_work_share_grants_write_rls.sql في Supabase SQL Editor.';
   }
@@ -489,8 +744,9 @@ function formatShareGrantError(
 export async function inviteWorkCollaborator(
   target: WorkShareTarget,
   email: string,
-  permission: SharePermission
-): Promise<{ success: boolean; error?: string; grant?: ShareGrant }> {
+  permission: SharePermission,
+  options?: { includeChildren?: boolean }
+): Promise<{ success: boolean; error?: string; grant?: ShareGrant; warning?: string }> {
   if (!isSupabaseConfigured()) {
     return { success: false, error: 'Supabase is not configured on this device.' };
   }
@@ -512,6 +768,8 @@ export async function inviteWorkCollaborator(
     }
 
     const filter = getTargetFilter(target);
+    const includeChildren =
+      target.kind === 'workspace' ? true : (options?.includeChildren ?? target.includeChildren ?? true);
     const id = `sg_work_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const now = new Date().toISOString();
 
@@ -521,12 +779,14 @@ export async function inviteWorkCollaborator(
       invited_by_user_id: userId,
       shared_with_user_id: null,
       invited_email: normalized,
-      user_space_id: null,
+      user_space_id: filter.column === 'workspace' ? 'work' : null,
       task_id: null,
       project_id: filter.column === 'project_id' ? filter.id : null,
       goal_plan_id: null,
       workstream_id: filter.column === 'workstream_id' ? filter.id : null,
       folder_id: filter.column === 'folder_id' ? filter.id : null,
+      include_children: includeChildren,
+      target_title: target.name.slice(0, 200),
       section_scope: 'all',
       permission,
       status: 'pending',
@@ -534,22 +794,38 @@ export async function inviteWorkCollaborator(
       partner_display_name: normalized.split('@')[0],
     };
 
-    const { data, error } = await supabase
+    let insertRes = await supabase
       .from('share_grants')
       .insert(payload)
       .select(WORK_SHARING_COLUMNS.share_grants)
       .single();
 
-    if (error) {
+    let warning: string | undefined;
+    if (isMissingShareScopeColumnsError(insertRes.error)) {
+      const legacyPayload = { ...payload };
+      delete legacyPayload.include_children;
+      delete legacyPayload.target_title;
+      insertRes = await supabase
+        .from('share_grants')
+        .insert(legacyPayload)
+        .select(SHARE_GRANTS_COLUMNS_LEGACY)
+        .single();
+      if (!insertRes.error && (!includeChildren || target.kind === 'workspace')) {
+        warning = 'لتفعيل التمييز الكامل بين مشاركة العنصر فقط أو مع توابعه، طبّق ملف الترحيل 20261230040000_work_full_space_and_selective_sharing_rls.sql في Supabase SQL Editor.';
+      }
+    }
+
+    if (insertRes.error) {
       return {
         success: false,
-        error: formatShareGrantError(error, 'Could not send invitation.'),
+        error: formatShareGrantError(insertRes.error, 'Could not send invitation.'),
       };
     }
 
     return {
       success: true,
-      grant: mapGrantRow(data as unknown as Record<string, unknown>),
+      grant: mapGrantRow(insertRes.data as unknown as Record<string, unknown>),
+      warning,
     };
   } catch (err) {
     return {
@@ -557,6 +833,27 @@ export async function inviteWorkCollaborator(
       error: err instanceof Error ? err.message : 'Unexpected error while sharing.',
     };
   }
+}
+
+export async function updateWorkGrantIncludeChildren(
+  grantId: string,
+  includeChildren: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured()) return { ok: false, error: 'Offline' };
+  const { error } = await supabase
+    .from('share_grants')
+    .update({ include_children: includeChildren })
+    .eq('id', grantId);
+  if (error) {
+    if (isMissingShareScopeColumnsError(error)) {
+      return {
+        ok: false,
+        error: 'طبّق ملف الترحيل 20261230040000_work_full_space_and_selective_sharing_rls.sql لتفعيل خيار التوابع.',
+      };
+    }
+    return { ok: false, error: formatShareGrantError(error, error.message) };
+  }
+  return { ok: true };
 }
 
 export async function updateWorkGrantPermission(
@@ -697,12 +994,13 @@ export function buildCloudTaskPatch(
 }
 
 export type MatchedSharedScope =
+  | { type: 'shared_workspace'; grantId: string; ownerId: string }
   | { type: 'shared_workstream'; grantId: string; ownerId: string; workstreamId: string }
   | { type: 'shared_folder'; grantId: string; ownerId: string; folderId: string }
   | { type: 'shared_project'; grantId: string; ownerId: string; projectId: string };
 
 /**
- * Matches a deep-link target (?workstream=, ?folder=, ?project=) against loaded sharedBundles.
+ * Matches a deep-link target (?workspace=work, ?workstream=, ?folder=, ?project=) against loaded sharedBundles.
  */
 export function findMatchingSharedScope(
   bundles: SharedWorkBundle[],
@@ -711,7 +1009,11 @@ export function findMatchingSharedScope(
   for (const bundle of bundles) {
     const ownerId = bundle.grant.invitedByUserId;
     const grantId = bundle.grant.id;
-    if (target.kind === 'workstream') {
+    if (target.kind === 'workspace') {
+      if (bundle.targetKind === 'workspace') {
+        return { type: 'shared_workspace', grantId, ownerId };
+      }
+    } else if (target.kind === 'workstream') {
       if (
         (bundle.targetKind === 'workstream' && bundle.targetId === target.id) ||
         bundle.workstreams.some((w) => w.id === target.id)
@@ -1041,6 +1343,10 @@ export function applyRealtimeEventToSharedBundles(
 
     if (event.table === 'workstreams') {
       const ws = workstreamFromCloud(event.newRow as Parameters<typeof workstreamFromCloud>[0]);
+      if (bundle.targetKind === 'workspace') {
+        changed = true;
+        return { ...bundle, workstreams: upsertById(bundle.workstreams, ws) };
+      }
       if (bundle.targetKind !== 'workstream' || bundle.targetId !== ws.id) return bundle;
       changed = true;
       return {
@@ -1055,7 +1361,10 @@ export function applyRealtimeEventToSharedBundles(
     if (event.table === 'work_folders') {
       const folder = workFolderFromCloud(event.newRow as Parameters<typeof workFolderFromCloud>[0]);
       const belongs =
-        (bundle.targetKind === 'workstream' && folder.workstreamId === bundle.targetId) ||
+        bundle.targetKind === 'workspace' ||
+        (bundle.targetKind === 'workstream' &&
+          bundle.includeChildren !== false &&
+          folder.workstreamId === bundle.targetId) ||
         (bundle.targetKind === 'folder' && folder.id === bundle.targetId);
       if (belongs) {
         changed = true;
@@ -1084,9 +1393,12 @@ export function applyRealtimeEventToSharedBundles(
       const project = projectFromCloud(event.newRow as Parameters<typeof projectFromCloud>[0]);
       const folderIds = new Set(bundle.folders.map((f) => f.id));
       const belongs =
+        bundle.targetKind === 'workspace' ||
         (bundle.targetKind === 'workstream' &&
-          (project.workstreamId === bundle.targetId ||
-            Boolean(project.folderId && folderIds.has(project.folderId)))) ||
+          (bundle.includeChildren !== false
+            ? project.workstreamId === bundle.targetId ||
+              Boolean(project.folderId && folderIds.has(project.folderId))
+            : project.workstreamId === bundle.targetId && !project.folderId)) ||
         (bundle.targetKind === 'folder' && project.folderId === bundle.targetId) ||
         (bundle.targetKind === 'project' && project.id === bundle.targetId);
       if (belongs) {
@@ -1116,11 +1428,20 @@ export function applyRealtimeEventToSharedBundles(
       const task = taskFromCloud(event.newRow as Parameters<typeof taskFromCloud>[0]);
       const projectIds = new Set(bundle.projects.map((p) => p.id));
       const belongs =
+        bundle.targetKind === 'workspace' ||
         (bundle.targetKind === 'workstream' &&
-          (task.workstreamId === bundle.targetId ||
-            Boolean(task.projectId && projectIds.has(task.projectId)))) ||
-        (bundle.targetKind === 'folder' && Boolean(task.projectId && projectIds.has(task.projectId))) ||
-        (bundle.targetKind === 'project' && task.projectId === bundle.targetId);
+          (bundle.includeChildren !== false
+            ? task.workstreamId === bundle.targetId ||
+              Boolean(task.projectId && projectIds.has(task.projectId))
+            : (task.workstreamId === bundle.targetId && !task.projectId) ||
+              Boolean(task.projectId && projectIds.has(task.projectId)))) ||
+        (bundle.targetKind === 'folder' &&
+          bundle.includeChildren !== false &&
+          Boolean(task.projectId && projectIds.has(task.projectId))) ||
+        (bundle.targetKind === 'project' &&
+          (task.projectId === bundle.targetId ||
+            (bundle.includeChildren !== false &&
+              Boolean(bundle.linkedDependencyTaskIds?.includes(task.id)))));
       if (belongs) {
         changed = true;
         return { ...bundle, tasks: upsertById(bundle.tasks, task) };

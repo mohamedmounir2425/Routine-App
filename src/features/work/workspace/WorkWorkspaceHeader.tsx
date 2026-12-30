@@ -138,6 +138,8 @@ interface WorkWorkspaceHeaderProps {
   onMoveFavoritesToSidebar?: () => void;
   sharedBanner?: {
     title: string;
+    subPath?: string;
+    scopeBadge?: string;
     ownerName: string;
     readOnly: boolean;
   } | null;
@@ -791,15 +793,28 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             )}
 
             {sharedBanner && (
-              <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
+              <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate min-w-0">
                 <Users className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
                 <span dir="auto" className="truncate">{sharedBanner.title}</span>
+                {sharedBanner.subPath && (
+                  <>
+                    <span className="text-[var(--cu-text-muted)] font-normal shrink-0">/</span>
+                    <span dir="auto" className="text-[var(--cu-text-secondary)] font-semibold truncate">
+                      {sharedBanner.subPath}
+                    </span>
+                  </>
+                )}
+                {sharedBanner.scopeBadge && (
+                  <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-sm bg-[var(--cu-bg-column)] border border-[var(--cu-border)] text-[var(--cu-text-secondary)] shrink-0">
+                    {sharedBanner.scopeBadge}
+                  </span>
+                )}
                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-sm bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] shrink-0">
                   {sharedBanner.ownerName}
                 </span>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm border border-[var(--cu-border)] text-[var(--cu-text-muted)] inline-flex items-center gap-1 shrink-0">
                   {sharedBanner.readOnly && <Lock className="w-2.5 h-2.5" />}
-                  {sharedBanner.readOnly ? 'View only' : 'Can edit'}
+                  {sharedBanner.readOnly ? (isRtl ? 'عرض فقط' : 'View only') : isRtl ? 'قابل للتعديل' : 'Can edit'}
                 </span>
               </span>
             )}
@@ -958,15 +973,15 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
         {/* Far end: Desktop controls + Mobile compact controls */}
         <div className="flex items-center gap-1 shrink-0">
-          {!sharedBanner && onOpenShare && (activeWorkstream || activeFolder || activeProject) && (
+          {!sharedBanner && onOpenShare && (
             <button
               type="button"
               onClick={onOpenShare}
               className="hidden md:flex h-7 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] items-center gap-1 cursor-pointer transition-colors shrink-0"
-              title="Sharing & Permissions"
+              title={isRtl ? 'المشاركة والصلاحيات' : 'Sharing & Permissions'}
             >
               <Users className="w-3 h-3" />
-              <span>Share</span>
+              <span>{isRtl ? 'مشاركة' : 'Share'}</span>
             </button>
           )}
           {focusedTask && (
@@ -1699,7 +1714,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               <span>{isRtl ? 'لوحة المشروع (Project Hub)' : 'Project Hub'}</span>
             </button>
           )}
-          {!sharedBanner && onOpenShare && (activeWorkstream || activeFolder || activeProject) && (
+          {!sharedBanner && onOpenShare && (
             <button
               type="button"
               onClick={() => {

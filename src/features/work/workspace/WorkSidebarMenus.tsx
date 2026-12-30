@@ -579,6 +579,7 @@ interface SidebarOptionsMenuProps {
   showArchived: boolean;
   onClose: () => void;
   onCreateSpace: () => void;
+  onShareWorkspace?: () => void;
   onManageSpaces: () => void;
   onToggleShowAllSpaces: () => void;
   onToggleShowArchived: () => void;
@@ -591,6 +592,7 @@ export const SidebarOptionsMenu: React.FC<SidebarOptionsMenuProps> = ({
   showArchived,
   onClose,
   onCreateSpace,
+  onShareWorkspace,
   onManageSpaces,
   onToggleShowAllSpaces,
   onToggleShowArchived,
@@ -612,6 +614,16 @@ export const SidebarOptionsMenu: React.FC<SidebarOptionsMenuProps> = ({
           onClose();
         }}
       />
+      {onShareWorkspace && (
+        <MenuItem
+          icon={<Users className="w-3.5 h-3.5" />}
+          label={isRtl ? 'مشاركة مساحة العمل بالكامل' : 'Share Whole Workspace'}
+          onClick={() => {
+            onShareWorkspace();
+            onClose();
+          }}
+        />
+      )}
       <MenuItem
         icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
         label={isRtl ? 'إدارة المساحات' : 'Manage Spaces'}

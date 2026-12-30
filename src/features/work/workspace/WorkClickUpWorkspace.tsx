@@ -159,6 +159,7 @@ import {
   batchUpdateSharedWorkTasks,
   batchUpsertSharedWorkTasks,
   deleteSharedWorkTask,
+  describeWorkShareScope,
   fetchWorkSharingState,
   findMatchingSharedScope,
   respondToWorkShareGrant,
@@ -330,7 +331,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const [hasLoadedData, setHasLoadedData] = useState(false);
   const [hasLoadedSharing, setHasLoadedSharing] = useState(false);
   const [pendingDeepLink, setPendingDeepLink] = useState<{
-    kind: 'workstream' | 'folder' | 'project';
+    kind: 'workspace' | 'workstream' | 'folder' | 'project';
     id: string;
     taskId?: string;
     standalone?: boolean;
@@ -471,17 +472,25 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     lastScrollTargetRef.current = null;
   }, []);
 
-  // Consume deep-link query params (?project=..., ?folder=..., ?workstream=..., ?scope=..., ?task=..., ?standalone=1)
+  // Consume deep-link query params (?workspace=work, ?project=..., ?folder=..., ?workstream=..., ?scope=..., ?task=..., ?standalone=1)
   useEffect(() => {
+    const workspaceParam = searchParams.get('workspace');
     const projectParam = searchParams.get('project');
     const folderParam = searchParams.get('folder');
     const workstreamParam = searchParams.get('workstream');
     const scopeParam = searchParams.get('scope');
     const taskParam = searchParams.get('task');
     const standaloneParam = searchParams.get('standalone');
-    if (!projectParam && !folderParam && !workstreamParam && !scopeParam && !taskParam) return;
+    if (!workspaceParam && !projectParam && !folderParam && !workstreamParam && !scopeParam && !taskParam) return;
 
-    if (projectParam) {
+    if (workspaceParam === 'work') {
+      setPendingDeepLink({
+        kind: 'workspace',
+        id: 'work',
+        taskId: taskParam ?? undefined,
+        standalone: standaloneParam === '1',
+      });
+    } else if (projectParam) {
       setPendingDeepLink({
         kind: 'project',
         id: projectParam,
@@ -525,6 +534,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
 
     const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('workspace');
     nextParams.delete('project');
     nextParams.delete('folder');
     nextParams.delete('workstream');
@@ -539,7 +549,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (!pendingDeepLink || !hasLoadedData) return;
 
     const existsLocally =
-      pendingDeepLink.kind === 'project'
+      pendingDeepLink.kind === 'workspace'
+        ? false
+        : pendingDeepLink.kind === 'project'
         ? projects.some((p) => p.id === pendingDeepLink.id)
         : pendingDeepLink.kind === 'folder'
         ? folders.some((f) => f.id === pendingDeepLink.id)
@@ -550,7 +562,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         handleSelectScope({ type: 'project', projectId: pendingDeepLink.id });
       } else if (pendingDeepLink.kind === 'folder') {
         handleSelectScope({ type: 'folder', folderId: pendingDeepLink.id });
-      } else {
+      } else if (pendingDeepLink.kind === 'workstream') {
         handleSelectScope({ type: 'workstream', workstreamId: pendingDeepLink.id });
       }
       setPendingDeepLink(null);
@@ -938,6 +950,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const activeSharedBundle = useMemo(() => {
     if (!isSharedScope(scope)) return null;
     if (
+      scope.type === 'shared_workspace' ||
       scope.type === 'shared_workstream' ||
       scope.type === 'shared_folder' ||
       scope.type === 'shared_project'
@@ -994,10 +1007,20 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [activeTasks]);
 
-  const effectiveFilterScope = useMemo<WorkScope>(
-    () => (activeSharedBundle ? { type: 'all' } : scope),
-    [activeSharedBundle, scope]
-  );
+  const effectiveFilterScope = useMemo<WorkScope>(() => {
+    if (!activeSharedBundle) return scope;
+    if (scope.type === 'shared_workspace') return { type: 'all' };
+    if (scope.type === 'shared_workstream') {
+      return { type: 'workstream', workstreamId: scope.workstreamId };
+    }
+    if (scope.type === 'shared_folder') {
+      return { type: 'folder', folderId: scope.folderId };
+    }
+    if (scope.type === 'shared_project') {
+      return { type: 'project', projectId: scope.projectId };
+    }
+    return { type: 'all' };
+  }, [activeSharedBundle, scope]);
 
   const projectMap = useMemo(() => buildProjectMap(activeProjects), [activeProjects]);
 
@@ -1268,6 +1291,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const defaultTaskProjectId =
     newTaskOverrideScope !== null
       ? newTaskOverrideScope.projectId
+      : scope.type === 'shared_project'
+      ? scope.projectId
+      : scope.type === 'shared_folder'
+      ? activeProjects.find((p) => p.folderId === scope.folderId)?.id
       : activeSharedBundle?.targetKind === 'project'
       ? activeSharedBundle.targetId
       : activeSharedBundle?.targetKind === 'folder'
@@ -1278,6 +1305,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const defaultTaskWorkstreamId =
     newTaskOverrideScope !== null
       ? newTaskOverrideScope.workstreamId
+      : scope.type === 'shared_workstream'
+      ? scope.workstreamId
+      : scope.type === 'shared_folder'
+      ? activeFolders.find((f) => f.id === scope.folderId)?.workstreamId
       : activeSharedBundle?.targetKind === 'workstream'
       ? activeSharedBundle.targetId
       : activeSharedBundle?.targetKind === 'folder'
@@ -2584,6 +2615,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           isPrivate: w.isPrivate,
         });
       }
+    } else if (!isSharedView) {
+      setShareTarget({
+        kind: 'workspace',
+        id: 'work',
+        name: workspaceDir === 'rtl' ? 'مساحة العمل بالكامل' : 'Whole Workspace',
+        color: '#5e6ad2',
+        includeChildren: true,
+      });
     }
   };
 
@@ -3053,6 +3092,15 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         onDeleteProject={(id) => void handleDeleteProject(id)}
         onEditStatuses={(target) => setStatusesTarget(target)}
         onOpenShare={(target) => setShareTarget(target)}
+        onShareWorkspace={() =>
+          setShareTarget({
+            kind: 'workspace',
+            id: 'work',
+            name: workspaceDir === 'rtl' ? 'مساحة العمل بالكامل' : 'Whole Workspace',
+            color: '#5e6ad2',
+            includeChildren: true,
+          })
+        }
         onRespondShareGrant={(grantId, accept) => void handleRespondShareGrant(grantId, accept)}
       />
 
@@ -3075,11 +3123,35 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           onMoveFavoritesToSidebar={() => handleChangeFavoritePlacement('sidebar')}
           sharedBanner={
             activeSharedBundle
-              ? {
-                  title: activeSharedBundle.title,
-                  ownerName: activeSharedBundle.ownerName,
-                  readOnly: isSharedReadOnly,
-                }
+              ? (() => {
+                  const desc = describeWorkShareScope(
+                    activeSharedBundle.targetKind,
+                    activeSharedBundle.includeChildren !== false,
+                    workspaceDir
+                  );
+                  let subPath: string | undefined;
+                  if (scope.type === 'shared_workstream' && activeSharedBundle.targetKind === 'workspace') {
+                    subPath = activeSharedBundle.workstreams.find((w) => w.id === scope.workstreamId)?.name;
+                  } else if (
+                    scope.type === 'shared_folder' &&
+                    (activeSharedBundle.targetKind === 'workspace' ||
+                      activeSharedBundle.targetKind === 'workstream')
+                  ) {
+                    subPath = activeSharedBundle.folders.find((f) => f.id === scope.folderId)?.name;
+                  } else if (
+                    scope.type === 'shared_project' &&
+                    activeSharedBundle.targetKind !== 'project'
+                  ) {
+                    subPath = activeSharedBundle.projects.find((p) => p.id === scope.projectId)?.title;
+                  }
+                  return {
+                    title: activeSharedBundle.title,
+                    subPath,
+                    scopeBadge: desc.modeBadge,
+                    ownerName: activeSharedBundle.ownerName,
+                    readOnly: isSharedReadOnly,
+                  };
+                })()
               : null
           }
           onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
@@ -3680,6 +3752,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         currentUserId={sharingState.currentUserId}
         outgoingGrants={sharingState.outgoingGrants}
         participantNames={sharingState.participantNames}
+        participantAvatars={sharingState.participantAvatars}
+        workstreams={workstreams}
+        folders={folders}
+        projects={projects}
+        tasks={tasks}
         onClose={() => setShareTarget(null)}
         onChanged={() => void loadSharing()}
         onTogglePrivate={handleTogglePrivateTarget}

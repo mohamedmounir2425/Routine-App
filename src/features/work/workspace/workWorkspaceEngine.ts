@@ -37,6 +37,7 @@ export type WorkScope =
   | { type: 'workstream'; workstreamId: string }
   | { type: 'folder'; folderId: string }
   | { type: 'project'; projectId: string }
+  | { type: 'shared_workspace'; grantId: string; ownerId: string }
   | { type: 'shared_workstream'; grantId: string; ownerId: string; workstreamId: string }
   | { type: 'shared_folder'; grantId: string; ownerId: string; folderId: string }
   | { type: 'shared_project'; grantId: string; ownerId: string; projectId: string };
@@ -275,6 +276,7 @@ export function getBlockingTasks(task: LifeTask, allTasks: LifeTask[]): LifeTask
 
 export function isSharedScope(scope: WorkScope): boolean {
   return (
+    scope.type === 'shared_workspace' ||
     scope.type === 'shared_workstream' ||
     scope.type === 'shared_folder' ||
     scope.type === 'shared_project'
