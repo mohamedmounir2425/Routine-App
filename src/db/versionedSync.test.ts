@@ -6,7 +6,7 @@ import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
 import type { LifeTask } from '../types';
 import { emptyRecipe } from '../features/home/recipes/recipeModel';
 import { saveRecipe, deleteRecipe } from '../features/home/recipes/recipeRepository';
-import { emptyInventory } from '../features/home/inventory/inventoryModel';
+import { emptyInventory, validateInventoryRecord } from '../features/home/inventory/inventoryModel';
 import { saveInventoryBatch } from '../features/home/inventory/inventoryRepository';
 
 function fakeCloud() {
@@ -610,6 +610,210 @@ export async function runVersionedSyncTests() {
         finalMergedA?.isCompleted === true &&
         finalMergedB?.title === 'Local Title' &&
         finalMergedB?.description === 'Cloud Desc'
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Home Shopping item 3-way auto-merge (bought state vs notes & storeContext)
+    const f = await fixture();
+    await f.a.shoppingItems.put({
+      id: 'shop_merge_1',
+      title: 'لبن',
+      category: 'dairy',
+      storeContext: 'any',
+      quantityNeeded: 2,
+      unit: 'لتر',
+      quantityText: '2 لتر',
+      quantityPurchased: null,
+      quantityStocked: 0,
+      isBought: false,
+      boughtAt: null,
+      boughtByUserId: null,
+      priority: 'medium',
+      sourceType: 'manual',
+      sourceInventoryItemId: null,
+      householdItemId: null,
+      sourceRecipeId: null,
+      legacyTaskId: null,
+      notes: '',
+      archivedAt: null,
+      createdAt: '2026-12-30T08:00:00Z',
+      updatedAt: '2026-12-30T08:00:00Z',
+    });
+    await f.syncA();
+    await f.syncB();
+    await f.a.shoppingItems.update('shop_merge_1', {
+      isBought: true,
+      boughtAt: '2026-12-30T09:00:00Z',
+      boughtByUserId: 'owner',
+      quantityPurchased: 2,
+      updatedAt: '2026-12-30T09:00:00Z',
+    });
+    await f.b.shoppingItems.update('shop_merge_1', {
+      notes: 'خالي الدسم',
+      storeContext: 'supermarket',
+      updatedAt: '2026-12-30T09:05:00Z',
+    });
+    await f.syncA();
+    const shopMergeRes = await f.syncB();
+    await f.syncA();
+    const finalShopA = await f.a.shoppingItems.get('shop_merge_1');
+    const finalShopB = await f.b.shoppingItems.get('shop_merge_1');
+    check(
+      'Home shopping 3-way auto-merge keeps bought state and notes/storeContext without conflict',
+      shopMergeRes.success &&
+        (await f.b.syncConflicts.count()) === 0 &&
+        finalShopA?.isBought === true &&
+        finalShopA?.quantityPurchased === 2 &&
+        finalShopA?.notes === 'خالي الدسم' &&
+        finalShopA?.storeContext === 'supermarket' &&
+        finalShopB?.isBought === true &&
+        finalShopB?.notes === 'خالي الدسم' &&
+        finalShopB?.storeContext === 'supermarket'
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Home Shopping silent purchase convergence (same bought state & qty, different boughtAt)
+    const f = await fixture();
+    await f.a.shoppingItems.put({
+      id: 'shop_noise_1',
+      title: 'خبز',
+      category: 'bakery',
+      storeContext: 'supermarket',
+      quantityNeeded: 1,
+      unit: 'كيس',
+      quantityText: '1 كيس',
+      quantityPurchased: null,
+      quantityStocked: 0,
+      isBought: false,
+      boughtAt: null,
+      boughtByUserId: null,
+      priority: 'low',
+      sourceType: 'manual',
+      sourceInventoryItemId: null,
+      householdItemId: null,
+      sourceRecipeId: null,
+      legacyTaskId: null,
+      notes: '',
+      archivedAt: null,
+      createdAt: '2026-12-30T08:00:00Z',
+      updatedAt: '2026-12-30T08:00:00Z',
+    });
+    await f.syncA();
+    await f.syncB();
+    await f.a.shoppingItems.update('shop_noise_1', {
+      isBought: true,
+      boughtAt: '2026-12-30T10:00:00Z',
+      boughtByUserId: 'owner',
+      quantityPurchased: 1,
+      updatedAt: '2026-12-30T10:00:00Z',
+    });
+    await f.b.shoppingItems.update('shop_noise_1', {
+      isBought: true,
+      boughtAt: '2026-12-30T10:02:00Z',
+      boughtByUserId: 'partner',
+      quantityPurchased: 1,
+      updatedAt: '2026-12-30T10:02:00Z',
+    });
+    await f.syncA();
+    const convRes = await f.syncB();
+    check(
+      'Home shopping simultaneous identical purchase converges silently with zero conflicts',
+      convRes.success && (await f.b.syncConflicts.count()) === 0
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Home Inventory 3-way auto-merge (notes & expiresOn vs count/quantity/state/history)
+    const f = await fixture();
+    const [inv] = await saveInventoryBatch(
+      [{ mode: 'count', draft: { ...emptyInventory(), name: 'رز', quantity: 5, unit: 'كيلو' } }],
+      f.a,
+      'owner'
+    );
+    await f.syncA();
+    await f.syncB();
+    await f.a.inventoryItems.update(inv.id, {
+      notes: 'في الرف العلوي',
+      expiresOn: '2027-06-01',
+    });
+    const invB = (await f.b.inventoryItems.get(inv.id))!;
+    await saveInventoryBatch(
+      [{ original: invB, mode: 'count', draft: { ...invB, quantity: 3, state: 'available' } }],
+      f.b,
+      'owner'
+    );
+    await f.syncA();
+    const invMergeRes = await f.syncB();
+    await f.syncA();
+    const finalInvA = (await f.a.inventoryItems.get(inv.id))!;
+    const finalInvB = (await f.b.inventoryItems.get(inv.id))!;
+    let validA = true;
+    let validB = true;
+    try { validateInventoryRecord(finalInvA); } catch { validA = false; }
+    try { validateInventoryRecord(finalInvB); } catch { validB = false; }
+    check(
+      'Home inventory 3-way auto-merge preserves both stock count and notes/expiresOn validly',
+      invMergeRes.success &&
+        (await f.b.syncConflicts.count()) === 0 &&
+        validA &&
+        validB &&
+        finalInvA.quantity === 3 &&
+        finalInvA.notes === 'في الرف العلوي' &&
+        finalInvA.expiresOn === '2027-06-01' &&
+        finalInvB.quantity === 3 &&
+        finalInvB.notes === 'في الرف العلوي'
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Home Inventory manual merge keeps coupled quantity+state+history invariant
+    const f = await fixture();
+    const [inv] = await saveInventoryBatch(
+      [{ mode: 'count', draft: { ...emptyInventory(), name: 'سكر', quantity: 4, unit: 'كيلو' } }],
+      f.a,
+      'owner'
+    );
+    await f.syncA();
+    await f.syncB();
+    const invA = (await f.a.inventoryItems.get(inv.id))!;
+    const invB = (await f.b.inventoryItems.get(inv.id))!;
+    await saveInventoryBatch(
+      [{ original: invA, mode: 'count', draft: { ...invA, quantity: 2, notes: 'ملاحظة السحابة' } }],
+      f.a,
+      'owner'
+    );
+    await saveInventoryBatch(
+      [{ original: invB, mode: 'count', draft: { ...invB, quantity: 0, state: 'out', notes: 'ملاحظة الجهاز' } }],
+      f.b,
+      'owner'
+    );
+    await f.syncA();
+    const invConf = await f.syncB();
+    await resolveSyncConflictMerged(f.b, 'owner', entityKey('inventory_items', inv.id), {
+      quantity: 'local',
+      notes: 'remote',
+    });
+    const invPush = await f.syncB();
+    await f.syncA();
+    const mergedInvA = (await f.a.inventoryItems.get(inv.id))!;
+    const mergedInvB = (await f.b.inventoryItems.get(inv.id))!;
+    let validMergedA = true;
+    let validMergedB = true;
+    try { validateInventoryRecord(mergedInvA); } catch { validMergedA = false; }
+    try { validateInventoryRecord(mergedInvB); } catch { validMergedB = false; }
+    check(
+      'Home inventory manual merge keeps quantity+state+history coupled and valid',
+      !invConf.success &&
+        invPush.success &&
+        validMergedA &&
+        validMergedB &&
+        mergedInvA.quantity === 0 &&
+        mergedInvA.state === 'out' &&
+        mergedInvA.notes === 'ملاحظة السحابة' &&
+        mergedInvB.quantity === 0 &&
+        mergedInvB.notes === 'ملاحظة السحابة'
     );
     f.a.close(); f.b.close();
   }

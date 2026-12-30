@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { liveQuery } from 'dexie';
 import { Drawer, Dropdown, Tooltip, type MenuProps } from 'antd';
 import {
+  AlertTriangle,
   Archive,
   ArrowRight,
   Bell,
@@ -51,6 +52,7 @@ import {
   subscribeNotifications,
 } from './sharing/notificationCenterStore';
 import { QuickShareModal } from './sharing/QuickShareModal';
+import { SyncConflictResolverModal } from '../../components/sync/SyncConflictResolverModal';
 import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
 import { useBackClose } from '../../hooks/useBackClose';
 import './home.css';
@@ -250,7 +252,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
   const { palette, togglePalette } = useHomePalette();
   const prefs = useHomePreferences();
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
+  const { user, syncStatus, conflictCount, openAuthModal, triggerSync } = useAuth();
   const {
     activeSharedOwnerId,
     setActiveSharedOwnerId,
@@ -259,10 +261,12 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
     sharedData,
     pendingIncoming,
     activeParticipants,
+    participantProfiles,
     onlineUsers,
     sectionPermission,
     getFirstAccessibleRouteForHome,
     openQuickShare,
+    refreshSharedHome,
   } = useSharedHome();
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -274,6 +278,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
   });
   const [cmdOpen, setCmdOpen] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
+  const [conflictModalOpen, setConflictModalOpen] = useState(false);
   const [localBadges, setLocalBadges] = useState({ inventory: 0, shopping: 0 });
 
   useEffect(() => {
@@ -383,6 +388,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
   // Consume mobile Back button to close Hub drawer or expanded Search bar without leaving the page
   useBackClose(hubOpen, () => setHubOpen(false));
   useBackClose(searchPillExpanded, closeSearchPill);
+  useBackClose(conflictModalOpen, () => setConflictModalOpen(false));
 
   // Auto-focus expanded floating search pill input
   useEffect(() => {
@@ -797,6 +803,21 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
                 </div>
               )}
 
+              {/* 1-click In-Space Sync Conflict Pill */}
+              {conflictCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConflictModalOpen(true)}
+                  aria-label={`تعارضات المزامنة (${conflictCount})`}
+                  title="حل تعارضات المزامنة الآن"
+                  className="inline-flex min-h-9.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-warning-border bg-warning-soft px-2.5 text-xs font-extrabold text-warning-text tabular-nums transition-all hover:brightness-95"
+                >
+                  <AlertTriangle size={14} className="shrink-0" />
+                  <span className="hidden sm:inline">{`تعارض (${conflictCount})`}</span>
+                  <span className="sm:hidden">{conflictCount}</span>
+                </button>
+              )}
+
               {/* Permanent Smart Notification Bell */}
               <NotificationCenterPopover open={notifOpen} onOpenChange={setNotifOpen} />
 
@@ -889,7 +910,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         onTabChange={to => navigate(to)}
         onAddTask={() => setHubOpen(true)}
         addButtonLabel="إضافة سريعة وصفحات المنزل"
-        addButtonHasDot={badges.sharing > 0 || unreadNotifCount > 0}
+        addButtonHasDot={badges.sharing > 0 || unreadNotifCount > 0 || conflictCount > 0}
         hidden={(navHidden || searchPillExpanded) && !hubOpen}
         className="home-theme"
       />
@@ -1130,6 +1151,24 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
           <div>
             <div className="mb-2 text-[11px] font-bold text-home-muted">إدارة المنزل</div>
             <div className="grid grid-cols-1 divide-y divide-home-border overflow-hidden rounded-2xl border border-home-border bg-home-raised/35">
+              {conflictCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHubOpen(false);
+                    setConflictModalOpen(true);
+                  }}
+                  className="flex h-12 items-center gap-3 bg-warning-soft/50 px-3.5 text-start text-warning-text transition-colors hover:bg-warning-soft cursor-pointer"
+                >
+                  <AlertTriangle size={18} strokeWidth={2.1} className="shrink-0" />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-extrabold">
+                    تعارضات المزامنة
+                  </span>
+                  <span className="grid h-5 min-w-5 place-items-center rounded-full bg-warning-border px-1.5 text-[10.5px] font-extrabold tabular-nums text-warning-text">
+                    {conflictCount}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1253,6 +1292,15 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
       <HomeCommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
       <HomeCustomizeSheet open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
       <QuickShareModal />
+      <SyncConflictResolverModal
+        open={conflictModalOpen}
+        onOpenChange={setConflictModalOpen}
+        dir="rtl"
+        userNames={participantProfiles}
+        onResolved={() => {
+          if (isViewingShared) void refreshSharedHome();
+        }}
+      />
     </div>
   );
 }

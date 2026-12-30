@@ -170,6 +170,7 @@ export const FIELD_LABELS: Record<string, string> = {
   quantity: 'الكمية',
   unit: 'الوحدة',
   state: 'الحالة',
+  brand: 'العلامة التجارية',
   expires_on: 'الصلاحية',
   use_first: 'استخدم أولاً',
   approximate: 'كمية تقريبية',
@@ -178,6 +179,27 @@ export const FIELD_LABELS: Record<string, string> = {
   package_size: 'حجم العبوة',
   package_unit: 'وحدة العبوة',
   low_threshold: 'حد النقص',
+  default_unit: 'الوحدة الافتراضية',
+  target_quantity: 'الكمية المستهدفة',
+  estimated_unit_price: 'السعر التقديري للوحدة',
+  store_context: 'مكان الشراء',
+  quantity_needed: 'الكمية المطلوبة',
+  quantity_text: 'وصف الكمية',
+  quantity_purchased: 'الكمية المشتراة',
+  quantity_stocked: 'الكمية المُدخلة للخزين',
+  is_bought: 'تم الشراء',
+  bought_at: 'وقت الشراء',
+  bought_by_user_id: 'اشتراه',
+  archived_at: 'وقت الأرشفة',
+  quantity_added: 'الكمية المضافة',
+  total_cost: 'التكلفة الإجمالية',
+  received_by_user_id: 'استلمه',
+  section_scope: 'نطاق المشاركة',
+  permission: 'الصلاحية',
+  partner_display_name: 'اسم المشارك',
+  invited_email: 'البريد المدعو',
+  invited_by_user_id: 'دُعي بواسطة',
+  shared_with_user_id: 'مشارك مع',
   category: 'التصنيف',
   meal_types: 'الوجبات',
   ingredients: 'المكونات',
@@ -233,14 +255,74 @@ const VALUE_WORDS: Record<string, string> = {
   backlog: 'مؤجلة',
   in_progress: 'قيد التنفيذ',
   waiting: 'في الانتظار',
+  any: 'أي مكان',
+  supermarket: 'سوبرماركت',
+  greengrocer: 'خضار وفاكهة',
+  pharmacy: 'صيدلية',
+  family_visit: 'مشوار العيلة',
+  edit: 'تعديل',
+  view: 'مشاهدة فقط',
+  all: 'كل البيت',
+  kitchen_inventory: 'خزين البيت',
+  shopping: 'المشتريات',
+  recipes: 'أكلات البيت',
+  home_tasks: 'مهام البيت',
+  home_projects: 'مشاريع المنزل',
+  pending: 'معلّقة',
+  accepted: 'مقبولة',
+  declined: 'مرفوضة',
+  revoked: 'ملغاة',
 };
+
+const INVENTORY_STATE_WORDS: Record<string, string> = {
+  available: 'متوفر',
+  low: 'قرب يخلص',
+  out: 'خلص',
+  unknown: 'غير محدد',
+};
+
+const MEAL_TYPE_WORDS: Record<string, string> = {
+  breakfast: 'فطار',
+  lunch: 'غداء',
+  dinner: 'عشاء',
+  snack: 'سناك',
+  dessert: 'حلويات',
+  drink: 'مشروبات',
+  sandwich: 'سندوتشات',
+};
+
+const USER_ID_KEYS = new Set([
+  'assigned_user_id',
+  'bought_by_user_id',
+  'received_by_user_id',
+  'invited_by_user_id',
+  'shared_with_user_id',
+]);
+
+const HOME_INTERNAL_NOISE_KEYS = new Set([
+  'normalized_name',
+  'household_item_id',
+  'source_inventory_item_id',
+  'source_recipe_id',
+  'legacy_task_id',
+  'operation_id',
+  'shopping_item_id',
+  'inventory_item_id',
+]);
 
 const THEME_WORDS: Record<string, string> = {
   dark: 'داكن',
   light: 'فاتح',
 };
 
-const ENUM_VALUE_KEYS = new Set(['status', 'priority', 'state']);
+const ENUM_VALUE_KEYS = new Set([
+  'status',
+  'priority',
+  'state',
+  'store_context',
+  'permission',
+  'section_scope',
+]);
 
 const isEmptyValue = isSyncEmptyValue;
 
@@ -270,11 +352,57 @@ export function formatConflictValue(
     return THEME_WORDS[value] ?? value;
   }
 
-  if (key === 'assigned_user_id' && typeof value === 'string') {
+  if (USER_ID_KEYS.has(key) && typeof value === 'string') {
     if (options?.currentUserId && value === options.currentUserId) return 'أنا';
     if (options?.userNames?.[value]) return options.userNames[value];
     if (UUID_RE.test(value)) return 'مستخدم مسجل';
     return value;
+  }
+
+  if (key === 'state' && typeof value === 'string') {
+    return INVENTORY_STATE_WORDS[value] ?? VALUE_WORDS[value] ?? value;
+  }
+
+  if (key === 'meal_types' && Array.isArray(value)) {
+    return value.map((item) => MEAL_TYPE_WORDS[String(item)] ?? String(item)).join('، ');
+  }
+
+  if (key === 'ingredients' && Array.isArray(value)) {
+    const sample = value
+      .slice(0, 3)
+      .map((item) => {
+        if (!item || typeof item !== 'object') return String(item);
+        const rec = item as Record<string, unknown>;
+        const name = typeof rec.name === 'string' ? rec.name.trim() : 'مكوّن';
+        const qty = typeof rec.quantity === 'string' ? rec.quantity.trim() : '';
+        return qty ? `${name} (${qty})` : name;
+      })
+      .join('، ');
+    const more = value.length > 3 ? ` (+${value.length - 3})` : '';
+    return `${value.length} مكونات${sample ? `: ${sample}${more}` : ''}`;
+  }
+
+  if (key === 'steps' && Array.isArray(value)) {
+    const sample = value
+      .slice(0, 2)
+      .map((item) => (typeof item === 'string' ? item.trim() : extractItemTitle(item)))
+      .filter(Boolean)
+      .join('، ');
+    const more = value.length > 2 ? ` (+${value.length - 2})` : '';
+    return `${value.length} خطوات${sample ? `: ${sample}${more}` : ''}`;
+  }
+
+  if (key === 'history' && Array.isArray(value)) {
+    const last = value[value.length - 1];
+    if (last && typeof last === 'object') {
+      const rec = last as Record<string, unknown>;
+      const after = rec.after !== null && rec.after !== undefined ? String(rec.after) : '';
+      const unit = typeof rec.unit === 'string' && rec.unit.trim() ? ` ${rec.unit.trim()}` : '';
+      if (after) {
+        return `${value.length} عمليات جرد (آخر كمية: ${after}${unit})`;
+      }
+    }
+    return `${value.length} عمليات جرد`;
   }
 
   if (key === 'subtasks' && Array.isArray(value)) {
@@ -473,6 +601,7 @@ export function analyzeSyncConflict(
       ...Object.keys(remote ?? {}),
     ]);
     for (const key of IGNORED_KEYS) keySet.delete(key);
+    for (const key of HOME_INTERNAL_NOISE_KEYS) keySet.delete(key);
 
     const orderedKeys = [...keySet].sort((a, b) => {
       const knownA = a in FIELD_LABELS ? 0 : 1;
@@ -487,10 +616,21 @@ export function analyzeSyncConflict(
     const sameCompletionState =
       local?.status === remote?.status &&
       Boolean(local?.is_completed) === Boolean(remote?.is_completed);
+    const sameShoppingPurchase =
+      Boolean(local?.is_bought) === Boolean(remote?.is_bought) &&
+      valuesEqualForDiff('quantity_purchased', local?.quantity_purchased, remote?.quantity_purchased) &&
+      valuesEqualForDiff('quantity_stocked', local?.quantity_stocked, remote?.quantity_stocked);
+    const sameInventoryStock =
+      valuesEqualForDiff('quantity', local?.quantity, remote?.quantity) &&
+      valuesEqualForDiff('state', local?.state, remote?.state) &&
+      valuesEqualForDiff('unit', local?.unit, remote?.unit) &&
+      valuesEqualForDiff('history', local?.history, remote?.history);
 
     for (const key of orderedKeys) {
       if (key === 'assigned_user_id' && hasAssigneesArray) continue;
       if (key === 'completed_at' && sameCompletionState) continue;
+      if ((key === 'bought_at' || key === 'bought_by_user_id') && sameShoppingPurchase) continue;
+      if (key === 'last_counted_at' && sameInventoryStock) continue;
       const lv = local?.[key];
       const rv = remote?.[key];
       if (isEmptyValue(lv) && isEmptyValue(rv)) continue;
@@ -511,7 +651,10 @@ export function analyzeSyncConflict(
   } else {
     const existing = (local ?? remote) ?? {};
     const keys = Object.keys(existing).filter(
-      (key) => !IGNORED_KEYS.has(key) && !isEmptyValue(existing[key])
+      (key) =>
+        !IGNORED_KEYS.has(key) &&
+        !HOME_INTERNAL_NOISE_KEYS.has(key) &&
+        !isEmptyValue(existing[key])
     );
     keys.sort((a, b) => {
       const ia = PREVIEW_KEY_PRIORITY.indexOf(a);

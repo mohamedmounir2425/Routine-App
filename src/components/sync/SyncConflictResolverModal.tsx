@@ -23,6 +23,7 @@ export interface SyncConflictResolverModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dir?: 'ltr' | 'rtl';
+  userNames?: Record<string, string>;
   onResolved?: () => void;
 }
 
@@ -30,6 +31,7 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
   open,
   onOpenChange,
   dir = 'rtl',
+  userNames,
   onResolved,
 }) => {
   const isRtl = dir === 'rtl';
@@ -160,7 +162,7 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
 
   const analyzed = conflicts.map((conflict) => ({
     conflict,
-    analysis: analyzeSyncConflict(conflict, { currentUserId: user?.id }),
+    analysis: analyzeSyncConflict(conflict, { currentUserId: user?.id, userNames }),
   }));
   const noiseOnlyConflicts = analyzed.filter(
     ({ analysis }) => analysis.kind === 'edit_vs_edit' && analysis.changedFields.length === 0

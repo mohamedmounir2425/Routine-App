@@ -268,5 +268,90 @@ export function runSyncConflictDiffTests(): Array<{ name: string; passed: boolea
     defaults.title === 'local' && defaults.description === 'remote' && defaults.status === 'local'
   );
 
+  // 9. Home space humanization (shopping store_context + userNames, inventory state vs priority, recipes meal_types & ingredients)
+  const homeShopAnalysis = analyzeSyncConflict(
+    {
+      key: 'shopping_items:s1',
+      table: 'shopping_items',
+      entityId: 's1',
+      local: {
+        id: 's1',
+        title: 'لبن',
+        store_context: 'supermarket',
+        priority: 'low',
+        is_bought: true,
+        bought_by_user_id: 'partner-uid-1',
+        household_item_id: 'hh_1',
+      },
+      remote: {
+        id: 's1',
+        title: 'لبن',
+        store_context: 'greengrocer',
+        priority: 'high',
+        is_bought: false,
+        bought_by_user_id: null,
+        household_item_id: 'hh_2',
+      },
+      remoteRevision: 3,
+      remoteDeleted: false,
+      detectedAt: '2026-12-30T12:00:00.000Z',
+    },
+    { userNames: { 'partner-uid-1': 'سارة' } }
+  );
+  const storeField = homeShopAnalysis.changedFields.find((f) => f.key === 'store_context');
+  const prioField = homeShopAnalysis.changedFields.find((f) => f.key === 'priority');
+  const buyerField = homeShopAnalysis.changedFields.find((f) => f.key === 'bought_by_user_id');
+
+  const homeInvAnalysis = analyzeSyncConflict({
+    key: 'inventory_items:i1',
+    table: 'inventory_items',
+    entityId: 'i1',
+    local: { id: 'i1', name: 'سكر', state: 'low', quantity: 1, unit: 'كيلو' },
+    remote: { id: 'i1', name: 'سكر', state: 'out', quantity: 0, unit: 'كيلو' },
+    remoteRevision: 4,
+    remoteDeleted: false,
+    detectedAt: '2026-12-30T12:00:00.000Z',
+  });
+  const stateField = homeInvAnalysis.changedFields.find((f) => f.key === 'state');
+
+  const homeRecipeAnalysis = analyzeSyncConflict({
+    key: 'recipes:r1',
+    table: 'recipes',
+    entityId: 'r1',
+    local: {
+      id: 'r1',
+      title: 'كشري',
+      meal_types: ['lunch', 'dinner'],
+      ingredients: [{ name: 'عدس', quantity: 'كوب' }],
+    },
+    remote: {
+      id: 'r1',
+      title: 'كشري',
+      meal_types: ['lunch'],
+      ingredients: [
+        { name: 'عدس', quantity: 'كوب' },
+        { name: 'رز', quantity: '2 كوب' },
+      ],
+    },
+    remoteRevision: 2,
+    remoteDeleted: false,
+    detectedAt: '2026-12-30T12:00:00.000Z',
+  });
+  const mealField = homeRecipeAnalysis.changedFields.find((f) => f.key === 'meal_types');
+  const ingField = homeRecipeAnalysis.changedFields.find((f) => f.key === 'ingredients');
+
+  check(
+    'Home conflict diff humanizes store_context, userNames, inventory state vs priority, and recipe fields while hiding internal FK noise',
+    storeField?.localValue === 'سوبرماركت' &&
+      storeField?.remoteValue === 'خضار وفاكهة' &&
+      prioField?.localValue === 'منخفضة' &&
+      buyerField?.localValue === 'سارة' &&
+      !homeShopAnalysis.changedFields.some((f) => f.key === 'household_item_id') &&
+      stateField?.localValue === 'قرب يخلص' &&
+      stateField?.remoteValue === 'خلص' &&
+      mealField?.localValue === 'غداء، عشاء' &&
+      Boolean(ingField?.remoteValue.includes('2 مكونات'))
+  );
+
   return results;
 }

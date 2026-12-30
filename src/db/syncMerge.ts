@@ -24,6 +24,17 @@ export type ThreeWayMergeResult =
 const COMPLETION_KEYS = ['status', 'is_completed', 'completed_at', 'completed_by_user_id'] as const;
 const ASSIGNEE_KEYS = ['assignees', 'assigned_user_id'] as const;
 const TIME_RANGE_KEYS = ['start_at', 'end_at', 'is_all_day'] as const;
+const INVENTORY_STOCK_KEYS = ['quantity', 'state', 'unit', 'last_counted_at', 'history'] as const;
+const SHOPPING_PURCHASE_KEYS = [
+  'is_bought',
+  'bought_at',
+  'bought_by_user_id',
+  'quantity_purchased',
+  'quantity_stocked',
+  'archived_at',
+] as const;
+const HOUSEHOLD_NAME_KEYS = ['name', 'normalized_name'] as const;
+const SHARE_GRANT_STATUS_KEYS = ['status', 'responded_at', 'revoked_at'] as const;
 
 export function isSyncEmptyValue(value: unknown): boolean {
   if (value === null || value === undefined || value === '') return true;
@@ -150,16 +161,55 @@ export function isTechnicalNoiseOnlyConflict(
   const sameCompletionState =
     local.status === remote.status &&
     Boolean(local.is_completed) === Boolean(remote.is_completed);
+  const hasInventoryShape = 'history' in local || 'history' in remote;
+  const sameInventoryStock =
+    hasInventoryShape &&
+    valuesEqualForSync('quantity', local.quantity, remote.quantity) &&
+    valuesEqualForSync('state', local.state, remote.state) &&
+    valuesEqualForSync('unit', local.unit, remote.unit) &&
+    valuesEqualForSync('history', local.history, remote.history);
+  const hasShoppingShape = 'is_bought' in local || 'is_bought' in remote;
+  const sameShoppingPurchase =
+    hasShoppingShape &&
+    Boolean(local.is_bought) === Boolean(remote.is_bought) &&
+    valuesEqualForSync('quantity_purchased', local.quantity_purchased, remote.quantity_purchased) &&
+    valuesEqualForSync('quantity_stocked', local.quantity_stocked, remote.quantity_stocked) &&
+    valuesEqualForSync('archived_at', local.archived_at, remote.archived_at);
+  const hasHouseholdNameShape = 'name' in local || 'name' in remote;
+  const hasShareGrantShape = 'invited_by_user_id' in local || 'invited_by_user_id' in remote;
+  const sameShareGrantStatus = hasShareGrantShape && local.status === remote.status;
 
   for (const key of keys) {
     if (SYNC_TECHNICAL_KEYS.has(key)) continue;
     if (key === 'assigned_user_id' && hasAssigneesArray) continue;
     if (key === 'completed_at' && sameCompletionState) continue;
+    if (key === 'last_counted_at' && sameInventoryStock) continue;
+    if ((key === 'bought_at' || key === 'bought_by_user_id') && sameShoppingPurchase) continue;
+    if (key === 'normalized_name' && hasHouseholdNameShape) continue;
+    if ((key === 'responded_at' || key === 'revoked_at') && sameShareGrantStatus) continue;
     if (!valuesEqualForSync(key, local[key], remote[key])) {
       return false;
     }
   }
   return true;
+}
+
+function inventoryStockSignature(row: SyncRow): string {
+  return JSON.stringify([
+    canonicalizeSyncValue('quantity', row.quantity),
+    canonicalizeSyncValue('state', row.state),
+    canonicalizeSyncValue('unit', row.unit),
+    canonicalizeSyncValue('history', row.history),
+  ]);
+}
+
+function shoppingPurchaseSignature(row: SyncRow): string {
+  return JSON.stringify([
+    Boolean(row.is_bought),
+    canonicalizeSyncValue('quantity_purchased', row.quantity_purchased),
+    canonicalizeSyncValue('quantity_stocked', row.quantity_stocked),
+    Boolean(row.archived_at),
+  ]);
 }
 
 function completionSignature(row: SyncRow): string {
@@ -213,7 +263,12 @@ export function tryThreeWayAutoMerge(
   ]);
 
   // 1. Completion group (status + is_completed + completed_at + completed_by_user_id)
-  if (COMPLETION_KEYS.some((k) => allKeys.has(k))) {
+  // Guard: do NOT grab share_grants (which use invited_by_user_id + status)
+  if (
+    allKeys.has('is_completed') ||
+    allKeys.has('completed_at') ||
+    (!allKeys.has('invited_by_user_id') && allKeys.has('status'))
+  ) {
     COMPLETION_KEYS.forEach((k) => handledKeys.add(k));
     const baseSig = completionSignature(base);
     const localSig = completionSignature(local);
@@ -281,7 +336,105 @@ export function tryThreeWayAutoMerge(
     }
   }
 
-  // 4. All remaining fields
+  // 4. Home Inventory stock group (quantity + state + unit + last_counted_at + history)
+  if (allKeys.has('history') && allKeys.has('state')) {
+    INVENTORY_STOCK_KEYS.forEach((k) => handledKeys.add(k));
+    const baseSig = inventoryStockSignature(base);
+    const localSig = inventoryStockSignature(local);
+    const remoteSig = inventoryStockSignature(remote);
+    const localChanged = localSig !== baseSig;
+    const remoteChanged = remoteSig !== baseSig;
+    const sameResult = localSig === remoteSig;
+
+    if (localChanged && !remoteChanged) {
+      copyPresentKeys(merged, local, remote, INVENTORY_STOCK_KEYS);
+      changedKeys.push('quantity');
+    } else if (!localChanged && remoteChanged) {
+      // keep remote values already cloned into merged
+    } else if (localChanged && remoteChanged) {
+      if (sameResult) {
+        const preferred = newer === 'local' ? local : remote;
+        copyPresentKeys(merged, preferred, remote, ['last_counted_at']);
+      } else {
+        conflictingKeys.push('quantity');
+      }
+    } else {
+      const preferred = newer === 'local' ? local : remote;
+      copyPresentKeys(merged, preferred, remote, ['last_counted_at']);
+    }
+  }
+
+  // 5. Home Shopping purchase group (is_bought + bought_at + bought_by_user_id + quantity_purchased + quantity_stocked + archived_at)
+  if (allKeys.has('is_bought')) {
+    SHOPPING_PURCHASE_KEYS.forEach((k) => handledKeys.add(k));
+    const baseSig = shoppingPurchaseSignature(base);
+    const localSig = shoppingPurchaseSignature(local);
+    const remoteSig = shoppingPurchaseSignature(remote);
+    const localChanged = localSig !== baseSig;
+    const remoteChanged = remoteSig !== baseSig;
+    const sameResult = localSig === remoteSig;
+
+    if (localChanged && !remoteChanged) {
+      copyPresentKeys(merged, local, remote, SHOPPING_PURCHASE_KEYS);
+      changedKeys.push('is_bought');
+    } else if (!localChanged && remoteChanged) {
+      // keep remote values already cloned into merged
+    } else if (localChanged && remoteChanged) {
+      if (sameResult) {
+        const preferred = newer === 'local' ? local : remote;
+        copyPresentKeys(merged, preferred, remote, ['bought_at', 'bought_by_user_id', 'archived_at']);
+      } else {
+        conflictingKeys.push('is_bought');
+      }
+    } else {
+      const preferred = newer === 'local' ? local : remote;
+      copyPresentKeys(merged, preferred, remote, ['bought_at', 'bought_by_user_id', 'archived_at']);
+    }
+  }
+
+  // 6. Home Household derived name group (name + normalized_name)
+  if (allKeys.has('normalized_name') && allKeys.has('name')) {
+    HOUSEHOLD_NAME_KEYS.forEach((k) => handledKeys.add(k));
+    const localChanged = !valuesEqualForSync('name', local.name, base.name);
+    const remoteChanged = !valuesEqualForSync('name', remote.name, base.name);
+    const sameResult = valuesEqualForSync('name', local.name, remote.name);
+
+    if (localChanged && !remoteChanged) {
+      copyPresentKeys(merged, local, remote, HOUSEHOLD_NAME_KEYS);
+      changedKeys.push('name');
+    } else if (!localChanged && remoteChanged) {
+      // keep remote values already cloned into merged
+    } else if (localChanged && remoteChanged && !sameResult) {
+      conflictingKeys.push('name');
+    }
+  }
+
+  // 7. Share grant status group (status + responded_at + revoked_at)
+  if (allKeys.has('invited_by_user_id') && allKeys.has('status')) {
+    SHARE_GRANT_STATUS_KEYS.forEach((k) => handledKeys.add(k));
+    const localChanged = !valuesEqualForSync('status', local.status, base.status);
+    const remoteChanged = !valuesEqualForSync('status', remote.status, base.status);
+    const sameResult = valuesEqualForSync('status', local.status, remote.status);
+
+    if (localChanged && !remoteChanged) {
+      copyPresentKeys(merged, local, remote, SHARE_GRANT_STATUS_KEYS);
+      changedKeys.push('status');
+    } else if (!localChanged && remoteChanged) {
+      // keep remote values already cloned into merged
+    } else if (localChanged && remoteChanged) {
+      if (sameResult) {
+        const preferred = newer === 'local' ? local : remote;
+        copyPresentKeys(merged, preferred, remote, ['responded_at', 'revoked_at']);
+      } else {
+        conflictingKeys.push('status');
+      }
+    } else {
+      const preferred = newer === 'local' ? local : remote;
+      copyPresentKeys(merged, preferred, remote, ['responded_at', 'revoked_at']);
+    }
+  }
+
+  // 8. All remaining fields
   for (const key of allKeys) {
     if (handledKeys.has(key)) continue;
 
@@ -348,15 +501,55 @@ export function buildMergedConflictPayload(
   const merged: SyncRow = structuredClone(remote);
   for (const [key, side] of Object.entries(fieldChoices)) {
     const src = side === 'local' ? local : remote;
+    const other = side === 'local' ? remote : local;
+    const hasInventoryShape = 'history' in local || 'history' in remote;
+    const hasShoppingShape = 'is_bought' in local || 'is_bought' in remote;
+    const hasHouseholdNameShape = 'normalized_name' in local || 'normalized_name' in remote;
+    const hasShareGrantShape = 'invited_by_user_id' in local || 'invited_by_user_id' in remote;
+
+    if (
+      hasShareGrantShape &&
+      (key === 'status' || key === 'responded_at' || key === 'revoked_at')
+    ) {
+      copyPresentKeys(merged, src, other, SHARE_GRANT_STATUS_KEYS);
+      continue;
+    }
     if (key === 'status' || key === 'is_completed') {
-      copyPresentKeys(merged, src, side === 'local' ? remote : local, COMPLETION_KEYS);
+      copyPresentKeys(merged, src, other, COMPLETION_KEYS);
       continue;
     }
     if (key === 'assignees' || key === 'assigned_user_id') {
-      copyPresentKeys(merged, src, side === 'local' ? remote : local, ASSIGNEE_KEYS);
+      copyPresentKeys(merged, src, other, ASSIGNEE_KEYS);
       continue;
     }
-    if (key in src || key in (side === 'local' ? remote : local)) {
+    if (
+      hasInventoryShape &&
+      (key === 'quantity' ||
+        key === 'state' ||
+        key === 'unit' ||
+        key === 'last_counted_at' ||
+        key === 'history')
+    ) {
+      copyPresentKeys(merged, src, other, INVENTORY_STOCK_KEYS);
+      continue;
+    }
+    if (
+      hasShoppingShape &&
+      (key === 'is_bought' ||
+        key === 'bought_at' ||
+        key === 'bought_by_user_id' ||
+        key === 'quantity_purchased' ||
+        key === 'quantity_stocked' ||
+        key === 'archived_at')
+    ) {
+      copyPresentKeys(merged, src, other, SHOPPING_PURCHASE_KEYS);
+      continue;
+    }
+    if (hasHouseholdNameShape && (key === 'name' || key === 'normalized_name')) {
+      copyPresentKeys(merged, src, other, HOUSEHOLD_NAME_KEYS);
+      continue;
+    }
+    if (key in src || key in other) {
       merged[key] = src[key] === undefined ? null : structuredClone(src[key]);
     }
   }
