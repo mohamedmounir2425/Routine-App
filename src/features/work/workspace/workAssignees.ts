@@ -68,13 +68,47 @@ export interface AssigneeLookupEntry {
   isExternal?: boolean;
 }
 
+const HEX_ID_LABEL_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}-.*)?$/i;
+
+/**
+ * Detects empty or synthetic raw-ID labels (e.g. `85e018da` or full UUIDs)
+ * that should never be displayed to users instead of a real name.
+ */
+export function isSyntheticUserIdLabel(
+  name: string | undefined | null,
+  id: string
+): boolean {
+  const trimmed = name?.trim() ?? '';
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  const idLower = id.trim().toLowerCase();
+  if (idLower && lower === idLower) return true;
+  if (idLower.length >= 8 && lower === idLower.slice(0, 8)) return true;
+  if (HEX_ID_LABEL_RE.test(trimmed)) return true;
+  return false;
+}
+
+function pickDisplayAssigneeName(
+  id: string,
+  candidates: Array<string | undefined | null>,
+  fallbackLabel: string
+): string {
+  for (const candidate of candidates) {
+    if (candidate && !isSyntheticUserIdLabel(candidate, id)) {
+      return candidate.trim();
+    }
+  }
+  return fallbackLabel;
+}
+
 /**
  * Resolves all assignees for a task, merging `task.assignees` with legacy
  * `task.assignedUserId` fallback and deduplicating by `id`.
  */
 export function resolveTaskAssignees(
   task: Pick<LifeTask, 'assignedUserId' | 'assignees'>,
-  lookup?: Map<string, AssigneeLookupEntry>
+  lookup?: Map<string, AssigneeLookupEntry>,
+  fallbackLabel = 'عضو'
 ): TaskAssignee[] {
   const result: TaskAssignee[] = [];
   const seen = new Set<string>();
@@ -86,7 +120,7 @@ export function resolveTaskAssignees(
       const fromLookup = lookup?.get(a.id);
       result.push({
         id: a.id,
-        name: fromLookup?.label || a.name || a.id.slice(0, 8),
+        name: pickDisplayAssigneeName(a.id, [fromLookup?.label, a.name], fallbackLabel),
         avatarUrl: fromLookup?.avatarUrl ?? a.avatarUrl,
         isExternal: a.isExternal ?? fromLookup?.isExternal,
       });
@@ -98,7 +132,7 @@ export function resolveTaskAssignees(
     const fromLookup = lookup?.get(task.assignedUserId);
     result.push({
       id: task.assignedUserId,
-      name: fromLookup?.label || task.assignedUserId.slice(0, 8),
+      name: pickDisplayAssigneeName(task.assignedUserId, [fromLookup?.label], fallbackLabel),
       avatarUrl: fromLookup?.avatarUrl,
       isExternal: fromLookup?.isExternal,
     });

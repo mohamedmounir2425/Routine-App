@@ -65,6 +65,11 @@ import { cn } from '../../../lib/utils';
 import type { LifeProject, LifeTask, TaskPriority, Workstream } from '../../../types';
 import { CLICKUP_PRIORITY_MAP } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
+import {
+  isSyntheticUserIdLabel,
+  resolveTaskAssignees,
+  taskMatchesAssigneeIds,
+} from './workAssignees';
 import type { WorkAssigneeOption } from './WorkAssigneePopover';
 import { WorkCompactSelect } from './WorkCompactSelect';
 import {
@@ -202,12 +207,12 @@ function applyTaskFilter(
     if (filter.priority && filter.priority !== 'all' && t.priority !== filter.priority) {
       return false;
     }
-    if (filter.assigneeId === '__unassigned__' && t.assignedUserId) return false;
+    if (filter.assigneeId === '__unassigned__' && resolveTaskAssignees(t).length > 0) return false;
     if (
       filter.assigneeId &&
       filter.assigneeId !== 'all' &&
       filter.assigneeId !== '__unassigned__' &&
-      t.assignedUserId !== filter.assigneeId
+      !taskMatchesAssigneeIds(t, [filter.assigneeId])
     ) {
       return false;
     }
@@ -349,22 +354,37 @@ function computeAnalytics(
   const overdueTasks: LifeTask[] = [];
   const dueThisWeekTasks: LifeTask[] = [];
 
-  const formatAssignee = (id?: string) => {
+  const fallbackMemberLabel = isRtl ? 'عضو' : 'Member';
+
+  const formatAssignee = (id?: string, fallbackName?: string) => {
     if (!id || id === '__unassigned__') {
       return { label: isRtl ? 'بدون مسؤول' : 'Unassigned', initials: '?' };
     }
     const meta = assigneeMap.get(id);
+    const label =
+      meta?.label && !isSyntheticUserIdLabel(meta.label, id)
+        ? meta.label
+        : fallbackName && !isSyntheticUserIdLabel(fallbackName, id)
+        ? fallbackName
+        : fallbackMemberLabel;
     return {
-      label: meta?.label || id.slice(0, 8),
-      initials: meta?.initials || (meta?.label || 'U').slice(0, 2).toUpperCase(),
+      label,
+      initials: meta?.initials || label.slice(0, 2).toUpperCase(),
     };
   };
 
   for (const t of sourceTasks) {
     const st = normalizeTaskStatus(t);
     const isDone = st === 'DONE' || Boolean(t.isCompleted);
-    const assigneeKey = t.assignedUserId || '__unassigned__';
-    totalByAssignee.set(assigneeKey, (totalByAssignee.get(assigneeKey) ?? 0) + 1);
+    const resolvedAssignees = resolveTaskAssignees(t, assigneeMap, fallbackMemberLabel);
+    const bucketEntries =
+      resolvedAssignees.length > 0
+        ? resolvedAssignees.map((a) => ({ key: a.id, name: a.name }))
+        : [{ key: '__unassigned__', name: undefined as string | undefined }];
+
+    for (const entry of bucketEntries) {
+      totalByAssignee.set(entry.key, (totalByAssignee.get(entry.key) ?? 0) + 1);
+    }
 
     const statusBucketKey = overrides[t.id] || st;
     statusCounts.set(statusBucketKey, (statusCounts.get(statusBucketKey) ?? 0) + 1);
@@ -373,19 +393,23 @@ function computeAnalytics(
       completed += 1;
       const compDay = t.completedAt?.slice(0, 10) || '';
       if (compDay >= weekAgo) {
-        const info = formatAssignee(assigneeKey);
-        const group = completedByAssignee.get(assigneeKey) ?? {
-          label: info.label,
-          initials: info.initials,
-          tasks: [],
-        };
-        group.tasks.push(t);
-        completedByAssignee.set(assigneeKey, group);
+        for (const entry of bucketEntries) {
+          const info = formatAssignee(entry.key, entry.name);
+          const group = completedByAssignee.get(entry.key) ?? {
+            label: info.label,
+            initials: info.initials,
+            tasks: [],
+          };
+          group.tasks.push(t);
+          completedByAssignee.set(entry.key, group);
+        }
       }
     } else {
-      openByAssignee.set(assigneeKey, (openByAssignee.get(assigneeKey) ?? 0) + 1);
+      for (const entry of bucketEntries) {
+        openByAssignee.set(entry.key, (openByAssignee.get(entry.key) ?? 0) + 1);
+      }
       priorityCounts[t.priority] = (priorityCounts[t.priority] ?? 0) + 1;
-      if (!t.assignedUserId) unassigned += 1;
+      if (resolvedAssignees.length === 0) unassigned += 1;
       if (st === 'IN_PROGRESS' || st === 'IN_REVIEW') inProgress += 1;
       if (t.dueDate && t.dueDate < todayIso) {
         overdue += 1;
@@ -394,6 +418,15 @@ function computeAnalytics(
         dueThisWeekTasks.push(t);
       }
       if (getBlockedByCount(t, taskMap) > 0) blocked += 1;
+    }
+  }
+
+  const assigneeFallbackNames = new Map<string, string>();
+  for (const t of sourceTasks) {
+    for (const a of resolveTaskAssignees(t, assigneeMap, fallbackMemberLabel)) {
+      if (!assigneeFallbackNames.has(a.id) && !isSyntheticUserIdLabel(a.name, a.id)) {
+        assigneeFallbackNames.set(a.id, a.name);
+      }
     }
   }
 
@@ -407,7 +440,7 @@ function computeAnalytics(
   const totalAssigneeData = [...totalByAssignee.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([id, value], idx) => ({
-      name: formatAssignee(id).label,
+      name: formatAssignee(id, assigneeFallbackNames.get(id)).label,
       value,
       pct: total > 0 ? Math.round((value / total) * 1000) / 10 : 0,
       color: ASSIGNEE_PALETTE[idx % ASSIGNEE_PALETTE.length],
@@ -416,7 +449,7 @@ function computeAnalytics(
   const openAssigneeData = [...openByAssignee.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([id, value], idx) => ({
-      name: formatAssignee(id).label,
+      name: formatAssignee(id, assigneeFallbackNames.get(id)).label,
       value,
       color: ASSIGNEE_PALETTE[idx % ASSIGNEE_PALETTE.length],
     }));
@@ -445,7 +478,8 @@ function computeAnalytics(
         ? 'updated'
         : 'created';
       const statusMeta = statusById.get(overrides[t.id]) ?? statusByCore.get(st);
-      const assigneeInfo = formatAssignee(t.assignedUserId);
+      const firstAssignee = resolveTaskAssignees(t, assigneeMap, fallbackMemberLabel)[0];
+      const assigneeInfo = formatAssignee(firstAssignee?.id, firstAssignee?.name);
       return {
         task: t,
         ts,

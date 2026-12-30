@@ -441,8 +441,23 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
       fetchGrantsWithFallback('incoming'),
       fetchParticipantProfiles(),
     ]);
-    const participantNames = participantMeta.names;
-    const participantAvatars = participantMeta.avatars;
+    const participantNames = { ...participantMeta.names };
+    const participantAvatars = { ...participantMeta.avatars };
+
+    const meta = session?.user?.user_metadata as
+      | { full_name?: string; name?: string; avatar_url?: string; picture?: string }
+      | undefined;
+    const selfName =
+      meta?.full_name?.trim() ||
+      meta?.name?.trim() ||
+      session?.user?.email?.split('@')[0]?.trim();
+    const selfAvatar = meta?.avatar_url?.trim() || meta?.picture?.trim();
+    if (selfName && (!participantNames[currentUserId] || participantNames[currentUserId] === 'عضو مشارك')) {
+      participantNames[currentUserId] = selfName;
+    }
+    if (selfAvatar && !participantAvatars[currentUserId]) {
+      participantAvatars[currentUserId] = selfAvatar;
+    }
 
     const outgoingGrants =
       !outgoingRes.error && Array.isArray(outgoingRes.data)
@@ -453,6 +468,21 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
       !incomingRes.error && Array.isArray(incomingRes.data)
         ? (incomingRes.data as unknown as Record<string, unknown>[]).map(mapGrantRow).filter(isWorkGrant)
         : [];
+
+    for (const g of outgoingGrants) {
+      if (!g.sharedWithUserId) continue;
+      if (!participantNames[g.sharedWithUserId] || participantNames[g.sharedWithUserId] === 'عضو مشارك') {
+        const fallback = g.partnerDisplayName?.trim() || g.invitedEmail?.split('@')[0]?.trim();
+        if (fallback) participantNames[g.sharedWithUserId] = fallback;
+      }
+    }
+    for (const g of incomingGrants) {
+      if (!g.invitedByUserId) continue;
+      if (!participantNames[g.invitedByUserId] || participantNames[g.invitedByUserId] === 'عضو مشارك') {
+        const fallback = g.partnerDisplayName?.trim();
+        if (fallback) participantNames[g.invitedByUserId] = fallback;
+      }
+    }
 
     const incomingPendingGrants = incomingGrants.filter((g) => g.status === 'pending');
     const acceptedIncoming = incomingGrants.filter((g) => g.status === 'accepted');

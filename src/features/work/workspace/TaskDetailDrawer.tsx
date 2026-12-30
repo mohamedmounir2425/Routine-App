@@ -32,11 +32,13 @@ import {
   Loader2,
   Maximize2,
   MessageSquare,
+  Minus,
   MoreHorizontal,
   PanelRight,
   Paperclip,
   Plus,
   Repeat2,
+  RotateCcw,
   Search,
   Send,
   SlidersHorizontal,
@@ -138,6 +140,8 @@ import { WorkSmartTextarea } from './WorkSmartTextarea';
 import { toggleChecklistAtLine } from './workRichText';
 import { WorkEntityIcon } from '../design/workIconRegistry';
 import type { WorkPresenceMember } from '../sharing/workPresenceService';
+import type { WorkFloatingWindowControls } from './WorkFloatingWindow';
+import type { WorkSnapMode } from './workWindowMath';
 
 type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
 type ComposerPopover = 'emoji' | 'task' | 'person' | null;
@@ -222,6 +226,7 @@ interface TaskDetailDrawerProps {
   onSelectTask?: (taskId: string) => void;
   readOnly?: boolean;
   standalone?: boolean;
+  floatingWindow?: WorkFloatingWindowControls;
   onExitStandalone?: () => void;
   onOpenShare?: () => void;
   liveViewers?: WorkPresenceMember[];
@@ -535,6 +540,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onSelectTask,
   readOnly = false,
   standalone = false,
+  floatingWindow,
   onExitStandalone,
   onOpenShare,
   liveViewers = [],
@@ -567,7 +573,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const swipeStartXRef = useRef<number | null>(null);
   const swipeStartYRef = useRef<number | null>(null);
   const swipeDeltaYRef = useRef(0);
-  useBackClose(Boolean(task), onClose, !standalone);
+  useBackClose(Boolean(task), onClose, !standalone && !floatingWindow);
 
   const [layout, setLayout] = useState<TaskDetailLayout>(loadInitialLayout);
   const [panelCollapsed, setPanelCollapsed] = useState<boolean>(() =>
@@ -686,9 +692,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     setDescDraft(taskDesc || '');
   }, [taskId, taskDesc]);
 
-  // Drawer Escape listener — yields to any open popover/dropdown or active description edit first
+  // Drawer Escape listener — yields to floating window manager, open popovers, or active description edit
   useEffect(() => {
-    if (!task) return;
+    if (!task || floatingWindow) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (lightboxState) {
@@ -1222,9 +1228,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     void removeTaskAttachmentFiles([att.storagePath]);
   };
 
-  const isSideLayout = !standalone && layout === 'sidebar';
+  const isSideLayout = floatingWindow
+    ? floatingWindow.compactMode
+    : !standalone && layout === 'sidebar';
 
-  const layoutCardClass = standalone
+  const layoutCardClass = standalone || floatingWindow
     ? 'w-full h-full rounded-none border-0'
     : layout === 'fullscreen'
     ? 'w-screen h-[100dvh] rounded-none border-0'
@@ -1232,7 +1240,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     ? 'w-full max-w-[540px] h-[100dvh] rounded-none border-l border-[var(--cu-border-strong)] ml-auto'
     : 'w-full max-w-[1100px] h-[min(88dvh,820px)] rounded-[var(--cu-radius-xl)] border border-[var(--cu-border-strong)] mx-auto my-auto';
 
-  const wrapperClass = standalone
+  const wrapperClass = standalone || floatingWindow
     ? 'flex-1 flex flex-col w-full h-full bg-[var(--cu-bg-elevated)] overflow-hidden'
     : layout === 'modal'
     ? 'fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-3 sm:p-6 bg-black/50 backdrop-blur-[2px]'
@@ -1647,17 +1655,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       dir={dir}
       className={wrapperClass}
       onClick={() => {
-        if (!standalone && layout !== 'fullscreen') onClose();
+        if (!standalone && !floatingWindow && layout !== 'fullscreen') onClose();
       }}
     >
       <div
-        className={`flex flex-col bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] ${standalone ? '' : 'shadow-2xl'} overflow-hidden ${layoutCardClass}`}
+        className={`flex flex-col bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] ${standalone || floatingWindow ? '' : 'shadow-2xl'} overflow-hidden ${layoutCardClass}`}
         style={isMobile && keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header Bar */}
         <div
-          className="h-11 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--cu-bg-surface)] touch-none md:touch-auto relative"
+          className={`h-11 px-3 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--cu-bg-surface)] touch-none md:touch-auto relative ${
+            floatingWindow ? 'cursor-grab active:cursor-grabbing select-none' : ''
+          }`}
+          onPointerDown={floatingWindow?.onHeaderPointerDown}
+          onDoubleClick={floatingWindow ? () => floatingWindow.onToggleMaximize() : undefined}
           onTouchStart={(e) => {
             if (!isMobile || standalone) return;
             swipeStartXRef.current = e.touches[0]?.clientX ?? null;
@@ -1781,25 +1793,37 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div
+            className="flex items-center gap-1 shrink-0"
+            data-no-drag="true"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
             {liveViewers.length > 0 && (
               <span
-                className="inline-flex items-center gap-1.5 h-7 px-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold shrink-0"
-                title={liveViewers.map((v) => v.name).join(', ')}
+                className="flex items-center -space-x-1.5 rtl:space-x-reverse me-1 shrink-0"
+                title={`${dir === 'rtl' ? 'يشاهد المهمة الآن' : 'Viewing now'}: ${liveViewers.map((v) => v.name).join('، ')}`}
               >
-                <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                </span>
-                <span dir="auto" className="max-w-[110px] truncate hidden sm:inline">
-                  {liveViewers.length === 1
-                    ? dir === 'rtl'
-                      ? `${liveViewers[0].name} يشاهد`
-                      : `${liveViewers[0].name}`
-                    : dir === 'rtl'
-                    ? `${liveViewers.length} يشاهدون`
-                    : `${liveViewers.length} viewing`}
-                </span>
+                {liveViewers.slice(0, 3).map((viewer) => (
+                  <span
+                    key={viewer.userId}
+                    className="relative w-6 h-6 rounded-full ring-2 ring-[var(--cu-bg-surface)] bg-[var(--cu-bg-column)] text-[var(--cu-text-secondary)] text-[9.5px] font-bold flex items-center justify-center shrink-0"
+                  >
+                    {viewer.avatarUrl ? (
+                      <img src={viewer.avatarUrl} alt={viewer.name} className="w-full h-full object-cover rounded-full" />
+                    ) : (
+                      viewer.name.slice(0, 2).toUpperCase()
+                    )}
+                    <span
+                      className="absolute -bottom-0.5 -end-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-[1.5px] ring-[var(--cu-bg-surface)]"
+                      aria-hidden="true"
+                    />
+                  </span>
+                ))}
+                {liveViewers.length > 3 && (
+                  <span className="w-6 h-6 rounded-full ring-2 ring-[var(--cu-bg-surface)] bg-[var(--cu-bg-column)] text-[var(--cu-text-secondary)] text-[9.5px] font-semibold flex items-center justify-center shrink-0 tabular-nums">
+                    +{liveViewers.length - 3}
+                  </span>
+                )}
               </span>
             )}
             {!readOnly && (
@@ -1902,34 +1926,123 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 data-work-popover="true"
                 dir={dir}
                 align="end"
-                className="w-60 p-2 rounded-lg shadow-lg"
+                className="w-64 p-2 rounded-lg shadow-lg space-y-2.5"
               >
-                <div className="text-[11px] font-semibold text-[var(--cu-text-muted)] mb-1.5 px-1">
-                  {isRtl ? 'تغيير طريقة العرض' : 'Switch layout'}
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      { key: 'modal', label: isRtl ? 'نافذة' : 'Modal', icon: <Columns2 className="w-4 h-4" strokeWidth={1.75} /> },
-                      { key: 'fullscreen', label: isRtl ? 'كامل' : 'Full', icon: <Maximize2 className="w-4 h-4" strokeWidth={1.75} /> },
-                      { key: 'sidebar', label: isRtl ? 'جانبي' : 'Sidebar', icon: <PanelRight className="w-4 h-4" strokeWidth={1.75} /> },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => handleChangeLayout(opt.key)}
-                      className={`p-2 rounded-md border flex flex-col items-center gap-1 text-[11px] font-semibold cursor-pointer transition-colors ${
-                        layout === opt.key
-                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                          : 'border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)]'
-                      }`}
-                    >
-                      {opt.icon}
-                      <span>{opt.label}</span>
-                    </button>
-                  ))}
-                </div>
+                {floatingWindow ? (
+                  <>
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold text-[var(--cu-text-muted)]">
+                        {isRtl ? 'تثبيت وتقسيم النافذة' : 'Snap & resize window'}
+                      </span>
+                      {floatingWindow.isModified && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            floatingWindow.onReset();
+                            setLayoutPopoverOpen(false);
+                          }}
+                          className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[var(--cu-accent)] hover:underline cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>{isRtl ? 'استعادة' : 'Reset'}</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1" dir="ltr">
+                      {(
+                        [
+                          { mode: 'left' as WorkSnapMode, label: isRtl ? 'يسار ½' : 'Left ½', box: 'inset-y-0 left-0 w-1/2' },
+                          { mode: 'maximized' as WorkSnapMode, label: isRtl ? 'ملء الشاشة' : 'Full', box: 'inset-0' },
+                          { mode: 'right' as WorkSnapMode, label: isRtl ? 'يمين ½' : 'Right ½', box: 'inset-y-0 right-0 w-1/2' },
+                          { mode: 'top-left' as WorkSnapMode, label: isRtl ? 'أعلى يسار' : 'Top L', box: 'top-0 left-0 w-1/2 h-1/2' },
+                          { mode: 'top-right' as WorkSnapMode, label: isRtl ? 'أعلى يمين' : 'Top R', box: 'top-0 right-0 w-1/2 h-1/2' },
+                          { mode: 'bottom-left' as WorkSnapMode, label: isRtl ? 'أسفل يسار' : 'Bot L', box: 'bottom-0 left-0 w-1/2 h-1/2' },
+                        ]
+                      ).map((opt) => (
+                        <button
+                          key={opt.mode}
+                          type="button"
+                          onClick={() => {
+                            floatingWindow.onSnap(opt.mode);
+                            setLayoutPopoverOpen(false);
+                          }}
+                          className={`p-1.5 rounded-md border flex flex-col items-center gap-1 text-[10px] font-semibold cursor-pointer transition-colors ${
+                            floatingWindow.snapMode === opt.mode
+                              ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                              : 'border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)]'
+                          }`}
+                        >
+                          <span className="relative w-7 h-4 rounded-[3px] border border-current/40 overflow-hidden block">
+                            <span className={`absolute bg-current/70 ${opt.box}`} />
+                          </span>
+                          <span>{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1" dir="ltr">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          floatingWindow.onSnap('bottom-right');
+                          setLayoutPopoverOpen(false);
+                        }}
+                        className={`py-1 px-2 rounded-md border flex items-center justify-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors ${
+                          floatingWindow.snapMode === 'bottom-right'
+                            ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                            : 'border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)]'
+                        }`}
+                      >
+                        <span className="relative w-5 h-3.5 rounded-[2px] border border-current/40 overflow-hidden block shrink-0">
+                          <span className="absolute bg-current/70 bottom-0 right-0 w-1/2 h-1/2" />
+                        </span>
+                        <span>{isRtl ? 'أسفل يمين' : 'Bottom R'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          floatingWindow.onReset();
+                          setLayoutPopoverOpen(false);
+                        }}
+                        className="py-1 px-2 rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)] flex items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>{isRtl ? 'عائمة وسط' : 'Center'}</span>
+                      </button>
+                    </div>
+                    <div className="text-[10px] text-[var(--cu-text-muted)] text-center pt-1 border-t border-[var(--cu-border)]">
+                      {isRtl ? 'اختصار: Alt + الأسهم' : 'Shortcut: Alt + Arrow keys'}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-[11px] font-semibold text-[var(--cu-text-muted)] px-1">
+                      {isRtl ? 'تغيير طريقة العرض' : 'Switch layout'}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { key: 'modal', label: isRtl ? 'نافذة' : 'Modal', icon: <Columns2 className="w-4 h-4" strokeWidth={1.75} /> },
+                          { key: 'fullscreen', label: isRtl ? 'كامل' : 'Full', icon: <Maximize2 className="w-4 h-4" strokeWidth={1.75} /> },
+                          { key: 'sidebar', label: isRtl ? 'جانبي' : 'Sidebar', icon: <PanelRight className="w-4 h-4" strokeWidth={1.75} /> },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => handleChangeLayout(opt.key)}
+                          className={`p-2 rounded-md border flex flex-col items-center gap-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                            layout === opt.key
+                              ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                              : 'border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)]'
+                          }`}
+                        >
+                          {opt.icon}
+                          <span>{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </PopoverContent>
             </Popover>
             )}
@@ -1946,6 +2059,18 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 title={isRtl ? 'حذف المهمة' : 'Delete task'}
               >
                 <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            )}
+
+            {floatingWindow && (
+              <button
+                type="button"
+                onClick={floatingWindow.onMinimize}
+                className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
+                title={isRtl ? 'تصغير للشريط السفلي' : 'Minimize to dock'}
+                aria-label={isRtl ? 'تصغير النافذة' : 'Minimize window'}
+              >
+                <Minus className="w-3.5 h-3.5" strokeWidth={2} />
               </button>
             )}
 
@@ -3322,5 +3447,5 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     </div>
   );
 
-  return standalone ? drawerContent : createPortal(drawerContent, document.body);
+  return standalone || floatingWindow ? drawerContent : createPortal(drawerContent, document.body);
 };

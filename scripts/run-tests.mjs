@@ -89,6 +89,8 @@ try {
   extraResults.push(...workAttDownload.runWorkAttachmentDownloadTests());
   const workAssignees = await server.ssrLoadModule('/src/features/work/workspace/workAssignees.test.ts');
   extraResults.push(...workAssignees.runWorkAssigneesTests());
+  const workWindowMath = await server.ssrLoadModule('/src/features/work/workspace/workWindowMath.test.ts');
+  extraResults.push(...workWindowMath.runWorkWindowMathTests());
   const workUndo = await server.ssrLoadModule('/src/features/work/workspace/workUndoStack.test.ts');
   extraResults.push(...workUndo.runWorkUndoStackTests());
   const taskAttStorage = await server.ssrLoadModule('/src/db/taskAttachmentStorage.test.ts');

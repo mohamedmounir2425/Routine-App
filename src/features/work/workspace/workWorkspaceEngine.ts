@@ -820,7 +820,7 @@ export function groupTasks(
             : 'Unassigned'
           : key === currentUserId
           ? participantNames[key] || (dir === 'rtl' ? 'أنا' : 'Me')
-          : participantNames[key] || externalNames[key] || key.slice(0, 8);
+          : participantNames[key] || externalNames[key] || (dir === 'rtl' ? 'عضو' : 'Member');
       return {
         key,
         label,

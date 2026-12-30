@@ -186,11 +186,16 @@ import { SyncConflictResolverModal } from '../../../components/sync/SyncConflict
 import {
   addExternalAssignee,
   buildTaskAssigneePatch,
+  isSyntheticUserIdLabel,
   loadExternalAssignees,
   makeAssigneeInitials,
   removeExternalAssignee,
   resolveTaskAssignees,
 } from './workAssignees';
+import { WorkFloatingWindow } from './WorkFloatingWindow';
+import { WorkWindowDock } from './WorkWindowDock';
+import { WorkShortcutsModal } from './WorkShortcutsModal';
+import type { WorkSnapDirection } from './workWindowMath';
 import {
   isEditableElement,
   popUndoEntry,
@@ -424,9 +429,138 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     });
   }, []);
 
-  // Overlays & Modals
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  // Overlays & Modals (Desktop supports lightweight multi-task floating windows; mobile keeps single drawer)
+  const [singleTaskId, setSingleTaskId] = useState<string | null>(null);
+  const [openTaskWindows, setOpenTaskWindows] = useState<
+    Array<{ taskId: string; minimized: boolean; zIndex: number; cascadeIndex: number }>
+  >([]);
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+  const nextCascadeRef = useRef(0);
+  const windowSnapHandlersRef = useRef(new Map<string, (dir: WorkSnapDirection) => void>());
+  const registerWindowSnapHandler = useCallback(
+    (id: string, handler: ((dir: WorkSnapDirection) => void) | null) => {
+      if (handler) windowSnapHandlersRef.current.set(id, handler);
+      else windowSnapHandlersRef.current.delete(id);
+    },
+    []
+  );
   const [standaloneTaskMode, setStandaloneTaskMode] = useState(false);
+
+  const normalizeWindowStack = useCallback(
+    (
+      list: Array<{ taskId: string; minimized: boolean; zIndex: number; cascadeIndex: number }>,
+      topId?: string
+    ) => {
+      const sorted = [...list].sort((a, b) => a.zIndex - b.zIndex);
+      if (topId) {
+        const idx = sorted.findIndex((w) => w.taskId === topId);
+        if (idx >= 0) {
+          const [item] = sorted.splice(idx, 1);
+          sorted.push(item);
+        }
+      }
+      return sorted.map((w, i) => ({
+        ...w,
+        zIndex: Math.min(98, 60 + i),
+      }));
+    },
+    []
+  );
+
+  const desktopActiveWindow = useMemo(() => {
+    const visible = openTaskWindows.filter((w) => !w.minimized);
+    if (visible.length === 0) return null;
+    return visible.reduce((top, cur) => (cur.zIndex >= top.zIndex ? cur : top));
+  }, [openTaskWindows]);
+
+  const selectedTaskId =
+    isMobile || standaloneTaskMode ? singleTaskId : desktopActiveWindow?.taskId ?? null;
+
+  const focusTaskWindow = useCallback(
+    (taskId: string) => {
+      setOpenTaskWindows((prev) => {
+        const existing = prev.find((w) => w.taskId === taskId);
+        if (!existing) {
+          const cascadeIndex = nextCascadeRef.current++;
+          const capped = prev.length >= 8 ? prev.slice(prev.length - 7) : prev;
+          return normalizeWindowStack(
+            [...capped, { taskId, minimized: false, zIndex: 99, cascadeIndex }],
+            taskId
+          );
+        }
+        if (
+          !existing.minimized &&
+          existing.zIndex === Math.max(...prev.map((w) => w.zIndex))
+        ) {
+          return prev;
+        }
+        return normalizeWindowStack(
+          prev.map((w) => (w.taskId === taskId ? { ...w, minimized: false } : w)),
+          taskId
+        );
+      });
+    },
+    [normalizeWindowStack]
+  );
+
+  const closeTaskWindow = useCallback(
+    (taskId: string) => {
+      setSingleTaskId((prev) => (prev === taskId ? null : prev));
+      setOpenTaskWindows((prev) =>
+        normalizeWindowStack(prev.filter((w) => w.taskId !== taskId))
+      );
+    },
+    [normalizeWindowStack]
+  );
+
+  const minimizeTaskWindow = useCallback((taskId: string) => {
+    setOpenTaskWindows((prev) =>
+      prev.map((w) => (w.taskId === taskId ? { ...w, minimized: true } : w))
+    );
+  }, []);
+
+  const closeAllTaskWindows = useCallback(() => {
+    setSingleTaskId(null);
+    setOpenTaskWindows([]);
+  }, []);
+
+  const cycleTaskWindow = useCallback(
+    (direction: 1 | -1) => {
+      setOpenTaskWindows((prev) => {
+        if (prev.length <= 1) return prev;
+        const visible = prev.filter((w) => !w.minimized);
+        const top =
+          visible.length > 0
+            ? visible.reduce((a, b) => (b.zIndex >= a.zIndex ? b : a))
+            : null;
+        const currentIdx = top ? prev.findIndex((w) => w.taskId === top.taskId) : -1;
+        const nextIdx =
+          currentIdx === -1 ? 0 : (currentIdx + direction + prev.length) % prev.length;
+        const target = prev[nextIdx];
+        if (!target) return prev;
+        return normalizeWindowStack(
+          prev.map((w) => (w.taskId === target.taskId ? { ...w, minimized: false } : w)),
+          target.taskId
+        );
+      });
+    },
+    [normalizeWindowStack]
+  );
+
+  const setSelectedTaskId = useCallback(
+    (nextId: string | null) => {
+      if (isMobile || standaloneTaskMode) {
+        setSingleTaskId(nextId);
+        return;
+      }
+      if (!nextId) {
+        if (desktopActiveWindow) closeTaskWindow(desktopActiveWindow.taskId);
+        return;
+      }
+      focusTaskWindow(nextId);
+    },
+    [isMobile, standaloneTaskMode, desktopActiveWindow, closeTaskWindow, focusTaskWindow]
+  );
   const { allowExit } = useWorkExitGuard(
     !standaloneTaskMode,
     workspaceDir === 'rtl'
@@ -556,7 +690,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     nextParams.delete('task');
     nextParams.delete('standalone');
     setSearchParams(nextParams, { replace: true });
-  }, [searchParams, setSearchParams, handleSelectScope]);
+  }, [searchParams, setSearchParams, handleSelectScope, setSelectedTaskId]);
 
   // Resolve deep-links against local Dexie first, then sharedBundles (never fall back to All Tasks for shared links)
   useEffect(() => {
@@ -606,6 +740,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     projects,
     sharingState.sharedBundles,
     handleSelectScope,
+    setSelectedTaskId,
   ]);
 
   // Validate persisted scope once data has loaded from IndexedDB
@@ -985,30 +1120,124 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const activeProjects = activeSharedBundle ? activeSharedBundle.projects : projects;
   const activeTasks = activeSharedBundle ? activeSharedBundle.tasks : tasks;
 
-  // Desktop keyboard shortcuts: Ctrl+\ (toggle sidebar), Alt+T (quick Create Task)
+  // Desktop keyboard shortcuts: Ctrl+\ (toggle sidebar), Alt+T (new task), floating windows & snap
   useEffect(() => {
+    const onToggleShortcuts = () => setShortcutsHelpOpen((prev) => !prev);
+    window.addEventListener('work:toggle-shortcuts', onToggleShortcuts);
+
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.code === 'Backslash' || e.key === '\\')) {
         e.preventDefault();
         handleToggleSidebar();
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
-        const target = e.target as HTMLElement | null;
-        const isEditable =
-          target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.isContentEditable);
-        if (isEditable || isSharedView) return;
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyT') {
+        if (isEditableElement(e.target) || isSharedView) return;
         e.preventDefault();
         setNewTaskOverrideScope(null);
         setNewTaskModalOpen(true);
+        return;
+      }
+
+      // Close topmost active floating task window on Escape (desktop)
+      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (isMobile || standaloneTaskMode || shortcutsHelpOpen) return;
+        if (isEditableElement(e.target)) return;
+        if (
+          document.querySelector(
+            '[data-work-popover="true"], [data-radix-popper-content-wrapper], [role="dialog"]'
+          )
+        ) {
+          return;
+        }
+        if (desktopActiveWindow) {
+          e.preventDefault();
+          closeTaskWindow(desktopActiveWindow.taskId);
+        }
+        return;
+      }
+
+      // Alt + Shift + W: Close all open floating task windows
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyW') {
+        if (openTaskWindows.length === 0) return;
+        e.preventDefault();
+        closeAllTaskWindows();
+        return;
+      }
+
+      // Alt + [ / ]: Cycle between open floating task windows
+      if (
+        e.altKey &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.code === 'BracketLeft' || e.code === 'BracketRight')
+      ) {
+        if (openTaskWindows.length <= 1) return;
+        e.preventDefault();
+        cycleTaskWindow(e.code === 'BracketRight' ? 1 : -1);
+        return;
+      }
+
+      // Alt + Arrow keys: Windows-style snap for active floating window
+      if (
+        e.altKey &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight' ||
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown')
+      ) {
+        if (isEditableElement(e.target) || !desktopActiveWindow) return;
+        const handler = windowSnapHandlersRef.current.get(desktopActiveWindow.taskId);
+        if (!handler) return;
+        const map = {
+          ArrowLeft: 'left',
+          ArrowRight: 'right',
+          ArrowUp: 'up',
+          ArrowDown: 'down',
+        } as const;
+        e.preventDefault();
+        handler(map[e.code]);
+        return;
+      }
+
+      if (isEditableElement(e.target)) return;
+
+      // Shift + /: Toggle keyboard shortcuts help modal
+      if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'Slash') {
+        e.preventDefault();
+        setShortcutsHelpOpen((prev) => !prev);
+        return;
+      }
+
+      // /: Quick focus search bar
+      if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'Slash') {
+        if (shortcutsHelpOpen || desktopActiveWindow) return;
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('work:focus-search'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleSidebar, isSharedView]);
+    return () => {
+      window.removeEventListener('work:toggle-shortcuts', onToggleShortcuts);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [
+    handleToggleSidebar,
+    isSharedView,
+    isMobile,
+    standaloneTaskMode,
+    shortcutsHelpOpen,
+    desktopActiveWindow,
+    openTaskWindows.length,
+    closeTaskWindow,
+    closeAllTaskWindows,
+    cycleTaskWindow,
+  ]);
 
   const availableWorkspaceTags = useMemo(() => {
     const set = new Set<string>();
@@ -1211,7 +1440,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         );
       }
     },
-    [activeTasks, activeProjects, activeFolders, activeWorkstreams, activeSharedBundle, handleSelectScope]
+    [activeTasks, activeProjects, activeFolders, activeWorkstreams, activeSharedBundle, handleSelectScope, setSelectedTaskId]
   );
 
   const handleCreateExternalAssignee = useCallback((name: string): WorkAssigneeOption => {
@@ -1229,11 +1458,48 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     setExternalAssignees(removeExternalAssignee(id));
   }, []);
 
+  const resolvedParticipantNames = useMemo<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    for (const [id, name] of Object.entries(sharingState.participantNames)) {
+      if (!isSyntheticUserIdLabel(name, id)) out[id] = name.trim();
+    }
+    for (const peer of onlinePeers) {
+      if (peer.userId && !isSyntheticUserIdLabel(peer.name, peer.userId)) {
+        out[peer.userId] = peer.name.trim();
+      }
+    }
+    const uid = sharingState.currentUserId;
+    if (
+      uid &&
+      authUserDisplayName &&
+      authUserDisplayName !== 'عضو' &&
+      authUserDisplayName !== 'Member' &&
+      !isSyntheticUserIdLabel(authUserDisplayName, uid)
+    ) {
+      out[uid] = authUserDisplayName;
+    }
+    return out;
+  }, [sharingState.participantNames, sharingState.currentUserId, onlinePeers, authUserDisplayName]);
+
+  const resolvedParticipantAvatars = useMemo<Record<string, string>>(() => {
+    const out: Record<string, string> = { ...sharingState.participantAvatars };
+    for (const peer of onlinePeers) {
+      if (peer.userId && peer.avatarUrl && !out[peer.userId]) {
+        out[peer.userId] = peer.avatarUrl;
+      }
+    }
+    if (sharingState.currentUserId && authUserAvatar) {
+      out[sharingState.currentUserId] = authUserAvatar;
+    }
+    return out;
+  }, [sharingState.participantAvatars, sharingState.currentUserId, onlinePeers, authUserAvatar]);
+
   const assigneeOptions = useMemo<WorkAssigneeOption[]>(() => {
+    const fallbackMemberLabel = workspaceDir === 'rtl' ? 'عضو' : 'Member';
     const countsById = new Map<string, number>();
     const inlineNames = new Map<string, { name: string; avatarUrl?: string; isExternal?: boolean }>();
     for (const t of activeTasks) {
-      for (const a of resolveTaskAssignees(t)) {
+      for (const a of resolveTaskAssignees(t, undefined, fallbackMemberLabel)) {
         countsById.set(a.id, (countsById.get(a.id) ?? 0) + 1);
         if (!inlineNames.has(a.id)) {
           inlineNames.set(a.id, { name: a.name, avatarUrl: a.avatarUrl, isExternal: a.isExternal });
@@ -1242,23 +1508,38 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
     const extById = new Map(externalAssignees.map((e) => [e.id, e]));
     const idSet = new Set<string>([
-      ...Object.keys(sharingState.participantNames),
+      ...Object.keys(resolvedParticipantNames),
       ...externalAssignees.map((e) => e.id),
       ...countsById.keys(),
     ]);
     if (sharingState.currentUserId) idSet.add(sharingState.currentUserId);
+
+    const hasRealSelfName =
+      Boolean(authUserDisplayName) &&
+      authUserDisplayName !== 'عضو' &&
+      authUserDisplayName !== 'Member' &&
+      (!sharingState.currentUserId ||
+        !isSyntheticUserIdLabel(authUserDisplayName, sharingState.currentUserId));
 
     return [...idSet]
       .map((id) => {
         const isMe = id === sharingState.currentUserId;
         const ext = extById.get(id);
         const inline = inlineNames.get(id);
-        const rawName = sharingState.participantNames[id] || ext?.name || inline?.name;
-        const label = rawName || (isMe ? (workspaceDir === 'rtl' ? 'أنا' : 'Me') : id.slice(0, 8));
-        const avatarUrl =
-          (isMe ? authUserAvatar : undefined) ||
-          sharingState.participantAvatars[id] ||
-          inline?.avatarUrl;
+        let label = fallbackMemberLabel;
+        if (isMe) {
+          label =
+            (hasRealSelfName ? authUserDisplayName : undefined) ||
+            resolvedParticipantNames[id] ||
+            (workspaceDir === 'rtl' ? 'أنا' : 'Me');
+        } else {
+          const candidates = [resolvedParticipantNames[id], ext?.name, inline?.name];
+          const found = candidates.find(
+            (c) => c && !isSyntheticUserIdLabel(c, id) && c !== 'عضو' && c !== 'Member'
+          );
+          label = found?.trim() || fallbackMemberLabel;
+        }
+        const avatarUrl = resolvedParticipantAvatars[id] || inline?.avatarUrl;
         const isExternal = Boolean(ext || inline?.isExternal || id.startsWith('ext_'));
         return {
           id,
@@ -1278,11 +1559,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       });
   }, [
     activeTasks,
-    sharingState.participantNames,
-    sharingState.participantAvatars,
+    resolvedParticipantNames,
+    resolvedParticipantAvatars,
     sharingState.currentUserId,
     externalAssignees,
-    authUserAvatar,
+    authUserDisplayName,
     workspaceDir,
   ]);
 
@@ -1340,13 +1621,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       groupTasks(filteredTasks, activeProjects, activeWorkstreams, effectiveListGroupBy, {
         includeEmptyGroups: listViewConfig.showEmptyStatuses,
         direction: listViewConfig.groupDirection,
-        participantNames: sharingState.participantNames,
+        participantNames: resolvedParticipantNames,
         currentUserId: sharingState.currentUserId,
         dir: workspaceDir,
         customStatuses: activeScopeStatuses,
         taskStatusOverrides: statusStore.taskOverrides,
       }),
-    [filteredTasks, activeProjects, activeWorkstreams, effectiveListGroupBy, listViewConfig.showEmptyStatuses, listViewConfig.groupDirection, sharingState.participantNames, sharingState.currentUserId, workspaceDir, activeScopeStatuses, statusStore.taskOverrides]
+    [filteredTasks, activeProjects, activeWorkstreams, effectiveListGroupBy, listViewConfig.showEmptyStatuses, listViewConfig.groupDirection, resolvedParticipantNames, sharingState.currentUserId, workspaceDir, activeScopeStatuses, statusStore.taskOverrides]
   );
 
   const tableGroups = useMemo(
@@ -1354,13 +1635,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       groupTasks(filteredTasks, activeProjects, activeWorkstreams, effectiveTableGroupBy, {
         includeEmptyGroups: tableViewConfig.showEmptyStatuses,
         direction: tableViewConfig.groupDirection,
-        participantNames: sharingState.participantNames,
+        participantNames: resolvedParticipantNames,
         currentUserId: sharingState.currentUserId,
         dir: workspaceDir,
         customStatuses: activeScopeStatuses,
         taskStatusOverrides: statusStore.taskOverrides,
       }),
-    [filteredTasks, activeProjects, activeWorkstreams, effectiveTableGroupBy, tableViewConfig.showEmptyStatuses, tableViewConfig.groupDirection, sharingState.participantNames, sharingState.currentUserId, workspaceDir, activeScopeStatuses, statusStore.taskOverrides]
+    [filteredTasks, activeProjects, activeWorkstreams, effectiveTableGroupBy, tableViewConfig.showEmptyStatuses, tableViewConfig.groupDirection, resolvedParticipantNames, sharingState.currentUserId, workspaceDir, activeScopeStatuses, statusStore.taskOverrides]
   );
 
   const boardGroups = useMemo(() => {
@@ -1945,7 +2226,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             : bundle
         ),
       }));
-      if (selectedTaskId === taskId) setSelectedTaskId(null);
+      closeTaskWindow(taskId);
       toast.success(workspaceDir === 'rtl' ? 'تم حذف المهمة (Ctrl+Z للتراجع)' : 'Task deleted (Ctrl+Z to undo)');
       return;
     }
@@ -2428,6 +2709,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       deletedTasks: snapshot,
     });
     if (selectedTaskId && ids.includes(selectedTaskId)) setSelectedTaskId(null);
+    for (const delId of ids) closeTaskWindow(delId);
     setSelectedTaskIds(new Set());
     toast.success(
       workspaceDir === 'rtl'
@@ -3003,7 +3285,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     nextParams.delete('task');
     nextParams.delete('standalone');
     setSearchParams(nextParams, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, setSelectedTaskId]);
 
   const handleOpenTaskMenu = useCallback(
     (task: LifeTask, position: { x: number; y: number }) => {
@@ -3064,7 +3346,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         });
       }
       await deleteTask(task.id);
-      if (selectedTaskId === task.id) setSelectedTaskId(null);
+      closeTaskWindow(task.id);
       await loadData();
       bumpCalendarRefresh();
       handleSelectScope({ type: 'project', projectId: created.id });
@@ -3072,7 +3354,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         workspaceDir === 'rtl' ? `تم تحويل "${task.title}" إلى قائمة` : `Converted "${task.title}" to List`
       );
     },
-    [activeProjects, selectedTaskId, loadData, bumpCalendarRefresh, handleSelectScope, workspaceDir]
+    [activeProjects, closeTaskWindow, loadData, bumpCalendarRefresh, handleSelectScope, workspaceDir]
   );
 
   const handleConvertTaskToSubtask = async (task: LifeTask, parentTaskId: string) => {
@@ -3084,7 +3366,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     });
     await persistWorkTask(updatedParent);
     await deleteTask(task.id);
-    if (selectedTaskId === task.id) setSelectedTaskId(null);
+    closeTaskWindow(task.id);
     await loadData();
     bumpCalendarRefresh();
     toast.success(
@@ -3925,41 +4207,133 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         />
       )}
 
-      {/* Task Detail Side Drawer / Modal / Fullscreen */}
-      <TaskDetailDrawer
+      {/* Task Detail: Floating multi-window manager on Desktop, single Drawer on Mobile */}
+      {isMobile ? (
+        <TaskDetailDrawer
+          dir={workspaceDir}
+          task={selectedTask}
+          allTasks={activeTasks}
+          projects={activeProjects}
+          folders={activeFolders}
+          workstreams={activeWorkstreams}
+          focusedTaskId={activeFocus.focusedTaskId}
+          elapsedSeconds={elapsedSeconds}
+          orderedTaskIds={orderedTaskIds}
+          ownerUserId={
+            activeSharedBundle
+              ? activeSharedBundle.grant.invitedByUserId
+              : sharingState.currentUserId
+          }
+          collaboratorNames={Object.values(resolvedParticipantNames)}
+          assigneeOptions={assigneeOptions}
+          onCreateExternalAssignee={handleCreateExternalAssignee}
+          onRemoveExternalAssignee={handleRemoveExternalAssignee}
+          onSelectTask={setSelectedTaskId}
+          readOnly={isSharedReadOnly}
+          onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
+          liveViewers={selectedTaskViewers}
+          onClose={() => setSelectedTaskId(null)}
+          statusList={activeScopeStatuses}
+          taskStatusOverrides={statusStore.taskOverrides}
+          onChangeTaskStatus={handleChangeTaskStatus}
+          onPatchTask={handlePatchTask}
+          onDeleteTask={handleDeleteTask}
+          onToggleFocus={handleToggleFocus}
+          onAddSubtask={handleAddSubtask}
+          onToggleSubtask={handleToggleSubtask}
+          onUpdateSubtask={handleUpdateSubtask}
+          onDeleteSubtask={handleDeleteSubtask}
+        />
+      ) : (
+        <>
+          {openTaskWindows.map((win) => {
+            const winTask = activeTasks.find((t) => t.id === win.taskId);
+            if (!winTask) return null;
+            const winViewers = onlinePeers.filter((p) => p.taskId === win.taskId);
+            const isActiveWin = desktopActiveWindow?.taskId === win.taskId;
+            return (
+              <WorkFloatingWindow
+                key={win.taskId}
+                windowId={win.taskId}
+                zIndex={win.zIndex}
+                isActive={isActiveWin}
+                minimized={win.minimized}
+                cascadeIndex={win.cascadeIndex}
+                onFocus={() => focusTaskWindow(win.taskId)}
+                onMinimize={() => minimizeTaskWindow(win.taskId)}
+                registerSnapHandler={registerWindowSnapHandler}
+                renderContent={(controls) => (
+                  <TaskDetailDrawer
+                    dir={workspaceDir}
+                    task={winTask}
+                    floatingWindow={controls}
+                    allTasks={activeTasks}
+                    projects={activeProjects}
+                    folders={activeFolders}
+                    workstreams={activeWorkstreams}
+                    focusedTaskId={activeFocus.focusedTaskId}
+                    elapsedSeconds={elapsedSeconds}
+                    orderedTaskIds={orderedTaskIds}
+                    ownerUserId={
+                      activeSharedBundle
+                        ? activeSharedBundle.grant.invitedByUserId
+                        : sharingState.currentUserId
+                    }
+                    collaboratorNames={Object.values(resolvedParticipantNames)}
+                    assigneeOptions={assigneeOptions}
+                    onCreateExternalAssignee={handleCreateExternalAssignee}
+                    onRemoveExternalAssignee={handleRemoveExternalAssignee}
+                    onSelectTask={setSelectedTaskId}
+                    readOnly={isSharedReadOnly}
+                    onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
+                    liveViewers={winViewers}
+                    onClose={() => closeTaskWindow(win.taskId)}
+                    statusList={activeScopeStatuses}
+                    taskStatusOverrides={statusStore.taskOverrides}
+                    onChangeTaskStatus={handleChangeTaskStatus}
+                    onPatchTask={handlePatchTask}
+                    onDeleteTask={handleDeleteTask}
+                    onToggleFocus={handleToggleFocus}
+                    onAddSubtask={handleAddSubtask}
+                    onToggleSubtask={handleToggleSubtask}
+                    onUpdateSubtask={handleUpdateSubtask}
+                    onDeleteSubtask={handleDeleteSubtask}
+                  />
+                )}
+              />
+            );
+          })}
+
+          <WorkWindowDock
+            dir={workspaceDir}
+            windows={openTaskWindows
+              .map((win) => {
+                const winTask = activeTasks.find((t) => t.id === win.taskId);
+                if (!winTask) return null;
+                const statusKey = statusStore.taskOverrides[winTask.id] || winTask.status || 'TODO';
+                const statusMeta =
+                  activeScopeStatuses.find((s) => s.id === statusKey || s.coreStatus === statusKey) ||
+                  activeScopeStatuses[0];
+                return {
+                  taskId: win.taskId,
+                  title: winTask.title,
+                  statusColor: statusMeta?.color || 'var(--cu-accent)',
+                  minimized: win.minimized,
+                  isActive: desktopActiveWindow?.taskId === win.taskId,
+                };
+              })
+              .filter((x): x is NonNullable<typeof x> => Boolean(x))}
+            onFocusWindow={focusTaskWindow}
+            onCloseWindow={closeTaskWindow}
+            onCloseAll={closeAllTaskWindows}
+          />
+        </>
+      )}
+
+      <WorkShortcutsModal
+        open={shortcutsHelpOpen}
+        onOpenChange={setShortcutsHelpOpen}
         dir={workspaceDir}
-        task={selectedTask}
-        allTasks={activeTasks}
-        projects={activeProjects}
-        folders={activeFolders}
-        workstreams={activeWorkstreams}
-        focusedTaskId={activeFocus.focusedTaskId}
-        elapsedSeconds={elapsedSeconds}
-        orderedTaskIds={orderedTaskIds}
-        ownerUserId={
-          activeSharedBundle
-            ? activeSharedBundle.grant.invitedByUserId
-            : sharingState.currentUserId
-        }
-        collaboratorNames={Object.values(sharingState.participantNames)}
-        assigneeOptions={assigneeOptions}
-        onCreateExternalAssignee={handleCreateExternalAssignee}
-        onRemoveExternalAssignee={handleRemoveExternalAssignee}
-        onSelectTask={setSelectedTaskId}
-        readOnly={isSharedReadOnly}
-        onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
-        liveViewers={selectedTaskViewers}
-        onClose={() => setSelectedTaskId(null)}
-        statusList={activeScopeStatuses}
-        taskStatusOverrides={statusStore.taskOverrides}
-        onChangeTaskStatus={handleChangeTaskStatus}
-        onPatchTask={handlePatchTask}
-        onDeleteTask={handleDeleteTask}
-        onToggleFocus={handleToggleFocus}
-        onAddSubtask={handleAddSubtask}
-        onToggleSubtask={handleToggleSubtask}
-        onUpdateSubtask={handleUpdateSubtask}
-        onDeleteSubtask={handleDeleteSubtask}
       />
 
       {/* Waiting Context Quick Popover */}
@@ -4046,8 +4420,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         target={shareTarget}
         currentUserId={sharingState.currentUserId}
         outgoingGrants={sharingState.outgoingGrants}
-        participantNames={sharingState.participantNames}
-        participantAvatars={sharingState.participantAvatars}
+        participantNames={resolvedParticipantNames}
+        participantAvatars={resolvedParticipantAvatars}
         workstreams={workstreams}
         folders={folders}
         projects={projects}

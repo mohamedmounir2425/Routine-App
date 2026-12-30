@@ -10,6 +10,7 @@ import {
   Folder,
   GanttChartSquare,
   Info,
+  Keyboard,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -320,6 +321,18 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const activeFilterCount = getActiveFilterCount(filters);
 
+  useEffect(() => {
+    const onFocusSearch = () => {
+      setSearchOpen(true);
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select?.();
+      });
+    };
+    window.addEventListener('work:focus-search', onFocusSearch);
+    return () => window.removeEventListener('work:focus-search', onFocusSearch);
+  }, []);
+
   const accountMeta = user?.user_metadata as
     | { full_name?: string; name?: string; avatar_url?: string; picture?: string }
     | undefined;
@@ -576,6 +589,22 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => {
               setAccountMenuOpen(false);
+              window.dispatchEvent(new CustomEvent('work:toggle-shortcuts'));
+            }}
+            className="hidden md:flex w-full min-h-8 h-8 px-2.5 rounded-md items-center justify-between gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Keyboard className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+              <span>{isRtl ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}</span>
+            </span>
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--cu-bg-app)] border border-[var(--cu-border)] text-[var(--cu-text-muted)]">
+              ?
+            </kbd>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
               safeNavigate('/spaces');
             }}
             className="w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
@@ -627,6 +656,22 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           >
             <Settings className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
             <span>{isRtl ? 'إعدادات التطبيق' : 'App settings'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              window.dispatchEvent(new CustomEvent('work:toggle-shortcuts'));
+            }}
+            className="hidden md:flex w-full min-h-8 h-8 px-2.5 rounded-md items-center justify-between gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Keyboard className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+              <span>{isRtl ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}</span>
+            </span>
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--cu-bg-app)] border border-[var(--cu-border)] text-[var(--cu-text-muted)]">
+              ?
+            </kbd>
           </button>
           <button
             type="button"
@@ -1065,35 +1110,32 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="min-h-8 md:h-7 ps-1 pe-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/15 inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
-                  title={isRtl ? 'المتواجدون حالياً' : 'Online now'}
+                  className="min-h-8 md:h-7 px-1 rounded-md hover:bg-[var(--cu-bg-surface-hover)] inline-flex items-center cursor-pointer transition-colors shrink-0"
+                  title={`${isRtl ? 'المتواجدون الآن' : 'Online now'}: ${onlinePeers.map((p) => p.name).join('، ')}`}
                   aria-label={isRtl ? `المتواجدون حالياً (${onlinePeers.length})` : `Online now (${onlinePeers.length})`}
                 >
                   <span className="flex items-center -space-x-1.5 rtl:space-x-reverse">
                     {onlinePeers.slice(0, 3).map((peer) => (
                       <span
                         key={peer.userId}
-                        className="relative w-5 h-5 rounded-full ring-2 ring-[var(--cu-bg-surface)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[9px] font-bold flex items-center justify-center overflow-hidden shrink-0"
+                        className="relative w-6 h-6 rounded-full ring-2 ring-[var(--cu-bg-surface)] bg-[var(--cu-bg-column)] text-[var(--cu-text-secondary)] text-[9.5px] font-bold flex items-center justify-center shrink-0"
                       >
                         {peer.avatarUrl ? (
-                          <img src={peer.avatarUrl} alt={peer.name} className="w-full h-full object-cover" />
+                          <img src={peer.avatarUrl} alt={peer.name} className="w-full h-full object-cover rounded-full" />
                         ) : (
                           peer.name.slice(0, 2).toUpperCase()
                         )}
+                        <span
+                          className="absolute -bottom-0.5 -end-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-[1.5px] ring-[var(--cu-bg-surface)]"
+                          aria-hidden="true"
+                        />
                       </span>
                     ))}
                     {onlinePeers.length > 3 && (
-                      <span className="w-5 h-5 rounded-full ring-2 ring-[var(--cu-bg-surface)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-secondary)] text-[9px] font-bold flex items-center justify-center shrink-0">
+                      <span className="w-6 h-6 rounded-full ring-2 ring-[var(--cu-bg-surface)] bg-[var(--cu-bg-column)] text-[var(--cu-text-secondary)] text-[9.5px] font-semibold flex items-center justify-center shrink-0 tabular-nums">
                         +{onlinePeers.length - 3}
                       </span>
                     )}
-                  </span>
-                  <span className="relative flex h-2 w-2 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                  </span>
-                  <span className="hidden sm:inline text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums whitespace-nowrap">
-                    {isRtl ? `${onlinePeers.length} متصل` : `${onlinePeers.length} online`}
                   </span>
                 </button>
               </PopoverTrigger>
