@@ -145,6 +145,7 @@ interface WorkWorkspaceHeaderProps {
     readOnly: boolean;
   } | null;
   onOpenShare?: () => void;
+  onOpenSyncConflicts?: () => void;
   onlinePeers?: WorkPresenceMember[];
   onSelectOnlinePeer?: (peer: WorkPresenceMember) => void;
   viewMode: WorkViewMode;
@@ -231,6 +232,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   onMoveFavoritesToSidebar,
   sharedBanner = null,
   onOpenShare,
+  onOpenSyncConflicts,
   onlinePeers = [],
   onSelectOnlinePeer,
   viewMode,
@@ -528,7 +530,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               type="button"
               onClick={() => {
                 setAccountMenuOpen(false);
-                safeNavigate('/settings?tab=data&focus=conflicts');
+                if (onOpenSyncConflicts) onOpenSyncConflicts();
+                else safeNavigate('/settings?tab=data&focus=conflicts');
               }}
               className="w-full min-h-11 md:min-h-8 px-2.5 rounded-md border border-warning-border bg-bg-surface/75 hover:bg-bg-surface text-warning-text font-bold text-[12px] tabular-nums inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
@@ -670,11 +673,11 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   const activeRate = activeProject?.hourlyRate ?? activeWorkstream?.hourlyRate;
 
   const tabs: Array<{ key: WorkViewMode; label: string; icon: React.ReactNode }> = [
-    { key: 'list', label: isRtl ? 'قائمة' : 'List', icon: <List className="w-3.5 h-3.5" /> },
-    { key: 'board', label: isRtl ? 'بورد' : 'Board', icon: <ClickUpBoardIcon className="w-3.5 h-3.5" /> },
-    { key: 'table', label: isRtl ? 'جدول' : 'Table', icon: <Table2 className="w-3.5 h-3.5" /> },
-    { key: 'calendar', label: 'Calendar', icon: <Calendar className="w-3.5 h-3.5" /> },
-    { key: 'gantt', label: 'Gantt', icon: <GanttChartSquare className="w-3.5 h-3.5" /> },
+    { key: 'list', label: isRtl ? 'القائمة' : 'List', icon: <List className="w-3.5 h-3.5" /> },
+    { key: 'board', label: isRtl ? 'اللوحة' : 'Board', icon: <ClickUpBoardIcon className="w-3.5 h-3.5" /> },
+    { key: 'table', label: isRtl ? 'الجدول' : 'Table', icon: <Table2 className="w-3.5 h-3.5" /> },
+    { key: 'calendar', label: isRtl ? 'التقويم' : 'Calendar', icon: <Calendar className="w-3.5 h-3.5" /> },
+    { key: 'gantt', label: isRtl ? 'المخطط الزمني' : 'Gantt', icon: <GanttChartSquare className="w-3.5 h-3.5" /> },
     { key: 'dashboard', label: isRtl ? 'لوحة التحكم' : 'Dashboard', icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
   ];
 
@@ -1118,6 +1121,20 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             </button>
           )}
 
+          {/* 1-click In-Workspace Conflict Pill */}
+          {conflictCount > 0 && onOpenSyncConflicts && (
+            <button
+              type="button"
+              onClick={onOpenSyncConflicts}
+              className="min-h-8 md:h-7 px-2 rounded-md border border-warning-border bg-warning-soft hover:brightness-95 text-warning-text text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all shrink-0 tabular-nums"
+              title={isRtl ? 'حل تعارضات المزامنة الآن' : 'Resolve sync conflicts'}
+            >
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              <span className="hidden sm:inline">{isRtl ? `تعارض (${conflictCount})` : `Conflicts (${conflictCount})`}</span>
+              <span className="sm:hidden">{conflictCount}</span>
+            </button>
+          )}
+
           {/* Cloud Sync / Auth */}
           <button
             type="button"
@@ -1525,7 +1542,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               dir={filters.searchQuery ? 'auto' : dir}
               value={filters.searchQuery}
               onChange={(e) => onChangeFilters({ searchQuery: e.target.value })}
-              placeholder={isRtl ? 'بحث في البورد...' : 'Search board...'}
+              placeholder={isRtl ? 'بحث في اللوحة...' : 'Search board...'}
               className={cn(
                 'w-full h-9 ps-8 pe-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]',
                 isRtl ? 'text-right' : 'text-left'
@@ -1564,7 +1581,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => setMobileBoardOptionsOpen(true)}
             className="h-9 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
-            aria-label={isRtl ? 'خيارات البورد' : 'Board options'}
+            aria-label={isRtl ? 'خيارات اللوحة' : 'Board options'}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
           </button>
@@ -1599,7 +1616,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   searchable={false}
                   menuWidth={160}
                   className="h-6 px-1.5 text-[11px] font-bold"
-                  ariaLabel={isRtl ? 'تجميع البورد حسب' : 'Group board by'}
+                  ariaLabel={isRtl ? 'تجميع اللوحة حسب' : 'Group board by'}
                 />
               </div>
             </div>
@@ -1741,7 +1758,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               </PopoverTrigger>
               <PopoverContent align="end" className="w-60 p-3 space-y-2">
                 <span className="block text-xs font-extrabold text-[var(--cu-text-primary)] pb-1 border-b border-[var(--cu-border)]">
-                  {isRtl ? 'حقول كارت البورد' : 'Board card fields'}
+                  {isRtl ? 'حقول كارت اللوحة' : 'Board card fields'}
                 </span>
                 {CARD_FIELD_TOGGLES.map((item) => {
                   const checked = boardCardFields[item.key];
@@ -1939,7 +1956,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         onOpenChange={setMobileBoardFilterOpen}
         dir={dir}
         kind="details"
-        title={isRtl ? 'فلترة البورد' : 'Filter Board'}
+        title={isRtl ? 'فلترة اللوحة' : 'Filter Board'}
         bodyClassName="py-3"
       >
         <WorkFilterBuilderBody
@@ -1959,7 +1976,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         onOpenChange={setMobileBoardOptionsOpen}
         dir={dir}
         kind="details"
-        title={isRtl ? 'خيارات البورد' : 'Board Options'}
+        title={isRtl ? 'خيارات اللوحة' : 'Board Options'}
         bodyClassName="py-3"
       >
         <div className="space-y-3 text-xs">
@@ -2021,7 +2038,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
           <div className="space-y-1.5 border-t border-[var(--cu-border)] pt-2.5">
             <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
-              {isRtl ? 'حقول كارت البورد' : 'Card fields'}
+              {isRtl ? 'حقول كارت اللوحة' : 'Card fields'}
             </span>
             {CARD_FIELD_TOGGLES.map((item) => {
               const checked = boardCardFields[item.key];

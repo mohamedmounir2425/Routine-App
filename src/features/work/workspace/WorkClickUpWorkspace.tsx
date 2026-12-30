@@ -180,8 +180,9 @@ import {
 } from '../sharing/workPresenceService';
 import { isSupabaseConfigured } from '../../../lib/supabase';
 import { getAttachmentSignedUrl } from '../../../db/taskAttachmentStorage';
-import { downloadAllTaskAttachments } from './workAttachmentDownload';
+import { downloadAllTaskAttachments, downloadAttachmentsAsZip } from './workAttachmentDownload';
 import { formatTasksBulkForAiPrompt } from './workAiPrompt';
+import { SyncConflictResolverModal } from '../../../components/sync/SyncConflictResolverModal';
 import {
   addExternalAssignee,
   buildTaskAssigneePatch,
@@ -474,6 +475,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const [defaultProjectFolderId, setDefaultProjectFolderId] = useState<string | null>(null);
   const [hubProjectId, setHubProjectId] = useState<string | null>(null);
   const [shareTarget, setShareTarget] = useState<WorkShareTarget | null>(null);
+  const [conflictModalOpen, setConflictModalOpen] = useState(false);
 
   const handleSelectScope = useCallback((nextScope: WorkScope) => {
     setScope(nextScope);
@@ -2125,6 +2127,34 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
   };
 
+  const handleBulkDownloadAttachmentsZip = async () => {
+    if (selectedAttachmentsList.length === 0) return;
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const { succeeded, failed } = await downloadAttachmentsAsZip(
+      selectedAttachmentsList,
+      `work-attachments-${dateStamp}.zip`
+    );
+    if (succeeded === 0) {
+      toast.error(
+        workspaceDir === 'rtl'
+          ? 'تعذر تجهيز ملف ZIP للمرفقات'
+          : 'Could not create ZIP archive'
+      );
+    } else if (failed === 0) {
+      toast.success(
+        workspaceDir === 'rtl'
+          ? `تم تحميل ملف ZIP (${succeeded} ملفات)`
+          : `Downloaded ZIP (${succeeded} files)`
+      );
+    } else {
+      toast.warning(
+        workspaceDir === 'rtl'
+          ? `تم تضمين ${succeeded} ملفات في ZIP وفشل ${failed}`
+          : `Packed ${succeeded} files into ZIP, ${failed} failed`
+      );
+    }
+  };
+
   const runBulkPatch = async (
     patch: Partial<LifeTask>,
     labelEn: string,
@@ -3400,6 +3430,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               : null
           }
           onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
+          onOpenSyncConflicts={() => setConflictModalOpen(true)}
           onlinePeers={onlinePeers}
           onSelectOnlinePeer={handleSelectOnlinePeer}
           viewMode={viewMode}
@@ -3889,6 +3920,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           selectedAttachmentCount={selectedAttachmentsList.length}
           onBulkCopyForAi={handleBulkCopyForAi}
           onBulkDownloadAttachments={handleBulkDownloadAttachments}
+          onBulkDownloadAttachmentsZip={handleBulkDownloadAttachmentsZip}
         />
       )}
 
@@ -3993,6 +4025,17 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         folders={folders}
         defaultWorkstreamId={defaultProjectWorkstreamId}
         defaultFolderId={defaultProjectFolderId}
+      />
+
+      {/* In-Workspace Compact Sync Conflict Resolver */}
+      <SyncConflictResolverModal
+        open={conflictModalOpen}
+        onOpenChange={setConflictModalOpen}
+        dir={workspaceDir}
+        onResolved={() => {
+          void loadData();
+          bumpCalendarRefresh();
+        }}
       />
 
       {/* Sharing & Permissions Modal */}
@@ -4414,25 +4457,25 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             [
               {
                 id: 'list',
-                label: workspaceDir === 'rtl' ? 'قائمة' : 'List',
+                label: workspaceDir === 'rtl' ? 'القائمة' : 'List',
                 icon: List,
                 active: viewMode === 'list',
               },
               {
                 id: 'board',
-                label: workspaceDir === 'rtl' ? 'بورد' : 'Board',
+                label: workspaceDir === 'rtl' ? 'اللوحة' : 'Board',
                 icon: ClickUpBoardIcon,
                 active: viewMode === 'board',
               },
               {
                 id: 'table',
-                label: workspaceDir === 'rtl' ? 'جدول' : 'Table',
+                label: workspaceDir === 'rtl' ? 'الجدول' : 'Table',
                 icon: Table2,
                 active: viewMode === 'table',
               },
               {
                 id: 'calendar',
-                label: workspaceDir === 'rtl' ? 'تقويم' : 'Calendar',
+                label: workspaceDir === 'rtl' ? 'التقويم' : 'Calendar',
                 icon: Calendar,
                 active: viewMode === 'calendar',
               },
@@ -4495,10 +4538,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         <div className="space-y-1">
           {(
             [
-              { key: 'gantt' as WorkViewMode, label: 'Gantt', icon: GanttChartSquare },
+              {
+                key: 'gantt' as WorkViewMode,
+                label: workspaceDir === 'rtl' ? 'المخطط الزمني' : 'Gantt',
+                icon: GanttChartSquare,
+              },
               {
                 key: 'dashboard' as WorkViewMode,
-                label: workspaceDir === 'rtl' ? 'لوحة التحكم (Dashboard)' : 'Dashboard',
+                label: workspaceDir === 'rtl' ? 'لوحة التحكم' : 'Dashboard',
                 icon: LayoutDashboard,
               },
             ]

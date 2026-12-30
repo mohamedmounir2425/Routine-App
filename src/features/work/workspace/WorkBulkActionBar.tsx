@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   Archive,
   Calendar,
+  ChevronDown,
   Code2,
   Copy,
   Download,
+  FileArchive,
   Flag,
   FolderInput,
   Loader2,
@@ -14,6 +16,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import type { LifeProject, TaskPriority, TaskStatus, Workstream } from '../../../types';
@@ -49,6 +57,7 @@ export interface WorkBulkActionBarProps {
   selectedAttachmentCount?: number;
   onBulkCopyForAi?: () => Promise<void>;
   onBulkDownloadAttachments?: () => Promise<void>;
+  onBulkDownloadAttachmentsZip?: () => Promise<void>;
 }
 
 export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
@@ -75,6 +84,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
   selectedAttachmentCount = 0,
   onBulkCopyForAi,
   onBulkDownloadAttachments,
+  onBulkDownloadAttachmentsZip,
 }) => {
   const isMobile = useIsMobile();
   const isRtl = dir === 'rtl';
@@ -98,6 +108,16 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
     setDownloadingAll(true);
     try {
       await onBulkDownloadAttachments();
+    } finally {
+      setDownloadingAll(false);
+    }
+  };
+
+  const handleDownloadZip = async () => {
+    if (!onBulkDownloadAttachmentsZip || downloadingAll || selectedAttachmentCount === 0) return;
+    setDownloadingAll(true);
+    try {
+      await onBulkDownloadAttachmentsZip();
     } finally {
       setDownloadingAll(false);
     }
@@ -320,34 +340,65 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 </button>
               )}
 
-              {onBulkDownloadAttachments && (
-                <button
-                  type="button"
-                  disabled={downloadingAll || selectedAttachmentCount === 0}
-                  onClick={() => void handleDownloadAll()}
-                  className={`${btnCls} disabled:opacity-40 disabled:cursor-default`}
-                  title={
-                    selectedAttachmentCount > 0
-                      ? isRtl
-                        ? `تحميل جميع المرفقات (${selectedAttachmentCount})`
-                        : `Download all attachments (${selectedAttachmentCount})`
-                      : isRtl
-                      ? 'لا توجد مرفقات في المهام المحددة'
-                      : 'No attachments in selected tasks'
-                  }
-                >
-                  {downloadingAll ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )}
-                  <span>{isRtl ? 'المرفقات' : 'Download'}</span>
-                  {selectedAttachmentCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold tabular-nums leading-none">
-                      {selectedAttachmentCount}
-                    </span>
-                  )}
-                </button>
+              {(onBulkDownloadAttachments || onBulkDownloadAttachmentsZip) && (
+                <DropdownMenu dir={dir}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      disabled={downloadingAll || selectedAttachmentCount === 0}
+                      className={`${btnCls} disabled:opacity-40 disabled:cursor-default`}
+                      title={
+                        selectedAttachmentCount > 0
+                          ? isRtl
+                            ? `تحميل جميع المرفقات (${selectedAttachmentCount})`
+                            : `Download all attachments (${selectedAttachmentCount})`
+                          : isRtl
+                          ? 'لا توجد مرفقات في المهام المحددة'
+                          : 'No attachments in selected tasks'
+                      }
+                    >
+                      {downloadingAll ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isRtl ? 'المرفقات' : 'Download'}</span>
+                      {selectedAttachmentCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold tabular-nums leading-none">
+                          {selectedAttachmentCount}
+                        </span>
+                      )}
+                      <ChevronDown className="w-3 h-3 opacity-70" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    data-work-popover="true"
+                    align="end"
+                    side="top"
+                    className="w-52 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-xl z-[var(--z-popover)]"
+                  >
+                    {onBulkDownloadAttachmentsZip && (
+                      <DropdownMenuItem
+                        disabled={downloadingAll || selectedAttachmentCount === 0}
+                        onClick={() => void handleDownloadZip()}
+                        className="cursor-pointer gap-2 text-xs font-medium"
+                      >
+                        <FileArchive className="w-3.5 h-3.5 text-[var(--cu-accent)]" />
+                        <span>{isRtl ? 'تحميل كملف ZIP' : 'Download as ZIP'}</span>
+                      </DropdownMenuItem>
+                    )}
+                    {onBulkDownloadAttachments && (
+                      <DropdownMenuItem
+                        disabled={downloadingAll || selectedAttachmentCount === 0}
+                        onClick={() => void handleDownloadAll()}
+                        className="cursor-pointer gap-2 text-xs font-medium"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{isRtl ? 'تحميل ملفات منفردة' : 'Download individually'}</span>
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </>
           )}
@@ -493,6 +544,26 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
               </button>
             )}
 
+            {onBulkDownloadAttachmentsZip && (
+              <button
+                type="button"
+                disabled={downloadingAll || selectedAttachmentCount === 0}
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  void handleDownloadZip();
+                }}
+                className="min-h-11 px-3 rounded-md border border-[var(--cu-accent)]/40 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer disabled:opacity-45"
+              >
+                <span className="flex items-center gap-2">
+                  <FileArchive className="w-4 h-4" />
+                  <span>{isRtl ? 'تحميل المرفقات كملف ZIP' : 'Download attachments as ZIP'}</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-bg-surface/80 text-[10px] font-bold tabular-nums">
+                  {selectedAttachmentCount}
+                </span>
+              </button>
+            )}
+
             {onBulkDownloadAttachments && (
               <button
                 type="button"
@@ -505,7 +576,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Download className="w-4 h-4" />
-                  <span>{isRtl ? 'تحميل صور ومرفقات المهام' : 'Download attachments'}</span>
+                  <span>{isRtl ? 'تحميل ملفات منفردة' : 'Download individually'}</span>
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold tabular-nums">
                   {selectedAttachmentCount}

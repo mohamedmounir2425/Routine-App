@@ -1215,6 +1215,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
 
               {/* Row 2: Add dates (same icon column & height) */}
               <ClickUpDateRangePicker
+                dir={dir}
                 startDate={draftStartDate || undefined}
                 dueDate={draftDueDate || undefined}
                 onChange={({ startDate, dueDate }) => {
