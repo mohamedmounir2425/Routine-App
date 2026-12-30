@@ -10,6 +10,7 @@ import { WorkProjectsView } from './projects/WorkProjectsView';
 import { WorkFocusView } from './focus/WorkFocusView';
 import { WorkProgressView } from './progress/WorkProgressView';
 import { WorkClickUpWorkspace } from './workspace/WorkClickUpWorkspace';
+import { WorkspaceBootSkeleton } from '../../components/layout/WorkspaceBootSkeleton';
 
 interface WorkSpaceProps {
   theme?: 'light' | 'dark';
@@ -26,11 +27,7 @@ export const WorkSpace: React.FC<WorkSpaceProps> = ({ theme, onToggleTheme }) =>
   });
 
   if (isConfigured && isLoading) {
-    return (
-      <div className="min-h-[60dvh] w-full flex items-center justify-center p-6">
-        <div className="w-7 h-7 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
-      </div>
-    );
+    return <WorkspaceBootSkeleton variant="work" />;
   }
 
   if (isConfigured && !canEnterWork) {

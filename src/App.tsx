@@ -4,6 +4,7 @@ import { useAppController, type InstallSpaceResult } from './app/useAppControlle
 import { Navbar } from './components/common/Navbar';
 import { SpacePwaInstallModal } from './components/common/SpacePwaInstallModal';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
+import { WorkspaceBootSkeleton } from './components/layout/WorkspaceBootSkeleton';
 import { getPwaSpaceConfig, getSpaceFaviconUrl, isPwaSpaceId, type PwaSpaceId } from './config/pwaSpaces';
 import { AuthModal } from './components/auth/AuthModal';
 import { useAuth } from './context/AuthContext';
@@ -54,17 +55,7 @@ export function App() {
   }
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-emerald-500 to-teal-400 p-1 animate-spin mb-4 shadow-xl shadow-emerald-500/20">
-          <div className="w-full h-full bg-slate-950 rounded-[22px] flex items-center justify-center">
-            <span className="text-2xl animate-pulse">🧘‍♂️</span>
-          </div>
-        </div>
-        <h2 className="text-xl font-bold text-white font-['Tajawal']">جارٍ تجهيز يومك…</h2>
-        <p className="text-xs text-slate-400 mt-1">لحظات وتكون مساحاتك جاهزة.</p>
-      </div>
-    );
+    return <WorkspaceBootSkeleton variant="auto" />;
   }
 
 
@@ -195,7 +186,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
               ? 'max-w-[1800px] px-0 sm:px-3 pt-1 sm:pt-2 pb-24 md:pb-4'
               : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12'
       } ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isPlansSpace || isFinanceSpace ? 'max-md:pt-0' : ''}`}>
-        <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<p role="status" className="p-6 text-center">جارٍ تحميل المساحة…</p>}><Routes>
+        <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<WorkspaceBootSkeleton variant={isWorkSpace ? 'work' : 'app'} compact />}><Routes>
           {/* Canonical Today Route */}
           <Route path="/" element={<Navigate to="/today" replace />} />
           <Route

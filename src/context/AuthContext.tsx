@@ -16,6 +16,7 @@ import { SYNC_ENTITIES } from '../db/syncEntities';
 import { db } from '../db/database';
 import { canOpenCachedWorkspace } from '../db/workspaceOffline';
 import { captureUnversionedRows } from '../db/versionedSync';
+import { WorkspaceBootSkeleton } from '../components/layout/WorkspaceBootSkeleton';
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 export type TriggerSyncResult = { status: 'synced' | 'skipped' | 'error'; error?: string };
@@ -442,19 +443,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     {workspaceReady ? <>
       {offlineWorkspace && <p role="status" dir="rtl" className="fixed bottom-20 inset-x-4 z-[90] rounded-xl bg-amber-950 border border-amber-500/40 p-3 text-xs text-amber-100 shadow-lg">بيانات الحساب المحفوظة متاحة محليًا. المزامنة متوقفة لحين عودة الاتصال أو تسجيل الدخول.</p>}
       {children}
-    </> : <main dir="rtl" className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
-      <section role={workspaceError ? 'alert' : 'status'} className="max-w-md text-center space-y-4">
-        <h1 className="text-xl font-bold">{workspaceError ? 'تعذر فتح بيانات الحساب' : 'جارٍ تجهيز بياناتك'}</h1>
-        <p className="text-sm leading-relaxed">{workspaceError || 'بنجهز مساحة مستقلة للحساب. بياناتك السابقة محفوظة ولن تُرفع لحساب آخر تلقائيًا.'}</p>
-        {workspaceError && <button type="button" onClick={() => void retryWorkspace()} className="px-5 py-3 rounded-xl bg-teal-700 font-bold">إعادة المحاولة</button>}
-        {workspaceError && legacyRecovery && <button type="button" className="block mx-auto text-teal-300 underline py-2" onClick={() => {
+    </> : workspaceError ? <main dir="rtl" className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
+      <section role="alert" className="max-w-md text-center space-y-4">
+        <h1 className="text-xl font-bold">تعذر فتح بيانات الحساب</h1>
+        <p className="text-sm leading-relaxed">{workspaceError}</p>
+        <button type="button" onClick={() => void retryWorkspace()} className="px-5 py-3 rounded-xl bg-teal-700 font-bold">إعادة المحاولة</button>
+        {legacyRecovery && <button type="button" className="block mx-auto text-teal-300 underline py-2" onClick={() => {
           const url = URL.createObjectURL(new Blob([legacyRecovery], { type: 'application/json' }));
           const link = document.createElement('a');
           link.href = url; link.download = 'lifeos-before-account-separation.json'; link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         }}>تنزيل نسخة البيانات القديمة قبل إعادة المحاولة</button>}
       </section>
-    </main>}
+    </main> : <WorkspaceBootSkeleton variant="auto" />}
   </AuthContext.Provider>;
 };
 

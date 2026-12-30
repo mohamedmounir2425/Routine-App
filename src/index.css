@@ -2081,3 +2081,29 @@ html.light [data-sonner-toast] {
 .work-atmo-aurora {
   animation: work-atmo-aurora-shift 11s ease-in-out infinite;
 }
+
+@keyframes cu-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.cu-skeleton-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--cu-border) 55%, transparent) 25%,
+    color-mix(in srgb, var(--cu-text-muted) 16%, transparent) 50%,
+    color-mix(in srgb, var(--cu-border) 55%, transparent) 75%
+  );
+  background-size: 200% 100%;
+  animation: cu-skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-skeleton-shimmer {
+    animation: none;
+  }
+}
