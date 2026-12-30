@@ -27,13 +27,10 @@ import {
   AlertTriangle,
   Calendar,
   Check,
-  CheckCircle2,
   CheckSquare,
-  Circle,
   Clock,
   CornerDownLeft,
   CornerDownRight,
-  Eye,
   Flag,
   GripVertical,
   Hourglass,
@@ -68,9 +65,11 @@ import {
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import {
   STATUS_COLOR_PALETTE,
+  inferStatusCategory,
   isLightStatusColor,
   type WorkStatusCategory,
 } from './workStatusConfig';
+import { WorkStatusIcon } from './WorkStatusIcon';
 import {
   buildProjectMap,
   buildWorkstreamMap,
@@ -155,20 +154,9 @@ interface WorkKanbanViewProps {
   readOnly?: boolean;
 }
 
-const StatusPillIcon: React.FC<{ statusKey: string }> = ({ statusKey }) => {
-  switch (statusKey) {
-    case 'DONE':
-      return <CheckCircle2 className="w-3 h-3 shrink-0" />;
-    case 'WAITING':
-      return <Hourglass className="w-3 h-3 shrink-0" />;
-    case 'IN_PROGRESS':
-      return <span className="w-2.5 h-2.5 rounded-full border-2 border-white shrink-0" />;
-    case 'IN_REVIEW':
-      return <Eye className="w-3 h-3 shrink-0" />;
-    default:
-      return <Circle className="w-2.5 h-2.5 shrink-0" />;
-  }
-};
+const StatusPillIcon: React.FC<{ category: WorkStatusCategory }> = ({ category }) => (
+  <WorkStatusIcon category={category} onSolid size="xs" />
+);
 
 interface CardContentProps {
   dir: 'ltr' | 'rtl';
@@ -1005,10 +993,18 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
         }`}
         title={isRtl ? `توسيع عمود ${group.label}` : `Expand ${group.label}`}
       >
-        <span
-          className="w-2.5 h-2.5 rounded-full shrink-0"
-          style={{ backgroundColor: group.color }}
-        />
+        {groupBy === 'status' ? (
+          <WorkStatusIcon
+            category={group.statusCategory ?? inferStatusCategory(group.key)}
+            color={group.color}
+            size="sm"
+          />
+        ) : (
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: group.color }}
+          />
+        )}
         <span
           className="text-xs font-extrabold text-[var(--cu-text-primary)] whitespace-nowrap"
           style={{ writingMode: 'vertical-rl' }}
@@ -1052,7 +1048,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                   }`}
                   style={{ backgroundColor: group.color }}
                 >
-                  <StatusPillIcon statusKey={group.key} />
+                  <StatusPillIcon category={group.statusCategory ?? inferStatusCategory(group.key)} />
                   <span dir="auto">{group.label}</span>
                 </span>
               );

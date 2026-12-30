@@ -3,7 +3,6 @@ import { toast } from 'sonner';
 import {
   AlertTriangle,
   Calendar,
-  Check,
   CheckSquare,
   Clock,
   Flag,
@@ -31,10 +30,12 @@ import {
   buildStatusOptions,
 } from './workTaskCellHelpers';
 import {
+  inferStatusCategory,
   resolveTaskStatusKey,
   type WorkCustomStatus,
   getContrastInkClass,
 } from './workStatusConfig';
+import { WorkStatusIcon } from './WorkStatusIcon';
 import type { WorkColumnId } from './workViewPrefs';
 import {
   computeTaskAutoProgress,
@@ -64,6 +65,7 @@ function buildCustomStatusOptions(
     value: s.id,
     label: s.label,
     color: s.color,
+    icon: <WorkStatusIcon category={s.category} color={s.color} size="sm" />,
     group:
       s.category === 'not_started'
         ? isRtl ? 'لم تبدأ' : 'Not started'
@@ -99,7 +101,6 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
       : undefined;
   const meta = CLICKUP_STATUS_MAP[status];
   const color = activeCustom?.color ?? meta.color;
-  const isDone = activeCustom ? activeCustom.category === 'closed' : status === 'DONE';
   const statusOptions = useMemo(
     () => (statusList && statusList.length > 0 ? buildCustomStatusOptions(statusList, dir) : buildStatusOptions(dir)),
     [statusList, dir]
@@ -124,29 +125,16 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
     );
   };
 
-  const isActive = activeCustom ? activeCustom.category === 'active' : status === 'IN_PROGRESS' || status === 'WAITING' || status === 'IN_REVIEW';
+  const activeCategory = activeCustom?.category ?? inferStatusCategory(status);
 
-  const renderSquare = (extraClass = '') => (
-    <span
-      className={cn(
-        'w-4 h-4 rounded-[4px] flex items-center justify-center shrink-0 transition-transform hover:scale-105',
-        extraClass
-      )}
-      style={
-        isDone || isActive
-          ? { backgroundColor: color, border: `1.5px solid ${color}` }
-          : { backgroundColor: 'transparent', border: `1.5px dashed ${color}` }
-      }
-    >
-      {isDone && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
-      {!isDone && isActive && (
-        <span className="w-1.5 h-1.5 rounded-[1.5px] bg-white/95" />
-      )}
+  const renderIcon = (extraClass = '') => (
+    <span className={cn('inline-flex items-center justify-center shrink-0 transition-transform hover:scale-110', extraClass)}>
+      <WorkStatusIcon category={activeCategory} color={color} size="md" />
     </span>
   );
 
   if (readOnly) {
-    return renderSquare();
+    return renderIcon();
   }
 
   return (
@@ -160,7 +148,7 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
         menuWidth={184}
         ariaLabel={dir === 'rtl' ? 'الحالة' : 'Status'}
         className="w-7 h-7 md:w-6 md:h-6 p-0 bg-transparent hover:bg-transparent border-0 flex items-center justify-center"
-        renderTrigger={() => renderSquare('mx-auto')}
+        renderTrigger={() => renderIcon('mx-auto')}
       />
     </div>
   );
@@ -268,9 +256,14 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
           className="min-h-11 md:min-h-6 md:h-6 px-1.5 border-0 bg-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
           renderTrigger={() => (
             <span
-              className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-bold inline-flex items-center gap-1 truncate max-w-full', getContrastInkClass(color))}
+              className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-bold inline-flex items-center gap-1.5 truncate max-w-full', getContrastInkClass(color))}
               style={{ backgroundColor: color }}
             >
+              <WorkStatusIcon
+                category={activeCustom?.category ?? inferStatusCategory(status)}
+                onSolid
+                size="xs"
+              />
               <span className="truncate">{label}</span>
             </span>
           )}

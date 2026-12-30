@@ -2,27 +2,33 @@ import { Flag } from 'lucide-react';
 import type { TaskPriority } from '../../../types';
 import { CLICKUP_PRIORITIES, CLICKUP_STATUSES } from '../design/clickupTokens';
 import type { WorkCompactSelectOption } from './WorkCompactSelect';
+import { WorkStatusIcon } from './WorkStatusIcon';
+import { inferStatusCategory } from './workStatusConfig';
 import type { WorkColumnId } from './workViewPrefs';
 
 export function buildStatusOptions(dir: 'ltr' | 'rtl'): WorkCompactSelectOption[] {
   const isRtl = dir === 'rtl';
-  return CLICKUP_STATUSES.map((s) => ({
-    value: s.key,
-    label: isRtl ? s.labelAr : s.labelEn,
-    group:
-      s.key === 'TODO'
-        ? isRtl
-          ? 'لم تبدأ'
-          : 'Not started'
-        : s.key === 'DONE'
-        ? isRtl
-          ? 'مكتملة'
-          : 'Closed'
-        : isRtl
-        ? 'نشطة'
-        : 'Active',
-    color: s.color,
-  }));
+  return CLICKUP_STATUSES.map((s) => {
+    const category = inferStatusCategory(s.key);
+    return {
+      value: s.key,
+      label: isRtl ? s.labelAr : s.labelEn,
+      group:
+        category === 'not_started'
+          ? isRtl
+            ? 'لم تبدأ'
+            : 'Not started'
+          : category === 'closed'
+          ? isRtl
+            ? 'مكتملة'
+            : 'Closed'
+          : isRtl
+          ? 'نشطة'
+          : 'Active',
+      color: s.color,
+      icon: <WorkStatusIcon category={category} color={s.color} size="sm" />,
+    };
+  });
 }
 
 export function buildPriorityOptions(dir: 'ltr' | 'rtl'): WorkCompactSelectOption[] {

@@ -3150,6 +3150,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             inheritLabel={inheritLabel}
             initialConfig={{
               mode: resolved.mode,
+              template: resolved.template,
               statuses:
                 resolved.statuses.length > 0
                   ? resolved.statuses

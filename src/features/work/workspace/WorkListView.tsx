@@ -35,7 +35,12 @@ import {
 } from './WorkTaskCellControls';
 import { getColumnWidthClass } from './workTaskCellHelpers';
 import { WORK_COLUMN_MAP, type WorkViewConfig } from './workViewPrefs';
-import { getContrastInkClass, type WorkCustomStatus } from './workStatusConfig';
+import {
+  getContrastInkClass,
+  inferStatusCategory,
+  type WorkCustomStatus,
+} from './workStatusConfig';
+import { WorkStatusIcon } from './WorkStatusIcon';
 import {
   buildProjectMap,
   buildWorkstreamMap,
@@ -264,10 +269,15 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
 
           {groupBy === 'status' ? (
             <span
-              className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold tracking-wide inline-flex items-center shrink-0', getContrastInkClass(group.color))}
+              className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold tracking-wide inline-flex items-center gap-1.5 shrink-0', getContrastInkClass(group.color))}
               style={{ backgroundColor: group.color }}
             >
-              {group.label}
+              <WorkStatusIcon
+                category={group.statusCategory ?? inferStatusCategory(group.key, statusList)}
+                onSolid
+                size="xs"
+              />
+              <span dir="auto">{group.label}</span>
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--cu-text-primary)] truncate">

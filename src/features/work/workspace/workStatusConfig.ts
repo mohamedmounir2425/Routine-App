@@ -19,9 +19,17 @@ export interface WorkNodeStatusConfig {
   statuses: WorkCustomStatus[];
 }
 
+export interface WorkStatusTemplate {
+  id: string;
+  label: string;
+  statuses: WorkCustomStatus[];
+  builtIn?: boolean;
+}
+
 export interface WorkStatusConfigStore {
   nodes: Record<string, WorkNodeStatusConfig>;
   taskOverrides: Record<string, string>;
+  customTemplates?: WorkStatusTemplate[];
 }
 
 const STORAGE_KEY = 'work_clickup_status_config_v1';
@@ -119,7 +127,7 @@ export function makeNodeKey(kind: 'workstream' | 'folder' | 'project', id: strin
 export function loadStatusConfigStore(): WorkStatusConfigStore {
   try {
     const raw = workspaceStorage.getItem(STORAGE_KEY);
-    if (!raw) return { nodes: {}, taskOverrides: {} };
+    if (!raw) return { nodes: {}, taskOverrides: {}, customTemplates: [] };
     const parsed = JSON.parse(raw) as Partial<WorkStatusConfigStore>;
     return {
       nodes: parsed && typeof parsed.nodes === 'object' && parsed.nodes ? parsed.nodes : {},
@@ -127,10 +135,93 @@ export function loadStatusConfigStore(): WorkStatusConfigStore {
         parsed && typeof parsed.taskOverrides === 'object' && parsed.taskOverrides
           ? parsed.taskOverrides
           : {},
+      customTemplates: Array.isArray(parsed?.customTemplates)
+        ? parsed.customTemplates.filter(
+            (t): t is WorkStatusTemplate =>
+              Boolean(t && typeof t.id === 'string' && typeof t.label === 'string' && Array.isArray(t.statuses))
+          )
+        : [],
     };
   } catch {
-    return { nodes: {}, taskOverrides: {} };
+    return { nodes: {}, taskOverrides: {}, customTemplates: [] };
   }
+}
+
+export function getAllStatusTemplates(storeOverride?: WorkStatusConfigStore): WorkStatusTemplate[] {
+  const store = storeOverride ?? loadStatusConfigStore();
+  const builtIns: WorkStatusTemplate[] = Object.entries(STATUS_TEMPLATES).map(([id, tpl]) => ({
+    id,
+    label: tpl.label,
+    statuses: cloneStatuses(tpl.statuses),
+    builtIn: true,
+  }));
+  const customs: WorkStatusTemplate[] = (store.customTemplates ?? []).map((tpl) => ({
+    id: tpl.id,
+    label: tpl.label,
+    statuses: cloneStatuses(tpl.statuses),
+    builtIn: false,
+  }));
+  return [...builtIns, ...customs];
+}
+
+export function saveCustomStatusTemplate(
+  name: string,
+  statuses: WorkCustomStatus[],
+  existingId?: string
+): WorkStatusTemplate {
+  const store = loadStatusConfigStore();
+  const list = [...(store.customTemplates ?? [])];
+  const trimmed = name.trim() || 'Custom template';
+  const id = existingId || `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const entry: WorkStatusTemplate = {
+    id,
+    label: trimmed,
+    statuses: cloneStatuses(statuses),
+    builtIn: false,
+  };
+  const idx = list.findIndex((t) => t.id === id);
+  if (idx >= 0) list[idx] = entry;
+  else list.push(entry);
+  store.customTemplates = list;
+  saveStore(store);
+  return entry;
+}
+
+export function renameCustomStatusTemplate(id: string, nextName: string): void {
+  const trimmed = nextName.trim();
+  if (!trimmed) return;
+  const store = loadStatusConfigStore();
+  const list = [...(store.customTemplates ?? [])];
+  const idx = list.findIndex((t) => t.id === id);
+  if (idx < 0) return;
+  list[idx] = { ...list[idx], label: trimmed };
+  store.customTemplates = list;
+  saveStore(store);
+}
+
+export function deleteCustomStatusTemplate(id: string): void {
+  const store = loadStatusConfigStore();
+  const next = (store.customTemplates ?? []).filter((t) => t.id !== id);
+  store.customTemplates = next;
+  for (const [nodeKey, cfg] of Object.entries(store.nodes)) {
+    if (cfg.template === id) {
+      store.nodes[nodeKey] = { ...cfg, template: 'custom' };
+    }
+  }
+  saveStore(store);
+}
+
+export function inferStatusCategory(
+  statusKey: string,
+  statusList?: WorkCustomStatus[]
+): WorkStatusCategory {
+  if (statusList && statusList.length > 0) {
+    const found = statusList.find((s) => s.id === statusKey);
+    if (found) return found.category;
+  }
+  if (statusKey === 'TODO') return 'not_started';
+  if (statusKey === 'DONE') return 'closed';
+  return 'active';
 }
 
 function saveStore(store: WorkStatusConfigStore): void {
@@ -238,6 +329,7 @@ export function clearTaskCustomStatus(taskId: string): void {
 export interface ResolvedNodeStatuses {
   statuses: WorkCustomStatus[];
   mode: 'inherit' | 'custom';
+  template?: string;
   inheritedFrom: string;
 }
 
@@ -266,7 +358,12 @@ export function resolveStatusesForNode(
   if (kind === 'project') {
     const projCfg = store.nodes[makeNodeKey('project', id)];
     if (projCfg?.mode === 'custom' && projCfg.statuses.length > 0) {
-      return { statuses: cloneStatuses(projCfg.statuses), mode: 'custom', inheritedFrom: 'List' };
+      return {
+        statuses: cloneStatuses(projCfg.statuses),
+        mode: 'custom',
+        template: projCfg.template,
+        inheritedFrom: 'List',
+      };
     }
     const proj = projects.find((p) => p.id === id);
     if (proj?.folderId) {
@@ -310,7 +407,12 @@ export function resolveStatusesForNode(
   if (kind === 'folder') {
     const fldCfg = store.nodes[makeNodeKey('folder', id)];
     if (fldCfg?.mode === 'custom' && fldCfg.statuses.length > 0) {
-      return { statuses: cloneStatuses(fldCfg.statuses), mode: 'custom', inheritedFrom: 'Folder' };
+      return {
+        statuses: cloneStatuses(fldCfg.statuses),
+        mode: 'custom',
+        template: fldCfg.template,
+        inheritedFrom: 'Folder',
+      };
     }
     const fld = folders.find((f) => f.id === id);
     if (fld?.workstreamId) {
@@ -333,7 +435,12 @@ export function resolveStatusesForNode(
   // workstream
   const wsCfg = store.nodes[makeNodeKey('workstream', id)];
   if (wsCfg?.mode === 'custom' && wsCfg.statuses.length > 0) {
-    return { statuses: cloneStatuses(wsCfg.statuses), mode: 'custom', inheritedFrom: 'Space' };
+    return {
+      statuses: cloneStatuses(wsCfg.statuses),
+      mode: 'custom',
+      template: wsCfg.template,
+      inheritedFrom: 'Space',
+    };
   }
   return {
     statuses: getWorkspaceFallback(),

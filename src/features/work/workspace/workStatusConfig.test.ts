@@ -3,10 +3,14 @@ import {
   DEFAULT_WORKSPACE_STATUSES,
   STATUS_TEMPLATES,
   clearTaskCustomStatus,
+  deleteCustomStatusTemplate,
+  getAllStatusTemplates,
   getTaskStatusOverrideMap,
   makeNodeKey,
+  renameCustomStatusTemplate,
   resolveStatusesForNode,
   resolveTaskStatusKey,
+  saveCustomStatusTemplate,
   saveNodeStatusConfig,
   setTaskCustomStatus,
 } from './workStatusConfig';
@@ -65,6 +69,28 @@ export function runWorkStatusConfigTests() {
   const resolvedKey = resolveTaskStatusKey(task, p1Res.statuses, getTaskStatusOverrideMap());
   clearTaskCustomStatus('t_custom');
   check('workStatusConfig: custom task status override resolves and clears', resolvedKey === 'custom_editing' && !getTaskStatusOverrideMap()['t_custom']);
+
+  // Custom templates CRUD + template preservation
+  const savedTpl = saveCustomStatusTemplate('Agency Flow', STATUS_TEMPLATES.marketing.statuses);
+  const allAfterSave = getAllStatusTemplates();
+  renameCustomStatusTemplate(savedTpl.id, 'Agency Pro');
+  const renamedFound = getAllStatusTemplates().find((t) => t.id === savedTpl.id);
+  saveNodeStatusConfig(makeNodeKey('project', 'p2'), {
+    mode: 'custom',
+    template: savedTpl.id,
+    statuses: savedTpl.statuses,
+  });
+  const p2Custom = resolveStatusesForNode('project', 'p2', projects, folders, workstreams);
+  deleteCustomStatusTemplate(savedTpl.id);
+  const p2AfterDelete = resolveStatusesForNode('project', 'p2', projects, folders, workstreams);
+  check(
+    'workStatusConfig: custom templates save, rename, preserve template id, and delete cleanly',
+    allAfterSave.some((t) => t.id === savedTpl.id && !t.builtIn) &&
+      renamedFound?.label === 'Agency Pro' &&
+      p2Custom.template === savedTpl.id &&
+      !getAllStatusTemplates().some((t) => t.id === savedTpl.id) &&
+      p2AfterDelete.template === 'custom'
+  );
 
   return results;
 }

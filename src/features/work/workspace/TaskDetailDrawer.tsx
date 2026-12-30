@@ -109,10 +109,12 @@ import {
   toggleChecklistItem,
 } from './workWorkspaceEngine';
 import {
+  inferStatusCategory,
   resolveTaskStatusKey,
   type WorkCustomStatus,
   getContrastInkClass,
 } from './workStatusConfig';
+import { WorkStatusIcon } from './WorkStatusIcon';
 import { WorkEntityIcon } from '../design/workIconRegistry';
 
 type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
@@ -1715,7 +1717,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-[12px] text-[var(--cu-text-muted)]">
                 <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] font-medium text-[var(--cu-text-secondary)]">
-                  <span className="w-2 h-2 rounded-[2px]" style={{ backgroundColor: statusMeta.color }} />
+                  <WorkStatusIcon
+                    category={activeCustomStatus?.category ?? inferStatusCategory(status)}
+                    color={activeStatusColor}
+                    size="xs"
+                  />
                   <span>Task</span>
                 </span>
                 {subStats.total > 0 && (
@@ -1763,7 +1769,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {/* Status */}
               <div className="flex items-center gap-2 min-h-[32px]">
                 <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: activeStatusColor }} />
+                  <WorkStatusIcon
+                    category={activeCustomStatus?.category ?? inferStatusCategory(status)}
+                    color={activeStatusColor}
+                    size="xs"
+                  />
                   <span>Status</span>
                 </span>
                 <div className="flex items-center gap-1 relative">
@@ -1772,9 +1782,14 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     type="button"
                     disabled={readOnly}
                     onClick={() => setStatusMenuOpen((prev) => !prev)}
-                    className={`h-[26px] px-2.5 rounded-md text-[12px] font-semibold flex items-center cursor-pointer disabled:cursor-default ${getContrastInkClass(activeStatusColor)}`}
+                    className={`h-[26px] px-2.5 rounded-md text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-default ${getContrastInkClass(activeStatusColor)}`}
                     style={{ backgroundColor: activeStatusColor }}
                   >
+                    <WorkStatusIcon
+                      category={activeCustomStatus?.category ?? inferStatusCategory(status)}
+                      onSolid
+                      size="xs"
+                    />
                     <span>{activeStatusLabel}</span>
                   </button>
                   {!readOnly && (
@@ -1840,7 +1855,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                                 }`}
                               >
                                 <span className="flex items-center gap-2 min-w-0">
-                                  <span className="w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ backgroundColor: s.color }} />
+                                  <WorkStatusIcon category={s.category} color={s.color} size="sm" />
                                   <span dir="auto" className="truncate">{s.label}</span>
                                 </span>
                                 {selected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
@@ -1859,7 +1874,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                               }`}
                             >
                               <span className="flex items-center gap-2">
-                                <span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: s.color }} />
+                                <WorkStatusIcon category={inferStatusCategory(s.key)} color={s.color} size="sm" />
                                 <span>{s.labelAr}</span>
                               </span>
                               {status === s.key && <Check className="w-3.5 h-3.5" strokeWidth={2} />}

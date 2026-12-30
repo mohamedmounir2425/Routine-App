@@ -18,10 +18,12 @@ import {
 } from '../design/clickupTokens';
 import { deriveActualMinutesFromSessions, normalizeTaskStatus } from '../focus/focusEngine';
 import {
+  DEFAULT_WORKSPACE_STATUSES,
   resolveTaskStatusKey,
   statusColorToColumnTint,
   statusColorToSoftBg,
   type WorkCustomStatus,
+  type WorkStatusCategory,
 } from './workStatusConfig';
 
 export type WorkScope =
@@ -236,6 +238,7 @@ export interface WorkTaskGroup {
   color: string;
   softBg: string;
   columnTint?: string;
+  statusCategory?: WorkStatusCategory;
   tasks: LifeTask[];
   totalEstimatedMinutes: number;
   totalTrackedMinutes: number;
@@ -716,8 +719,10 @@ export function groupTasks(
         customList
           .map((meta) => {
             const sorted = sortTasksForColumn(buckets.get(meta.id) ?? []);
+            const defaultMatch = DEFAULT_WORKSPACE_STATUSES.find((d) => d.id === meta.id);
+            const usesCustomColor = !defaultMatch || defaultMatch.color.toLowerCase() !== meta.color.toLowerCase();
             const tint =
-              meta.id in STATUS_COLUMN_TINT
+              !usesCustomColor && meta.id in STATUS_COLUMN_TINT
                 ? STATUS_COLUMN_TINT[meta.id as TaskStatus]
                 : statusColorToColumnTint(meta.color);
             return {
@@ -726,6 +731,7 @@ export function groupTasks(
               color: meta.color,
               softBg: statusColorToSoftBg(meta.color),
               columnTint: tint,
+              statusCategory: meta.category,
               tasks: sorted,
               isStatusBadge: true,
               ...summarizeGroupTasks(sorted, projectMap, workstreamMap),
@@ -750,6 +756,7 @@ export function groupTasks(
           color: meta.color,
           softBg: meta.softBg,
           columnTint: STATUS_COLUMN_TINT[meta.key],
+          statusCategory: (meta.key === 'TODO' ? 'not_started' : meta.key === 'DONE' ? 'closed' : 'active') as WorkStatusCategory,
           tasks: sorted,
           isStatusBadge: true,
           ...summarizeGroupTasks(sorted, projectMap, workstreamMap),

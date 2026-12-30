@@ -26,7 +26,12 @@ import {
 import { getColumnWidthClass } from './workTaskCellHelpers';
 import { WorkColumnsPopover } from './WorkViewToolbarControls';
 import { WORK_COLUMN_MAP, type WorkColumnId, type WorkViewConfig } from './workViewPrefs';
-import { getContrastInkClass, type WorkCustomStatus } from './workStatusConfig';
+import {
+  getContrastInkClass,
+  inferStatusCategory,
+  type WorkCustomStatus,
+} from './workStatusConfig';
+import { WorkStatusIcon } from './WorkStatusIcon';
 import { WorkMobileTaskCard } from './WorkMobileTaskCard';
 import {
   buildProjectMap,
@@ -319,9 +324,16 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
             )}
           </button>
           <span
-            className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold inline-flex items-center shrink-0', getContrastInkClass(row.group.color))}
+            className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold inline-flex items-center gap-1.5 shrink-0', getContrastInkClass(row.group.color))}
             style={{ backgroundColor: row.group.color }}
           >
+            {groupBy === 'status' && (
+              <WorkStatusIcon
+                category={row.group.statusCategory ?? inferStatusCategory(row.group.key, statusList)}
+                onSolid
+                size="xs"
+              />
+            )}
             <span dir="auto">{row.group.label}</span>
           </span>
           <span className="ms-2 text-[11px] font-mono tabular-nums text-[var(--cu-text-muted)]">
