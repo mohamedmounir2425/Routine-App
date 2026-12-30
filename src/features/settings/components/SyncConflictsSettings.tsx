@@ -108,7 +108,7 @@ export function SyncConflictsSettings() {
   );
 
   const choose = async (item: SyncConflict, choice: 'local' | 'remote') => {
-    if (CURRENT_WORKSPACE === 'guest' || busyKey) return;
+    if (!CURRENT_WORKSPACE.startsWith('user:') || busyKey) return;
     setBusyKey(item.key);
     setStatusMessage(null);
     try {
@@ -154,7 +154,7 @@ export function SyncConflictsSettings() {
   };
 
   const saveMerge = async (item: SyncConflict) => {
-    if (CURRENT_WORKSPACE === 'guest' || busyKey) return;
+    if (!CURRENT_WORKSPACE.startsWith('user:') || busyKey) return;
     setBusyKey(item.key);
     setStatusMessage(null);
     try {
@@ -189,7 +189,7 @@ export function SyncConflictsSettings() {
   };
 
   const resolveAll = async (choice: 'local' | 'remote') => {
-    if (CURRENT_WORKSPACE === 'guest' || busyKey || items.length === 0) return;
+    if (!CURRENT_WORKSPACE.startsWith('user:') || busyKey || items.length === 0) return;
     setBusyKey('__bulk__');
     setStatusMessage(null);
     const uid = CURRENT_WORKSPACE.slice(5);

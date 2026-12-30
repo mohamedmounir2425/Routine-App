@@ -2,7 +2,7 @@ import Dexie from 'dexie';
 import { AuthRetryableFetchError } from '@supabase/supabase-js';
 import { db, RoutineDatabase } from './database';
 import { exportCompleteBackup, importCompleteBackup } from './backup';
-import { ACTIVE_WORKSPACE_KEY, LEGACY_DATABASE_NAME, createWorkspaceStorage, createWorkspaceGuard, scopeForUser, workspaceDatabaseName } from './workspaceScope';
+import { ACTIVE_WORKSPACE_KEY, LEGACY_DATABASE_NAME, createWorkspaceStorage, createWorkspaceGuard, readWorkspaceScope, scopeForUser, workspaceDatabaseName } from './workspaceScope';
 import { prepareLegacyWorkspace, readLegacyBackup } from './workspaceMigration';
 import type { LifeTask } from '../types';
 import { suspendFocusForWorkspace } from './workspaceFocus';
@@ -109,6 +109,15 @@ export async function runWorkspaceIsolationTests() {
   raw.setItem(ACTIVE_WORKSPACE_KEY, 'guest');
   const malicious = await importCompleteBackup(JSON.stringify({ version: 3, workspace: b, data: { tasks: [{ ...task, title: 'Wrong workspace' }] }, localData: { [ACTIVE_WORKSPACE_KEY]: b } }));
   check('A JSON import cannot switch the active account through its metadata or local data', !malicious.success && raw.getItem(ACTIVE_WORKSPACE_KEY) === 'guest' && !await db.tasks.get(task.id));
+  raw.setItem(ACTIVE_WORKSPACE_KEY, 'demo');
+  check(
+    'Demo workspace uses isolated database and fails closed to guest when dev demo is disabled',
+    workspaceDatabaseName('demo') === 'LifeOS_demo_v1' &&
+      readWorkspaceScope(raw, false) === 'guest' &&
+      readWorkspaceScope(raw, true) === 'demo' &&
+      !(await canOpenCachedWorkspace(networkError, 'demo'))
+  );
+  raw.setItem(ACTIVE_WORKSPACE_KEY, 'guest');
   legacy.close(); databaseA.close(); databaseB.close();
   return results;
 }

@@ -7,7 +7,20 @@ import {
   getPendingSyncCount,
   retryFailedMutations,
 } from '../db/syncEngine';
-import { ACTIVE_WORKSPACE_KEY, CURRENT_WORKSPACE, persistWorkspaceForSession, readWorkspaceScope, scopeForUser, workspaceGuard } from '../db/workspaceScope';
+import {
+  ACTIVE_WORKSPACE_KEY,
+  CURRENT_WORKSPACE,
+  enterDevDemoWorkspace,
+  exitDevDemoWorkspace,
+  isDemoWorkspaceScope,
+  isDevDemoEnvEnabled,
+  isUserWorkspaceScope,
+  persistWorkspaceForSession,
+  readWorkspaceScope,
+  scopeForUser,
+  workspaceGuard,
+  workspaceStorage,
+} from '../db/workspaceScope';
 import { prepareLegacyWorkspace, readLegacyBackup } from '../db/workspaceMigration';
 import { initializeDatabase } from '../db/database';
 import { suspendCurrentWorkspaceFocus, reconcileWorkspaceFocus } from '../db/workspaceFocus';
@@ -28,6 +41,8 @@ interface AuthContextType {
   isLoading: boolean;
   isConfigured: boolean;
   isOfflineWorkspace: boolean;
+  isDemoMode: boolean;
+  isDevDemoAvailable: boolean;
   syncStatus: SyncStatus;
   lastSyncedAt: Date | null;
   syncError: string | null;
@@ -44,6 +59,9 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: { message: string } | null }>;
   triggerSync: () => Promise<TriggerSyncResult>;
+  enterDevDemoMode: () => void;
+  exitDevDemoMode: () => void;
+  resetDevDemoMode: () => Promise<void>;
 }
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -71,6 +89,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const departedAt = useRef<Date | null>(null);
   const offlineRef = useRef(false);
   const isConfigured = isSupabaseConfigured();
+  const isDevDemoAvailable = isDevDemoEnvEnabled();
+  const isDemoMode = isDevDemoAvailable && isDemoWorkspaceScope(CURRENT_WORKSPACE);
 
   useEffect(() => {
     if (!workspaceError) return;
@@ -80,7 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [workspaceError]);
 
   const runSync = useCallback(async (userId: string, mode: 'full' | 'push' = 'full'): Promise<TriggerSyncResult> => {
-    if (isSyncingRef.current || !isConfigured || readyScopeRef.current !== CURRENT_WORKSPACE) {
+    if (isDemoMode || isSyncingRef.current || !isConfigured || readyScopeRef.current !== CURRENT_WORKSPACE) {
       return { status: 'skipped' };
     }
     isSyncingRef.current = true;
@@ -133,9 +153,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }).catch(() => setSyncStatus('error'));
       }
     }
-  }, [isConfigured]);
+  }, [isConfigured, isDemoMode]);
 
   const triggerSync = useCallback(async (): Promise<TriggerSyncResult> => {
+    if (isDemoMode) return { status: 'skipped' };
     const id = userRef.current?.id;
     if (!id || isSyncingRef.current) return { status: 'skipped' };
     if (typeof navigator !== 'undefined' && !navigator.onLine) return { status: 'skipped' };
@@ -150,11 +171,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSyncError(message);
       return { status: 'error', error: message };
     }
-  }, [runSync]);
+  }, [isDemoMode, runSync]);
 
   useEffect(() => {
     let disposed = false;
     let generation = 0;
+
+    if (isDemoMode && import.meta.env.DEV) {
+      void (async () => {
+        try {
+          await initializeDatabase();
+          const { seedDevDemoDatabase } = await import('../db/devDemoSeed');
+          await seedDevDemoDatabase(db);
+          await reconcileWorkspaceFocus();
+          if (disposed) return;
+          userRef.current = null;
+          workspaceGuard.bindSession(null);
+          setUser(null);
+          setSession(null);
+          offlineRef.current = false;
+          setOfflineWorkspace(false);
+          setSyncStatus('idle');
+          setSyncError(null);
+          setPendingCount(0);
+          setConflictCount(0);
+          setLastSyncedAt(null);
+          readyScopeRef.current = 'demo';
+          setWorkspaceReady(true);
+          setIsLoading(false);
+        } catch (error) {
+          if (!disposed) {
+            setWorkspaceError(error instanceof Error ? error.message : 'تعذر تجهيز بيئة التجربة.');
+            setIsLoading(false);
+          }
+        }
+      })();
+      return () => {
+        disposed = true;
+        readyScopeRef.current = null;
+      };
+    }
     const acceptSession = (nextSession: Session | null) => {
       if (disposed) return;
       const request = ++generation;
@@ -235,7 +291,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (readyScopeRef.current !== CURRENT_WORKSPACE) {
             await prepareLegacyWorkspace();
             await initializeDatabase();
-            if (CURRENT_WORKSPACE !== 'guest') await captureUnversionedRows(db, CURRENT_WORKSPACE.slice(5));
+            if (isUserWorkspaceScope(CURRENT_WORKSPACE)) await captureUnversionedRows(db, CURRENT_WORKSPACE.slice(5));
             await reconcileWorkspaceFocus();
           }
           if (disposed || request !== generation || readWorkspaceScope() !== CURRENT_WORKSPACE) return;
@@ -263,7 +319,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let unsubscribe = () => {};
     if (isConfigured) {
       const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
-        if (event === 'INITIAL_SESSION' && !nextSession && CURRENT_WORKSPACE !== 'guest') readInitialSession();
+        if (event === 'INITIAL_SESSION' && !nextSession && isUserWorkspaceScope(CURRENT_WORKSPACE)) readInitialSession();
         else acceptSession(nextSession);
       });
       unsubscribe = () => subscription.unsubscribe();
@@ -313,10 +369,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.removeEventListener('lifeos:sync-pending', handlePending);
       window.removeEventListener('storage', handleStorage);
     };
-  }, [isConfigured, runSync]);
+  }, [isConfigured, isDemoMode, runSync]);
 
   useEffect(() => {
-    if (!workspaceReady || !user?.id || offlineWorkspace) return;
+    if (!workspaceReady || !user?.id || offlineWorkspace || isDemoMode) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let first = true;
     let signature = '';
@@ -366,7 +422,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       subscription.unsubscribe();
     };
-  }, [workspaceReady, user?.id, offlineWorkspace, runSync]);
+  }, [workspaceReady, user?.id, offlineWorkspace, isDemoMode, runSync]);
 
   useEffect(() => {
     if (!workspaceReady) return;
@@ -435,10 +491,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (error) { setWorkspaceError(error instanceof Error ? error.message : 'تعذرت إعادة المحاولة.'); }
   };
 
+  const enterDevDemoMode = useCallback(() => {
+    if (!import.meta.env.DEV || !isDevDemoAvailable) return;
+    void suspendCurrentWorkspaceFocus(new Date())
+      .catch(() => {})
+      .finally(() => {
+        if (enterDevDemoWorkspace()) window.location.reload();
+      });
+  }, [isDevDemoAvailable]);
+
+  const exitDevDemoMode = useCallback(() => {
+    if (!isDemoMode) return;
+    void suspendCurrentWorkspaceFocus(new Date())
+      .catch(() => {})
+      .finally(() => {
+        if (exitDevDemoWorkspace()) window.location.reload();
+      });
+  }, [isDemoMode]);
+
+  const resetDevDemoMode = useCallback(async () => {
+    if (!import.meta.env.DEV || !isDemoMode) return;
+    const { resetDevDemoDatabase } = await import('../db/devDemoSeed');
+    await resetDevDemoDatabase(db, workspaceStorage, () => initializeDatabase());
+    window.location.reload();
+  }, [isDemoMode]);
+
   return <AuthContext.Provider value={{
-    user, session, isLoading, isConfigured, isOfflineWorkspace: offlineWorkspace, syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount,
+    user, session, isLoading, isConfigured, isOfflineWorkspace: offlineWorkspace, isDemoMode, isDevDemoAvailable, syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount,
     isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal, setAuthModalMode,
     signInWithEmail, signInWithGoogle, signUpWithEmail, signOut, resetPassword, triggerSync,
+    enterDevDemoMode, exitDevDemoMode, resetDevDemoMode,
   }}>
     {workspaceReady ? <>
       {offlineWorkspace && <p role="status" dir="rtl" className="fixed bottom-20 inset-x-4 z-[90] rounded-xl bg-amber-950 border border-amber-500/40 p-3 text-xs text-amber-100 shadow-lg">بيانات الحساب المحفوظة متاحة محليًا. المزامنة متوقفة لحين عودة الاتصال أو تسجيل الدخول.</p>}

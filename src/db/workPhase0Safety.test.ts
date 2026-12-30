@@ -27,7 +27,11 @@ import {
   addTaskNote,
   deleteTaskActivityEntry,
 } from '../features/work/workspace/taskActivityStore';
-import { canAccessWorkSpace } from '../features/work/workAuthGate';
+import { canAccessWorkSpace, canAccessProtectedSpace } from '../features/work/workAuthGate';
+import { seedDevDemoDatabase } from './devDemoSeed';
+import { RoutineDatabase } from './database';
+import { createWorkspaceStorage } from './workspaceScope';
+import { validateInventoryRecord } from '../features/home/inventory/inventoryModel';
 import type { LifeTask } from '../types';
 
 export interface Phase0TestResult {
@@ -590,8 +594,38 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
       canAccessWorkSpace({ isConfigured: true, hasUser: true, isOfflineWorkspace: false, workspaceScope: 'guest' }) === false &&
       canAccessWorkSpace({ isConfigured: true, hasUser: true, isOfflineWorkspace: false, workspaceScope: 'user:abc' }) === true &&
       canAccessWorkSpace({ isConfigured: true, hasUser: false, isOfflineWorkspace: true, workspaceScope: 'user:abc' }) === true &&
-      canAccessWorkSpace({ isConfigured: false, hasUser: false, isOfflineWorkspace: false, workspaceScope: 'guest' }) === true
+      canAccessWorkSpace({ isConfigured: false, hasUser: false, isOfflineWorkspace: false, workspaceScope: 'guest' }) === true &&
+      canAccessProtectedSpace({ isConfigured: true, hasUser: false, isOfflineWorkspace: false, workspaceScope: 'demo', isDemoMode: false }) === false &&
+      canAccessProtectedSpace({ isConfigured: true, hasUser: false, isOfflineWorkspace: false, workspaceScope: 'demo', isDemoMode: true }) === true
   );
+
+  // 17. Dev Demo Seeder populates valid Home + Work data idempotently inside an isolated DB
+  const demoDb = new RoutineDatabase('dev-demo-seed-test');
+  await demoDb.open();
+  const demoStorage = createWorkspaceStorage('demo', localStorage);
+  demoStorage.clear();
+  const seededFirst = await seedDevDemoDatabase(demoDb, { storage: demoStorage });
+  const seededSecond = await seedDevDemoDatabase(demoDb, { storage: demoStorage });
+  const demoInventory = await demoDb.inventoryItems.toArray();
+  let allInvValid = demoInventory.length > 0;
+  for (const inv of demoInventory) {
+    try { validateInventoryRecord(inv); } catch { allInvValid = false; }
+  }
+  const demoWorkTasks = (await demoDb.tasks.toArray()).filter((t) => t.spaceId === 'work');
+  const demoHomeTasks = (await demoDb.tasks.toArray()).filter((t) => t.spaceId === 'home');
+  check(
+    'seedDevDemoDatabase populates valid Home and Work demo data idempotently',
+    seededFirst === true &&
+      seededSecond === false &&
+      allInvValid &&
+      demoWorkTasks.length >= 6 &&
+      demoHomeTasks.length >= 2 &&
+      (await demoDb.workstreams.count()) >= 2 &&
+      (await demoDb.recipes.count()) >= 3 &&
+      (await demoDb.shoppingItems.count()) >= 4
+  );
+  demoStorage.clear();
+  demoDb.close();
 
   // 19. Live Presence: flattenWorkPresenceState excludes self, dedups tabs, sorts by name
   const peers = flattenWorkPresenceState(

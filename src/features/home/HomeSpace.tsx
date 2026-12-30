@@ -33,6 +33,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../db/database';
+import { canAccessProtectedSpace, CURRENT_WORKSPACE } from '../../db/workspaceScope';
+import { SpaceAuthGate } from '../../components/auth/SpaceAuthGate';
+import { WorkspaceBootSkeleton } from '../../components/layout/WorkspaceBootSkeleton';
 import { getLocalDateString } from '../../utils/dateUtils';
 import { inventoryFlags, type InventoryItem } from './inventory/inventoryModel';
 import { deriveShoppingState, type ShoppingItem } from './shopping/shoppingModel';
@@ -1306,6 +1309,23 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
 }
 
 export function HomeSpace({ theme, onToggleTheme }: HomeSpaceProps = {}) {
+  const { user, isLoading, isConfigured, isOfflineWorkspace, isDemoMode } = useAuth();
+  const canEnterHome = canAccessProtectedSpace({
+    isConfigured,
+    hasUser: Boolean(user),
+    isOfflineWorkspace,
+    workspaceScope: CURRENT_WORKSPACE,
+    isDemoMode,
+  });
+
+  if (isConfigured && isLoading) {
+    return <WorkspaceBootSkeleton variant="app" />;
+  }
+
+  if (isConfigured && !canEnterHome) {
+    return <SpaceAuthGate space="home" />;
+  }
+
   return (
     <HomeUIProvider>
       <SharedHomeProvider>

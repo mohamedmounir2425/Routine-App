@@ -1,4 +1,4 @@
-import { workspaceStorage, workspaceStorageEntries, CURRENT_WORKSPACE } from './workspaceScope';
+import { workspaceStorage, workspaceStorageEntries, CURRENT_WORKSPACE, isUserWorkspaceScope } from './workspaceScope';
 import { db } from './database';
 import { validateHealthRecord } from './healthValidation';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from './syncEntities';
@@ -204,7 +204,7 @@ export async function importCompleteBackup(jsonData: string, conflictMode: Backu
         // Imported IDs may already exist on another device. Retain an unversioned
         // baseline so an offline delete before first sync cannot be resurrected.
         const entity = SYNC_ENTITIES.find(item => item.local === name);
-        if (entity && CURRENT_WORKSPACE !== 'guest') for (const record of selected) {
+        if (entity && isUserWorkspaceScope(CURRENT_WORKSPACE)) for (const record of selected) {
           if (entity.include && !entity.include(record)) continue;
           const payload = entity.toCloud(CURRENT_WORKSPACE.slice(5), record);
           const key = entityKey(entity.cloud, String(payload.id));

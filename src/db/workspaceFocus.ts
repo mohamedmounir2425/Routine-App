@@ -1,5 +1,5 @@
 import { db, type RoutineDatabase } from './database';
-import { CURRENT_WORKSPACE, workspaceStorage } from './workspaceScope';
+import { CURRENT_WORKSPACE, isUserWorkspaceScope, workspaceStorage } from './workspaceScope';
 import { transitionPauseFocus, type ActiveFocusState } from '../features/work/public';
 import { taskToCloud } from './cloudMappers';
 import { queueMutation } from './syncQueue';
@@ -58,5 +58,5 @@ export async function reconcileWorkspaceFocus() {
 }
 
 export function suspendCurrentWorkspaceFocus(at: Date) {
-  return suspendFocusForWorkspace(db, workspaceStorage, CURRENT_WORKSPACE === 'guest' ? null : CURRENT_WORKSPACE.slice(5), at);
+  return suspendFocusForWorkspace(db, workspaceStorage, isUserWorkspaceScope(CURRENT_WORKSPACE) ? CURRENT_WORKSPACE.slice(5) : null, at);
 }

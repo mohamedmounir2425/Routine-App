@@ -8,8 +8,9 @@ import { WorkspaceBootSkeleton } from './components/layout/WorkspaceBootSkeleton
 import { getPwaSpaceConfig, getSpaceFaviconUrl, isPwaSpaceId, type PwaSpaceId } from './config/pwaSpaces';
 import { AuthModal } from './components/auth/AuthModal';
 import { useAuth } from './context/AuthContext';
-import { CURRENT_WORKSPACE } from './db/workspaceScope';
+import { CURRENT_WORKSPACE, canAccessProtectedSpace } from './db/workspaceScope';
 import { DevThemeSwitcher } from './components/dev/DevThemeSwitcher';
+import { DevDemoBanner } from './components/dev/DevDemoBanner';
 import { Toaster } from './components/ui/sonner';
 import { useHealthIntegration } from './features/health/public';
 import { HealthProvider } from './features/health/ui';
@@ -68,11 +69,16 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const location = useLocation();
   const isHomeSpace = location.pathname.startsWith('/home');
   const isWorkSpace = location.pathname.startsWith('/work');
-  const { user, isConfigured, isOfflineWorkspace } = useAuth();
-  const isBlockedOnWorkAuthGate =
-    isWorkSpace &&
-    isConfigured &&
-    (CURRENT_WORKSPACE === 'guest' || (!user && !isOfflineWorkspace));
+  const { user, isConfigured, isOfflineWorkspace, isDemoMode } = useAuth();
+  const isBlockedOnAuthGate =
+    (isWorkSpace || isHomeSpace) &&
+    !canAccessProtectedSpace({
+      isConfigured,
+      hasUser: Boolean(user),
+      isOfflineWorkspace,
+      workspaceScope: CURRENT_WORKSPACE,
+      isDemoMode,
+    });
   const isWorkClickUp =
     location.pathname.startsWith('/calendar') || isWorkSpace;
   const isPlansSpace = location.pathname.startsWith('/plans');
@@ -266,7 +272,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
       {/* Spaces First-Launch Onboarding Modal */}
       <SpacesOnboardingModal
-        isOpen={!settings.hasCompletedOnboarding && !isBlockedOnWorkAuthGate}
+        isOpen={!settings.hasCompletedOnboarding && !isBlockedOnAuthGate}
         onSave={handleCompleteOnboarding}
       />
 
@@ -290,6 +296,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       {import.meta.env.DEV && (
         <DevThemeSwitcher theme={theme} onSetTheme={handleSetTheme} routeSpace={routeSpace} />
       )}
+      {import.meta.env.DEV && isDemoMode && <DevDemoBanner />}
 
     </div>
   );

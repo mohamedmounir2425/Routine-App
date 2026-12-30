@@ -1,6 +1,31 @@
-export type WorkspaceScope = 'guest' | `user:${string}`;
+export type WorkspaceScope = 'guest' | 'demo' | `user:${string}`;
 export const ACTIVE_WORKSPACE_KEY = 'lifeos_active_workspace_v1';
 export const LEGACY_DATABASE_NAME = 'RoutineAppDB';
+
+export function isDevDemoEnvEnabled(): boolean {
+  return Boolean(import.meta.env.DEV && import.meta.env.VITE_DEV_DEMO_MODE === 'true');
+}
+
+export function isUserWorkspaceScope(scope: WorkspaceScope): scope is `user:${string}` {
+  return scope.startsWith('user:');
+}
+
+export function isDemoWorkspaceScope(scope: WorkspaceScope = CURRENT_WORKSPACE): boolean {
+  return scope === 'demo';
+}
+
+export function canAccessProtectedSpace(params: {
+  isConfigured: boolean;
+  hasUser: boolean;
+  isOfflineWorkspace: boolean;
+  workspaceScope: WorkspaceScope;
+  isDemoMode?: boolean;
+}): boolean {
+  if (!params.isConfigured) return true;
+  if (params.workspaceScope === 'demo') return Boolean(params.isDemoMode);
+  if (params.workspaceScope === 'guest') return false;
+  return params.hasUser || params.isOfflineWorkspace;
+}
 
 export function scopeForUser(userId: string | null): WorkspaceScope {
   if (userId === null) return 'guest';
@@ -8,9 +33,13 @@ export function scopeForUser(userId: string | null): WorkspaceScope {
   return `user:${userId}`;
 }
 
-export function readWorkspaceScope(storage: Storage = localStorage): WorkspaceScope {
+export function readWorkspaceScope(
+  storage: Storage = localStorage,
+  allowDemo: boolean = isDevDemoEnvEnabled()
+): WorkspaceScope {
   const value = storage.getItem(ACTIVE_WORKSPACE_KEY);
   if (value === null || value === 'guest') return 'guest';
+  if (value === 'demo') return allowDemo ? 'demo' : 'guest';
   if (/^user:[a-zA-Z0-9-]{1,128}$/.test(value)) return value as WorkspaceScope;
   throw new Error('تعذر تحديد مساحة الحساب؛ لم يتم تغيير البيانات.');
 }
@@ -22,6 +51,7 @@ function initialScope(): WorkspaceScope {
 // A page never changes its database identity. Account changes require a new page.
 export const CURRENT_WORKSPACE = initialScope();
 export function workspaceDatabaseName(scope: WorkspaceScope) {
+  if (scope === 'demo') return 'LifeOS_demo_v1';
   return scope === 'guest' ? 'LifeOS_guest_v1' : `LifeOS_user_${scope.slice(5)}_v1`;
 }
 
@@ -82,4 +112,17 @@ export function persistWorkspaceForSession(userId: string | null): boolean {
   localStorage.setItem(ACTIVE_WORKSPACE_KEY, next);
   workspaceGuard.bindSession(userId);
   return next !== CURRENT_WORKSPACE;
+}
+
+export function enterDevDemoWorkspace(storage: Storage = localStorage): boolean {
+  if (!isDevDemoEnvEnabled()) return false;
+  storage.setItem(ACTIVE_WORKSPACE_KEY, 'demo');
+  workspaceGuard.bindSession(null);
+  return 'demo' !== CURRENT_WORKSPACE;
+}
+
+export function exitDevDemoWorkspace(storage: Storage = localStorage): boolean {
+  storage.setItem(ACTIVE_WORKSPACE_KEY, 'guest');
+  workspaceGuard.bindSession(null);
+  return 'guest' !== CURRENT_WORKSPACE;
 }

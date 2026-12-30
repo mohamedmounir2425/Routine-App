@@ -7,7 +7,7 @@ import {
 } from './versionedSync';
 import type { SyncRow } from './syncEntities';
 import { versionedTransport } from './versionedTransport';
-import { CURRENT_WORKSPACE } from './workspaceScope';
+import { CURRENT_WORKSPACE, isUserWorkspaceScope } from './workspaceScope';
 import { requireSyncIdentity } from './syncIdentity';
 import { workspaceGuard } from './workspaceScope';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -488,7 +488,7 @@ export async function syncOwnerRealtimeWorkEvent(
   eventType: 'INSERT' | 'UPDATE' | 'DELETE',
   incomingRow: SyncRow | null
 ): Promise<{ merged: boolean; needsFullSync: boolean }> {
-  if (!isSupabaseConfigured() || CURRENT_WORKSPACE === 'guest' || CURRENT_WORKSPACE.slice(5) !== userId) {
+  if (!isSupabaseConfigured() || !isUserWorkspaceScope(CURRENT_WORKSPACE) || CURRENT_WORKSPACE.slice(5) !== userId) {
     return { merged: false, needsFullSync: false };
   }
   try {
@@ -704,7 +704,7 @@ export async function syncSingleWorkoutScheduleDelete(userId: string, scheduleId
 }
 
 async function submitMutation(userId: string, table: import('./database').PendingSyncItem['table'], entityId: string, action: 'upsert' | 'delete', data: Record<string, unknown> | null) {
-  if (isSupabaseConfigured() && (CURRENT_WORKSPACE === 'guest' || CURRENT_WORKSPACE.slice(5) !== userId)) return;
+  if (isSupabaseConfigured() && (!isUserWorkspaceScope(CURRENT_WORKSPACE) || CURRENT_WORKSPACE.slice(5) !== userId)) return;
   // Persist the latest intent before any request, including online saves.
   await enqueuePendingMutation({ userId, table, entityId, action, data, timestamp: new Date().toISOString() });
   // AuthProvider debounces cloud work; saving never waits for session refresh.
