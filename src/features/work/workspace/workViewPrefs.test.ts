@@ -1,6 +1,7 @@
 import {
   DEFAULT_LIST_VIEW_CONFIG,
   DEFAULT_TABLE_VIEW_CONFIG,
+  clampWorkColumnWidth,
   loadBoardCardFields,
   loadPinnedDescriptionProjectIds,
   loadShowExecutionQueue,
@@ -35,24 +36,37 @@ export function runWorkViewPrefsTests() {
     groupDirection: 'desc',
     subtasksMode: 'separate',
     visibleColumns: ['status', 'dueDate', 'progress'],
+    columnWidths: { name: 410, status: 180, dueDate: 15, invalidCol: 999 } as never,
     wrapText: true,
     defaultToMeMode: true,
     autosave: false,
   });
   const reloadedTable = loadWorkViewConfig('table');
   check(
-    'workViewPrefs: table config round-trips cleanly',
+    'workViewPrefs: table config and columnWidths round-trip with clamping and key filtering',
     reloadedTable.groupBy === 'assignee' &&
       reloadedTable.groupDirection === 'desc' &&
       reloadedTable.subtasksMode === 'separate' &&
       reloadedTable.visibleColumns.join(',') === 'status,dueDate,progress' &&
+      reloadedTable.columnWidths?.name === 410 &&
+      reloadedTable.columnWidths?.status === 180 &&
+      reloadedTable.columnWidths?.dueDate === 72 &&
+      !('invalidCol' in (reloadedTable.columnWidths ?? {})) &&
+      clampWorkColumnWidth('name', 900) === 640 &&
+      clampWorkColumnWidth('name', 50) === 180 &&
       reloadedTable.wrapText &&
       reloadedTable.defaultToMeMode &&
       !reloadedTable.autosave
   );
 
   const resetTable = resetWorkViewConfig('table');
-  check('workViewPrefs: resetWorkViewConfig restores defaults', resetTable.groupBy === 'status' && resetTable.groupDirection === 'asc' && resetTable.autosave);
+  check(
+    'workViewPrefs: resetWorkViewConfig restores defaults and clears columnWidths',
+    resetTable.groupBy === 'status' &&
+      resetTable.groupDirection === 'asc' &&
+      resetTable.autosave &&
+      !resetTable.columnWidths
+  );
 
   saveViewMode('table');
   check('workViewPrefs: viewMode table persists', loadViewMode() === 'table');

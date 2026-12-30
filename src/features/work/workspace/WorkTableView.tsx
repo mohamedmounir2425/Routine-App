@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   PointerSensor,
@@ -42,7 +42,14 @@ import {
 } from './WorkTaskCellControls';
 import { getColumnWidthClass } from './workTaskCellHelpers';
 import { WorkColumnsPopover } from './WorkViewToolbarControls';
-import { WORK_COLUMN_MAP, type WorkColumnId, type WorkViewConfig } from './workViewPrefs';
+import {
+  WORK_COLUMN_MAP,
+  clampWorkColumnWidth,
+  getDefaultColumnWidthPx,
+  type WorkColumnId,
+  type WorkResizableColumnKey,
+  type WorkViewConfig,
+} from './workViewPrefs';
 import {
   getContrastInkClass,
   inferStatusCategory,
@@ -96,11 +103,55 @@ type FlatTableRow =
   | { kind: 'subtask'; key: string; group: WorkTaskGroup; task: LifeTask; subtask: TaskSubtask; separate?: boolean }
   | { kind: 'quick_add'; key: string; group: WorkTaskGroup };
 
+const ColumnResizeHandle: React.FC<{
+  label: string;
+  isResizing?: boolean;
+  onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onDoubleClick: () => void;
+}> = ({ label, isResizing = false, onPointerDown, onDoubleClick }) => (
+  <div
+    role="separator"
+    aria-orientation="vertical"
+    aria-label={label}
+    title={label}
+    onPointerDown={onPointerDown}
+    onDoubleClick={(e) => {
+      e.stopPropagation();
+      onDoubleClick();
+    }}
+    onClick={(e) => e.stopPropagation()}
+    className="hidden md:flex absolute top-0 bottom-0 -end-1 w-2.5 z-20 cursor-col-resize justify-center group/resize touch-none"
+  >
+    <span
+      className={cn(
+        'w-[2px] h-full transition-opacity rounded-full',
+        isResizing
+          ? 'bg-[var(--cu-accent)] opacity-100'
+          : 'bg-[var(--cu-accent)]/70 opacity-0 group-hover/resize:opacity-100'
+      )}
+    />
+  </div>
+);
+
 const SortableColumnHeader: React.FC<{
   colId: WorkColumnId;
   label: string;
   disabled?: boolean;
-}> = ({ colId, label, disabled = false }) => {
+  widthStyle?: React.CSSProperties;
+  isResizing?: boolean;
+  isRtl?: boolean;
+  onResizePointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onResizeDoubleClick?: () => void;
+}> = ({
+  colId,
+  label,
+  disabled = false,
+  widthStyle,
+  isResizing = false,
+  isRtl = false,
+  onResizePointerDown,
+  onResizeDoubleClick,
+}) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: `col:${colId}`,
     disabled,
@@ -109,19 +160,28 @@ const SortableColumnHeader: React.FC<{
     <div
       ref={setNodeRef}
       style={{
+        ...widthStyle,
         transform: CSS.Transform.toString(transform),
         transition,
       }}
       {...attributes}
       {...listeners}
       className={cn(
-        'shrink-0 px-2 border-e border-[var(--cu-border)]/70 truncate min-h-11 md:min-h-9 flex items-center gap-1 select-none',
-        getColumnWidthClass(colId),
+        'relative shrink-0 px-2 border-e border-[var(--cu-border)]/70 truncate min-h-11 md:min-h-9 flex items-center gap-1 select-none',
+        !widthStyle && getColumnWidthClass(colId),
         !disabled && 'cursor-grab active:cursor-grabbing hover:bg-black/[0.03] dark:hover:bg-white/[0.04]',
         isDragging && 'opacity-70 bg-[var(--cu-bg-elevated)] shadow-md z-[var(--z-popover)] rounded-sm'
       )}
     >
       <span className="truncate">{label}</span>
+      {!disabled && onResizePointerDown && onResizeDoubleClick && (
+        <ColumnResizeHandle
+          label={isRtl ? 'اسحب لتغيير عرض العمود (نقر مزدوج لإعادة الضبط)' : 'Drag to resize column (double-click to reset)'}
+          isResizing={isResizing}
+          onPointerDown={onResizePointerDown}
+          onDoubleClick={onResizeDoubleClick}
+        />
+      )}
     </div>
   );
 };
@@ -223,7 +283,102 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   const [mobileDisplay, setMobileDisplay] = useState<'table' | 'cards'>('table');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [renameDraft, setRenameDraft] = useState('');
+  const [resizingCol, setResizingCol] = useState<{
+    key: WorkResizableColumnKey;
+    width: number;
+  } | null>(null);
+  const resizeStateRef = useRef<{
+    key: WorkResizableColumnKey;
+    pointerId: number;
+    startX: number;
+    startWidth: number;
+    currentWidth: number;
+  } | null>(null);
+  const viewConfigRef = useRef(viewConfig);
+  viewConfigRef.current = viewConfig;
+  const onChangeViewConfigRef = useRef(onChangeViewConfig);
+  onChangeViewConfigRef.current = onChangeViewConfig;
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const isResizingActive = Boolean(resizingCol);
+  useEffect(() => {
+    if (!isResizingActive) return;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onPointerMove = (e: PointerEvent) => {
+      const state = resizeStateRef.current;
+      if (!state || e.pointerId !== state.pointerId) return;
+      const rawDelta = isRtl ? state.startX - e.clientX : e.clientX - state.startX;
+      const nextWidth = clampWorkColumnWidth(state.key, state.startWidth + rawDelta);
+      state.currentWidth = nextWidth;
+      setResizingCol({ key: state.key, width: nextWidth });
+    };
+
+    const finishResize = (e: PointerEvent) => {
+      const state = resizeStateRef.current;
+      if (!state || e.pointerId !== state.pointerId) return;
+      const nextWidths = {
+        ...(viewConfigRef.current.columnWidths ?? {}),
+        [state.key]: state.currentWidth,
+      };
+      resizeStateRef.current = null;
+      setResizingCol(null);
+      onChangeViewConfigRef.current({ columnWidths: nextWidths });
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishResize);
+    window.addEventListener('pointercancel', finishResize);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishResize);
+      window.removeEventListener('pointercancel', finishResize);
+    };
+  }, [isResizingActive, isRtl]);
+
+  const startColumnResize = (
+    key: WorkResizableColumnKey,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (isMobile || e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const measured = e.currentTarget.parentElement?.offsetWidth;
+    const startWidth =
+      measured && measured > 40
+        ? measured
+        : viewConfig.columnWidths?.[key] ?? getDefaultColumnWidthPx(key);
+    resizeStateRef.current = {
+      key,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startWidth,
+      currentWidth: clampWorkColumnWidth(key, startWidth),
+    };
+    setResizingCol({ key, width: clampWorkColumnWidth(key, startWidth) });
+  };
+
+  const resetColumnWidth = (key: WorkResizableColumnKey) => {
+    const existing = viewConfig.columnWidths;
+    if (!existing || !(key in existing)) return;
+    const next = { ...existing };
+    delete next[key];
+    onChangeViewConfig({ columnWidths: Object.keys(next).length > 0 ? next : undefined });
+  };
+
+  const getColumnWidthStyle = (key: WorkResizableColumnKey): React.CSSProperties | undefined => {
+    const width =
+      resizingCol?.key === key ? resizingCol.width : viewConfig.columnWidths?.[key];
+    if (typeof width !== 'number' || !Number.isFinite(width)) return undefined;
+    return { width, minWidth: width, maxWidth: width };
+  };
+
+  const nameWidthStyle = getColumnWidthStyle('name');
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -549,7 +704,13 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           style={style}
           className="h-8 flex items-center border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)]/50 hover:bg-[var(--cu-bg-surface-hover)] text-xs"
         >
-          <div className="sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 ps-8 pe-2 flex items-center gap-2 bg-[var(--cu-bg-surface)]/80 backdrop-blur-[6px] border-e border-[var(--cu-border)] h-full min-w-0">
+          <div
+            style={nameWidthStyle}
+            className={cn(
+              'sticky start-0 z-[var(--z-sticky)] shrink-0 ps-8 pe-2 flex items-center gap-2 bg-[var(--cu-bg-surface)]/80 backdrop-blur-[6px] border-e border-[var(--cu-border)] h-full min-w-0',
+              !nameWidthStyle && 'w-[224px] sm:w-[280px] lg:w-[320px]'
+            )}
+          >
             <CornerDownRight className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
             <button
               type="button"
@@ -619,8 +780,10 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           <>
             {/* Sticky Name Column */}
             <div
+              style={nameWidthStyle}
               className={cn(
-                'sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.16)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.42)] border-e border-[var(--cu-border)] min-w-0',
+                'sticky start-0 z-[var(--z-sticky)] shrink-0 px-2 flex items-center gap-1.5 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.16)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.42)] border-e border-[var(--cu-border)] min-w-0',
+                !nameWidthStyle && 'w-[224px] sm:w-[280px] lg:w-[320px]',
                 isSelected
                   ? 'bg-[var(--cu-accent-soft)]/80'
                   : 'bg-[var(--cu-bg-surface)]/82 group-hover:bg-[var(--cu-bg-surface-hover)]/88'
@@ -731,37 +894,41 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
             </div>
 
             {/* Dynamic Data Cells */}
-            {viewConfig.visibleColumns.map((colId) => (
-              <div
-                key={colId}
-                className={cn(
-                  'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
-                  getColumnWidthClass(colId)
-                )}
-              >
-                <WorkTaskFieldCell
-                  colId={colId}
-                  task={task}
-                  dir={dir}
-                  readOnly={readOnly}
-                  projectMap={projectMap}
-                  workstreamMap={workstreamMap}
-                  taskMap={taskMap}
-                  assigneeOptions={assigneeOptions}
-                  availableTags={availableTags}
-                  showTaskLocations={viewConfig.showTaskLocations}
-                  statusList={statusList}
-                  taskStatusOverrides={taskStatusOverrides}
-                  onChangeTaskStatus={onChangeTaskStatus}
-                  onPatchTask={onPatchTask}
-                  onSelectTask={onSelectTask}
-                  onToggleSubtask={onToggleSubtask}
-                  onAddSubtask={onAddSubtask}
-                  onCreateExternalAssignee={onCreateExternalAssignee}
-                  onRemoveExternalAssignee={onRemoveExternalAssignee}
-                />
-              </div>
-            ))}
+            {viewConfig.visibleColumns.map((colId) => {
+              const colWidthStyle = getColumnWidthStyle(colId);
+              return (
+                <div
+                  key={colId}
+                  style={colWidthStyle}
+                  className={cn(
+                    'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
+                    !colWidthStyle && getColumnWidthClass(colId)
+                  )}
+                >
+                  <WorkTaskFieldCell
+                    colId={colId}
+                    task={task}
+                    dir={dir}
+                    readOnly={readOnly}
+                    projectMap={projectMap}
+                    workstreamMap={workstreamMap}
+                    taskMap={taskMap}
+                    assigneeOptions={assigneeOptions}
+                    availableTags={availableTags}
+                    showTaskLocations={viewConfig.showTaskLocations}
+                    statusList={statusList}
+                    taskStatusOverrides={taskStatusOverrides}
+                    onChangeTaskStatus={onChangeTaskStatus}
+                    onPatchTask={onPatchTask}
+                    onSelectTask={onSelectTask}
+                    onToggleSubtask={onToggleSubtask}
+                    onAddSubtask={onAddSubtask}
+                    onCreateExternalAssignee={onCreateExternalAssignee}
+                    onRemoveExternalAssignee={onRemoveExternalAssignee}
+                  />
+                </div>
+              );
+            })}
 
             {/* Spacer under trailing '+' button */}
             <div className="w-11 shrink-0" />
@@ -808,7 +975,13 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               onDragEnd={handleColumnDragEnd}
             >
               <div className="sticky top-0 z-[calc(var(--z-sticky)+2)] flex items-center min-h-11 md:min-h-9 border-b border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
-                <div className="sticky start-0 z-[calc(var(--z-sticky)+1)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 bg-[var(--cu-bg-app)]/84 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.18)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.45)] border-e border-[var(--cu-border)] min-h-11 md:min-h-9">
+                <div
+                  style={nameWidthStyle}
+                  className={cn(
+                    'relative sticky start-0 z-[calc(var(--z-sticky)+1)] shrink-0 px-2 flex items-center gap-1.5 bg-[var(--cu-bg-app)]/84 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.18)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.45)] border-e border-[var(--cu-border)] min-h-11 md:min-h-9',
+                    !nameWidthStyle && 'w-[224px] sm:w-[280px] lg:w-[320px]'
+                  )}
+                >
                   {!readOnly && !isMobile && !shouldVirtualize && Boolean(onReorderTasks) && (
                     <span aria-hidden="true" className="hidden md:block w-3.5 -ms-1 shrink-0" />
                   )}
@@ -840,6 +1013,14 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                     <span className="w-6 text-center font-mono">#</span>
                   )}
                   <span>{isRtl ? 'الاسم' : 'Name'}</span>
+                  {!isMobile && (
+                    <ColumnResizeHandle
+                      label={isRtl ? 'اسحب لتغيير عرض عمود الاسم (نقر مزدوج لإعادة الضبط)' : 'Drag to resize Name column (double-click to reset)'}
+                      isResizing={resizingCol?.key === 'name'}
+                      onPointerDown={(e) => startColumnResize('name', e)}
+                      onDoubleClick={() => resetColumnWidth('name')}
+                    />
+                  )}
                 </div>
 
                 <SortableContext items={sortableColIds} strategy={horizontalListSortingStrategy}>
@@ -851,6 +1032,11 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                         colId={colId}
                         label={isRtl ? meta.labelAr : meta.labelEn}
                         disabled={isMobile}
+                        widthStyle={getColumnWidthStyle(colId)}
+                        isResizing={resizingCol?.key === colId}
+                        isRtl={isRtl}
+                        onResizePointerDown={(e) => startColumnResize(colId, e)}
+                        onResizeDoubleClick={() => resetColumnWidth(colId)}
                       />
                     );
                   })}

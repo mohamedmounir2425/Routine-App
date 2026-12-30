@@ -91,11 +91,55 @@ export const DEFAULT_TABLE_COLUMNS: WorkColumnId[] = [
   'progress',
 ];
 
+export type WorkResizableColumnKey = 'name' | WorkColumnId;
+
+export const WORK_COLUMN_WIDTH_BOUNDS = {
+  name: { min: 180, max: 640, defaultPx: 320 },
+  default: { min: 72, max: 480 },
+} as const;
+
+export function getDefaultColumnWidthPx(key: WorkResizableColumnKey): number {
+  switch (key) {
+    case 'name':
+      return WORK_COLUMN_WIDTH_BOUNDS.name.defaultPx;
+    case 'status':
+    case 'assignee':
+    case 'dueDate':
+    case 'startDate':
+    case 'deadline':
+    case 'project':
+      return 128;
+    case 'tags':
+      return 144;
+    case 'progress':
+      return 112;
+    case 'priority':
+    case 'estimate':
+    case 'tracked':
+      return 96;
+    case 'subtasksCount':
+    case 'dependencies':
+    case 'attachmentsCount':
+    case 'recurring':
+      return 80;
+    default:
+      return 96;
+  }
+}
+
+export function clampWorkColumnWidth(key: WorkResizableColumnKey, width: number): number {
+  const bounds =
+    key === 'name' ? WORK_COLUMN_WIDTH_BOUNDS.name : WORK_COLUMN_WIDTH_BOUNDS.default;
+  const rounded = Math.round(Number.isFinite(width) ? width : getDefaultColumnWidthPx(key));
+  return Math.max(bounds.min, Math.min(bounds.max, rounded));
+}
+
 export interface WorkViewConfig {
   groupBy: WorkListGroupBy;
   groupDirection: WorkGroupDirection;
   subtasksMode: WorkSubtasksMode;
   visibleColumns: WorkColumnId[];
+  columnWidths?: Partial<Record<WorkResizableColumnKey, number>>;
   wrapText: boolean;
   showEmptyStatuses: boolean;
   showTaskLocations: boolean;
@@ -178,6 +222,17 @@ export function loadWorkViewConfig(view: 'list' | 'table'): WorkViewConfig {
     const validCols = Array.isArray(parsed.visibleColumns)
       ? parsed.visibleColumns.filter((id): id is WorkColumnId => typeof id === 'string' && VALID_COLUMN_IDS.has(id))
       : fallback.visibleColumns;
+    let columnWidths: Partial<Record<WorkResizableColumnKey, number>> | undefined;
+    if (parsed.columnWidths && typeof parsed.columnWidths === 'object' && !Array.isArray(parsed.columnWidths)) {
+      const cleaned: Partial<Record<WorkResizableColumnKey, number>> = {};
+      for (const [k, v] of Object.entries(parsed.columnWidths)) {
+        if ((k === 'name' || VALID_COLUMN_IDS.has(k)) && typeof v === 'number' && Number.isFinite(v)) {
+          const typedKey = k as WorkResizableColumnKey;
+          cleaned[typedKey] = clampWorkColumnWidth(typedKey, v);
+        }
+      }
+      if (Object.keys(cleaned).length > 0) columnWidths = cleaned;
+    }
     return {
       groupBy:
         typeof parsed.groupBy === 'string' && VALID_GROUP_BY.has(parsed.groupBy)
@@ -189,6 +244,7 @@ export function loadWorkViewConfig(view: 'list' | 'table'): WorkViewConfig {
           ? parsed.subtasksMode
           : 'collapsed',
       visibleColumns: Array.isArray(parsed.visibleColumns) ? validCols : fallback.visibleColumns,
+      ...(columnWidths ? { columnWidths } : {}),
       wrapText: typeof parsed.wrapText === 'boolean' ? parsed.wrapText : fallback.wrapText,
       showEmptyStatuses:
         typeof parsed.showEmptyStatuses === 'boolean'
