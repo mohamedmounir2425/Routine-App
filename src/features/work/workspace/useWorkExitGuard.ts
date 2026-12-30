@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 
 function hasKey(state: unknown, key: string): boolean {
   return Boolean(state && typeof state === 'object' && key in state && (state as Record<string, unknown>)[key]);
@@ -54,7 +54,7 @@ export function useWorkExitGuard(
       const now = Date.now();
       if (now - lastToastAtRef.current >= 3500) {
         lastToastAtRef.current = now;
-        toast.info(messageRef.current);
+        appFeedback.info(messageRef.current);
       }
     };
 

@@ -34,7 +34,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import { Drawer, DrawerContent } from '../../../components/ui/drawer';
 import { Input } from '../../../components/ui/input';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
@@ -151,9 +151,9 @@ const SidebarDndRow: React.FC<{
 async function copyText(text: string, label: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast.success(`تم نسخ ${label}`);
+    appFeedback.success(`تم نسخ ${label}`);
   } catch {
-    toast.error('تعذر النسخ');
+    appFeedback.error('تعذر النسخ');
   }
 }
 

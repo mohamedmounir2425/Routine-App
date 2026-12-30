@@ -9,7 +9,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { cn } from '../../../lib/utils';
 import type { LifeTask } from '../../../types';
@@ -99,10 +99,10 @@ export const WorkTimerGuardModal: React.FC<WorkTimerGuardModalProps> = ({
     setSavingAction(key);
     try {
       await fn();
-      if (successMsg) toast.success(successMsg);
+      if (successMsg) appFeedback.success(successMsg);
       setCustomDraft('');
     } catch {
-      toast.error(isRtl ? 'تعذّر حفظ الجلسة' : 'Could not save timer session');
+      appFeedback.error(isRtl ? 'تعذّر حفظ الجلسة' : 'Could not save timer session');
     } finally {
       setSavingAction(null);
     }
@@ -290,7 +290,7 @@ export const WorkTimerGuardModal: React.FC<WorkTimerGuardModalProps> = ({
               disabled={Boolean(savingAction)}
               onClick={() => {
                 onKeepAllAndContinue();
-                toast.info(isRtl ? 'استمر المؤقت مع الاحتفاظ بكل الوقت' : 'Timer kept running');
+                appFeedback.info(isRtl ? 'استمر المؤقت مع الاحتفاظ بكل الوقت' : 'Timer kept running');
               }}
               className="w-full min-h-11 md:min-h-9 px-3.5 rounded-md border border-[var(--cu-border)] bg-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] disabled:opacity-50 text-[var(--cu-text-secondary)] text-[12.5px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
@@ -306,7 +306,7 @@ export const WorkTimerGuardModal: React.FC<WorkTimerGuardModalProps> = ({
               disabled={Boolean(savingAction)}
               onClick={() => {
                 onKeepAllAndContinue();
-                toast.info(isRtl ? 'تم تأجيل التنبيه واستمرار المؤقت' : 'Timer kept running');
+                appFeedback.info(isRtl ? 'تم تأجيل التنبيه واستمرار المؤقت' : 'Timer kept running');
               }}
               className="w-full min-h-11 md:min-h-9 px-3.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-50 text-white text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
@@ -464,7 +464,7 @@ export const WorkTimerGuardModal: React.FC<WorkTimerGuardModalProps> = ({
         onClick={() => {
           onDiscardSession();
           setCustomDraft('');
-          toast.success(isRtl ? 'تم إلغاء الجلسة بدون حفظ' : 'Session discarded');
+          appFeedback.success(isRtl ? 'تم إلغاء الجلسة بدون حفظ' : 'Session discarded');
         }}
         className="w-full min-h-11 md:min-h-8 px-3 rounded-md border border-rose-500/25 bg-rose-500/8 hover:bg-rose-500/15 disabled:opacity-50 text-rose-600 dark:text-rose-300 text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
       >

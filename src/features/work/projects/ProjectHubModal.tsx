@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import {
   Plus,
   ExternalLink,
@@ -71,7 +71,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
       );
     } catch (err) {
       console.error('Failed to load tasks for project hub:', err);
-      toast.error(isRtl ? 'تعذر تحميل مهام المشروع' : 'Failed to load project tasks');
+      appFeedback.error(isRtl ? 'تعذر تحميل مهام المشروع' : 'Failed to load project tasks');
     } finally {
       setIsLoadingTasks(false);
     }
@@ -97,7 +97,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
       setTimeout(() => setIsCopiedCommand(false), 2000);
     } catch (e) {
       console.warn('Failed to copy command to clipboard', e);
-      toast.error(isRtl ? 'تعذر نسخ الأمر' : 'Failed to copy command');
+      appFeedback.error(isRtl ? 'تعذر نسخ الأمر' : 'Failed to copy command');
     }
   };
 
@@ -109,7 +109,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
       onProjectUpdated?.();
     } catch (err) {
       console.error('Failed to toggle task completion:', err);
-      toast.error(isRtl ? 'تعذر تحديث حالة المهمة' : 'Failed to update task status');
+      appFeedback.error(isRtl ? 'تعذر تحديث حالة المهمة' : 'Failed to update task status');
     }
   };
 
@@ -148,7 +148,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
       onProjectUpdated?.();
     } catch (err) {
       console.error('Failed to create task in project hub:', err);
-      toast.error(isRtl ? 'تعذر إنشاء المهمة' : 'Failed to create task');
+      appFeedback.error(isRtl ? 'تعذر إنشاء المهمة' : 'Failed to create task');
     } finally {
       setSavingTask(false);
     }

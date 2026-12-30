@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import {
   Check,
   CheckSquare,
@@ -63,7 +63,7 @@ export const WorkSubtasksCellPopover: React.FC<WorkSubtasksCellPopoverProps> = (
       await onAddSubtask(task.id, trimmed);
     } catch {
       setDraft(trimmed);
-      toast.error(isRtl ? 'تعذر إضافة المهمة الفرعية' : 'Failed to add subtask');
+      appFeedback.error(isRtl ? 'تعذر إضافة المهمة الفرعية' : 'Failed to add subtask');
     } finally {
       setSaving(false);
     }
@@ -266,7 +266,7 @@ const AttachmentPreviewRow: React.FC<{
         type="button"
         onClick={() => {
           void downloadTaskAttachment(attachment, url).then((ok) => {
-            if (!ok) toast.error(isRtl ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
+            if (!ok) appFeedback.error(isRtl ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
           });
         }}
         className="min-w-11 min-h-11 md:min-w-7 md:min-h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
@@ -306,9 +306,9 @@ export const WorkAttachmentsCellPopover: React.FC<WorkAttachmentsCellPopoverProp
     try {
       const { succeeded, failed } = await downloadAllTaskAttachments(attachments);
       if (failed === 0) {
-        toast.success(isRtl ? `تم تحميل ${succeeded} ملفات` : `Downloaded ${succeeded} files`);
+        appFeedback.success(isRtl ? `تم تحميل ${succeeded} ملفات` : `Downloaded ${succeeded} files`);
       } else {
-        toast.warning(
+        appFeedback.warning(
           isRtl
             ? `تم تحميل ${succeeded} وفشل ${failed}`
             : `Downloaded ${succeeded}, failed ${failed}`

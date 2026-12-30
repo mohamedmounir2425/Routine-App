@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import {
   ChevronDown,
   Clock,
@@ -264,7 +264,7 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
       }
     } catch (err) {
       console.error('Failed to save work task:', err);
-      toast.error(isRtl ? 'تعذر حفظ المهمة' : 'Failed to save task');
+      appFeedback.error(isRtl ? 'تعذر حفظ المهمة' : 'Failed to save task');
     } finally {
       setSaving(false);
     }

@@ -186,6 +186,135 @@ export function getGrantsForWorkTarget(grants: ShareGrant[], target: WorkShareTa
   });
 }
 
+export interface SpaceTreeResolution {
+  targets: WorkShareTarget[];
+  mode: 'full_space' | 'direct_only' | 'custom' | 'empty';
+}
+
+/**
+ * Translates interactive Hierarchy Tree checkboxes into minimal existing `share_grants` targets
+ * (zero new DB tables):
+ * - All checked -> 1 Space grant (`includeChildren: true`)
+ * - Space + direct lists only (no folders/folder-lists) -> 1 Space grant (`includeChildren: false`)
+ * - Partial subset -> 1 Folder grant per fully-checked folder + 1 List grant per individual checked list
+ */
+export function resolveSpaceTreeShareTargets(
+  ws: Workstream,
+  foldersInSpace: WorkFolder[],
+  projectsInSpace: LifeProject[],
+  selectedKeys: Set<string>
+): SpaceTreeResolution {
+  const activeFolders = foldersInSpace.filter((f) => !f.isArchived);
+  const activeProjects = projectsInSpace.filter((p) => !p.isArchived);
+  const directProjects = activeProjects.filter((p) => !p.folderId);
+
+  const wsKey = `ws:${ws.id}`;
+  const allFoldersChecked = activeFolders.every((f) => selectedKeys.has(`fld:${f.id}`));
+  const allProjectsChecked = activeProjects.every((p) => selectedKeys.has(`proj:${p.id}`));
+  const allDirectChecked = directProjects.every((p) => selectedKeys.has(`proj:${p.id}`));
+  const noFoldersChecked = activeFolders.every((f) => !selectedKeys.has(`fld:${f.id}`));
+  const noFolderProjectsChecked = activeProjects
+    .filter((p) => Boolean(p.folderId))
+    .every((p) => !selectedKeys.has(`proj:${p.id}`));
+
+  if (
+    selectedKeys.has(wsKey) &&
+    allFoldersChecked &&
+    allProjectsChecked
+  ) {
+    return {
+      mode: 'full_space',
+      targets: [
+        {
+          kind: 'workstream',
+          id: ws.id,
+          name: ws.name,
+          color: ws.color,
+          icon: ws.icon,
+          isPrivate: ws.isPrivate,
+          includeChildren: true,
+        },
+      ],
+    };
+  }
+
+  if (
+    selectedKeys.has(wsKey) &&
+    allDirectChecked &&
+    noFoldersChecked &&
+    noFolderProjectsChecked &&
+    (activeFolders.length > 0 || directProjects.length > 0)
+  ) {
+    return {
+      mode: 'direct_only',
+      targets: [
+        {
+          kind: 'workstream',
+          id: ws.id,
+          name: ws.name,
+          color: ws.color,
+          icon: ws.icon,
+          isPrivate: ws.isPrivate,
+          includeChildren: false,
+        },
+      ],
+    };
+  }
+
+  const targets: WorkShareTarget[] = [];
+  for (const fld of activeFolders) {
+    const fldLists = activeProjects.filter((p) => p.folderId === fld.id);
+    const allFldListsChecked = fldLists.every((p) => selectedKeys.has(`proj:${p.id}`));
+    if (selectedKeys.has(`fld:${fld.id}`) && allFldListsChecked) {
+      targets.push({
+        kind: 'folder',
+        id: fld.id,
+        name: fld.name,
+        color: fld.color,
+        icon: fld.icon,
+        workstreamId: ws.id,
+        isPrivate: fld.isPrivate,
+        includeChildren: true,
+      });
+    } else {
+      for (const proj of fldLists) {
+        if (selectedKeys.has(`proj:${proj.id}`)) {
+          targets.push({
+            kind: 'project',
+            id: proj.id,
+            name: proj.title,
+            color: proj.color,
+            icon: proj.icon,
+            workstreamId: ws.id,
+            folderId: fld.id,
+            includeChildren: true,
+          });
+        }
+      }
+    }
+  }
+
+  for (const proj of directProjects) {
+    if (selectedKeys.has(`proj:${proj.id}`)) {
+      targets.push({
+        kind: 'project',
+        id: proj.id,
+        name: proj.title,
+        color: proj.color,
+        icon: proj.icon,
+        workstreamId: ws.id,
+        folderId: null,
+        includeChildren: true,
+      });
+    }
+  }
+
+  return {
+    mode: targets.length > 0 ? 'custom' : 'empty',
+    targets,
+  };
+}
+
 export function describeWorkShareScope(
   kind: WorkShareTargetKind,
   includeChildren: boolean,

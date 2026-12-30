@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ConfigProvider } from 'antd';
+import { App as AntdApp, ConfigProvider } from 'antd';
 import { StyleProvider } from '@ant-design/cssinjs';
 import arEG from 'antd/locale/ar_EG';
 import enUS from 'antd/locale/en_US';
 import { createApplicationTheme } from '../theme/applicationTheme';
+import { AppFeedbackBridge } from './appFeedback';
 import {
   normalizeSpaceId,
   normalizeThemePreset,
@@ -68,7 +69,17 @@ export function UIProvider({
         direction={language === 'ar' ? 'rtl' : 'ltr'}
         locale={language === 'ar' ? arEG : enUS}
       >
-        {children}
+        <AntdApp
+          component={false}
+          message={{ top: 18, maxCount: 3 }}
+          notification={{
+            placement: language === 'ar' ? 'topLeft' : 'topRight',
+            maxCount: 3,
+          }}
+        >
+          <AppFeedbackBridge />
+          {children}
+        </AntdApp>
       </ConfigProvider>
     </StyleProvider>
   );

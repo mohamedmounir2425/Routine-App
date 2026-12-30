@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Folder,
   Globe,
@@ -12,7 +15,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { Input } from '../../../components/ui/input';
 import { cn } from '../../../lib/utils';
@@ -31,6 +34,7 @@ import {
   describeWorkShareScope,
   getGrantsForWorkTarget,
   inviteWorkCollaborator,
+  resolveSpaceTreeShareTargets,
   revokeAllGrantsForWorkTarget,
   revokeWorkGrant,
   updateWorkGrantIncludeChildren,
@@ -101,6 +105,8 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
   const [defaultPermission, setDefaultPermission] = useState<SharePermission>('edit');
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [selectedTreeKeys, setSelectedTreeKeys] = useState<Set<string>>(() => new Set());
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     if (!isOpen) return;
@@ -205,6 +211,107 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
   const effectiveIncludeChildren =
     effectiveTarget?.kind === 'workspace' ? true : includeChildren;
 
+  // Populate interactive hierarchy tree checkboxes whenever effectiveTarget changes
+  const spaceTreeData = useMemo(() => {
+    if (!effectiveTarget || (effectiveTarget.kind !== 'workstream' && effectiveTarget.kind !== 'folder')) {
+      return null;
+    }
+    if (effectiveTarget.kind === 'workstream') {
+      const wsObj = workstreams.find((w) => w.id === effectiveTarget.id);
+      if (!wsObj) return null;
+      const wsFolders = folders.filter((f) => !f.isArchived && f.workstreamId === wsObj.id);
+      const wsFolderIds = new Set(wsFolders.map((f) => f.id));
+      const wsProjects = projects.filter(
+        (p) =>
+          !p.isArchived &&
+          (p.workstreamId === wsObj.id || Boolean(p.folderId && wsFolderIds.has(p.folderId)))
+      );
+      return {
+        kind: 'workstream' as const,
+        ws: wsObj,
+        folders: wsFolders,
+        directProjects: wsProjects.filter((p) => !p.folderId),
+        allProjects: wsProjects,
+      };
+    }
+    const fldObj = folders.find((f) => f.id === effectiveTarget.id);
+    if (!fldObj) return null;
+    const fldProjects = projects.filter((p) => !p.isArchived && p.folderId === fldObj.id);
+    return {
+      kind: 'folder' as const,
+      folder: fldObj,
+      directProjects: fldProjects,
+      allProjects: fldProjects,
+    };
+  }, [effectiveTarget, workstreams, folders, projects]);
+
+  useEffect(() => {
+    if (!isOpen || !spaceTreeData) return;
+    const next = new Set<string>();
+    if (spaceTreeData.kind === 'workstream') {
+      next.add(`ws:${spaceTreeData.ws.id}`);
+      if (effectiveIncludeChildren) {
+        for (const f of spaceTreeData.folders) next.add(`fld:${f.id}`);
+        for (const p of spaceTreeData.allProjects) next.add(`proj:${p.id}`);
+      } else {
+        for (const p of spaceTreeData.directProjects) next.add(`proj:${p.id}`);
+      }
+      setExpandedFolderIds(new Set(spaceTreeData.folders.map((f) => f.id)));
+    } else {
+      next.add(`fld:${spaceTreeData.folder.id}`);
+      for (const p of spaceTreeData.allProjects) next.add(`proj:${p.id}`);
+    }
+    setSelectedTreeKeys(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, effectiveTarget?.kind, effectiveTarget?.id]);
+
+  const treeResolution = useMemo(() => {
+    if (!spaceTreeData) return null;
+    if (spaceTreeData.kind === 'workstream') {
+      return resolveSpaceTreeShareTargets(
+        spaceTreeData.ws,
+        spaceTreeData.folders,
+        spaceTreeData.allProjects,
+        selectedTreeKeys
+      );
+    }
+    const allChecked =
+      spaceTreeData.allProjects.every((p) => selectedTreeKeys.has(`proj:${p.id}`)) &&
+      selectedTreeKeys.has(`fld:${spaceTreeData.folder.id}`);
+    if (allChecked) {
+      return {
+        mode: 'full_space' as const,
+        targets: [
+          {
+            kind: 'folder' as const,
+            id: spaceTreeData.folder.id,
+            name: spaceTreeData.folder.name,
+            color: spaceTreeData.folder.color,
+            icon: spaceTreeData.folder.icon,
+            workstreamId: spaceTreeData.folder.workstreamId,
+            includeChildren: true,
+          },
+        ],
+      };
+    }
+    const picked = spaceTreeData.allProjects
+      .filter((p) => selectedTreeKeys.has(`proj:${p.id}`))
+      .map<WorkShareTarget>((p) => ({
+        kind: 'project',
+        id: p.id,
+        name: p.title,
+        color: p.color,
+        icon: p.icon,
+        workstreamId: spaceTreeData.folder.workstreamId,
+        folderId: spaceTreeData.folder.id,
+        includeChildren: true,
+      }));
+    return {
+      mode: picked.length > 0 ? ('custom' as const) : ('empty' as const),
+      targets: picked,
+    };
+  }, [spaceTreeData, selectedTreeKeys]);
+
   const targetGrants = useMemo(
     () => (effectiveTarget ? getGrantsForWorkTarget(outgoingGrants, effectiveTarget) : []),
     [outgoingGrants, effectiveTarget]
@@ -265,10 +372,10 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
-      toast.success(isRtl ? 'تم نسخ رابط المشاركة' : 'Link copied to clipboard');
+      appFeedback.success(isRtl ? 'تم نسخ رابط المشاركة' : 'Link copied to clipboard');
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error(isRtl ? 'تعذر نسخ الرابط' : 'Could not copy link');
+      appFeedback.error(isRtl ? 'تعذر نسخ الرابط' : 'Could not copy link');
     }
   };
 
@@ -277,72 +384,123 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
     const rawEmail = email.trim();
     if (!rawEmail || submitting) return;
     const normalizedEmail = normalizeShareEmail(rawEmail);
-    const existingGrant = targetGrants.find(
-      (g) => g.invitedEmail && normalizeShareEmail(g.invitedEmail) === normalizedEmail
-    );
+
+    const targetsToShare: WorkShareTarget[] =
+      treeResolution && spaceTreeData
+        ? treeResolution.targets
+        : [{ ...effectiveTarget, includeChildren: effectiveIncludeChildren }];
+
+    if (targetsToShare.length === 0) {
+      appFeedback.warning(
+        isRtl
+          ? 'اختر عنصراً واحداً على الأقل من الشجرة للمشاركة'
+          : 'Select at least one item from the tree to share'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
-      if (existingGrant) {
-        const permChanged = existingGrant.permission !== defaultPermission;
-        const canToggleChildren = effectiveTarget.kind !== 'workspace';
-        const existingIncludeChildren = existingGrant.includeChildren !== false;
-        const childrenChanged =
-          canToggleChildren && existingIncludeChildren !== effectiveIncludeChildren;
+      let sentCount = 0;
+      let updatedCount = 0;
+      let firstError: string | undefined;
+      let firstWarning: string | undefined;
 
-        if (!permChanged && !childrenChanged) {
-          toast.info(
-            isRtl
-              ? `${rawEmail} لديه نفس الصلاحية بالفعل على هذا العنصر`
-              : `${rawEmail} already has this access`
-          );
-          setEmail('');
-          return;
-        }
-
-        if (permChanged) {
-          const ok = await updateWorkGrantPermission(existingGrant.id, defaultPermission);
-          if (!ok) {
-            toast.error(isRtl ? 'تعذر تحديث الصلاحية' : 'Could not update permission');
-            return;
-          }
-        }
-        if (childrenChanged) {
-          const res = await updateWorkGrantIncludeChildren(
-            existingGrant.id,
-            effectiveIncludeChildren
-          );
-          if (!res.ok) {
-            toast.error(
-              res.error || (isRtl ? 'تعذر تحديث نطاق المشاركة' : 'Could not update scope')
-            );
-            return;
-          }
-        }
-        toast.success(
-          isRtl
-            ? `تم تحديث صلاحية ونطاق ${rawEmail} (مشارك بالفعل)`
-            : `Updated access for ${rawEmail} (already shared)`
+      for (const shareItem of targetsToShare) {
+        const itemIncludeChildren =
+          shareItem.kind === 'workspace'
+            ? true
+            : (shareItem.includeChildren ?? effectiveIncludeChildren);
+        const existingForItem = getGrantsForWorkTarget(outgoingGrants, shareItem).find(
+          (g) => g.invitedEmail && normalizeShareEmail(g.invitedEmail) === normalizedEmail
         );
+
+        if (existingForItem) {
+          const permChanged = existingForItem.permission !== defaultPermission;
+          const canToggleChildren = shareItem.kind !== 'workspace';
+          const existingIncludeChildren = existingForItem.includeChildren !== false;
+          const childrenChanged =
+            canToggleChildren && existingIncludeChildren !== itemIncludeChildren;
+          if (!permChanged && !childrenChanged) {
+            continue;
+          }
+          if (permChanged) {
+            const ok = await updateWorkGrantPermission(existingForItem.id, defaultPermission);
+            if (!ok) {
+              firstError = firstError ?? (isRtl ? 'تعذر تحديث الصلاحية' : 'Could not update permission');
+              continue;
+            }
+          }
+          if (childrenChanged) {
+            const res = await updateWorkGrantIncludeChildren(
+              existingForItem.id,
+              itemIncludeChildren
+            );
+            if (!res.ok) {
+              firstError =
+                firstError ??
+                (res.error || (isRtl ? 'تعذر تحديث نطاق المشاركة' : 'Could not update scope'));
+              continue;
+            }
+          }
+          updatedCount += 1;
+          continue;
+        }
+
+        const res = await inviteWorkCollaborator(shareItem, rawEmail, defaultPermission, {
+          includeChildren: itemIncludeChildren,
+        });
+        if (!res.success) {
+          firstError =
+            firstError ??
+            (res.error || (isRtl ? 'تعذر إرسال الدعوة' : 'Could not invite collaborator'));
+          continue;
+        }
+        sentCount += 1;
+        if (res.warning && !firstWarning) firstWarning = res.warning;
+      }
+
+      if (sentCount > 0 || updatedCount > 0) {
+        const namesSummary = targetsToShare.map((t) => t.name).slice(0, 3).join('، ');
+        appFeedback.notify({
+          type: 'success',
+          dir,
+          title:
+            sentCount > 0
+              ? isRtl
+                ? `تمت مشاركة ${sentCount} ${sentCount === 1 ? 'عنصر' : 'عناصر'} مع ${rawEmail}`
+                : `Shared ${sentCount} item${sentCount > 1 ? 's' : ''} with ${rawEmail}`
+              : isRtl
+              ? `تم تحديث صلاحية ${rawEmail}`
+              : `Updated access for ${rawEmail}`,
+          description: namesSummary || undefined,
+        });
+        if (firstWarning) {
+          appFeedback.notify({
+            type: 'warning',
+            dir,
+            title: isRtl ? 'تنبيه الترحيل' : 'Migration notice',
+            description: firstWarning,
+            duration: 7,
+          });
+        }
         setEmail('');
         onChanged();
-        return;
+      } else if (firstError) {
+        appFeedback.notify({
+          type: 'error',
+          dir,
+          title: isRtl ? 'تعذر إرسال الدعوة' : 'Could not share',
+          description: firstError,
+        });
+      } else {
+        appFeedback.info(
+          isRtl
+            ? `${rawEmail} لديه نفس الصلاحية بالفعل على العناصر المحددة`
+            : `${rawEmail} already has this access`
+        );
+        setEmail('');
       }
-
-      const res = await inviteWorkCollaborator(effectiveTarget, rawEmail, defaultPermission, {
-        includeChildren: effectiveIncludeChildren,
-      });
-      if (!res.success) {
-        toast.error(res.error || (isRtl ? 'تعذر إرسال الدعوة' : 'Could not invite collaborator'));
-        return;
-      }
-      toast.success(
-        isRtl ? `تم إرسال الدعوة إلى ${rawEmail}` : `Invitation sent to ${rawEmail}`
-      );
-      if (res.warning) {
-        toast.warning(res.warning, { duration: 7000 });
-      }
-      setEmail('');
-      onChanged();
     } finally {
       setSubmitting(false);
     }
@@ -351,10 +509,10 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
   const handleChangePermission = async (grantId: string, permission: SharePermission) => {
     const ok = await updateWorkGrantPermission(grantId, permission);
     if (ok) {
-      toast.success(isRtl ? 'تم تحديث الصلاحية' : 'Permission updated');
+      appFeedback.success(isRtl ? 'تم تحديث الصلاحية' : 'Permission updated');
       onChanged();
     } else {
-      toast.error(isRtl ? 'تعذر تحديث الصلاحية' : 'Could not update permission');
+      appFeedback.error(isRtl ? 'تعذر تحديث الصلاحية' : 'Could not update permission');
     }
   };
 
@@ -363,10 +521,10 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
     const next = grant.includeChildren === false ? true : false;
     const res = await updateWorkGrantIncludeChildren(grant.id, next);
     if (!res.ok) {
-      toast.error(res.error || (isRtl ? 'تعذر تحديث نطاق المشاركة' : 'Could not update scope'));
+      appFeedback.error(res.error || (isRtl ? 'تعذر تحديث نطاق المشاركة' : 'Could not update scope'));
       return;
     }
-    toast.success(
+    appFeedback.success(
       isRtl
         ? next
           ? 'تم تضمين التوابع والاعتمادات'
@@ -381,10 +539,10 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
   const handleRevoke = async (grantId: string) => {
     const ok = await revokeWorkGrant(grantId);
     if (ok) {
-      toast.success(isRtl ? 'تم إلغاء الوصول' : 'Access removed');
+      appFeedback.success(isRtl ? 'تم إلغاء الوصول' : 'Access removed');
       onChanged();
     } else {
-      toast.error(isRtl ? 'تعذر إلغاء الوصول' : 'Could not remove access');
+      appFeedback.error(isRtl ? 'تعذر إلغاء الوصول' : 'Could not remove access');
     }
   };
 
@@ -395,7 +553,7 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
       if (isOnlineReady && targetGrants.length > 0) {
         const ok = await revokeAllGrantsForWorkTarget(outgoingGrants, effectiveTarget);
         if (!ok) {
-          toast.error(
+          appFeedback.error(
             isRtl ? 'تعذر إلغاء الصلاحيات الحالية' : 'Could not revoke existing share access'
           );
           return;
@@ -404,7 +562,7 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
       if (effectiveTarget.kind !== 'workspace' && onTogglePrivate) {
         await onTogglePrivate(effectiveTarget, true);
       }
-      toast.success(
+      appFeedback.success(
         effectiveTarget.kind === 'workspace'
           ? isRtl
             ? 'تم إلغاء جميع مشاركات مساحة العمل'
@@ -457,7 +615,6 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
   };
 
   const withChildrenMeta = describeWorkShareScope(effectiveTarget.kind, true, dir);
-  const directOnlyMeta = describeWorkShareScope(effectiveTarget.kind, false, dir);
 
   const impactChips: Array<{ key: string; label: string }> = [];
   if (impact.spaces > 0) {
@@ -559,84 +716,389 @@ export const WorkShareModal: React.FC<WorkShareModalProps> = ({
           </div>
         )}
 
-        {/* 2) Include contents / dependencies selector */}
+        {/* 2) Interactive Hierarchy Tree Picker / Scope Selector */}
         <div className="space-y-1.5">
-          <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
-            {isRtl ? 'نطاق المشاركة والتوابع' : 'Scope & dependencies'}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+              {isRtl ? 'حدد العناصر التي ستظهر للمتعاون' : 'Choose what collaborators can see'}
+            </span>
+            {spaceTreeData && (
+              <button
+                type="button"
+                onClick={() => {
+                  const allOn = treeResolution?.mode === 'full_space';
+                  const next = new Set<string>();
+                  if (!allOn) {
+                    if (spaceTreeData.kind === 'workstream') {
+                      next.add(`ws:${spaceTreeData.ws.id}`);
+                      for (const f of spaceTreeData.folders) next.add(`fld:${f.id}`);
+                    } else {
+                      next.add(`fld:${spaceTreeData.folder.id}`);
+                    }
+                    for (const p of spaceTreeData.allProjects) next.add(`proj:${p.id}`);
+                  }
+                  setSelectedTreeKeys(next);
+                }}
+                className="text-[10.5px] font-semibold text-[var(--cu-accent)] hover:underline cursor-pointer"
+              >
+                {treeResolution?.mode === 'full_space'
+                  ? isRtl
+                    ? 'إلغاء تحديد الكل'
+                    : 'Clear all'
+                  : isRtl
+                  ? 'تحديد الكل'
+                  : 'Select all'}
+              </button>
+            )}
           </div>
+
           {effectiveTarget.kind === 'workspace' ? (
             <div className="p-2.5 rounded-lg border border-[var(--cu-accent)]/35 bg-[var(--cu-accent-soft)] space-y-1.5">
               <div className="text-xs font-bold text-[var(--cu-text-primary)] flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
                 <span>{scopeMeta.kindLabel}</span>
               </div>
-              <p className="text-[11px] text-[var(--cu-text-secondary)] leading-relaxed">
-                {scopeMeta.description}
-              </p>
+              <div className="flex flex-wrap gap-1">
+                {workstreams
+                  .filter((w) => !w.isArchived)
+                  .map((ws) => (
+                    <span
+                      key={ws.id}
+                      className="px-2 py-0.5 rounded bg-[var(--cu-bg-elevated)] border border-[var(--cu-border)] text-[10.5px] font-semibold text-[var(--cu-text-primary)] inline-flex items-center gap-1"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-sm shrink-0"
+                        style={{ backgroundColor: ws.color }}
+                      />
+                      <span dir="auto">{ws.name}</span>
+                    </span>
+                  ))}
+              </div>
+            </div>
+          ) : spaceTreeData ? (
+            <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] divide-y divide-[var(--cu-border)]/60 max-h-52 overflow-y-auto">
+              {/* Helper to render a list row with task count */}
+              {(() => {
+                const countTasks = (projId: string) =>
+                  tasks.filter((t) => t.projectId === projId && !t.isArchived).length;
+
+                const toggleProject = (proj: LifeProject) => {
+                  setSelectedTreeKeys((prev) => {
+                    const next = new Set(prev);
+                    const pKey = `proj:${proj.id}`;
+                    if (next.has(pKey)) {
+                      next.delete(pKey);
+                      if (proj.folderId) next.delete(`fld:${proj.folderId}`);
+                      if (spaceTreeData.kind === 'workstream') {
+                        next.delete(`ws:${spaceTreeData.ws.id}`);
+                      }
+                    } else {
+                      next.add(pKey);
+                      if (proj.folderId) {
+                        const siblings = spaceTreeData.allProjects.filter(
+                          (p) => p.folderId === proj.folderId
+                        );
+                        if (siblings.every((s) => next.has(`proj:${s.id}`))) {
+                          next.add(`fld:${proj.folderId}`);
+                        }
+                      }
+                      if (
+                        spaceTreeData.kind === 'workstream' &&
+                        spaceTreeData.folders.every((f) => next.has(`fld:${f.id}`)) &&
+                        spaceTreeData.allProjects.every((p) => next.has(`proj:${p.id}`))
+                      ) {
+                        next.add(`ws:${spaceTreeData.ws.id}`);
+                      }
+                    }
+                    return next;
+                  });
+                };
+
+                const toggleFolder = (fld: WorkFolder) => {
+                  const fldProjects = spaceTreeData.allProjects.filter((p) => p.folderId === fld.id);
+                  setSelectedTreeKeys((prev) => {
+                    const next = new Set(prev);
+                    const fKey = `fld:${fld.id}`;
+                    const turnOn = !next.has(fKey);
+                    if (turnOn) {
+                      next.add(fKey);
+                      for (const p of fldProjects) next.add(`proj:${p.id}`);
+                      if (
+                        spaceTreeData.kind === 'workstream' &&
+                        spaceTreeData.folders.every((f) => next.has(`fld:${f.id}`)) &&
+                        spaceTreeData.allProjects.every((p) => next.has(`proj:${p.id}`))
+                      ) {
+                        next.add(`ws:${spaceTreeData.ws.id}`);
+                      }
+                    } else {
+                      next.delete(fKey);
+                      for (const p of fldProjects) next.delete(`proj:${p.id}`);
+                      if (spaceTreeData.kind === 'workstream') {
+                        next.delete(`ws:${spaceTreeData.ws.id}`);
+                      }
+                    }
+                    return next;
+                  });
+                };
+
+                const renderCheckbox = (checked: boolean, indeterminate = false) => (
+                  <span
+                    className={cn(
+                      'w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors',
+                      checked
+                        ? 'bg-[var(--cu-accent)] border-[var(--cu-accent)] text-white'
+                        : indeterminate
+                        ? 'bg-[var(--cu-accent-soft)] border-[var(--cu-accent)] text-[var(--cu-accent)]'
+                        : 'border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)]'
+                    )}
+                  >
+                    {checked ? (
+                      <Check className="w-3 h-3" strokeWidth={2.5} />
+                    ) : indeterminate ? (
+                      <span className="w-2 h-0.5 rounded-full bg-[var(--cu-accent)]" />
+                    ) : null}
+                  </span>
+                );
+
+                const renderListRow = (p: LifeProject, indentCls: string) => {
+                  const checked = selectedTreeKeys.has(`proj:${p.id}`);
+                  const tCount = countTasks(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => toggleProject(p)}
+                      className={cn(
+                        'w-full min-h-9 md:min-h-8 py-1 pe-2.5 flex items-center justify-between gap-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] cursor-pointer text-start transition-colors',
+                        indentCls
+                      )}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        {renderCheckbox(checked)}
+                        <List
+                          className="w-3.5 h-3.5 shrink-0"
+                          style={{ color: p.color || '#3b82f6' }}
+                        />
+                        <span dir="auto" className="text-xs text-[var(--cu-text-primary)] truncate">
+                          {p.title}
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
+                        {isRtl ? `${tCount} مهمة` : `${tCount} tasks`}
+                      </span>
+                    </button>
+                  );
+                };
+
+                if (spaceTreeData.kind === 'workstream') {
+                  const ws = spaceTreeData.ws;
+                  const wsChecked = selectedTreeKeys.has(`ws:${ws.id}`);
+                  const someChecked =
+                    !wsChecked &&
+                    (spaceTreeData.folders.some((f) => selectedTreeKeys.has(`fld:${f.id}`)) ||
+                      spaceTreeData.allProjects.some((p) => selectedTreeKeys.has(`proj:${p.id}`)));
+                  return (
+                    <div className="py-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = new Set<string>();
+                          if (!wsChecked) {
+                            next.add(`ws:${ws.id}`);
+                            for (const f of spaceTreeData.folders) next.add(`fld:${f.id}`);
+                            for (const p of spaceTreeData.allProjects) next.add(`proj:${p.id}`);
+                          }
+                          setSelectedTreeKeys(next);
+                        }}
+                        className="w-full min-h-9 md:min-h-8 px-2.5 flex items-center justify-between gap-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] cursor-pointer text-start"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          {renderCheckbox(wsChecked, someChecked)}
+                          {renderTargetBadge({ kind: 'workstream', id: ws.id, name: ws.name, color: ws.color, icon: ws.icon })}
+                          <span dir="auto" className="text-xs font-bold text-[var(--cu-text-primary)] truncate">
+                            {ws.name}
+                          </span>
+                        </span>
+                        <span className="text-[10px] font-semibold text-[var(--cu-text-muted)] shrink-0">
+                          {wsChecked
+                            ? isRtl ? 'المساحة كاملة' : 'Full space'
+                            : isRtl ? 'تحديد مخصّص' : 'Custom'}
+                        </span>
+                      </button>
+
+                      {spaceTreeData.folders.map((fld) => {
+                        const fldProjects = spaceTreeData.allProjects.filter(
+                          (p) => p.folderId === fld.id
+                        );
+                        const fldExpanded = expandedFolderIds.has(fld.id);
+                        const fldChecked = selectedTreeKeys.has(`fld:${fld.id}`);
+                        const fldPartial =
+                          !fldChecked &&
+                          fldProjects.some((p) => selectedTreeKeys.has(`proj:${p.id}`));
+                        return (
+                          <div key={fld.id}>
+                            <div className="flex items-center ps-5 pe-2.5 min-h-9 md:min-h-8 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedFolderIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(fld.id)) next.delete(fld.id);
+                                    else next.add(fld.id);
+                                    return next;
+                                  })
+                                }
+                                className="w-5 h-5 flex items-center justify-center text-[var(--cu-text-muted)] cursor-pointer shrink-0"
+                                aria-label={isRtl ? 'توسيع المجلد' : 'Toggle folder'}
+                              >
+                                {fldExpanded ? (
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                ) : isRtl ? (
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleFolder(fld)}
+                                className="flex-1 min-w-0 flex items-center justify-between gap-2 py-1 cursor-pointer text-start"
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  {renderCheckbox(fldChecked, fldPartial)}
+                                  <Folder
+                                    className="w-3.5 h-3.5 shrink-0"
+                                    style={{ color: fld.color || ws.color }}
+                                  />
+                                  <span dir="auto" className="text-xs font-semibold text-[var(--cu-text-primary)] truncate">
+                                    {fld.name}
+                                  </span>
+                                </span>
+                                <span className="text-[10px] font-mono text-[var(--cu-text-muted)] shrink-0">
+                                  {isRtl ? `${fldProjects.length} قوائم` : `${fldProjects.length} lists`}
+                                </span>
+                              </button>
+                            </div>
+                            {fldExpanded &&
+                              fldProjects.map((p) => renderListRow(p, 'ps-12'))}
+                          </div>
+                        );
+                      })}
+
+                      {spaceTreeData.directProjects.map((p) => renderListRow(p, 'ps-7'))}
+                    </div>
+                  );
+                }
+
+                // Folder root tree
+                const fld = spaceTreeData.folder;
+                const fldChecked = selectedTreeKeys.has(`fld:${fld.id}`);
+                const fldPartial =
+                  !fldChecked &&
+                  spaceTreeData.allProjects.some((p) => selectedTreeKeys.has(`proj:${p.id}`));
+                return (
+                  <div className="py-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleFolder(fld)}
+                      className="w-full min-h-9 md:min-h-8 px-2.5 flex items-center justify-between gap-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] cursor-pointer text-start"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        {renderCheckbox(fldChecked, fldPartial)}
+                        <Folder
+                          className="w-3.5 h-3.5 shrink-0"
+                          style={{ color: fld.color || 'var(--cu-accent)' }}
+                        />
+                        <span dir="auto" className="text-xs font-bold text-[var(--cu-text-primary)] truncate">
+                          {fld.name}
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-[var(--cu-text-muted)] shrink-0">
+                        {fldChecked
+                          ? isRtl ? 'المجلد كاملاً' : 'Full folder'
+                          : isRtl ? 'قوائم مختارة' : 'Selected lists'}
+                      </span>
+                    </button>
+                    {spaceTreeData.allProjects.map((p) => renderListRow(p, 'ps-7'))}
+                  </div>
+                );
+              })()}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setIncludeChildren(true)}
-                className={cn(
-                  'min-h-11 p-2.5 rounded-lg border text-start cursor-pointer transition-colors space-y-1',
-                  effectiveIncludeChildren
-                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
-                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)]'
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-bold text-[var(--cu-text-primary)]">
-                    {withChildrenMeta.modeBadge}
-                  </span>
-                  {effectiveIncludeChildren && (
-                    <Check className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
-                  )}
+            <button
+              type="button"
+              onClick={() => setIncludeChildren((prev) => !prev)}
+              className={cn(
+                'w-full min-h-10 p-2.5 rounded-lg border flex items-center justify-between gap-3 text-start cursor-pointer transition-colors',
+                effectiveIncludeChildren
+                  ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
+                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)]'
+              )}
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[var(--cu-text-primary)]">
+                  {isRtl ? 'تضمين المهام المرتبطة كاعتماديات (عرض فقط)' : 'Include linked dependency tasks (read-only)'}
                 </div>
-                <p className="text-[10.5px] text-[var(--cu-text-secondary)] leading-snug">
+                <div className="text-[10.5px] text-[var(--cu-text-secondary)]">
                   {withChildrenMeta.description}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIncludeChildren(false)}
+                </div>
+              </div>
+              <span
                 className={cn(
-                  'min-h-11 p-2.5 rounded-lg border text-start cursor-pointer transition-colors space-y-1',
-                  !effectiveIncludeChildren
-                    ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)]'
-                    : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)]'
+                  'w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0',
+                  effectiveIncludeChildren
+                    ? 'bg-[var(--cu-accent)] border-[var(--cu-accent)] text-white'
+                    : 'border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)]'
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-bold text-[var(--cu-text-primary)]">
-                    {directOnlyMeta.modeBadge}
-                  </span>
-                  {!effectiveIncludeChildren && (
-                    <Check className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
-                  )}
-                </div>
-                <p className="text-[10.5px] text-[var(--cu-text-secondary)] leading-snug">
-                  {directOnlyMeta.description}
-                </p>
-              </button>
-            </div>
+                {effectiveIncludeChildren && <Check className="w-3 h-3" strokeWidth={2.5} />}
+              </span>
+            </button>
           )}
 
-          {/* 3) Live Impact Breakdown */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <span className="text-[10px] font-semibold text-[var(--cu-text-muted)]">
-              {isRtl ? 'سيشاهد المتعاون:' : 'Will include:'}
-            </span>
-            {impactChips.map((chip) => (
-              <span
-                key={chip.key}
-                className="px-2 py-0.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[10.5px] font-semibold text-[var(--cu-text-secondary)] tabular-nums"
-              >
-                {chip.label}
-              </span>
-            ))}
+          {/* 3) Plain-language Live Summary */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10.5px]">
+            {treeResolution ? (
+              treeResolution.mode === 'empty' ? (
+                <span className="font-semibold text-amber-600 dark:text-amber-400">
+                  {isRtl ? 'لم تختر أي عنصر للمشاركة بعد.' : 'No items selected yet.'}
+                </span>
+              ) : (
+                <>
+                  <span className="font-semibold text-[var(--cu-text-muted)]">
+                    {isRtl ? 'سيُشارك:' : 'Will share:'}
+                  </span>
+                  {treeResolution.targets.map((item) => (
+                    <span
+                      key={`${item.kind}:${item.id}`}
+                      className="px-2 py-0.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] font-semibold text-[var(--cu-text-primary)] inline-flex items-center gap-1"
+                    >
+                      {renderTargetBadge(item)}
+                      <span dir="auto">{item.name}</span>
+                    </span>
+                  ))}
+                  {treeResolution.mode === 'direct_only' && (
+                    <span className="text-[10px] text-[var(--cu-text-muted)]">
+                      {isRtl ? '(القوائم المباشرة فقط بدون المجلدات)' : '(direct lists only, excluding folders)'}
+                    </span>
+                  )}
+                </>
+              )
+            ) : (
+              <>
+                <span className="font-semibold text-[var(--cu-text-muted)]">
+                  {isRtl ? 'سيشاهد المتعاون:' : 'Will include:'}
+                </span>
+                {impactChips.map((chip) => (
+                  <span
+                    key={chip.key}
+                    className="px-2 py-0.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] font-semibold text-[var(--cu-text-secondary)] tabular-nums"
+                  >
+                    {chip.label}
+                  </span>
+                ))}
+              </>
+            )}
           </div>
         </div>
 

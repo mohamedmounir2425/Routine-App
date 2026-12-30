@@ -49,7 +49,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -362,7 +362,7 @@ const AttachmentItem: React.FC<{
               type="button"
               onClick={() => {
                 void downloadTaskAttachment(attachment, url).then((ok) => {
-                  if (!ok) toast.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
+                  if (!ok) appFeedback.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
                 });
               }}
               className="min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer"
@@ -397,7 +397,7 @@ const AttachmentItem: React.FC<{
             type="button"
             onClick={() => {
               void downloadTaskAttachment(attachment, url).then((ok) => {
-                if (!ok) toast.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
+                if (!ok) appFeedback.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
               });
             }}
             className="absolute top-1.5 end-1.5 min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
@@ -503,7 +503,7 @@ const AttachmentItem: React.FC<{
               <DropdownMenuItem
                 onClick={() => {
                   void downloadTaskAttachment(attachment, url).then((ok) => {
-                    if (!ok) toast.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
+                    if (!ok) appFeedback.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
                   });
                 }}
               >
@@ -805,7 +805,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     async (files: FileList | File[], attachToComment = false) => {
       if (!task || readOnly) return;
       if (!ownerUserId) {
-        toast.error('Please sign in to upload attachments.');
+        appFeedback.error('Please sign in to upload attachments.');
         return;
       }
       const list = Array.from(files);
@@ -821,7 +821,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             existingNames: usedNames,
           });
           if (res.error) {
-            toast.error(`${file.name}: ${res.error}`);
+            appFeedback.notify({
+              type: 'error',
+              dir,
+              title: dir === 'rtl' ? 'تعذر رفع المرفق' : 'Attachment upload failed',
+              description: `${file.name}: ${res.error}`,
+            });
           } else if (res.attachment) {
             usedNames.push(res.attachment.name);
             added.push(res.attachment);
@@ -853,13 +858,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               })),
             ]);
           }
-          toast.success(`Uploaded ${added.length} file${added.length > 1 ? 's' : ''}`);
+          appFeedback.success(`Uploaded ${added.length} file${added.length > 1 ? 's' : ''}`);
         }
       } finally {
         setUploading(false);
       }
     },
-    [task, readOnly, ownerUserId, onPatchTask]
+    [task, readOnly, ownerUserId, onPatchTask, dir]
   );
 
   // Global Ctrl+V screenshot paste listener while TaskDetailDrawer is open
@@ -1068,13 +1073,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           ta.remove();
         }
       }
-      toast.success(
+      appFeedback.success(
         includeLinks
           ? dir === 'rtl' ? 'تم نسخ تفاصيل المهمة بروابط المرفقات للـ AI' : 'Copied task context with links for AI'
           : dir === 'rtl' ? 'تم نسخ تفاصيل المهمة بصيغة Markdown للـ AI' : 'Copied task Markdown for AI'
       );
     } catch {
-      toast.error(dir === 'rtl' ? 'تعذر النسخ إلى الحافظة' : 'Failed to copy to clipboard');
+      appFeedback.error(dir === 'rtl' ? 'تعذر النسخ إلى الحافظة' : 'Failed to copy to clipboard');
     } finally {
       setCopyingAi(false);
     }
@@ -1086,13 +1091,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     try {
       const { succeeded, failed } = await downloadAllTaskAttachments(attachments);
       if (failed === 0) {
-        toast.success(dir === 'rtl' ? `تم تحميل ${succeeded} ملفات` : `Downloaded ${succeeded} files`);
+        appFeedback.notify({
+          type: 'success',
+          dir,
+          title: dir === 'rtl' ? `تم تحميل ${succeeded} ملفات` : `Downloaded ${succeeded} files`,
+        });
       } else {
-        toast.warning(
-          dir === 'rtl'
-            ? `تم تحميل ${succeeded} وفشل ${failed}`
-            : `Downloaded ${succeeded}, failed ${failed}`
-        );
+        appFeedback.notify({
+          type: 'warning',
+          dir,
+          title: dir === 'rtl' ? 'اكتمل التحميل مع بعض الأخطاء' : 'Download partially completed',
+          description:
+            dir === 'rtl'
+              ? `تم تحميل ${succeeded} وفشل ${failed}`
+              : `Downloaded ${succeeded}, failed ${failed}`,
+        });
       }
     } finally {
       setDownloadingAll(false);
@@ -3516,7 +3529,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           onClose={() => setLightboxState(null)}
           onDownload={(item, activeUrl) => {
             void downloadTaskAttachment(item, activeUrl).then((ok) => {
-              if (!ok) toast.error(dir === 'rtl' ? 'تعذر تحميل الصورة' : 'Failed to download image');
+              if (!ok) appFeedback.error(dir === 'rtl' ? 'تعذر تحميل الصورة' : 'Failed to download image');
             });
           }}
         />

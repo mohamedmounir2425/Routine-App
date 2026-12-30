@@ -29,6 +29,7 @@ import {
   PanelRightOpen,
   Palette,
   Pause,
+  PenLine,
   Pin,
   Plus,
   RefreshCw,
@@ -183,6 +184,7 @@ interface WorkWorkspaceHeaderProps {
   onOpenMobileSidebar?: () => void;
   onNavigateAway?: (path: string) => void;
   onOpenNewTask: () => void;
+  onOpenQuickCapture?: () => void;
   scopeTrackedMinutes: number;
   scopeBillableAmount: number;
   scopeCurrency: string;
@@ -271,6 +273,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   onOpenMobileSidebar,
   onNavigateAway,
   onOpenNewTask,
+  onOpenQuickCapture,
   scopeTrackedMinutes,
   scopeBillableAmount,
   scopeCurrency,
@@ -1196,6 +1199,18 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               </PopoverContent>
             </Popover>
           )}
+          {!sharedBanner?.readOnly && onOpenQuickCapture && (
+            <button
+              type="button"
+              onClick={onOpenQuickCapture}
+              className="h-9 w-9 md:w-auto md:h-7 md:px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0"
+              title={isRtl ? 'تفريغ سريع (Shift+N)' : 'Quick Capture (Shift+N)'}
+              aria-label={isRtl ? 'تفريغ سريع' : 'Quick Capture'}
+            >
+              <PenLine className="w-3.5 h-3.5 md:w-3 md:h-3" />
+              <span className="hidden lg:inline">{isRtl ? 'تفريغ سريع' : 'Capture'}</span>
+            </button>
+          )}
           {!sharedBanner && onOpenShare && (
             <button
               type="button"
@@ -1951,6 +1966,18 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             >
               <Zap className="w-4 h-4" />
               <span>{isRtl ? 'لوحة المشروع (Project Hub)' : 'Project Hub'}</span>
+            </button>
+          )}
+          {!sharedBanner?.readOnly && onOpenQuickCapture && (
+            <button
+              type="button"
+              onClick={onOpenQuickCapture}
+              className="h-9 w-9 md:w-auto md:h-7 md:px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] hover:bg-[var(--cu-bg-surface-hover)] text-[11px] font-bold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0"
+              title={isRtl ? 'تفريغ سريع (Shift+N)' : 'Quick Capture (Shift+N)'}
+              aria-label={isRtl ? 'تفريغ سريع' : 'Quick Capture'}
+            >
+              <PenLine className="w-3.5 h-3.5 md:w-3 md:h-3" />
+              <span className="hidden lg:inline">{isRtl ? 'تفريغ سريع' : 'Capture'}</span>
             </button>
           )}
           {!sharedBanner && onOpenShare && (

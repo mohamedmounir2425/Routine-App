@@ -36,7 +36,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
@@ -804,7 +804,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
 
   const handleExportCsv = () => {
     if (displayedTaskList.length === 0) {
-      toast.info(isRtl ? 'لا توجد مهام لتصديرها' : 'No tasks to export');
+      appFeedback.info(isRtl ? 'لا توجد مهام لتصديرها' : 'No tasks to export');
       return;
     }
     const participantNames: Record<string, string> = {};
@@ -825,11 +825,14 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
       sheetTitle: scopeTitle || (isRtl ? 'جدول المهام' : 'Work Tasks'),
       filenameBase: scopeTitle || 'work-table',
     });
-    toast.success(
-      isRtl
-        ? `تم تصدير ${displayedTaskList.length} مهمة إلى Excel (.xlsx)`
-        : `Exported ${displayedTaskList.length} tasks to Excel (.xlsx)`
-    );
+    appFeedback.notify({
+      type: 'success',
+      dir,
+      title: isRtl ? 'تم تصدير ملف Excel بنجاح' : 'Excel exported successfully',
+      description: isRtl
+        ? `تم تصدير ${displayedTaskList.length} مهمة بصيغة .xlsx منسّقة.`
+        : `Exported ${displayedTaskList.length} tasks as styled .xlsx.`,
+    });
   };
 
   const isFillActive = Boolean(fillDrag);
@@ -1037,7 +1040,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     if (oldIdx === -1 || newIdx === -1) return;
     if (viewConfig.sortBy) {
       onChangeViewConfig({ sortBy: null, sortDirection: 'asc' });
-      toast.info(isRtl ? 'تم حفظ الترتيب اليدوي' : 'Switched to manual row order');
+      appFeedback.info(isRtl ? 'تم حفظ الترتيب اليدوي' : 'Switched to manual row order');
     }
     void onReorderTasks(activeRow.group.key, arrayMove(groupTaskIds, oldIdx, newIdx));
   };
@@ -2152,7 +2155,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   ? formatPercentValue(targetVal)
                   : formatNumberValue(targetVal);
               void navigator.clipboard.writeText(raw).then(() => {
-                toast.success(
+                appFeedback.success(
                   isRtl
                     ? calcDisplayMeta.kind === 'percent'
                       ? `تم نسخ المتوسط: ${raw}`

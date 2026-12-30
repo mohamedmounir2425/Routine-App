@@ -2,6 +2,7 @@ export type WorkShortcutAction =
   | 'toggle_help'
   | 'toggle_sidebar'
   | 'new_task'
+  | 'quick_capture'
   | 'new_list'
   | 'new_space'
   | 'view_list'
@@ -78,6 +79,7 @@ export const WORK_SHORTCUT_GROUPS: WorkShortcutGroup[] = [
     titleEn: 'Create, Search & Filters',
     items: [
       { keys: ['C'], descriptionAr: 'إنشاء مهمة جديدة', descriptionEn: 'Create new task', keywords: 'task مهمة جديد c' },
+      { keys: ['Shift', 'N'], descriptionAr: 'التقاط سريع (التفاصيل أولاً)', descriptionEn: 'Quick capture (details first)', keywords: 'quick capture details brain dump تفاصيل التقاط سريع n' },
       { keys: ['Alt', 'T'], descriptionAr: 'إنشاء مهمة جديدة (متاح دائماً)', descriptionEn: 'Quick create task (anywhere)', keywords: 'task مهمة t' },
       { keys: ['Alt', 'L'], descriptionAr: 'إنشاء قائمة / مشروع جديد', descriptionEn: 'Create new List / Project', keywords: 'list project قائمة مشروع l' },
       { keys: ['Alt', 'N'], descriptionAr: 'إنشاء مساحة عمل جديدة', descriptionEn: 'Create new Space', keywords: 'space مساحة جديدة n' },
@@ -136,6 +138,19 @@ export function matchWorkShortcut(
   // Always allow Ctrl/Cmd + \ (sidebar toggle)
   if (mod && !altKey && !shiftKey && (code === 'Backslash' || key === '\\')) {
     return 'toggle_sidebar';
+  }
+
+  // Quick Capture (Details First): Shift + N
+  if (
+    !mod &&
+    !altKey &&
+    shiftKey &&
+    code === 'KeyN' &&
+    !ctx.isEditable &&
+    !ctx.hasOpenOverlay &&
+    !ctx.shortcutsHelpOpen
+  ) {
+    return 'quick_capture';
   }
 
   // Help guide: Shift + / (also matches '?' or Arabic '؟'), even when a task window is open

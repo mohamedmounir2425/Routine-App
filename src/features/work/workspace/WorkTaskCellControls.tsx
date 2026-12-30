@@ -1,9 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import {
   AlertTriangle,
   Calendar,
   Clock,
+  FileText,
   Flag,
   Plus,
   Repeat2,
@@ -43,9 +44,15 @@ import {
   resolveTaskWorkstreamId,
 } from './workWorkspaceEngine';
 import { formatDurationLabel } from './workDuration';
+import {
+  deriveQuickTaskFields,
+  handleBulletTextareaKeyDown,
+  splitMultiLinePaste,
+} from './workQuickCapture';
 
 export interface QuickAddSubmitPayload {
   title: string;
+  description?: string;
   groupKey: string;
   priority?: TaskPriority;
   dueDate?: string;
@@ -583,6 +590,8 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
   const isRtl = dir === 'rtl';
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
   const [priority, setPriority] = useState<TaskPriority | undefined>(undefined);
   const [startDate, setStartDate] = useState<string | undefined>(undefined);
   const [dueDate, setDueDate] = useState<string | undefined>(undefined);
@@ -590,10 +599,13 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
   const [tags, setTags] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const detailsRef = useRef<HTMLTextAreaElement | null>(null);
   const priorityOptions = useMemo(() => buildPriorityOptions(dir), [dir]);
 
   const reset = () => {
     setTitle('');
+    setDescription('');
+    setShowDetails(false);
     setPriority(undefined);
     setStartDate(undefined);
     setDueDate(undefined);
@@ -602,13 +614,19 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
     setIsEditing(false);
   };
 
+  const derivedFields = useMemo(
+    () => deriveQuickTaskFields(title, description),
+    [title, description]
+  );
+
   const submit = async () => {
-    const trimmed = title.trim();
-    if (!trimmed || saving) return;
+    const fields = deriveQuickTaskFields(title, description);
+    if (!fields || saving) return;
     setSaving(true);
     try {
       await onQuickAdd({
-        title: trimmed,
+        title: fields.title,
+        description: fields.description,
         groupKey,
         priority,
         startDate,
@@ -617,10 +635,13 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
         tags: tags.length > 0 ? tags : undefined,
       });
       setTitle('');
-      requestAnimationFrame(() => inputRef.current?.focus());
+      setDescription('');
+      requestAnimationFrame(() =>
+        showDetails ? detailsRef.current?.focus() : inputRef.current?.focus()
+      );
     } catch (err) {
       console.error('Quick add failed:', err);
-      toast.error(isRtl ? 'تعذر إضافة المهمة' : 'Failed to add task');
+      appFeedback.error(isRtl ? 'تعذر إضافة المهمة' : 'Failed to add task');
     } finally {
       setSaving(false);
     }
@@ -656,39 +677,82 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
     <div
       dir={dir}
       className={cn(
-        'w-full min-w-0 min-h-11 md:min-h-10 px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-[var(--cu-bg-surface)] border-y border-[var(--cu-accent)]/55',
+        'w-full min-w-0 bg-[var(--cu-bg-surface)] border-y border-[var(--cu-accent)]/55',
         className
       )}
     >
-      <div className="flex items-center gap-2 flex-1 min-w-[180px]">
-        <span
-          className="w-3.5 h-3.5 rounded-full border-2 border-dashed shrink-0"
-          style={{ borderColor: statusColor || 'var(--cu-accent)' }}
-        />
-        <input
-          ref={inputRef}
-          type="text"
-          dir={title ? 'auto' : dir}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder={isRtl ? 'اكتب اسم المهمة واضغط Enter...' : 'Task Name...'}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      <div className="min-h-11 md:min-h-10 px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+          <span
+            className="w-3.5 h-3.5 rounded-full border-2 border-dashed shrink-0"
+            style={{ borderColor: statusColor || 'var(--cu-accent)' }}
+          />
+          <input
+            ref={inputRef}
+            type="text"
+            dir={title ? 'auto' : dir}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onPaste={(e) => {
+              const split = splitMultiLinePaste(e.clipboardData.getData('text'));
+              if (!split) return;
               e.preventDefault();
-              void submit();
-            } else if (e.key === 'Escape') {
-              reset();
+              setTitle(split.title);
+              setDescription((prev) => (prev ? `${prev}\n${split.description}` : split.description));
+              setShowDetails(true);
+              requestAnimationFrame(() => detailsRef.current?.focus());
+            }}
+            placeholder={
+              !title && showDetails && derivedFields
+                ? isRtl
+                  ? `عنوان تلقائي: ${derivedFields.title}`
+                  : `Auto title: ${derivedFields.title}`
+                : isRtl
+                ? 'اسم المهمة (Enter للحفظ · Shift+Enter للتفاصيل)...'
+                : 'Task Name (Enter to save · Shift+Enter for details)...'
             }
-          }}
-          className={cn(
-            'flex-1 min-w-0 min-h-9 md:min-h-7 bg-transparent text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none',
-            isRtl ? 'text-right' : 'text-left'
-          )}
-        />
-      </div>
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                setShowDetails(true);
+                requestAnimationFrame(() => detailsRef.current?.focus());
+              } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void submit();
+              } else if (e.key === 'Escape') {
+                reset();
+              }
+            }}
+            className={cn(
+              'flex-1 min-w-0 min-h-9 md:min-h-7 bg-transparent text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none',
+              isRtl ? 'text-right' : 'text-left'
+            )}
+          />
+        </div>
 
-      {/* ClickUp compact icon-only quick actions + Cancel / Save */}
-      <div className="flex items-center gap-1 shrink-0">
+        {/* ClickUp compact icon-only quick actions + Details toggle + Cancel / Save */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            aria-pressed={showDetails}
+            onClick={() => {
+              setShowDetails((prev) => {
+                const next = !prev;
+                if (next) requestAnimationFrame(() => detailsRef.current?.focus());
+                return next;
+              });
+            }}
+            title={isRtl ? 'كتابة التفاصيل أولاً (Shift+Enter)' : 'Add details first (Shift+Enter)'}
+            className={cn(
+              'min-w-9 min-h-9 md:min-w-7 md:min-h-7 px-1.5 rounded-md border flex items-center justify-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors',
+              showDetails || description.trim()
+                ? 'border-[var(--cu-accent)]/45 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                : 'border-transparent hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[var(--cu-text-muted)]'
+            )}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isRtl ? 'تفاصيل' : 'Details'}</span>
+          </button>
         <WorkAssigneePopover
           dir={dir}
           mode="single"
@@ -778,13 +842,43 @@ export const WorkQuickAddRow: React.FC<WorkQuickAddRowProps> = ({
         </button>
         <button
           type="button"
-          disabled={!title.trim() || saving}
+          disabled={!derivedFields || saving}
           onClick={() => void submit()}
           className="min-h-10 md:min-h-7 md:h-7 px-3 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[11px] font-bold cursor-pointer disabled:opacity-45 whitespace-nowrap"
         >
           {saving ? '...' : isRtl ? 'حفظ ↵' : 'Save ↵'}
         </button>
       </div>
+      </div>
+
+      {showDetails && (
+        <div className="px-2.5 pb-2 ps-8">
+          <textarea
+            ref={detailsRef}
+            dir="auto"
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={(e) => {
+              if (handleBulletTextareaKeyDown(e, description, setDescription)) return;
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void submit();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                if (!description.trim() && !title.trim()) reset();
+                else setShowDetails(false);
+              }
+            }}
+            placeholder={
+              isRtl
+                ? 'اكتب التفاصيل مباشرة هنا... (العنوان اختياري ويُؤخذ من أول سطر تلقائياً · Ctrl+Enter للحفظ)'
+                : 'Write details directly here... (title optional, auto-derived from first line · Ctrl+Enter to save)'
+            }
+            className="w-full p-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs leading-relaxed text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] resize-y min-h-[68px]"
+          />
+        </div>
+      )}
     </div>
   );
 };

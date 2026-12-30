@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import { Plus, Trash2, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { HomeProject, ProjectStep, WorkFolder, Workstream } from '../../../types';
@@ -248,7 +248,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
       onClose();
     } catch (err) {
       console.error('Failed to save work project:', err);
-      toast.error(dir === 'rtl' ? 'تعذر حفظ المشروع' : 'Failed to save list');
+      appFeedback.error(dir === 'rtl' ? 'تعذر حفظ المشروع' : 'Failed to save list');
     } finally {
       setSaving(false);
     }

@@ -31,6 +31,7 @@ import {
   Clock,
   CornerDownLeft,
   CornerDownRight,
+  FileText,
   Flag,
   GripVertical,
   Hourglass,
@@ -72,6 +73,11 @@ import {
 import { WorkStatusIcon } from './WorkStatusIcon';
 import { WorkCustomFieldBadges } from './WorkCustomFieldBadges';
 import {
+  deriveQuickTaskFields,
+  handleBulletTextareaKeyDown,
+  splitMultiLinePaste,
+} from './workQuickCapture';
+import {
   buildProjectMap,
   buildWorkstreamMap,
   formatBoardDateRange,
@@ -111,6 +117,7 @@ function saveCollapsedCols(cols: Set<string>): void {
 
 export interface BoardQuickAddPayload {
   title: string;
+  description?: string;
   columnKey: string;
   priority?: TaskPriority;
   startDate?: string;
@@ -922,16 +929,21 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
 
   const [isAdding, setIsAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  const [draftDescription, setDraftDescription] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
   const [draftPriority, setDraftPriority] = useState<TaskPriority | undefined>(undefined);
   const [draftStartDate, setDraftStartDate] = useState('');
   const [draftDueDate, setDraftDueDate] = useState('');
   const [draftAssignee, setDraftAssignee] = useState<string | undefined>(undefined);
   const [draftTags, setDraftTags] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const detailsRef = useRef<HTMLTextAreaElement | null>(null);
   const quickAddRef = useRef<HTMLDivElement | null>(null);
 
   const resetQuickAdd = useCallback(() => {
     setDraft('');
+    setDraftDescription('');
+    setShowDetails(false);
     setDraftPriority(undefined);
     setDraftStartDate('');
     setDraftDueDate('');
@@ -953,19 +965,25 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
       ) {
         return;
       }
-      if (!draft.trim()) {
+      if (!draft.trim() && !draftDescription.trim()) {
         resetQuickAdd();
       }
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [isAdding, draft, resetQuickAdd]);
+  }, [isAdding, draft, draftDescription, resetQuickAdd]);
+
+  const derivedQuickFields = useMemo(
+    () => deriveQuickTaskFields(draft, draftDescription),
+    [draft, draftDescription]
+  );
 
   const submitAdd = async () => {
-    const trimmed = draft.trim();
-    if (!trimmed) return;
+    const fields = deriveQuickTaskFields(draft, draftDescription);
+    if (!fields) return;
     const payload: BoardQuickAddPayload = {
-      title: trimmed,
+      title: fields.title,
+      description: fields.description,
       columnKey: group.key,
       priority: draftPriority,
       startDate: draftStartDate || undefined,
@@ -974,11 +992,14 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
       tags: draftTags.length > 0 ? draftTags : undefined,
     };
     setDraft('');
+    setDraftDescription('');
     setDraftStartDate('');
     setDraftDueDate('');
     setDraftTags([]);
     await onQuickAdd(payload);
-    requestAnimationFrame(() => inputRef.current?.focus());
+    requestAnimationFrame(() =>
+      showDetails ? detailsRef.current?.focus() : inputRef.current?.focus()
+    );
   };
 
   const openQuickAdd = () => {
@@ -1181,29 +1202,99 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 dir="auto"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onPaste={(e) => {
+                  const split = splitMultiLinePaste(e.clipboardData.getData('text'));
+                  if (!split) return;
+                  e.preventDefault();
+                  setDraft(split.title);
+                  setDraftDescription((prev) =>
+                    prev ? `${prev}\n${split.description}` : split.description
+                  );
+                  setShowDetails(true);
+                  requestAnimationFrame(() => detailsRef.current?.focus());
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  if (e.key === 'Enter' && e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    setShowDetails(true);
+                    requestAnimationFrame(() => detailsRef.current?.focus());
+                  } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void submitAdd();
                   } else if (e.key === 'Escape') {
                     resetQuickAdd();
                   }
                 }}
-                placeholder={isRtl ? 'اسم المهمة...' : 'Task Name...'}
+                placeholder={
+                  !draft && showDetails && derivedQuickFields
+                    ? isRtl
+                      ? `تلقائي: ${derivedQuickFields.title}`
+                      : `Auto: ${derivedQuickFields.title}`
+                    : isRtl
+                    ? 'اسم المهمة (Shift+Enter للتفاصيل)...'
+                    : 'Task Name (Shift+Enter for details)...'
+                }
                 className="h-7 px-1 py-0 flex-1 min-w-0 rounded-[var(--cu-radius-sm)] border-0 bg-transparent text-[13px] font-medium text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus-visible:ring-0"
               />
+              <button
+                type="button"
+                aria-pressed={showDetails}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setShowDetails((prev) => {
+                    const next = !prev;
+                    if (next) requestAnimationFrame(() => detailsRef.current?.focus());
+                    return next;
+                  });
+                }}
+                title={isRtl ? 'كتابة التفاصيل أولاً (Shift+Enter)' : 'Details first (Shift+Enter)'}
+                className={`w-7 h-7 rounded-[var(--cu-radius-sm)] border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  showDetails || draftDescription.trim()
+                    ? 'border-[var(--cu-accent)]/45 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                    : 'border-transparent text-[var(--cu-text-muted)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+              </button>
               <button
                 type="button"
                 data-preserve-white
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => void submitAdd()}
-                disabled={!draft.trim()}
+                disabled={!derivedQuickFields}
                 className="h-7 px-2.5 rounded-[var(--cu-radius-sm)] bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-45 text-white text-on-accent text-[11.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
               >
                 <span>{isRtl ? 'حفظ' : 'Save'}</span>
                 <span className="text-[10.5px] opacity-90">↵</span>
               </button>
             </div>
+
+            {showDetails && (
+              <textarea
+                ref={detailsRef}
+                dir="auto"
+                rows={3}
+                value={draftDescription}
+                onChange={(e) => setDraftDescription(e.target.value)}
+                onKeyDown={(e) => {
+                  if (handleBulletTextareaKeyDown(e, draftDescription, setDraftDescription)) return;
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    void submitAdd();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    if (!draftDescription.trim() && !draft.trim()) resetQuickAdd();
+                    else setShowDetails(false);
+                  }
+                }}
+                placeholder={
+                  isRtl
+                    ? 'اكتب التفاصيل مباشرة هنا... (العنوان اختياري · Ctrl+Enter للحفظ)'
+                    : 'Write details directly... (title optional · Ctrl+Enter to save)'
+                }
+                className="w-full p-2 rounded-[var(--cu-radius-sm)] border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs leading-relaxed text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] resize-y min-h-[64px]"
+              />
+            )}
 
             <div className="space-y-1">
               {/* Row 1: Add assignee (always shown & aligned) */}

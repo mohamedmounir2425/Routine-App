@@ -18,7 +18,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import {
   Check,
   ChevronDown,
@@ -403,7 +403,7 @@ const StatusTemplatePicker: React.FC<StatusTemplatePickerProps> = ({
     setNewName('');
     setCreating(false);
     setOpen(false);
-    toast.success(isRtl ? `تم حفظ القالب "${saved.label}"` : `Saved template "${saved.label}"`);
+    appFeedback.success(isRtl ? `تم حفظ القالب "${saved.label}"` : `Saved template "${saved.label}"`);
   };
 
   const handleRenameSubmit = (id: string) => {
@@ -419,7 +419,7 @@ const StatusTemplatePicker: React.FC<StatusTemplatePickerProps> = ({
   const handleDeleteTemplate = (tpl: WorkStatusTemplate) => {
     deleteCustomStatusTemplate(tpl.id);
     onTemplatesChanged();
-    toast.success(isRtl ? `تم حذف القالب "${tpl.label}"` : `Deleted template "${tpl.label}"`);
+    appFeedback.success(isRtl ? `تم حذف القالب "${tpl.label}"` : `Deleted template "${tpl.label}"`);
   };
 
   return (
@@ -958,7 +958,7 @@ export const WorkStatusesModal: React.FC<WorkStatusesModalProps> = ({
     setTemplateVersion((v) => v + 1);
     setSaveTplName('');
     setSaveTplOpen(false);
-    toast.success(isRtl ? `تم حفظ القالب "${saved.label}"` : `Saved template "${saved.label}"`);
+    appFeedback.success(isRtl ? `تم حفظ القالب "${saved.label}"` : `Saved template "${saved.label}"`);
   };
 
   return (

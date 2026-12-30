@@ -12,7 +12,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import { CalendarTimePickerControl } from '../../../components/calendar/CalendarFormControls';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
@@ -228,13 +228,13 @@ export const ClickUpTrackTimePopover: React.FC<ClickUpTrackTimePopoverProps> = (
       setTagDraft('');
       setBillable(false);
       setEditingRange(false);
-      toast.success(
+      appFeedback.success(
         isRtl
           ? `تم تسجيل ${formatMinutesCompact(parsedMinutes)}`
           : `Logged ${formatMinutesCompact(parsedMinutes)}`
       );
     } catch {
-      toast.error(isRtl ? 'تعذر حفظ الوقت' : 'Failed to log time');
+      appFeedback.error(isRtl ? 'تعذر حفظ الوقت' : 'Failed to log time');
     } finally {
       setSaving(false);
     }

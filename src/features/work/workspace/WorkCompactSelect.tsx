@@ -118,6 +118,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
       aria-label={ariaLabel}
       onClick={isMobile ? () => handleOpenChange(!open) : undefined}
       className={cn(
+        'group/select',
         renderTrigger || fitContent ? 'w-auto max-w-full' : 'w-full',
         'flex items-center text-start transition-colors cursor-pointer disabled:cursor-default disabled:opacity-65 min-w-0',
         renderTrigger
@@ -172,7 +173,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
                       onChange('');
                     }
                   }}
-                  className="w-4 h-4 rounded hover:bg-black/10 dark:hover:bg-white/15 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-colors"
+                  className="w-4 h-4 rounded hover:bg-black/10 dark:hover:bg-white/15 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-all md:w-0 md:overflow-hidden md:opacity-0 md:pointer-events-none md:group-hover/select:w-4 md:group-hover/select:opacity-100 md:group-hover/select:pointer-events-auto md:group-focus-within/select:w-4 md:group-focus-within/select:opacity-100 md:group-focus-within/select:pointer-events-auto"
                 >
                   <X className="w-3 h-3" strokeWidth={2} />
                 </span>

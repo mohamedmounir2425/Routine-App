@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { toast } from 'sonner';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 import {
   Calendar,
   ChevronUp,
@@ -91,6 +91,7 @@ import { WorkDashboardView } from './WorkDashboardView';
 import { ProjectHubModal } from '../projects/ProjectHubModal';
 import { WorkProjectModal } from '../projects/WorkProjectModal';
 import { WorkTaskModal } from '../tasks/WorkTaskModal';
+import { WorkQuickCaptureModal, type QuickCaptureSubmitPayload } from './WorkQuickCaptureModal';
 import { WorkHierarchySidebar } from './WorkHierarchySidebar';
 import { ClickUpBoardIcon, WorkWorkspaceHeader } from './WorkWorkspaceHeader';
 import { WorkAtmosphereLayer } from '../design/WorkAtmosphereLayer';
@@ -597,6 +598,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const [deleteConfirmTask, setDeleteConfirmTask] = useState<LifeTask | null>(null);
   const [waitingPromptTaskId, setWaitingPromptTaskId] = useState<string | null>(null);
   const [newTaskModalOpen, setNewTaskModalOpen] = useState(false);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [newTaskOverrideScope, setNewTaskOverrideScope] = useState<{
     workstreamId?: string;
     projectId?: string;
@@ -955,7 +957,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       if (willHide) next.add(wsId);
       else next.delete(wsId);
       saveHiddenWorkstreamIds(next);
-      toast.success(willHide ? 'تم إخفاء المساحة من القائمة الجانبية' : 'تم إظهار المساحة');
+      appFeedback.success(willHide ? 'تم إخفاء المساحة من القائمة الجانبية' : 'تم إظهار المساحة');
       return next;
     });
   }, []);
@@ -979,7 +981,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const handleChangeFavoritePlacement = useCallback((placement: FavoritePinPlacement) => {
     setFavoritePinPlacement(placement);
     saveFavoritePinPlacement(placement);
-    toast.success(placement === 'top' ? 'تم تثبيت المفضلة في الأعلى' : 'تم تثبيت المفضلة في الشريط الجانبي');
+    appFeedback.success(placement === 'top' ? 'تم تثبيت المفضلة في الأعلى' : 'تم تثبيت المفضلة في الشريط الجانبي');
   }, []);
 
   const handleApplyLocalTemplate = useCallback(
@@ -995,7 +997,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           });
           await loadData();
           handleSelectScope({ type: 'workstream', workstreamId: created.id });
-          toast.success(`تم إنشاء مساحة "${created.name}"`);
+          appFeedback.success(`تم إنشاء مساحة "${created.name}"`);
           return;
         }
         const created = await createWorkProject({
@@ -1016,10 +1018,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         await loadData();
         bumpCalendarRefresh();
         handleSelectScope({ type: 'project', projectId: created.id });
-        toast.success(`تم إنشاء قائمة "${created.title}"`);
+        appFeedback.success(`تم إنشاء قائمة "${created.title}"`);
       } catch (err) {
         console.error('Failed to apply local template:', err);
-        toast.error('تعذر إنشاء العنصر من القالب');
+        appFeedback.error('تعذر إنشاء العنصر من القالب');
       }
     },
     [loadData, handleSelectScope, scope, bumpCalendarRefresh]
@@ -1041,7 +1043,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           },
         ],
       }));
-      toast.success(`تمت التصفية بالوسم #${tag}`);
+      appFeedback.success(`تمت التصفية بالوسم #${tag}`);
     },
     [handleSelectScope]
   );
@@ -1085,7 +1087,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       const cfg = view === 'table' ? tableViewConfig : listViewConfig;
       saveWorkViewConfig(view, cfg);
       setUnsavedViews((u) => ({ ...u, [view]: false }));
-      toast.success(workspaceDir === 'rtl' ? 'تم حفظ إعدادات العرض' : 'View settings saved');
+      appFeedback.success(workspaceDir === 'rtl' ? 'تم حفظ إعدادات العرض' : 'View settings saved');
     },
     [listViewConfig, tableViewConfig, workspaceDir]
   );
@@ -1096,7 +1098,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       if (view === 'table') setTableViewConfig(defaults);
       else setListViewConfig(defaults);
       setUnsavedViews((u) => ({ ...u, [view]: false }));
-      toast.success(workspaceDir === 'rtl' ? 'تمت استعادة الإعدادات الافتراضية' : 'View reset to defaults');
+      appFeedback.success(workspaceDir === 'rtl' ? 'تمت استعادة الإعدادات الافتراضية' : 'View reset to defaults');
     },
     [workspaceDir]
   );
@@ -1205,7 +1207,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (error) return { ok: false, error };
     await updateProject(projectId, { customFields: fields });
     await loadData();
-    toast.success(workspaceDir === 'rtl' ? `تم حفظ الحقل "${field.name}"` : `Saved field "${field.name}"`);
+    appFeedback.success(workspaceDir === 'rtl' ? `تم حفظ الحقل "${field.name}"` : `Saved field "${field.name}"`);
     return { ok: true };
   };
 
@@ -1215,7 +1217,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const nextFields = removeProjectCustomField(project.customFields, fieldId);
     await updateProject(projectId, { customFields: nextFields.length > 0 ? nextFields : undefined });
     await loadData();
-    toast.success(workspaceDir === 'rtl' ? 'تم حذف الحقل المخصص' : 'Custom field deleted');
+    appFeedback.success(workspaceDir === 'rtl' ? 'تم حذف الحقل المخصص' : 'Custom field deleted');
   };
 
   const handleApplyCustomFieldPreset = async (
@@ -1248,7 +1250,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     await updateProject(projectId, { customFields: merged.fields });
     await loadData();
     const title = workspaceDir === 'rtl' ? preset.titleAr : preset.titleEn;
-    toast.success(
+    appFeedback.success(
       workspaceDir === 'rtl'
         ? `تم تطبيق قالب "${title}" (${merged.addedCount} حقول جديدة${merged.capped ? ' · وصلت للحد الأقصى 8' : ''})`
         : `Applied "${title}" (${merged.addedCount} added${merged.capped ? ' · capped at 8' : ''})`
@@ -1854,7 +1856,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             bundle.grant.id === grantId ? { ...bundle, tasks: prevBundleTasks } : bundle
           ),
         }));
-        toast.error(res.error || 'تعذر حفظ تعديل المهمة المشتركة');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر حفظ تعديل المهمة المشتركة' : 'Failed to save shared task'),
+        });
         await loadSharing(true);
         return false;
       }
@@ -1879,7 +1885,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     } catch (err) {
       console.error('Failed to save work task:', err);
       setTasks(prevSnapshot);
-      toast.error(workspaceDir === 'rtl' ? 'تعذر حفظ التعديل' : 'Failed to save change');
+      appFeedback.notify({
+        type: 'error',
+        dir: workspaceDir,
+        title: workspaceDir === 'rtl' ? 'تعذر حفظ التعديل' : 'Failed to save change',
+      });
       return false;
     }
   };
@@ -1982,7 +1992,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           else clearTaskCustomStatus(item.taskId);
         }
         if (statusOverrideRollback.length > 0) refreshStatusStore();
-        toast.error(res.error || (workspaceDir === 'rtl' ? 'تعذر تحديث المهام المشتركة' : 'Failed to update shared tasks'));
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر تحديث المهام المشتركة' : 'Failed to update shared tasks'),
+        });
         return;
       }
       const grantId = activeSharedBundle.grant.id;
@@ -2012,9 +2026,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       statusOverrideRollback:
         statusOverrideRollback.length > 0 ? statusOverrideRollback : undefined,
     });
-    toast.success(
-      workspaceDir === 'rtl' ? `${labelAr} (Ctrl+Z للتراجع)` : `${labelEn} (Ctrl+Z to undo)`
-    );
+    appFeedback.notify({
+      type: 'success',
+      dir: workspaceDir,
+      title: workspaceDir === 'rtl' ? labelAr : labelEn,
+      actionLabel: workspaceDir === 'rtl' ? 'تراجع (Ctrl+Z)' : 'Undo',
+      onAction: () => void handleUndo(),
+    });
   };
 
   const handleChangeTaskStatus = async (taskId: string, customStatus: WorkCustomStatus) => {
@@ -2073,7 +2091,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     };
     const saved = await persistWorkTask(cloned, { isCreate: true });
     if (saved) {
-      toast.success('تم تكرار المهمة');
+      appFeedback.success(workspaceDir === 'rtl' ? 'تم تكرار المهمة' : 'Task duplicated');
     }
   };
 
@@ -2153,7 +2171,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             bundle.grant.id === grantId ? { ...bundle, tasks: prevBundleTasks } : bundle
           ),
         }));
-        toast.error(res.error || 'تعذر نقل المهمة المشتركة');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر نقل المهمة المشتركة' : 'Failed to move shared task'),
+        });
         await loadSharing(true);
         return;
       }
@@ -2224,6 +2246,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const isString = typeof titleOrPayload === 'string';
     const isBoardPayload = !isString && 'columnKey' in titleOrPayload;
     const title = isString ? titleOrPayload : titleOrPayload.title;
+    const description = isString ? undefined : titleOrPayload.description;
     const groupKey = isString
       ? legacyGroupKey ?? 'TODO'
       : isBoardPayload
@@ -2342,6 +2365,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       id: `task_work_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       spaceId: 'work',
       title,
+      ...(description ? { description } : {}),
       priority,
       status,
       startDate,
@@ -2367,7 +2391,47 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       }
     } catch (err) {
       console.error('Failed to quick add task:', err);
-      toast.error(workspaceDir === 'rtl' ? 'تعذر إضافة المهمة' : 'Failed to add task');
+      appFeedback.notify({
+        type: 'error',
+        dir: workspaceDir,
+        title: workspaceDir === 'rtl' ? 'تعذر إضافة المهمة' : 'Failed to add task',
+      });
+    }
+  };
+
+  const handleQuickCaptureSubmit = async (payload: QuickCaptureSubmitPayload) => {
+    if (isSharedReadOnly) return;
+    const now = new Date().toISOString();
+    const projectId = payload.projectId ?? defaultTaskProjectId;
+    const workstreamId =
+      payload.workstreamId ??
+      (projectId ? activeProjects.find((p) => p.id === projectId)?.workstreamId : undefined) ??
+      defaultTaskWorkstreamId;
+    const newTask: LifeTask = {
+      id: `task_work_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      spaceId: 'work',
+      title: payload.title,
+      ...(payload.description ? { description: payload.description } : {}),
+      priority: payload.priority ?? 'medium',
+      status: scope.type === 'waiting' ? 'WAITING' : 'TODO',
+      startDate: payload.startDate,
+      dueDate: payload.dueDate ?? (scope.type === 'today' ? getLocalDateString() : undefined),
+      tags: payload.tags && payload.tags.length > 0 ? payload.tags : undefined,
+      isFavorite: scope.type === 'favorites' ? true : undefined,
+      isCompleted: false,
+      projectId,
+      workstreamId,
+      sourceType: projectId ? 'project' : 'manual',
+      boardOrder: Date.now(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const ok = await persistWorkTask(newTask, { isCreate: true });
+    if (ok) {
+      appFeedback.success(workspaceDir === 'rtl' ? 'تم حفظ المهمة' : 'Task captured');
+      if (!isSharedView && newTask.status === 'WAITING') {
+        setWaitingPromptTaskId(newTask.id);
+      }
     }
   };
 
@@ -2381,7 +2445,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         taskId
       );
       if (!ok) {
-        toast.error('تعذر حذف المهمة المشتركة');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: workspaceDir === 'rtl' ? 'تعذر حذف المهمة المشتركة' : 'Failed to delete shared task',
+        });
         return;
       }
       if (target) {
@@ -2404,7 +2472,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         ),
       }));
       closeTaskWindow(taskId);
-      toast.success(workspaceDir === 'rtl' ? 'تم حذف المهمة (Ctrl+Z للتراجع)' : 'Task deleted (Ctrl+Z to undo)');
+      appFeedback.notify({
+        type: 'success',
+        dir: workspaceDir,
+        title: workspaceDir === 'rtl' ? 'تم حذف المهمة' : 'Task deleted',
+        actionLabel: workspaceDir === 'rtl' ? 'تراجع (Ctrl+Z)' : 'Undo',
+        onAction: () => void handleUndo(),
+      });
       return;
     }
     if (target) {
@@ -2420,7 +2494,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     await deleteTask(taskId, { skipAttachmentCleanup: true });
     bumpCalendarRefresh();
     if (selectedTaskId === taskId) setSelectedTaskId(null);
-    toast.success(workspaceDir === 'rtl' ? 'تم حذف المهمة (Ctrl+Z للتراجع)' : 'Task deleted (Ctrl+Z to undo)');
+    appFeedback.notify({
+      type: 'success',
+      dir: workspaceDir,
+      title: workspaceDir === 'rtl' ? 'تم حذف المهمة' : 'Task deleted',
+      actionLabel: workspaceDir === 'rtl' ? 'تراجع (Ctrl+Z)' : 'Undo',
+      onAction: () => void handleUndo(),
+    });
   };
 
   // Workspace-level Undo handler (Ctrl+Z / Cmd+Z)
@@ -2450,7 +2530,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           });
           bumpCalendarRefresh();
         }
-        toast.success(isRtl ? `تم التراجع عن: ${entry.labelAr}` : `Undid: ${entry.labelEn}`);
+        appFeedback.success(isRtl ? `تم التراجع عن: ${entry.labelAr}` : `Undid: ${entry.labelEn}`);
       } else if (entry.kind === 'delete_tasks') {
         if (entry.isSharedScope && entry.ownerUserId) {
           await batchUpsertSharedWorkTasks(entry.ownerUserId, entry.deletedTasks);
@@ -2460,7 +2540,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           await loadData();
           bumpCalendarRefresh();
         }
-        toast.success(isRtl ? `تم استرجاع: ${entry.labelAr}` : `Restored: ${entry.labelEn}`);
+        appFeedback.success(isRtl ? `تم استرجاع: ${entry.labelAr}` : `Restored: ${entry.labelEn}`);
       } else if (entry.kind === 'create_tasks') {
         if (entry.isSharedScope && entry.ownerUserId) {
           await batchDeleteSharedWorkTasks(entry.ownerUserId, entry.createdTaskIds);
@@ -2470,10 +2550,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           await loadData();
           bumpCalendarRefresh();
         }
-        toast.success(isRtl ? `تم التراجع عن: ${entry.labelAr}` : `Undid: ${entry.labelEn}`);
+        appFeedback.success(isRtl ? `تم التراجع عن: ${entry.labelAr}` : `Undid: ${entry.labelEn}`);
       }
     } catch {
-      toast.error(isRtl ? 'تعذر التراجع عن العملية' : 'Could not undo action');
+      appFeedback.notify({
+        type: 'error',
+        dir: workspaceDir,
+        title: isRtl ? 'تعذر التراجع عن العملية' : 'Could not undo action',
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceDir]);
@@ -2556,14 +2640,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         const md = await buildMd();
         await navigator.clipboard.writeText(md);
       }
-      toast.success(
+      appFeedback.success(
         workspaceDir === 'rtl'
           ? `تم نسخ ${selectedTasksList.length} مهام للـ AI`
           : `Copied ${selectedTasksList.length} tasks for AI`
       );
     } catch (err) {
       console.error('Bulk copy for AI failed:', err);
-      toast.error(workspaceDir === 'rtl' ? 'تعذر النسخ للحافظة' : 'Could not copy to clipboard');
+      appFeedback.error(workspaceDir === 'rtl' ? 'تعذر النسخ للحافظة' : 'Could not copy to clipboard');
     }
   };
 
@@ -2571,13 +2655,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (selectedAttachmentsList.length === 0) return;
     const { succeeded, failed } = await downloadAllTaskAttachments(selectedAttachmentsList);
     if (failed === 0) {
-      toast.success(
+      appFeedback.success(
         workspaceDir === 'rtl'
           ? `تم تحميل ${succeeded} ملفات`
           : `Downloaded ${succeeded} files`
       );
     } else {
-      toast.warning(
+      appFeedback.warning(
         workspaceDir === 'rtl'
           ? `تم تحميل ${succeeded} وفشل ${failed}`
           : `Downloaded ${succeeded}, ${failed} failed`
@@ -2593,19 +2677,22 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       `work-attachments-${dateStamp}.zip`
     );
     if (succeeded === 0) {
-      toast.error(
-        workspaceDir === 'rtl'
-          ? 'تعذر تجهيز ملف ZIP للمرفقات'
-          : 'Could not create ZIP archive'
-      );
+      appFeedback.notify({
+        type: 'error',
+        dir: workspaceDir,
+        title:
+          workspaceDir === 'rtl'
+            ? 'تعذر تجهيز ملف ZIP للمرفقات'
+            : 'Could not create ZIP archive',
+      });
     } else if (failed === 0) {
-      toast.success(
+      appFeedback.success(
         workspaceDir === 'rtl'
           ? `تم تحميل ملف ZIP (${succeeded} ملفات)`
           : `Downloaded ZIP (${succeeded} files)`
       );
     } else {
-      toast.warning(
+      appFeedback.warning(
         workspaceDir === 'rtl'
           ? `تم تضمين ${succeeded} ملفات في ZIP وفشل ${failed}`
           : `Packed ${succeeded} files into ZIP, ${failed} failed`
@@ -2627,7 +2714,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       const ownerId = activeSharedBundle.grant.invitedByUserId;
       const res = await batchUpdateSharedWorkTasks(ownerId, selectedTasksList, patch);
       if (!res.success) {
-        toast.error(res.error || 'تعذر تحديث المهام المشتركة');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر تحديث المهام المشتركة' : 'Failed to update shared tasks'),
+        });
         return;
       }
       const grantId = activeSharedBundle.grant.id;
@@ -2654,7 +2745,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       previousTasks: prevSnapshot,
     });
     setSelectedTaskIds(new Set());
-    toast.success(workspaceDir === 'rtl' ? `${labelAr} (Ctrl+Z للتراجع)` : `${labelEn} (Ctrl+Z to undo)`);
+    appFeedback.notify({
+      type: 'success',
+      dir: workspaceDir,
+      title: workspaceDir === 'rtl' ? labelAr : labelEn,
+      actionLabel: workspaceDir === 'rtl' ? 'تراجع (Ctrl+Z)' : 'Undo',
+      onAction: () => void handleUndo(),
+    });
   };
 
   const handleBulkStatus = async (customStatus: WorkCustomStatus) => {
@@ -2678,7 +2775,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (activeSharedBundle) {
       const res = await batchUpdateSharedWorkTasks(activeSharedBundle.grant.invitedByUserId, prevSnapshot, patch);
       if (!res.success) {
-        toast.error(res.error || 'تعذر تحديث المهام المشتركة');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر تحديث المهام المشتركة' : 'Failed to update shared tasks'),
+        });
         return;
       }
       const grantId = activeSharedBundle.grant.id;
@@ -2705,7 +2806,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       statusOverrideRollback,
     });
     setSelectedTaskIds(new Set());
-    toast.success(workspaceDir === 'rtl' ? `${labelAr} (Ctrl+Z للتراجع)` : `${labelEn} (Ctrl+Z to undo)`);
+    appFeedback.notify({
+      type: 'success',
+      dir: workspaceDir,
+      title: workspaceDir === 'rtl' ? labelAr : labelEn,
+      actionLabel: workspaceDir === 'rtl' ? 'تراجع (Ctrl+Z)' : 'Undo',
+      onAction: () => void handleUndo(),
+    });
   };
 
   // Merge per-task values (for Tags / Assignees) so existing items are never silently wiped
@@ -2722,7 +2829,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (activeSharedBundle) {
       const res = await batchUpsertSharedWorkTasks(activeSharedBundle.grant.invitedByUserId, updated);
       if (!res.success) {
-        toast.error(res.error || 'تعذر تحديث المهام المشتركة');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر تحديث المهام المشتركة' : 'Failed to update shared tasks'),
+        });
         return;
       }
       const grantId = activeSharedBundle.grant.id;
@@ -2749,7 +2860,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       previousTasks: prevSnapshot,
     });
     setSelectedTaskIds(new Set());
-    toast.success(workspaceDir === 'rtl' ? `${labelAr} (Ctrl+Z للتراجع)` : `${labelEn} (Ctrl+Z to undo)`);
+    appFeedback.notify({
+      type: 'success',
+      dir: workspaceDir,
+      title: workspaceDir === 'rtl' ? labelAr : labelEn,
+      actionLabel: workspaceDir === 'rtl' ? 'تراجع (Ctrl+Z)' : 'Undo',
+      onAction: () => void handleUndo(),
+    });
   };
 
   const handleBulkAssignees = async (ids: string[]) => {
@@ -2824,7 +2941,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       const ownerId = activeSharedBundle.grant.invitedByUserId;
       const res = await batchUpsertSharedWorkTasks(ownerId, clones);
       if (!res.success) {
-        toast.error(res.error || 'تعذر نسخ المهام المشتركة');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر نسخ المهام المشتركة' : 'Failed to duplicate shared tasks'),
+        });
         return;
       }
       await loadSharing(true);
@@ -2843,11 +2964,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       createdTaskIds: clones.map((c) => c.id),
     });
     setSelectedTaskIds(new Set());
-    toast.success(
-      workspaceDir === 'rtl'
-        ? `تم نسخ ${clones.length} مهام`
-        : `Duplicated ${clones.length} tasks`
-    );
+    appFeedback.notify({
+      type: 'success',
+      dir: workspaceDir,
+      title:
+        workspaceDir === 'rtl'
+          ? `تم نسخ ${clones.length} مهام`
+          : `Duplicated ${clones.length} tasks`,
+      actionLabel: workspaceDir === 'rtl' ? 'تراجع (Ctrl+Z)' : 'Undo',
+      onAction: () => void handleUndo(),
+    });
   };
 
   const handleBulkDelete = async () => {
@@ -2859,7 +2985,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       const ownerId = activeSharedBundle.grant.invitedByUserId;
       const res = await batchDeleteSharedWorkTasks(ownerId, ids);
       if (!res.success) {
-        toast.error(res.error || 'تعذر حذف المهام المشتركة');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر حذف المهام المشتركة' : 'Failed to delete shared tasks'),
+        });
         return;
       }
       const grantId = activeSharedBundle.grant.id;
@@ -2888,11 +3018,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (selectedTaskId && ids.includes(selectedTaskId)) setSelectedTaskId(null);
     for (const delId of ids) closeTaskWindow(delId);
     setSelectedTaskIds(new Set());
-    toast.success(
-      workspaceDir === 'rtl'
-        ? `تم حذف ${snapshot.length} مهام (Ctrl+Z للتراجع)`
-        : `Deleted ${snapshot.length} tasks (Ctrl+Z to undo)`
-    );
+    appFeedback.notify({
+      type: 'success',
+      dir: workspaceDir,
+      title:
+        workspaceDir === 'rtl'
+          ? `تم حذف ${snapshot.length} مهام`
+          : `Deleted ${snapshot.length} tasks`,
+      actionLabel: workspaceDir === 'rtl' ? 'تراجع (Ctrl+Z)' : 'Undo',
+      onAction: () => void handleUndo(),
+    });
   };
 
   const handleReorderTableRows = async (_groupKey: string, orderedTaskIds: string[]) => {
@@ -2911,7 +3046,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       const ownerId = activeSharedBundle.grant.invitedByUserId;
       const res = await batchUpsertSharedWorkTasks(ownerId, updated);
       if (!res.success) {
-        toast.error(res.error || 'تعذر حفظ ترتيب الصفوف');
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: res.error || (workspaceDir === 'rtl' ? 'تعذر حفظ ترتيب الصفوف' : 'Failed to save row order'),
+        });
         return;
       }
       const grantId = activeSharedBundle.grant.id;
@@ -3057,7 +3196,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const updated = { ...ws, isFavorite: !ws.isFavorite };
     setWorkstreams((prev) => prev.map((w) => (w.id === ws.id ? updated : w)));
     await saveWorkstream(updated);
-    toast.success(updated.isFavorite ? 'تمت إضافة المساحة للمفضلة' : 'تمت إزالة المساحة من المفضلة');
+    appFeedback.success(updated.isFavorite ? 'تمت إضافة المساحة للمفضلة' : 'تمت إزالة المساحة من المفضلة');
   };
 
   const handleRenameWorkstream = async (wsId: string, name: string) => {
@@ -3066,7 +3205,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const updated = { ...ws, name };
     setWorkstreams((prev) => prev.map((w) => (w.id === wsId ? updated : w)));
     await saveWorkstream(updated);
-    toast.success('تم إعادة تسمية المساحة');
+    appFeedback.success('تم إعادة تسمية المساحة');
   };
 
   const handleQuickAppearanceWorkstream = async (
@@ -3083,12 +3222,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const handleDuplicateWorkstream = async (wsId: string) => {
     const cloned = await duplicateWorkstream(wsId);
     if (!cloned) {
-      toast.error('تعذر تكرار المساحة');
+      appFeedback.error('تعذر تكرار المساحة');
       return;
     }
     await loadData();
     bumpCalendarRefresh();
-    toast.success(`تم تكرار المساحة "${cloned.name}"`);
+    appFeedback.success(`تم تكرار المساحة "${cloned.name}"`);
   };
 
   const handleToggleArchiveWorkstream = async (wsId: string, archived: boolean) => {
@@ -3098,7 +3237,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
     await loadData();
     bumpCalendarRefresh();
-    toast.success(archived ? 'تمت أرشفة المساحة' : 'تمت استعادة المساحة');
+    appFeedback.success(archived ? 'تمت أرشفة المساحة' : 'تمت استعادة المساحة');
   };
 
   const handleDeleteWorkstream = async (id: string) => {
@@ -3108,7 +3247,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
     await loadData();
     bumpCalendarRefresh();
-    toast.success('تم حذف المساحة');
+    appFeedback.success('تم حذف المساحة');
   };
 
   // ============================================================================
@@ -3139,7 +3278,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const nextFav = !folder.isFavorite;
     setFolders((prev) => prev.map((f) => (f.id === folder.id ? { ...f, isFavorite: nextFav } : f)));
     await saveWorkFolder({ ...folder, isFavorite: nextFav ? true : undefined });
-    toast.success(nextFav ? 'Folder added to favorites' : 'Folder removed from favorites');
+    appFeedback.success(nextFav ? 'Folder added to favorites' : 'Folder removed from favorites');
   };
 
   const handleRenameFolder = async (folderId: string, name: string) => {
@@ -3147,7 +3286,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (!folder || folder.name === name) return;
     setFolders((prev) => prev.map((f) => (f.id === folderId ? { ...f, name } : f)));
     await saveWorkFolder({ ...folder, name });
-    toast.success('Folder renamed');
+    appFeedback.success('Folder renamed');
   };
 
   const handleQuickAppearanceFolder = async (
@@ -3166,7 +3305,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     await saveWorkFolder({ ...folder, workstreamId });
     await loadData();
     bumpCalendarRefresh();
-    toast.success('Folder moved');
+    appFeedback.success('Folder moved');
   };
 
   const handleReorderWorkstreams = async (orderedIds: string[]) => {
@@ -3186,7 +3325,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       );
     } catch (err) {
       console.error('Failed to reorder spaces:', err);
-      toast.error('تعذر حفظ ترتيب المساحات');
+      appFeedback.error('تعذر حفظ ترتيب المساحات');
       await loadData();
     }
   };
@@ -3229,11 +3368,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       );
       if (existing.workstreamId !== targetWorkstreamId) {
         bumpCalendarRefresh();
-        toast.success('Folder moved');
+        appFeedback.success('Folder moved');
       }
     } catch (err) {
       console.error('Failed to move/reorder folder:', err);
-      toast.error('تعذر نقل أو ترتيب المجلد');
+      appFeedback.error('تعذر نقل أو ترتيب المجلد');
       await loadData();
     }
   };
@@ -3272,11 +3411,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const handleDuplicateFolder = async (folderId: string) => {
     const cloned = await duplicateWorkFolder(folderId);
     if (!cloned) {
-      toast.error('تعذر تكرار المجلد');
+      appFeedback.error('تعذر تكرار المجلد');
       return;
     }
     await loadData();
-    toast.success(`Duplicated "${cloned.name}"`);
+    appFeedback.success(`Duplicated "${cloned.name}"`);
   };
 
   const handleToggleArchiveFolder = async (folderId: string, archived: boolean) => {
@@ -3285,7 +3424,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       handleSelectScope({ type: 'all' });
     }
     await loadData();
-    toast.success(archived ? 'Folder archived' : 'Folder restored');
+    appFeedback.success(archived ? 'Folder archived' : 'Folder restored');
   };
 
   const handleDeleteFolder = async (folderId: string) => {
@@ -3294,7 +3433,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       handleSelectScope({ type: 'all' });
     }
     await loadData();
-    toast.success('Folder deleted');
+    appFeedback.success('Folder deleted');
   };
 
   // ============================================================================
@@ -3303,10 +3442,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const handleRespondShareGrant = async (grantId: string, accept: boolean) => {
     const ok = await respondToWorkShareGrant(grantId, accept);
     if (ok) {
-      toast.success(accept ? 'Invitation accepted' : 'Invitation declined');
+      appFeedback.success(accept ? 'Invitation accepted' : 'Invitation declined');
       await loadSharing();
     } else {
-      toast.error('Could not respond to invitation');
+      appFeedback.error('Could not respond to invitation');
     }
   };
 
@@ -3409,6 +3548,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         setNewTaskOverrideScope(null);
         setNewTaskModalOpen(true);
         break;
+      case 'quick_capture':
+        if (isSharedReadOnly) break;
+        setQuickCaptureOpen(true);
+        break;
       case 'new_list': {
         if (isSharedView) break;
         setEditingProject(null);
@@ -3448,7 +3591,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       case 'toggle_me_mode':
         setFilters((prev) => {
           const next = !prev.meMode;
-          toast.info(
+          appFeedback.info(
             next
               ? isRtl
                 ? 'تم تفعيل وضع «مهامي فقط»'
@@ -3463,7 +3606,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       case 'toggle_completed':
         setFilters((prev) => {
           const next = !prev.showCompleted;
-          toast.info(
+          appFeedback.info(
             next
               ? isRtl
                 ? 'إظهار المهام المكتملة'
@@ -3481,14 +3624,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           searchQuery: '',
           showCompleted: prev.showCompleted,
         }));
-        toast.info(isRtl ? 'تم مسح الفلاتر والبحث' : 'Filters cleared');
+        appFeedback.info(isRtl ? 'تم مسح الفلاتر والبحث' : 'Filters cleared');
         break;
       case 'open_share':
         if (!isSharedView) handleOpenShareForCurrentScope();
         break;
       case 'trigger_sync':
         if (authUser) {
-          toast.info(isRtl ? 'جارٍ المزامنة...' : 'Syncing...');
+          appFeedback.info(isRtl ? 'جارٍ المزامنة...' : 'Syncing...');
           void triggerSync();
         }
         break;
@@ -3563,7 +3706,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const nextFav = !project.isFavorite;
     setProjects((prev) => prev.map((p) => (p.id === project.id ? { ...p, isFavorite: nextFav } : p)));
     await updateProject(project.id, { isFavorite: nextFav });
-    toast.success(nextFav ? 'تمت إضافة المشروع للمفضلة' : 'تمت إزالة المشروع من المفضلة');
+    appFeedback.success(nextFav ? 'تمت إضافة المشروع للمفضلة' : 'تمت إزالة المشروع من المفضلة');
   };
 
   const handleRenameProject = async (projectId: string, title: string) => {
@@ -3571,7 +3714,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (!project || project.title === title) return;
     setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, title } : p)));
     await updateProject(projectId, { title });
-    toast.success('تم إعادة تسمية المشروع');
+    appFeedback.success('تم إعادة تسمية المشروع');
   };
 
   const handleQuickAppearanceProject = async (
@@ -3590,7 +3733,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     await updateProject(projectId, { workstreamId, folderId });
     await loadData();
     bumpCalendarRefresh();
-    toast.success('تم نقل القائمة');
+    appFeedback.success('تم نقل القائمة');
   };
 
   const handleDuplicateProject = async (projectId: string, includeTasks: boolean) => {
@@ -3602,18 +3745,20 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       },
     });
     if (!cloned) {
-      toast.error('تعذر تكرار المشروع');
+      appFeedback.error('تعذر تكرار المشروع');
       return;
     }
     await loadData();
     bumpCalendarRefresh();
     if (truncatedInfo !== null) {
       const info: { total: number; copied: number } = truncatedInfo;
-      toast.info(
-        `تم تكرار المشروع ونسخ أول ${info.copied} من أصل ${info.total} مهمة (بدون المرفقات) لحماية سرعة المزامنة.`
-      );
+      appFeedback.notify({
+        type: 'info',
+        dir: workspaceDir,
+        title: `تم تكرار المشروع ونسخ أول ${info.copied} من أصل ${info.total} مهمة (بدون المرفقات) لحماية سرعة المزامنة.`,
+      });
     } else {
-      toast.success(includeTasks ? 'تم تكرار المشروع مع مهامه (بدون المرفقات)' : 'تم تكرار المشروع فارغاً');
+      appFeedback.success(includeTasks ? 'تم تكرار المشروع مع مهامه (بدون المرفقات)' : 'تم تكرار المشروع فارغاً');
     }
   };
 
@@ -3624,7 +3769,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
     await loadData();
     bumpCalendarRefresh();
-    toast.success(archived ? 'تمت أرشفة القائمة' : 'تمت استعادة القائمة');
+    appFeedback.success(archived ? 'تمت أرشفة القائمة' : 'تمت استعادة القائمة');
   };
 
   const handleDeleteProject = async (projectId: string) => {
@@ -3634,7 +3779,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
     await loadData();
     bumpCalendarRefresh();
-    toast.success('تم حذف المشروع');
+    appFeedback.success('تم حذف المشروع');
   };
 
   // ============================================================================
@@ -3666,9 +3811,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const copyTaskText = useCallback(async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(workspaceDir === 'rtl' ? `تم نسخ ${label}` : `Copied ${label}`);
+      appFeedback.success(workspaceDir === 'rtl' ? `تم نسخ ${label}` : `Copied ${label}`);
     } catch {
-      toast.error(workspaceDir === 'rtl' ? 'تعذر النسخ' : 'Copy failed');
+      appFeedback.error(workspaceDir === 'rtl' ? 'تعذر النسخ' : 'Copy failed');
     }
   }, [workspaceDir]);
 
@@ -3712,7 +3857,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       await loadData();
       bumpCalendarRefresh();
       handleSelectScope({ type: 'project', projectId: created.id });
-      toast.success(
+      appFeedback.success(
         workspaceDir === 'rtl' ? `تم تحويل "${task.title}" إلى قائمة` : `Converted "${task.title}" to List`
       );
     },
@@ -3731,7 +3876,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     closeTaskWindow(task.id);
     await loadData();
     bumpCalendarRefresh();
-    toast.success(
+    appFeedback.success(
       workspaceDir === 'rtl'
         ? `تم إلحاق "${task.title}" كمهمة فرعية`
         : `Converted "${task.title}" to subtask`
@@ -4129,6 +4274,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             setNewTaskOverrideScope(null);
             setNewTaskModalOpen(true);
           }}
+          onOpenQuickCapture={isSharedReadOnly ? undefined : () => setQuickCaptureOpen(true)}
           scopeTrackedMinutes={scopeTrackedMinutes}
           scopeBillableAmount={scopeBillableAmount}
           scopeCurrency={scopeCurrency}
@@ -4432,7 +4578,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
                         : WORKSPACE_STATUS_NODE_KEY;
                     appendCustomStatusToNode(nodeKey, activeScopeStatuses, payload);
                     refreshStatusStore();
-                    toast.success(
+                    appFeedback.success(
                       workspaceDir === 'rtl'
                         ? `تمت إضافة الحالة "${payload.label}"`
                         : `Added status "${payload.label}"`
@@ -4894,6 +5040,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         defaultIsFavorite={scope.type === 'favorites' ? true : undefined}
       />
 
+      {/* Details-First Quick Capture Modal (Shift+N) */}
+      <WorkQuickCaptureModal
+        open={quickCaptureOpen}
+        onOpenChange={setQuickCaptureOpen}
+        dir={workspaceDir}
+        projects={activeProjects}
+        workstreams={activeWorkstreams}
+        defaultProjectId={defaultTaskProjectId}
+        defaultWorkstreamId={defaultTaskWorkstreamId}
+        availableTags={availableWorkspaceTags}
+        onSubmit={handleQuickCaptureSubmit}
+      />
+
       {/* ClickUp Task Statuses Modal (Space / Folder / List) */}
       {statusesTarget && (() => {
         const resolved = resolveStatusesForNode(
@@ -4938,7 +5097,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onSave={(cfg) => {
               saveNodeStatusConfig(makeNodeKey(statusesTarget.kind, statusesTarget.id), cfg);
               refreshStatusStore();
-              toast.success(workspaceDir === 'rtl' ? 'تم حفظ حالات المهام' : 'Statuses updated');
+              appFeedback.success(workspaceDir === 'rtl' ? 'تم حفظ حالات المهام' : 'Statuses updated');
             }}
           />
         );
@@ -4979,7 +5138,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               dueDate,
               ...(scheduledTime ? { scheduledTime } : {}),
             });
-            toast.success(workspaceDir === 'rtl' ? 'تم ضبط التذكير' : 'Reminder set');
+            appFeedback.success(workspaceDir === 'rtl' ? 'تم ضبط التذكير' : 'Reminder set');
           }}
           onMoveToProject={(projectId, workstreamId) => {
             void handlePatchTask(activeTaskForMenu.id, {
@@ -4987,7 +5146,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               workstreamId,
               sourceType: projectId ? 'project' : 'manual',
             });
-            toast.success(workspaceDir === 'rtl' ? 'تم نقل المهمة' : 'Task moved');
+            appFeedback.success(workspaceDir === 'rtl' ? 'تم نقل المهمة' : 'Task moved');
           }}
           onDuplicate={() => void handleDuplicateTask(activeTaskForMenu.id)}
           onConvertToList={() => void handleConvertTaskToList(activeTaskForMenu)}
@@ -4997,7 +5156,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           onToggleArchive={() => {
             const nextArchived = !activeTaskForMenu.isArchived;
             void handlePatchTask(activeTaskForMenu.id, { isArchived: nextArchived });
-            toast.success(
+            appFeedback.success(
               nextArchived
                 ? workspaceDir === 'rtl' ? 'تمت أرشفة المهمة' : 'Task archived'
                 : workspaceDir === 'rtl' ? 'تمت استعادة المهمة' : 'Task unarchived'

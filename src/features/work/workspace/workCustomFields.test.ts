@@ -36,6 +36,9 @@ import {
   groupTasks,
   sortTasksByColumn,
 } from './workWorkspaceEngine';
+import { deriveQuickTaskFields, splitMultiLinePaste } from './workQuickCapture';
+import { resolveSpaceTreeShareTargets } from '../sharing/workSharingService';
+import type { WorkFolder, Workstream } from '../../../types';
 
 export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolean }> {
   const results: Array<{ name: string; passed: boolean }> = [];
@@ -562,6 +565,81 @@ export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolea
       xlsxText.includes('<f>SUM(') &&
       xlsxText.includes('تشطيب الشقة') &&
       xlsxText.includes('الإجمالي (ج.م)')
+  );
+
+  // Details-First Quick Capture helpers
+  const q1 = deriveQuickTaskFields('  شراء سيراميك  ', '  تفاصيل النوع والمقاس  ');
+  const q2 = deriveQuickTaskFields('', '- شراء سيراميك المطبخ مقاس 60x60 من المعرض الرئيسي بالمعادي\n- الاتفاق على ميعاد النقل');
+  const q3 = deriveQuickTaskFields('   ', '   ');
+  const sp1 = splitMultiLinePaste('- عنوان المهمة الأولى\nالسطر الثاني من التفاصيل\nالسطر الثالث');
+  const sp2 = splitMultiLinePaste('سطر واحد فقط بدون سطور إضافية');
+  check(
+    'workQuickCapture: derives concise title from bulleted details, keeps explicit title, and splits multi-line paste',
+    q1?.title === 'شراء سيراميك' &&
+      q1.description === 'تفاصيل النوع والمقاس' &&
+      q2 !== null &&
+      !q2.title.startsWith('-') &&
+      q2.title.length <= 65 &&
+      Boolean(q2.description?.includes('ميعاد النقل')) &&
+      q3 === null &&
+      sp1?.title === 'عنوان المهمة الأولى' &&
+      sp1.description === 'السطر الثاني من التفاصيل\nالسطر الثالث' &&
+      sp2 === null
+  );
+
+  // Space hierarchy tree picker target resolution
+  const treeWs: Workstream = {
+    id: 'ws_1',
+    name: 'التشطيب',
+    engagementType: 'personal',
+    color: '#3b82f6',
+    sortOrder: 0,
+    createdAt: '2026-12-30T10:00:00Z',
+    updatedAt: '2026-12-30T10:00:00Z',
+  };
+  const treeFolders: WorkFolder[] = [
+    { id: 'f_1', workstreamId: 'ws_1', name: 'السباكة', color: '#0ea5e9', sortOrder: 0, createdAt: '2026-12-30T10:00:00Z', updatedAt: '2026-12-30T10:00:00Z' },
+    { id: 'f_2', workstreamId: 'ws_1', name: 'الكهرباء', color: '#f59e0b', sortOrder: 1, createdAt: '2026-12-30T10:00:00Z', updatedAt: '2026-12-30T10:00:00Z' },
+  ];
+  const treeProjects: LifeProject[] = [
+    { id: 'p_direct', spaceId: 'work', workstreamId: 'ws_1', title: 'مشتريات عامة', status: 'in_progress', steps: [], createdAt: '2026-12-30T10:00:00Z' },
+    { id: 'p_f1', spaceId: 'work', workstreamId: 'ws_1', folderId: 'f_1', title: 'حمام الماستر', status: 'in_progress', steps: [], createdAt: '2026-12-30T10:00:00Z' },
+    { id: 'p_f2', spaceId: 'work', workstreamId: 'ws_1', folderId: 'f_2', title: 'لوحة التوزيع', status: 'in_progress', steps: [], createdAt: '2026-12-30T10:00:00Z' },
+  ];
+  const resFull = resolveSpaceTreeShareTargets(
+    treeWs,
+    treeFolders,
+    treeProjects,
+    new Set(['ws:ws_1', 'fld:f_1', 'fld:f_2', 'proj:p_direct', 'proj:p_f1', 'proj:p_f2'])
+  );
+  const resDirect = resolveSpaceTreeShareTargets(
+    treeWs,
+    treeFolders,
+    treeProjects,
+    new Set(['ws:ws_1', 'proj:p_direct'])
+  );
+  const resCustom = resolveSpaceTreeShareTargets(
+    treeWs,
+    treeFolders,
+    treeProjects,
+    new Set(['fld:f_1', 'proj:p_f1', 'proj:p_direct'])
+  );
+  const resEmpty = resolveSpaceTreeShareTargets(treeWs, treeFolders, treeProjects, new Set());
+  check(
+    'workSharingService: resolveSpaceTreeShareTargets classifies full_space, direct_only, custom, and empty selections accurately',
+    resFull.mode === 'full_space' &&
+      resFull.targets.length === 1 &&
+      resFull.targets[0].kind === 'workstream' &&
+      resFull.targets[0].includeChildren === true &&
+      resDirect.mode === 'direct_only' &&
+      resDirect.targets.length === 1 &&
+      resDirect.targets[0].includeChildren === false &&
+      resCustom.mode === 'custom' &&
+      resCustom.targets.length === 2 &&
+      resCustom.targets.some((t) => t.kind === 'folder' && t.id === 'f_1') &&
+      resCustom.targets.some((t) => t.kind === 'project' && t.id === 'p_direct') &&
+      resEmpty.mode === 'empty' &&
+      resEmpty.targets.length === 0
   );
 
   return results;
