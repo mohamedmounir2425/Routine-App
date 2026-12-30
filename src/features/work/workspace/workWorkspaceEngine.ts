@@ -8,6 +8,7 @@ import type {
   WorkFolder,
   Workstream,
 } from '../../../types';
+import { resolveTaskAssignees, taskMatchesAssigneeIds } from './workAssignees';
 import { getLocalDateString } from '../../../utils/dateUtils';
 import {
   CLICKUP_PRIORITIES,
@@ -493,10 +494,10 @@ function matchesFilterRule(
   }
 
   if (field === 'assignee') {
-    const assigned = task.assignedUserId;
-    if (operator === 'is_set') return Boolean(assigned);
-    if (operator === 'is_not_set') return !assigned;
-    const hit = values.some((v) => (v === '__unassigned__' ? !assigned : assigned === v));
+    const resolved = resolveTaskAssignees(task);
+    if (operator === 'is_set') return resolved.length > 0;
+    if (operator === 'is_not_set') return resolved.length === 0;
+    const hit = taskMatchesAssigneeIds(task, values);
     return operator === 'is_not' ? !hit : hit;
   }
 
@@ -577,14 +578,11 @@ export function filterWorkTasks(
     }
 
     if (filters.meMode && currentUserId) {
-      if (task.assignedUserId !== currentUserId) return false;
+      if (!taskMatchesAssigneeIds(task, [currentUserId])) return false;
     }
 
     if (filters.assigneeIds && filters.assigneeIds.length > 0) {
-      const assigned = task.assignedUserId;
-      const matchesUnassigned = filters.assigneeIds.includes('__unassigned__') && !assigned;
-      const matchesUser = Boolean(assigned && filters.assigneeIds.includes(assigned));
-      if (!matchesUnassigned && !matchesUser) return false;
+      if (!taskMatchesAssigneeIds(task, filters.assigneeIds)) return false;
     }
 
     // Scope filtering
@@ -790,8 +788,12 @@ export function groupTasks(
 
   if (groupBy === 'assignee') {
     const buckets = new Map<string, LifeTask[]>();
+    const externalNames: Record<string, string> = {};
     for (const task of tasks) {
-      const key = task.assignedUserId || '__unassigned__';
+      const resolved = resolveTaskAssignees(task);
+      const first = resolved[0];
+      const key = first?.id || '__unassigned__';
+      if (first?.name) externalNames[first.id] = first.name;
       const arr = buckets.get(key) ?? [];
       arr.push(task);
       buckets.set(key, arr);
@@ -803,7 +805,9 @@ export function groupTasks(
       if (b === '__unassigned__') return -1;
       if (a === currentUserId) return -1;
       if (b === currentUserId) return 1;
-      return (participantNames[a] ?? a).localeCompare(participantNames[b] ?? b);
+      return (participantNames[a] ?? externalNames[a] ?? a).localeCompare(
+        participantNames[b] ?? externalNames[b] ?? b
+      );
     });
     const groups: WorkTaskGroup[] = keys.map((key) => {
       const sorted = sortTasksForColumn(buckets.get(key) ?? []);
@@ -814,7 +818,7 @@ export function groupTasks(
             : 'Unassigned'
           : key === currentUserId
           ? participantNames[key] || (dir === 'rtl' ? 'أنا' : 'Me')
-          : participantNames[key] || key.slice(0, 8);
+          : participantNames[key] || externalNames[key] || key.slice(0, 8);
       return {
         key,
         label,

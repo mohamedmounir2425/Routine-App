@@ -39,7 +39,8 @@ export function taskToCloud(userId: string, task: LifeTask) {
     is_archived: task.isArchived ?? false,
     checklists: task.checklists ?? [],
     attachments: task.attachments ?? [],
-    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 5,
+    assignees: task.assignees ?? [],
+    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 6,
   };
 }
 
@@ -120,10 +121,17 @@ export function taskFromCloud(row: CloudTask, local?: LifeTask): LifeTask {
   if (version < 5) {
     return v4;
   }
-  return {
+  const v5: LifeTask = {
     ...v4,
     checklists: Array.isArray(row.checklists) && row.checklists.length > 0 ? row.checklists : undefined,
     attachments: Array.isArray(row.attachments) && row.attachments.length > 0 ? row.attachments : undefined,
+  };
+  if (version < 6) {
+    return local?.assignees ? { ...v5, assignees: local.assignees } : v5;
+  }
+  return {
+    ...v5,
+    assignees: Array.isArray(row.assignees) && row.assignees.length > 0 ? row.assignees : undefined,
   };
 }
 

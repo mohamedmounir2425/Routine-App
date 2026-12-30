@@ -49,6 +49,7 @@ export interface WorkSharingState {
   incomingPendingGrants: ShareGrant[];
   sharedBundles: SharedWorkBundle[];
   participantNames: Record<string, string>;
+  participantAvatars: Record<string, string>;
 }
 
 export const WORK_SHARING_LIMITS = {
@@ -70,8 +71,18 @@ export const WORK_SHARING_COLUMNS = {
   projects:
     'id,user_id,space_id,title,description,status,steps,next_action_id,next_action_title,target_date,review_date,household_id,visibility,created_at,completed_at,workstream_id,folder_id,start_date,color,icon,hourly_rate,is_favorite,is_archived,repository_url,dev_url,api_url,branch,run_command,requires_vpn,setup_notes',
   life_tasks:
-    'id,user_id,space_id,title,description,due_date,scheduled_time,estimated_minutes,priority,status,is_completed,completed_at,is_recurring,recurrence_rule,recurring_completion_dates,source_type,source_id,project_id,plan_id,milestone_id,focus_sessions,actual_minutes,waiting_context,interruption_context,deadline_at,commitment,goal_impact,depends_on_task_ids,available_from,is_someday,review_date,task_category,household_id,visibility,assigned_user_id,completed_by_user_id,workstream_id,start_date,board_order,subtasks,is_all_day,start_at,end_at,calendar_item_type,tags,is_favorite,is_archived,checklists,attachments,created_at,updated_at,client_data_version',
+    'id,user_id,space_id,title,description,due_date,scheduled_time,estimated_minutes,priority,status,is_completed,completed_at,is_recurring,recurrence_rule,recurring_completion_dates,source_type,source_id,project_id,plan_id,milestone_id,focus_sessions,actual_minutes,waiting_context,interruption_context,deadline_at,commitment,goal_impact,depends_on_task_ids,available_from,is_someday,review_date,task_category,household_id,visibility,assigned_user_id,completed_by_user_id,workstream_id,start_date,board_order,subtasks,is_all_day,start_at,end_at,calendar_item_type,tags,is_favorite,is_archived,checklists,attachments,assignees,created_at,updated_at,client_data_version',
 } as const;
+
+const LIFE_TASKS_COLUMNS_LEGACY = WORK_SHARING_COLUMNS.life_tasks.replace(',assignees,', ',');
+
+function isMissingAssigneesColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42703' ||
+    (error.message?.toLowerCase().includes('assignees') ?? false)
+  );
+}
 
 let inFlightSharingFetch: Promise<WorkSharingState> | null = null;
 let claimedSharingUserId: string | null = null;
@@ -143,20 +154,37 @@ export function getGrantsForWorkTarget(grants: ShareGrant[], target: WorkShareTa
   });
 }
 
-async function fetchParticipantProfiles(): Promise<Record<string, string>> {
-  if (!isSupabaseConfigured()) return {};
+async function fetchParticipantProfiles(): Promise<{
+  names: Record<string, string>;
+  avatars: Record<string, string>;
+}> {
+  if (!isSupabaseConfigured()) return { names: {}, avatars: {} };
   try {
+    const avatarRes = await supabase.rpc('get_share_participant_avatars');
+    if (!avatarRes.error && Array.isArray(avatarRes.data)) {
+      const names: Record<string, string> = {};
+      const avatars: Record<string, string> = {};
+      for (const row of avatarRes.data as Array<{
+        user_id?: string;
+        display_name?: string;
+        avatar_url?: string | null;
+      }>) {
+        if (row.user_id && row.display_name) names[row.user_id] = row.display_name;
+        if (row.user_id && row.avatar_url) avatars[row.user_id] = row.avatar_url;
+      }
+      return { names, avatars };
+    }
     const { data, error } = await supabase.rpc('get_share_participant_profiles');
-    if (error || !Array.isArray(data)) return {};
-    const map: Record<string, string> = {};
+    if (error || !Array.isArray(data)) return { names: {}, avatars: {} };
+    const names: Record<string, string> = {};
     for (const row of data as Array<{ user_id?: string; display_name?: string }>) {
       if (row.user_id && row.display_name) {
-        map[row.user_id] = row.display_name;
+        names[row.user_id] = row.display_name;
       }
     }
-    return map;
+    return { names, avatars: {} };
   } catch {
-    return {};
+    return { names: {}, avatars: {} };
   }
 }
 
@@ -183,6 +211,7 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
     incomingPendingGrants: [],
     sharedBundles: [],
     participantNames: {},
+    participantAvatars: {},
   };
   if (!isSupabaseConfigured()) return empty;
 
@@ -205,7 +234,7 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
       }
     }
 
-    const [outgoingRes, incomingRes, participantNames] = await Promise.all([
+    const [outgoingRes, incomingRes, participantMeta] = await Promise.all([
       supabase
         .from('share_grants')
         .select(WORK_SHARING_COLUMNS.share_grants)
@@ -225,6 +254,8 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
         .limit(WORK_SHARING_LIMITS.grants),
       fetchParticipantProfiles(),
     ]);
+    const participantNames = participantMeta.names;
+    const participantAvatars = participantMeta.avatars;
 
     const outgoingGrants =
       !outgoingRes.error && Array.isArray(outgoingRes.data)
@@ -246,12 +277,33 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
         incomingPendingGrants,
         sharedBundles: [],
         participantNames,
+        participantAvatars,
       };
     }
 
     const ownerIds = [...new Set(acceptedIncoming.map((g) => g.invitedByUserId).filter(Boolean))];
 
     // Fetch partner work rows strictly in memory (NEVER write to local Dexie)
+    const fetchTasksWithFallback = async () => {
+      const primary = await supabase
+        .from('life_tasks')
+        .select(WORK_SHARING_COLUMNS.life_tasks)
+        .eq('space_id', 'work')
+        .in('user_id', ownerIds)
+        .order('id', { ascending: true })
+        .limit(WORK_SHARING_LIMITS.tasks);
+      if (isMissingAssigneesColumnError(primary.error)) {
+        return supabase
+          .from('life_tasks')
+          .select(LIFE_TASKS_COLUMNS_LEGACY)
+          .eq('space_id', 'work')
+          .in('user_id', ownerIds)
+          .order('id', { ascending: true })
+          .limit(WORK_SHARING_LIMITS.tasks);
+      }
+      return primary;
+    };
+
     const [wsRes, fldRes, projRes, taskRes] = await Promise.all([
       supabase
         .from('workstreams')
@@ -272,13 +324,7 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
         .in('user_id', ownerIds)
         .order('id', { ascending: true })
         .limit(WORK_SHARING_LIMITS.projects),
-      supabase
-        .from('life_tasks')
-        .select(WORK_SHARING_COLUMNS.life_tasks)
-        .eq('space_id', 'work')
-        .in('user_id', ownerIds)
-        .order('id', { ascending: true })
-        .limit(WORK_SHARING_LIMITS.tasks),
+      fetchTasksWithFallback(),
     ]);
 
     if (wsRes.error) console.warn('Shared workstreams fetch failed:', wsRes.error.message);
@@ -422,6 +468,7 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
       incomingPendingGrants,
       sharedBundles,
       participantNames,
+      participantAvatars,
     };
   } catch {
     return empty;
@@ -620,6 +667,7 @@ const TASK_FIELD_TO_CLOUD_COLUMNS: Record<string, string[]> = {
   isArchived: ['is_archived'],
   checklists: ['checklists'],
   attachments: ['attachments'],
+  assignees: ['assignees'],
 };
 
 /**
@@ -716,19 +764,29 @@ export async function saveSharedWorkTask(
     updatedAt: new Date().toISOString(),
   };
 
-  if (options?.isCreate) {
-    const payload = taskToCloud(ownerId, normalized);
-    const { data, error } = await supabase
+    if (options?.isCreate) {
+    const payload = taskToCloud(ownerId, normalized) as Record<string, unknown>;
+    let insertRes = await supabase
       .from('life_tasks')
       .insert(payload)
       .select(WORK_SHARING_COLUMNS.life_tasks)
       .single();
-    if (error) {
-      return { success: false, error: formatSharedWorkWriteError(error, 'تعذر إضافة المهمة المشتركة.') };
+    if (isMissingAssigneesColumnError(insertRes.error)) {
+      const legacyPayload = { ...payload };
+      delete legacyPayload.assignees;
+      legacyPayload.client_data_version = 5;
+      insertRes = await supabase
+        .from('life_tasks')
+        .insert(legacyPayload)
+        .select(LIFE_TASKS_COLUMNS_LEGACY)
+        .single();
+    }
+    if (insertRes.error) {
+      return { success: false, error: formatSharedWorkWriteError(insertRes.error, 'تعذر إضافة المهمة المشتركة.') };
     }
     return {
       success: true,
-      task: taskFromCloud(data as unknown as Parameters<typeof taskFromCloud>[0]),
+      task: taskFromCloud(insertRes.data as unknown as Parameters<typeof taskFromCloud>[0]),
     };
   }
 
@@ -742,25 +800,31 @@ export async function saveSharedWorkTask(
     updatePayload = full;
   }
 
-  let query = supabase
-    .from('life_tasks')
-    .update(updatePayload)
-    .eq('user_id', ownerId)
-    .eq('space_id', 'work')
-    .eq('id', task.id);
+  const runUpdate = async (body: Record<string, unknown>, cols: string) => {
+    let query = supabase
+      .from('life_tasks')
+      .update(body)
+      .eq('user_id', ownerId)
+      .eq('space_id', 'work')
+      .eq('id', task.id);
+    if (options?.expectedUpdatedAt) {
+      query = query.eq('updated_at', options.expectedUpdatedAt);
+    }
+    return query.select(cols).maybeSingle();
+  };
 
-  if (options?.expectedUpdatedAt) {
-    query = query.eq('updated_at', options.expectedUpdatedAt);
+  let updateRes = await runUpdate(updatePayload, WORK_SHARING_COLUMNS.life_tasks);
+  if (isMissingAssigneesColumnError(updateRes.error)) {
+    const legacyBody = { ...updatePayload };
+    delete legacyBody.assignees;
+    if (typeof legacyBody.client_data_version === 'number') legacyBody.client_data_version = 5;
+    updateRes = await runUpdate(legacyBody, LIFE_TASKS_COLUMNS_LEGACY);
   }
 
-  const { data, error } = await query
-    .select(WORK_SHARING_COLUMNS.life_tasks)
-    .maybeSingle();
-
-  if (error) {
-    return { success: false, error: formatSharedWorkWriteError(error, 'تعذر حفظ تعديل المهمة المشتركة.') };
+  if (updateRes.error) {
+    return { success: false, error: formatSharedWorkWriteError(updateRes.error, 'تعذر حفظ تعديل المهمة المشتركة.') };
   }
-  if (!data) {
+  if (!updateRes.data) {
     return {
       success: false,
       conflict: true,
@@ -769,8 +833,99 @@ export async function saveSharedWorkTask(
   }
   return {
     success: true,
-    task: taskFromCloud(data as unknown as Parameters<typeof taskFromCloud>[0]),
+    task: taskFromCloud(updateRes.data as unknown as Parameters<typeof taskFromCloud>[0]),
   };
+}
+
+/** Chunked bulk delete for shared editable work tasks */
+export async function batchDeleteSharedWorkTasks(
+  ownerId: string,
+  taskIds: string[],
+  attachmentPaths?: string[]
+): Promise<{ success: boolean; error?: string }> {
+  if (!isSupabaseConfigured() || taskIds.length === 0) return { success: false, error: 'Offline' };
+  const chunkSize = 50;
+  for (let i = 0; i < taskIds.length; i += chunkSize) {
+    const chunk = taskIds.slice(i, i + chunkSize);
+    const { error } = await supabase
+      .from('life_tasks')
+      .delete()
+      .eq('user_id', ownerId)
+      .eq('space_id', 'work')
+      .in('id', chunk);
+    if (error) {
+      return { success: false, error: formatSharedWorkWriteError(error, 'تعذر حذف المهام المشتركة.') };
+    }
+  }
+  if (attachmentPaths && attachmentPaths.length > 0) {
+    void removeTaskAttachmentFiles(attachmentPaths);
+  }
+  return { success: true };
+}
+
+/** Chunked bulk patch for shared editable work tasks */
+export async function batchUpdateSharedWorkTasks(
+  ownerId: string,
+  tasks: LifeTask[],
+  patch: Partial<LifeTask>
+): Promise<{ success: boolean; error?: string }> {
+  if (!isSupabaseConfigured() || tasks.length === 0) return { success: false, error: 'Offline' };
+  const sample = { ...tasks[0], ...patch, updatedAt: new Date().toISOString() };
+  const body = buildCloudTaskPatch(ownerId, sample, patch);
+  delete body.id;
+  delete body.user_id;
+
+  const chunkSize = 50;
+  for (let i = 0; i < tasks.length; i += chunkSize) {
+    const ids = tasks.slice(i, i + chunkSize).map((t) => t.id);
+    const runBatch = async (payload: Record<string, unknown>) =>
+      supabase
+        .from('life_tasks')
+        .update(payload)
+        .eq('user_id', ownerId)
+        .eq('space_id', 'work')
+        .in('id', ids);
+
+    let res = await runBatch(body);
+    if (isMissingAssigneesColumnError(res.error)) {
+      const legacy = { ...body };
+      delete legacy.assignees;
+      if (typeof legacy.client_data_version === 'number') legacy.client_data_version = 5;
+      res = await runBatch(legacy);
+    }
+    if (res.error) {
+      return { success: false, error: formatSharedWorkWriteError(res.error, 'تعذر تحديث المهام المشتركة.') };
+    }
+  }
+  return { success: true };
+}
+
+/** Direct Supabase chunked upsert for shared tasks (used by bulk duplicate / undo restore) */
+export async function batchUpsertSharedWorkTasks(
+  ownerId: string,
+  tasks: LifeTask[]
+): Promise<{ success: boolean; error?: string }> {
+  if (!isSupabaseConfigured() || tasks.length === 0) return { success: false, error: 'Offline' };
+  const chunkSize = 50;
+  for (let i = 0; i < tasks.length; i += chunkSize) {
+    const payloads = tasks.slice(i, i + chunkSize).map((t) =>
+      taskToCloud(ownerId, { ...t, spaceId: 'work', updatedAt: new Date().toISOString() }) as Record<string, unknown>
+    );
+    let res = await supabase.from('life_tasks').upsert(payloads);
+    if (isMissingAssigneesColumnError(res.error)) {
+      const legacy = payloads.map((p) => {
+        const copy = { ...p };
+        delete copy.assignees;
+        copy.client_data_version = 5;
+        return copy;
+      });
+      res = await supabase.from('life_tasks').upsert(legacy);
+    }
+    if (res.error) {
+      return { success: false, error: formatSharedWorkWriteError(res.error, 'تعذر حفظ المهام المشتركة.') };
+    }
+  }
+  return { success: true };
 }
 
 /** Direct Supabase delete for a shared editable work task (never touches local Dexie) */

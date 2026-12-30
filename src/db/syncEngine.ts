@@ -335,12 +335,28 @@ export async function pushLocalDataToCloud(userId: string, client: SupabaseClien
       await client.from('azkar_logs').upsert(records).throwOnError();
     }
 
-    // 6. Push Life Tasks
+    // 6. Push Life Tasks (fallback cleanly if `assignees` column migration isn't applied yet)
     const localTasks = await db.tasks.toArray();
     if (localTasks.length > 0) {
       const records = localTasks.map(task => taskToCloud(userId, task));
       await requireSyncIdentity(userId, client);
-      await client.from('life_tasks').upsert(records).throwOnError();
+      try {
+        await client.from('life_tasks').upsert(records).throwOnError();
+      } catch (err) {
+        const e = err as { code?: string; message?: string } | null;
+        const msg = e?.message?.toLowerCase() ?? '';
+        if (e?.code === '42703' || msg.includes('assignees')) {
+          const legacyRecords = records.map((r) => {
+            const copy = { ...(r as Record<string, unknown>) };
+            delete copy.assignees;
+            copy.client_data_version = 5;
+            return copy;
+          });
+          await client.from('life_tasks').upsert(legacyRecords).throwOnError();
+        } else {
+          throw err;
+        }
+      }
     }
 
     // 7. Safely push Projects
@@ -542,8 +558,21 @@ export async function syncSingleWorkoutLog(userId: string, log: WorkoutLog): Pro
 }
 
 export async function syncSingleTask(userId: string, task: LifeTask): Promise<void> {
-  const payload = taskToCloud(userId, task);
-  await submitMutation(userId, 'life_tasks', task.id, 'upsert', payload);
+  const payload = taskToCloud(userId, task) as Record<string, unknown>;
+  try {
+    await submitMutation(userId, 'life_tasks', task.id, 'upsert', payload);
+  } catch (err) {
+    const e = err as { code?: string; message?: string } | null;
+    const msg = e?.message?.toLowerCase() ?? '';
+    if (e?.code === '42703' || msg.includes('assignees')) {
+      const legacy = { ...payload };
+      delete legacy.assignees;
+      legacy.client_data_version = 5;
+      await submitMutation(userId, 'life_tasks', task.id, 'upsert', legacy);
+    } else {
+      throw err;
+    }
+  }
 }
 
 export async function syncSingleTaskDelete(userId: string, taskId: string): Promise<void> {

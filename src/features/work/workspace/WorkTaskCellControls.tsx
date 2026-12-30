@@ -18,6 +18,7 @@ import {
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
 import { WorkAssigneePopover, type WorkAssigneeOption } from './WorkAssigneePopover';
+import { buildTaskAssigneePatch, resolveTaskAssignees } from './workAssignees';
 import { WorkAttachmentsCellPopover, WorkSubtasksCellPopover } from './WorkCellPopovers';
 import { WorkCompactSelect } from './WorkCompactSelect';
 import { WorkDurationPicker } from './WorkDurationPicker';
@@ -169,6 +170,8 @@ interface WorkTaskFieldCellProps {
   onSelectTask?: (taskId: string) => void;
   onToggleSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
   onAddSubtask?: (taskId: string, title: string) => Promise<void>;
+  onCreateExternalAssignee?: (name: string) => WorkAssigneeOption;
+  onRemoveExternalAssignee?: (id: string) => void;
 }
 
 export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
@@ -189,6 +192,8 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
   onSelectTask,
   onToggleSubtask,
   onAddSubtask,
+  onCreateExternalAssignee,
+  onRemoveExternalAssignee,
 }) => {
   const isRtl = dir === 'rtl';
   const statusOptions = useMemo(
@@ -256,15 +261,38 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
   }
 
   if (colId === 'assignee') {
+    const lookup = new Map(assigneeOptions.map((o) => [o.id, o]));
+    const resolved = resolveTaskAssignees(task, lookup);
+    const selectedIds = resolved.map((a) => a.id);
     return (
       <div onClick={(e) => e.stopPropagation()} className="min-w-0 w-full flex justify-center md:justify-start">
         <WorkAssigneePopover
           dir={dir}
-          mode="single"
+          mode="multi"
+          triggerVariant="avatars"
           disabled={readOnly}
-          value={task.assignedUserId}
+          selectedIds={selectedIds}
           options={assigneeOptions}
-          onChange={(nextUserId) => void onPatchTask(task.id, { assignedUserId: nextUserId })}
+          onCreateExternal={onCreateExternalAssignee}
+          onRemoveExternal={onRemoveExternalAssignee}
+          onChangeIds={(nextIds) => {
+            const nextPeople = nextIds
+              .map((id) => {
+                const opt = lookup.get(id);
+                if (opt) {
+                  return {
+                    id: opt.id,
+                    name: opt.label,
+                    avatarUrl: opt.avatarUrl,
+                    isExternal: opt.isExternal,
+                  };
+                }
+                const prev = resolved.find((r) => r.id === id);
+                return prev ?? null;
+              })
+              .filter((x): x is NonNullable<typeof x> => Boolean(x));
+            void onPatchTask(task.id, buildTaskAssigneePatch(nextPeople));
+          }}
         />
       </div>
     );

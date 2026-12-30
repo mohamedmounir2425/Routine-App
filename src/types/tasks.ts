@@ -40,6 +40,14 @@ export interface TaskAttachment {
   createdAt: string;
 }
 
+export interface TaskAssignee {
+  id: string;
+  name: string;
+  email?: string;
+  avatarUrl?: string;
+  isExternal?: boolean;
+}
+
 export interface TaskFocusSession {
   id: string;               // Unique session identifier e.g. "sess_1710400000_abc"
   taskId: string;           // Target task ID
@@ -141,6 +149,9 @@ export interface LifeTask {
   // Work ClickUp checklists & attachments metadata (v5 — no Base64)
   checklists?: TaskChecklist[];
   attachments?: TaskAttachment[];
+
+  // Work multi-select & external assignees (v6)
+  assignees?: TaskAssignee[];
 }
 
 export type DayPlanSourceType = 'task' | 'project_step' | 'routine_occurrence';
