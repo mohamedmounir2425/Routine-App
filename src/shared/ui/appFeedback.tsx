@@ -57,22 +57,38 @@ export const appFeedback = {
   success(content: string, duration = 2.4): void {
     const api = getMessageApi();
     if (!api) return;
-    void api.success({ content, duration });
+    void api.success({
+      content,
+      duration,
+      className: 'app-feedback-msg app-feedback-type-success',
+    });
   },
   info(content: string, duration = 2.4): void {
     const api = getMessageApi();
     if (!api) return;
-    void api.info({ content, duration });
+    void api.info({
+      content,
+      duration,
+      className: 'app-feedback-msg app-feedback-type-info',
+    });
   },
   warning(content: string, duration = 3.8): void {
     const api = getMessageApi();
     if (!api) return;
-    void api.warning({ content, duration });
+    void api.warning({
+      content,
+      duration,
+      className: 'app-feedback-msg app-feedback-type-warning',
+    });
   },
   error(content: string, duration = 4.6): void {
     const api = getMessageApi();
     if (!api) return;
-    void api.error({ content, duration });
+    void api.error({
+      content,
+      duration,
+      className: 'app-feedback-msg app-feedback-type-error',
+    });
   },
   notify({
     type = 'info',
@@ -93,12 +109,14 @@ export const appFeedback = {
       message: title,
       description,
       duration,
+      className: `app-feedback-notif app-feedback-type-${type}`,
       ...(resolvedPlacement ? { placement: resolvedPlacement } : {}),
       btn:
         actionLabel && onAction ? (
           <Button
             type="primary"
             size="small"
+            className="app-feedback-action-btn"
             onClick={() => {
               api.destroy(key);
               onAction();

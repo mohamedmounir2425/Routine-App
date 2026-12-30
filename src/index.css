@@ -2112,3 +2112,151 @@ html.light [data-sonner-toast] {
 [data-work-theme="clickup-classic"] [data-cu-board-col="true"] {
   background-color: var(--cu-bg-column) !important;
 }
+
+/* ============================================================
+   ANT DESIGN FEEDBACK (MESSAGE & NOTIFICATION) — THEME SYNCED
+   ============================================================ */
+.ant-message,
+.ant-notification {
+  z-index: var(--z-toast, 9999) !important;
+}
+
+.ant-message .ant-message-notice-content {
+  background: var(--bg-surface-elevated) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--shadow-elevated) !important;
+  padding: 8px 14px !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+}
+
+.ant-notification .ant-notification-notice {
+  background: var(--bg-surface-elevated) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border) !important;
+  border-inline-start: 3px solid var(--primary) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--shadow-elevated) !important;
+  padding: 12px 16px !important;
+}
+
+.ant-notification .ant-notification-notice-message {
+  color: var(--text-primary) !important;
+  font-weight: 700 !important;
+}
+
+.ant-notification .ant-notification-notice-description {
+  color: var(--text-muted) !important;
+}
+
+.ant-notification .ant-notification-notice-close {
+  color: var(--text-muted) !important;
+}
+
+.ant-notification .ant-notification-notice-close:hover {
+  color: var(--text-primary) !important;
+}
+
+/* /work Workspace Theme Preset Sync (all Light/Dark data-work-theme palettes) */
+:root[data-space="work"] .ant-message .ant-message-notice-content {
+  background: var(--cu-bg-elevated) !important;
+  color: var(--cu-text-primary) !important;
+  border: 1px solid var(--cu-border-strong) !important;
+  border-radius: var(--cu-radius-lg, 10px) !important;
+  box-shadow: var(--cu-shadow-popover) !important;
+}
+
+:root[data-space="work"] .ant-message .app-feedback-msg.app-feedback-type-info .ant-message-notice-content {
+  border-color: var(--cu-accent-border) !important;
+}
+:root[data-space="work"] .ant-message .app-feedback-msg.app-feedback-type-info .anticon {
+  color: var(--cu-accent) !important;
+}
+
+:root[data-space="work"] .ant-message .app-feedback-msg.app-feedback-type-success .ant-message-notice-content {
+  border-color: color-mix(in srgb, var(--cu-status-done) 38%, var(--cu-border-strong)) !important;
+}
+:root[data-space="work"] .ant-message .app-feedback-msg.app-feedback-type-success .anticon {
+  color: var(--cu-status-done) !important;
+}
+
+:root[data-space="work"] .ant-message .app-feedback-msg.app-feedback-type-warning .ant-message-notice-content {
+  border-color: color-mix(in srgb, var(--cu-status-waiting) 42%, var(--cu-border-strong)) !important;
+}
+:root[data-space="work"] .ant-message .app-feedback-msg.app-feedback-type-warning .anticon {
+  color: var(--cu-status-waiting) !important;
+}
+
+:root[data-space="work"] .ant-message .app-feedback-msg.app-feedback-type-error .ant-message-notice-content {
+  border-color: color-mix(in srgb, var(--cu-priority-high) 42%, var(--cu-border-strong)) !important;
+}
+:root[data-space="work"] .ant-message .app-feedback-msg.app-feedback-type-error .anticon {
+  color: var(--cu-priority-high) !important;
+}
+
+:root[data-space="work"] .ant-notification .ant-notification-notice {
+  background: var(--cu-bg-elevated) !important;
+  color: var(--cu-text-primary) !important;
+  border: 1px solid var(--cu-border-strong) !important;
+  border-inline-start: 3px solid var(--cu-accent) !important;
+  border-radius: var(--cu-radius-xl, 12px) !important;
+  box-shadow: var(--cu-shadow-popover) !important;
+}
+
+:root[data-space="work"] .ant-notification .app-feedback-notif.app-feedback-type-success {
+  border-inline-start-color: var(--cu-status-done) !important;
+}
+:root[data-space="work"] .ant-notification .app-feedback-notif.app-feedback-type-success .ant-notification-notice-icon {
+  color: var(--cu-status-done) !important;
+}
+
+:root[data-space="work"] .ant-notification .app-feedback-notif.app-feedback-type-warning {
+  border-inline-start-color: var(--cu-status-waiting) !important;
+}
+:root[data-space="work"] .ant-notification .app-feedback-notif.app-feedback-type-warning .ant-notification-notice-icon {
+  color: var(--cu-status-waiting) !important;
+}
+
+:root[data-space="work"] .ant-notification .app-feedback-notif.app-feedback-type-error {
+  border-inline-start-color: var(--cu-priority-high) !important;
+}
+:root[data-space="work"] .ant-notification .app-feedback-notif.app-feedback-type-error .ant-notification-notice-icon {
+  color: var(--cu-priority-high) !important;
+}
+
+:root[data-space="work"] .ant-notification .app-feedback-notif.app-feedback-type-info .ant-notification-notice-icon {
+  color: var(--cu-accent) !important;
+}
+
+:root[data-space="work"] .ant-notification .ant-notification-notice-message {
+  color: var(--cu-text-primary) !important;
+  font-weight: 700 !important;
+}
+
+:root[data-space="work"] .ant-notification .ant-notification-notice-description {
+  color: var(--cu-text-secondary) !important;
+}
+
+:root[data-space="work"] .ant-notification .ant-notification-notice-close {
+  color: var(--cu-text-muted) !important;
+}
+
+:root[data-space="work"] .ant-notification .ant-notification-notice-close:hover {
+  color: var(--cu-text-primary) !important;
+  background: var(--cu-bg-surface-hover) !important;
+}
+
+:root[data-space="work"] .app-feedback-action-btn {
+  background-color: var(--cu-accent) !important;
+  border-color: var(--cu-accent) !important;
+  color: #ffffff !important;
+  border-radius: var(--cu-radius-sm, 6px) !important;
+  font-weight: 600 !important;
+}
+
+:root[data-space="work"] .app-feedback-action-btn:hover {
+  background-color: var(--cu-accent-hover) !important;
+  border-color: var(--cu-accent-hover) !important;
+}

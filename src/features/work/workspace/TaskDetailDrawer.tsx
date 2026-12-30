@@ -2224,37 +2224,89 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   />
                   <span>{isRtl ? 'الحالة' : 'Status'}</span>
                 </span>
-                <div className="flex items-center gap-1 relative">
-                  <button
-                    ref={statusTriggerRef}
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() => setStatusMenuOpen((prev) => !prev)}
-                    className={`h-[26px] px-2.5 rounded-md text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-default ${getContrastInkClass(activeStatusColor)}`}
-                    style={{ backgroundColor: activeStatusColor }}
-                  >
-                    <WorkStatusIcon
-                      category={activeCustomStatus?.category ?? inferStatusCategory(status)}
-                      onSolid
-                      size="xs"
-                    />
-                    <span>{activeStatusLabel}</span>
-                  </button>
+                <div className="flex items-center gap-1">
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => handleStepStatus(-1)}
+                      className="w-6 h-[26px] rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
+                      title={dir === 'rtl' ? 'الحالة السابقة' : 'Previous status'}
+                      aria-label={dir === 'rtl' ? 'الحالة السابقة' : 'Previous status'}
+                    >
+                      {dir === 'rtl' ? (
+                        <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      ) : (
+                        <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      )}
+                    </button>
+                  )}
+                  <div className="relative">
+                    <button
+                      ref={statusTriggerRef}
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => setStatusMenuOpen((prev) => !prev)}
+                      className={`h-[26px] px-2.5 rounded-md text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-default ${getContrastInkClass(activeStatusColor)}`}
+                      style={{ backgroundColor: activeStatusColor }}
+                    >
+                      <WorkStatusIcon
+                        category={activeCustomStatus?.category ?? inferStatusCategory(status)}
+                        onSolid
+                        size="xs"
+                      />
+                      <span>{activeStatusLabel}</span>
+                    </button>
+                    {statusMenuOpen && !readOnly && (
+                      <div
+                        ref={statusMenuRef}
+                        data-work-popover="true"
+                        className="absolute top-8 start-0 z-30 w-44 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 space-y-0.5"
+                      >
+                        {statusList && statusList.length > 0
+                          ? statusList.map((s) => {
+                              const selected = activeCustomStatus?.id === s.id;
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => void handleSetStatus(s.coreStatus, s)}
+                                  className={`w-full h-8 px-2 rounded-md text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer ${
+                                    selected
+                                      ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-semibold'
+                                      : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <WorkStatusIcon category={s.category} color={s.color} size="sm" />
+                                    <span dir="auto" className="truncate">{s.label}</span>
+                                  </span>
+                                  {selected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
+                                </button>
+                              );
+                            })
+                          : CLICKUP_STATUSES.map((s) => (
+                              <button
+                                key={s.key}
+                                type="button"
+                                onClick={() => void handleSetStatus(s.key)}
+                                className={`w-full h-8 px-2 rounded-md text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer ${
+                                  status === s.key
+                                    ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-semibold'
+                                    : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <WorkStatusIcon category={inferStatusCategory(s.key)} color={s.color} size="sm" />
+                                  <span>{s.labelAr}</span>
+                                </span>
+                                {status === s.key && <Check className="w-3.5 h-3.5" strokeWidth={2} />}
+                              </button>
+                            ))}
+                      </div>
+                    )}
+                  </div>
                   {!readOnly && (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => handleStepStatus(-1)}
-                        className="w-6 h-[26px] rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
-                        title={dir === 'rtl' ? 'الحالة السابقة' : 'Previous status'}
-                        aria-label={dir === 'rtl' ? 'الحالة السابقة' : 'Previous status'}
-                      >
-                        {dir === 'rtl' ? (
-                          <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-                        ) : (
-                          <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
-                        )}
-                      </button>
                       <button
                         type="button"
                         onClick={() => handleStepStatus(1)}
@@ -2281,54 +2333,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
                       </button>
                     </>
-                  )}
-                  {statusMenuOpen && !readOnly && (
-                    <div
-                      ref={statusMenuRef}
-                      data-work-popover="true"
-                      className="absolute top-8 start-0 z-30 w-44 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 space-y-0.5"
-                    >
-                      {statusList && statusList.length > 0
-                        ? statusList.map((s) => {
-                            const selected = activeCustomStatus?.id === s.id;
-                            return (
-                              <button
-                                key={s.id}
-                                type="button"
-                                onClick={() => void handleSetStatus(s.coreStatus, s)}
-                                className={`w-full h-8 px-2 rounded-md text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer ${
-                                  selected
-                                    ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-semibold'
-                                    : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-                                }`}
-                              >
-                                <span className="flex items-center gap-2 min-w-0">
-                                  <WorkStatusIcon category={s.category} color={s.color} size="sm" />
-                                  <span dir="auto" className="truncate">{s.label}</span>
-                                </span>
-                                {selected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                              </button>
-                            );
-                          })
-                        : CLICKUP_STATUSES.map((s) => (
-                            <button
-                              key={s.key}
-                              type="button"
-                              onClick={() => void handleSetStatus(s.key)}
-                              className={`w-full h-8 px-2 rounded-md text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer ${
-                                status === s.key
-                                  ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-semibold'
-                                  : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="flex items-center gap-2">
-                                <WorkStatusIcon category={inferStatusCategory(s.key)} color={s.color} size="sm" />
-                                <span>{s.labelAr}</span>
-                              </span>
-                              {status === s.key && <Check className="w-3.5 h-3.5" strokeWidth={2} />}
-                            </button>
-                          ))}
-                    </div>
                   )}
                 </div>
               </div>
