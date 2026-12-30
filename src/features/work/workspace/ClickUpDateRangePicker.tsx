@@ -9,6 +9,7 @@ import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 interface ClickUpDateRangePickerProps {
   startDate?: string;
   dueDate?: string;
+  singleDate?: boolean;
   onChange: (next: { startDate?: string; dueDate?: string }) => void;
   disabled?: boolean;
   compact?: boolean;
@@ -95,6 +96,7 @@ function buildCalendarGrid(year: number, month: number): Array<{ date: Date; iso
 export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
   startDate,
   dueDate,
+  singleDate = false,
   onChange,
   disabled = false,
   compact = false,
@@ -127,13 +129,18 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       const anchor = parseIsoDate(dueDate || startDate) || today;
       setViewYear(anchor.getFullYear());
       setViewMonth(anchor.getMonth());
-      setActiveField(startDate && !dueDate ? 'due' : dueDate ? 'start' : 'due');
+      setActiveField(singleDate ? 'due' : startDate && !dueDate ? 'due' : dueDate ? 'start' : 'due');
     }
   };
 
   useWorkPopoverDismiss(open && !isMobile, () => handleOpenChange(false), [triggerRef, contentRef]);
 
   const applyDate = (iso: string) => {
+    if (singleDate) {
+      onChange({ dueDate: iso });
+      setOpen(false);
+      return;
+    }
     if (activeField === 'start') {
       if (dueDate && iso > dueDate) {
         onChange({ startDate: iso, dueDate: iso });
@@ -225,10 +232,14 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
     }
   };
 
-  const hasAnyDate = Boolean(displayLabel || startDate || dueDate);
+  const hasAnyDate = Boolean(displayLabel || (!singleDate && startDate) || dueDate);
   const labelText =
     displayLabel !== undefined
       ? displayLabel || placeholder
+      : singleDate
+      ? dueDate
+        ? formatShortMD(dueDate)
+        : placeholder
       : startDate && dueDate
       ? `${formatShortMD(startDate)} → ${formatShortMD(dueDate)}`
       : dueDate
@@ -263,7 +274,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       className={cn(
         'group/date inline-flex items-center justify-between gap-1.5 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] data-[state=open]:bg-black/[0.05] dark:data-[state=open]:bg-white/[0.08] transition-colors cursor-pointer select-none',
         compact
-          ? 'h-[26px] min-h-0 px-1.5 text-[11px]'
+          ? 'min-h-11 md:min-h-0 md:h-[26px] px-1.5 text-[11px]'
           : 'min-h-11 md:min-h-[30px] md:h-[30px] px-2 text-[13px] w-full max-w-[260px]',
         disabled && 'pointer-events-none opacity-75',
         toneClass,
@@ -282,7 +293,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onChange({ startDate: undefined, dueDate: undefined });
+            onChange(singleDate ? { dueDate: undefined } : { startDate: undefined, dueDate: undefined });
           }}
           className="opacity-100 md:opacity-0 md:group-hover/date:opacity-100 min-w-6 min-h-6 md:min-w-4 md:min-h-4 md:w-4 md:h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer shrink-0 transition-opacity"
           aria-label="Clear dates"
@@ -295,8 +306,9 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
 
   const pickerBody = (
     <div dir={dir} className="space-y-3">
-      {/* Top Start | Due Input Row */}
-      <div className="grid grid-cols-2 gap-2 pb-3 border-b border-[var(--cu-border)]">
+      {/* Top Start | Due Input Row (single box when singleDate) */}
+      <div className={cn('grid gap-2 pb-3 border-b border-[var(--cu-border)]', singleDate ? 'grid-cols-1' : 'grid-cols-2')}>
+        {!singleDate && (
         <div
           onClick={() => setActiveField('start')}
           className={`min-h-11 md:min-h-9 md:h-9 px-2.5 rounded-md border flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
@@ -334,6 +346,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
             </button>
           )}
         </div>
+        )}
 
         <div
           onClick={() => setActiveField('due')}
@@ -355,7 +368,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
                 dueDate ? 'font-semibold' : 'text-[var(--cu-text-muted)]'
               }`}
             >
-              {dueDate ? formatShortMDY(dueDate) : 'Due date'}
+              {dueDate ? formatShortMDY(dueDate) : singleDate ? ariaLabel : 'Due date'}
             </span>
           </span>
           {dueDate && (
@@ -363,10 +376,10 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onChange({ startDate, dueDate: undefined });
+                onChange(singleDate ? { dueDate: undefined } : { startDate, dueDate: undefined });
               }}
               className="min-w-7 min-h-7 md:min-w-4 md:min-h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer shrink-0"
-              aria-label="Clear due date"
+              aria-label="Clear date"
             >
               <X className="w-3 h-3" strokeWidth={1.75} />
             </button>
@@ -448,9 +461,9 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
               </div>
             ))}
             {calendarCells.map((cell) => {
-              const isStart = Boolean(startDate && cell.iso === startDate);
+              const isStart = Boolean(!singleDate && startDate && cell.iso === startDate);
               const isDue = Boolean(dueDate && cell.iso === dueDate);
-              const hasRange = Boolean(startDate && dueDate && startDate !== dueDate);
+              const hasRange = Boolean(!singleDate && startDate && dueDate && startDate !== dueDate);
               const isSelected = isStart || isDue;
               const isInRange = Boolean(
                 hasRange && startDate && dueDate && cell.iso > startDate && cell.iso < dueDate

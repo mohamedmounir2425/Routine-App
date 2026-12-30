@@ -2685,6 +2685,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onSelectTask={setSelectedTaskId}
             onPatchTask={handlePatchTask}
             onQuickAdd={(payload) => handleQuickAdd(payload)}
+            onAddSubtask={handleAddSubtask}
             onToggleSubtask={handleToggleSubtask}
             onOpenTaskMenu={handleOpenTaskMenu}
             renamingTaskId={renamingTaskId}

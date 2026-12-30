@@ -3,27 +3,24 @@ import { toast } from 'sonner';
 import {
   AlertTriangle,
   Calendar,
-  CheckSquare,
   Clock,
   Flag,
-  Paperclip,
   Plus,
   Repeat2,
   UserRound,
 } from 'lucide-react';
-import { Input } from '../../../components/ui/input';
-import { DatePicker } from '../../../components/ui/date-picker';
 import { cn } from '../../../lib/utils';
 import type { LifeProject, LifeTask, TaskPriority, TaskStatus, Workstream } from '../../../types';
 import {
   CLICKUP_PRIORITY_MAP,
   CLICKUP_STATUS_MAP,
-  formatMinutesCompact,
 } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
 import { WorkAssigneePopover, type WorkAssigneeOption } from './WorkAssigneePopover';
+import { WorkAttachmentsCellPopover, WorkSubtasksCellPopover } from './WorkCellPopovers';
 import { WorkCompactSelect } from './WorkCompactSelect';
+import { WorkDurationPicker } from './WorkDurationPicker';
 import { WorkTagsPopover } from './WorkTagsPopover';
 import {
   buildPriorityOptions,
@@ -41,10 +38,10 @@ import {
   computeTaskAutoProgress,
   formatRelativeDueDate,
   getBlockedByCount,
-  getSubtaskStats,
   getTaskTrackedMinutes,
   resolveTaskWorkstreamId,
 } from './workWorkspaceEngine';
+import { formatDurationLabel } from './workDuration';
 
 export interface QuickAddSubmitPayload {
   title: string;
@@ -169,6 +166,9 @@ interface WorkTaskFieldCellProps {
   taskStatusOverrides?: Record<string, string>;
   onChangeTaskStatus?: (taskId: string, status: WorkCustomStatus) => Promise<void>;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
+  onSelectTask?: (taskId: string) => void;
+  onToggleSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
+  onAddSubtask?: (taskId: string, title: string) => Promise<void>;
 }
 
 export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
@@ -186,10 +186,11 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
   taskStatusOverrides,
   onChangeTaskStatus,
   onPatchTask,
+  onSelectTask,
+  onToggleSubtask,
+  onAddSubtask,
 }) => {
   const isRtl = dir === 'rtl';
-  const [editingEstimate, setEditingEstimate] = useState(false);
-  const [estimateDraft, setEstimateDraft] = useState('');
   const statusOptions = useMemo(
     () => (statusList && statusList.length > 0 ? buildCustomStatusOptions(statusList, dir) : buildStatusOptions(dir)),
     [statusList, dir]
@@ -204,24 +205,6 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
       : undefined;
   const statusMeta = CLICKUP_STATUS_MAP[status];
   const priorityMeta = CLICKUP_PRIORITY_MAP[task.priority || 'medium'];
-
-  const commitEstimate = async () => {
-    setEditingEstimate(false);
-    const trimmed = estimateDraft.trim();
-    try {
-      if (!trimmed) {
-        await onPatchTask(task.id, { estimatedMinutes: undefined });
-        return;
-      }
-      const parsed = Math.max(0, Math.round(Number(trimmed)));
-      if (Number.isFinite(parsed)) {
-        await onPatchTask(task.id, { estimatedMinutes: parsed > 0 ? parsed : undefined });
-      }
-    } catch (err) {
-      console.error('Failed to update estimate:', err);
-      toast.error(isRtl ? 'تعذر تحديث الوقت المتوقع' : 'Failed to update estimate');
-    }
-  };
 
   if (colId === 'status') {
     const label = activeCustom?.label ?? (isRtl ? statusMeta.labelAr : statusMeta.labelEn);
@@ -316,25 +299,19 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
   if (colId === 'deadline') {
     const rel = formatRelativeDueDate(task.deadlineAt?.slice(0, 10), dir, isDone);
     return (
-      <div onClick={(e) => e.stopPropagation()} className="min-w-0 w-full">
-        {readOnly ? (
-          <span
-            className={cn(
-              'text-[11px] font-medium tabular-nums truncate',
-              rel.tone === 'overdue' ? 'text-danger-text font-bold' : 'text-[var(--cu-text-secondary)]'
-            )}
-          >
-            {rel.label || '—'}
-          </span>
-        ) : (
-          <DatePicker
-            value={task.deadlineAt ? task.deadlineAt.slice(0, 10) : null}
-            onChange={(next) => void onPatchTask(task.id, { deadlineAt: next || undefined })}
-            placeholder={isRtl ? '—' : 'Empty'}
-            presetContext="schedule"
-            ariaLabel={isRtl ? 'الموعد النهائي' : 'Deadline'}
-          />
-        )}
+      <div onClick={(e) => e.stopPropagation()} className="min-w-0 w-full flex items-center justify-center md:justify-start">
+        <ClickUpDateRangePicker
+          singleDate
+          compact
+          dir={dir}
+          dueDate={task.deadlineAt ? task.deadlineAt.slice(0, 10) : undefined}
+          dueState={rel.tone}
+          displayLabel={rel.label}
+          disabled={readOnly}
+          onChange={({ dueDate }) => void onPatchTask(task.id, { deadlineAt: dueDate })}
+          placeholder="—"
+          ariaLabel={isRtl ? 'الموعد النهائي' : 'Deadline'}
+        />
       </div>
     );
   }
@@ -385,38 +362,18 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
   }
 
   if (colId === 'estimate') {
-    if (editingEstimate && !readOnly) {
-      return (
-        <Input
-          type="number"
-          min={0}
-          autoFocus
-          value={estimateDraft}
-          onChange={(e) => setEstimateDraft(e.target.value)}
-          onBlur={() => void commitEstimate()}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void commitEstimate();
-            if (e.key === 'Escape') setEditingEstimate(false);
-          }}
-          placeholder="min"
-          className="h-7 w-20 px-1.5 py-0 rounded-md border-[var(--cu-accent)] bg-[var(--cu-bg-input)] text-[11px] font-mono tabular-nums"
-        />
-      );
-    }
     return (
-      <button
-        type="button"
-        disabled={readOnly}
-        onClick={(e) => {
-          e.stopPropagation();
-          setEstimateDraft(task.estimatedMinutes ? String(task.estimatedMinutes) : '');
-          setEditingEstimate(true);
-        }}
-        className="min-h-11 md:min-h-6 px-1.5 rounded-md inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[var(--cu-text-secondary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer disabled:cursor-default"
-      >
-        <Clock className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
-        <span>{task.estimatedMinutes ? formatMinutesCompact(task.estimatedMinutes) : '—'}</span>
-      </button>
+      <div onClick={(e) => e.stopPropagation()} className="min-w-0">
+        <WorkDurationPicker
+          dir={dir}
+          compact
+          variant="borderless"
+          value={task.estimatedMinutes}
+          disabled={readOnly}
+          onChange={(mins) => void onPatchTask(task.id, { estimatedMinutes: mins })}
+          ariaLabel={isRtl ? 'الوقت المتوقع' : 'Time estimate'}
+        />
+      </div>
     );
   }
 
@@ -425,7 +382,7 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
     return (
       <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[var(--cu-text-secondary)] px-1.5">
         <Clock className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
-        <span>{mins > 0 ? formatMinutesCompact(mins) : '—'}</span>
+        <span>{mins > 0 ? formatDurationLabel(mins) : '—'}</span>
       </span>
     );
   }
@@ -451,12 +408,17 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
   }
 
   if (colId === 'subtasksCount') {
-    const stats = getSubtaskStats(task);
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[var(--cu-text-muted)] px-1.5">
-        <CheckSquare className="w-3 h-3 shrink-0" />
-        <span>{stats.total > 0 ? `${stats.completed}/${stats.total}` : '—'}</span>
-      </span>
+      <div onClick={(e) => e.stopPropagation()} className="min-w-0">
+        <WorkSubtasksCellPopover
+          task={task}
+          dir={dir}
+          readOnly={readOnly}
+          onSelectTask={onSelectTask}
+          onToggleSubtask={onToggleSubtask}
+          onAddSubtask={onAddSubtask}
+        />
+      </div>
     );
   }
 
@@ -479,33 +441,64 @@ export const WorkTaskFieldCell: React.FC<WorkTaskFieldCellProps> = ({
   }
 
   if (colId === 'recurring') {
-    if (!task.isRecurring) {
-      return <span className="text-[11px] text-[var(--cu-text-muted)] px-1.5">—</span>;
-    }
+    const currentRec = task.isRecurring ? task.recurrenceRule || 'daily' : 'none';
+    const recOptions = [
+      { value: 'none', label: isRtl ? 'لا يتكرر' : 'None' },
+      { value: 'daily', label: isRtl ? 'يومياً' : 'Daily', icon: <Repeat2 className="w-3.5 h-3.5 text-[var(--cu-accent)]" /> },
+      { value: 'weekdays', label: isRtl ? 'أيام العمل' : 'Weekdays', icon: <Repeat2 className="w-3.5 h-3.5 text-[var(--cu-accent)]" /> },
+      { value: 'weekly', label: isRtl ? 'أسبوعياً' : 'Weekly', icon: <Repeat2 className="w-3.5 h-3.5 text-[var(--cu-accent)]" /> },
+    ];
     return (
-      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-semibold">
-        <Repeat2 className="w-3 h-3 shrink-0" />
-        <span>
-          {task.recurrenceRule === 'weekly'
-            ? isRtl ? 'أسبوعي' : 'weekly'
-            : task.recurrenceRule === 'weekdays'
-            ? isRtl ? 'أيام العمل' : 'weekdays'
-            : isRtl ? 'يومي' : 'daily'}
-        </span>
-      </span>
+      <div onClick={(e) => e.stopPropagation()} className="min-w-0 w-full">
+        <WorkCompactSelect
+          dir={dir}
+          value={currentRec}
+          disabled={readOnly}
+          searchable={false}
+          menuWidth={156}
+          onChange={(next) => {
+            if (next === 'none') {
+              void onPatchTask(task.id, { isRecurring: false, recurrenceRule: undefined });
+            } else {
+              void onPatchTask(task.id, {
+                isRecurring: true,
+                recurrenceRule: next as 'daily' | 'weekdays' | 'weekly',
+              });
+            }
+          }}
+          options={recOptions}
+          ariaLabel={isRtl ? 'التكرار' : 'Recurring'}
+          className="min-h-11 md:min-h-6 md:h-6 px-1 border-0 bg-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+          renderTrigger={() =>
+            currentRec === 'none' ? (
+              <span className="text-[11px] text-[var(--cu-text-muted)] px-0.5">—</span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-semibold">
+                <Repeat2 className="w-3 h-3 shrink-0" />
+                <span>
+                  {currentRec === 'weekly'
+                    ? isRtl ? 'أسبوعي' : 'weekly'
+                    : currentRec === 'weekdays'
+                    ? isRtl ? 'أيام العمل' : 'weekdays'
+                    : isRtl ? 'يومي' : 'daily'}
+                </span>
+              </span>
+            )
+          }
+        />
+      </div>
     );
   }
 
   if (colId === 'attachmentsCount') {
-    const count = (task.attachments ?? []).length;
-    if (count === 0) {
-      return <span className="text-[11px] text-[var(--cu-text-muted)] px-1.5">—</span>;
-    }
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[var(--cu-text-secondary)] px-1.5">
-        <Paperclip className="w-3 h-3 shrink-0" />
-        <span>{count}</span>
-      </span>
+      <div onClick={(e) => e.stopPropagation()} className="min-w-0">
+        <WorkAttachmentsCellPopover
+          task={task}
+          dir={dir}
+          onSelectTask={onSelectTask}
+        />
+      </div>
     );
   }
 

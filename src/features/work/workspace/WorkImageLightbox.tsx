@@ -1,0 +1,263 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Loader2, X } from 'lucide-react';
+import {
+  formatFileSize,
+  getAttachmentSignedUrl,
+} from '../../../db/taskAttachmentStorage';
+import { useBackClose } from '../../../hooks/useBackClose';
+
+export interface LightboxImageItem {
+  id: string;
+  name: string;
+  storagePath: string;
+  mimeType: string;
+  sizeBytes?: number;
+  initialUrl?: string;
+}
+
+interface WorkImageLightboxProps {
+  items: LightboxImageItem[];
+  index: number;
+  dir?: 'ltr' | 'rtl';
+  onIndexChange: (nextIndex: number) => void;
+  onClose: () => void;
+  onDownload?: (item: LightboxImageItem, activeUrl?: string | null) => void;
+}
+
+export const WorkImageLightbox: React.FC<WorkImageLightboxProps> = ({
+  items,
+  index,
+  dir = 'ltr',
+  onIndexChange,
+  onClose,
+  onDownload,
+}) => {
+  const isRtl = dir === 'rtl';
+  useBackClose(true, onClose);
+
+  const [urlCache, setUrlCache] = useState<Record<string, string>>(() => {
+    const seed: Record<string, string> = {};
+    for (const item of items) {
+      if (item.initialUrl) seed[item.storagePath] = item.initialUrl;
+    }
+    return seed;
+  });
+  const attemptedPathsRef = useRef<Set<string>>(
+    new Set(items.filter((i) => i.initialUrl).map((i) => i.storagePath))
+  );
+  const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+
+  const safeIndex = Math.max(0, Math.min(items.length - 1, index));
+  const current = items[safeIndex];
+  const hasMultiple = items.length > 1;
+  const itemsKey = useMemo(() => items.map((i) => i.storagePath).join('|'), [items]);
+
+  const goPrev = useCallback(() => {
+    if (!hasMultiple) return;
+    onIndexChange((safeIndex - 1 + items.length) % items.length);
+  }, [hasMultiple, safeIndex, items.length, onIndexChange]);
+
+  const goNext = useCallback(() => {
+    if (!hasMultiple) return;
+    onIndexChange((safeIndex + 1) % items.length);
+  }, [hasMultiple, safeIndex, items.length, onIndexChange]);
+
+  // Resolve current image URL + preload adjacent images (once per storagePath)
+  useEffect(() => {
+    let cancelled = false;
+    const targets = [
+      items[safeIndex],
+      hasMultiple ? items[(safeIndex - 1 + items.length) % items.length] : null,
+      hasMultiple ? items[(safeIndex + 1) % items.length] : null,
+    ].filter((x): x is LightboxImageItem => Boolean(x));
+
+    for (const item of targets) {
+      if (attemptedPathsRef.current.has(item.storagePath)) continue;
+      attemptedPathsRef.current.add(item.storagePath);
+      void getAttachmentSignedUrl(item.storagePath).then((res) => {
+        if (!cancelled && res) {
+          setUrlCache((prev) => (prev[item.storagePath] ? prev : { ...prev, [item.storagePath]: res }));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeIndex, itemsKey, hasMultiple]);
+
+  // Keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (isRtl) goNext();
+        else goPrev();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (isRtl) goPrev();
+        else goNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose, goPrev, goNext, isRtl]);
+
+  if (!current) return null;
+  const activeUrl = urlCache[current.storagePath] ?? current.initialUrl ?? null;
+
+  return (
+    <div
+      dir={dir}
+      data-work-popover="true"
+      className="fixed inset-0 z-[220] bg-black/90 flex flex-col select-none"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+      onTouchStart={(e) => {
+        if (!hasMultiple || e.touches.length !== 1) return;
+        touchStartXRef.current = e.touches[0].clientX;
+        touchStartYRef.current = e.touches[0].clientY;
+      }}
+      onTouchEnd={(e) => {
+        if (!hasMultiple || touchStartXRef.current === null || touchStartYRef.current === null) return;
+        const endTouch = e.changedTouches[0];
+        const dx = endTouch.clientX - touchStartXRef.current;
+        const dy = endTouch.clientY - touchStartYRef.current;
+        touchStartXRef.current = null;
+        touchStartYRef.current = null;
+        // Horizontal swipe only
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          if (dx < 0) {
+            if (isRtl) goPrev();
+            else goNext();
+          } else {
+            if (isRtl) goNext();
+            else goPrev();
+          }
+        }
+      }}
+    >
+      {/* Top Bar */}
+      <div
+        className="h-14 px-3 sm:px-4 flex items-center justify-between gap-3 bg-gradient-to-b from-black/60 to-transparent shrink-0"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="min-w-0 flex items-center gap-2.5 text-white">
+          <span dir="auto" className="text-sm font-semibold truncate">
+            {current.name}
+          </span>
+          {current.sizeBytes !== undefined && (
+            <span className="text-[11px] text-white/65 tabular-nums shrink-0 hidden sm:inline">
+              {formatFileSize(current.sizeBytes)}
+            </span>
+          )}
+          {hasMultiple && (
+            <span className="px-2 py-0.5 rounded-md bg-white/15 text-[11px] font-semibold tabular-nums shrink-0">
+              {safeIndex + 1} / {items.length}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onDownload && (
+            <button
+              type="button"
+              onClick={() => onDownload(current, activeUrl)}
+              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors"
+              aria-label={isRtl ? 'تحميل الصورة' : 'Download image'}
+              title={isRtl ? 'تحميل' : 'Download'}
+            >
+              <Download className="w-4 h-4" strokeWidth={1.75} />
+              <span className="hidden sm:inline">{isRtl ? 'تحميل' : 'Download'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+            aria-label={isRtl ? 'إغلاق المعاينة' : 'Close preview'}
+          >
+            <X className="w-5 h-5" strokeWidth={1.75} />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Image Stage */}
+      <div className="flex-1 min-h-0 relative flex items-center justify-center px-3 sm:px-14 pb-2">
+        {hasMultiple && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              goPrev();
+            }}
+            className="min-h-11 min-w-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors absolute start-2 sm:start-4 top-1/2 -translate-y-1/2 z-10"
+            aria-label={isRtl ? 'الصورة السابقة' : 'Previous image'}
+          >
+            {isRtl ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+          </button>
+        )}
+
+        {activeUrl ? (
+          <img
+            key={current.storagePath}
+            src={activeUrl}
+            alt={current.name}
+            draggable={false}
+            className="max-w-full max-h-[82dvh] rounded-lg object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        ) : (
+          <div className="flex items-center justify-center text-white/70">
+            <Loader2 className="w-7 h-7 animate-spin" />
+          </div>
+        )}
+
+        {hasMultiple && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              goNext();
+            }}
+            className="min-h-11 min-w-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors absolute end-2 sm:end-4 top-1/2 -translate-y-1/2 z-10"
+            aria-label={isRtl ? 'الصورة التالية' : 'Next image'}
+          >
+            {isRtl ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
+          </button>
+        )}
+      </div>
+
+      {/* Bottom dot strip with comfortable touch target wrappers */}
+      {hasMultiple && (
+        <div
+          className="pb-3 flex items-center justify-center gap-0.5 shrink-0"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {items.map((it, idx) => (
+            <button
+              key={it.id}
+              type="button"
+              onClick={() => onIndexChange(idx)}
+              aria-label={isRtl ? `صورة ${idx + 1}` : `Image ${idx + 1}`}
+              className="min-w-8 min-h-8 flex items-center justify-center cursor-pointer"
+            >
+              <span
+                className={`h-1.5 rounded-full transition-all block ${
+                  idx === safeIndex ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/65'
+                }`}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

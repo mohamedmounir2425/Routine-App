@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Hourglass, X } from 'lucide-react';
-import { DatePicker } from '../../../components/ui/date-picker';
+import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
 import { Input } from '../../../components/ui/input';
 import type { LifeTask, TaskWaitingContext } from '../../../types';
 
@@ -35,7 +35,9 @@ export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onSkip();
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('[data-work-popover="true"], [role="dialog"]')) return;
+      onSkip();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -61,7 +63,7 @@ export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
   return createPortal(
     <div
       dir={dir}
-      className="fixed inset-0 z-[var(--z-popover)] flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
       onClick={onSkip}
     >
       <div
@@ -118,13 +120,14 @@ export const WaitingContextPopover: React.FC<WaitingContextPopoverProps> = ({
             <label className="block text-[10px] font-bold text-[var(--cu-text-muted)]">
               تاريخ المتابعة (اختياري)
             </label>
-            <DatePicker
-              value={followUpDate || null}
-              onChange={(next) => setFollowUpDate(next ?? '')}
+            <ClickUpDateRangePicker
+              singleDate
+              dir={dir}
+              dueDate={followUpDate || undefined}
+              onChange={({ dueDate }) => setFollowUpDate(dueDate ?? '')}
               placeholder="بدون تاريخ متابعة"
-              presetContext="schedule"
               ariaLabel="تاريخ المتابعة"
-              className="h-8 text-xs rounded-md"
+              className="rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] max-w-none"
             />
           </div>
 

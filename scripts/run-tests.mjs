@@ -81,6 +81,10 @@ try {
   extraResults.push(...workDashPrefs.runWorkDashboardPrefsTests());
   const workRichText = await server.ssrLoadModule('/src/features/work/workspace/workRichText.test.ts');
   extraResults.push(...workRichText.runWorkRichTextTests());
+  const workDuration = await server.ssrLoadModule('/src/features/work/workspace/workDuration.test.ts');
+  extraResults.push(...workDuration.runWorkDurationTests());
+  const workAiPrompt = await server.ssrLoadModule('/src/features/work/workspace/workAiPrompt.test.ts');
+  extraResults.push(...workAiPrompt.runWorkAiPromptTests());
   const syncConflictDiff = await server.ssrLoadModule('/src/features/settings/components/syncConflictDiff.test.ts');
   extraResults.push(...syncConflictDiff.runSyncConflictDiffTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);

@@ -130,8 +130,17 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
       dir={renameDraft ? 'auto' : dir}
       autoFocus
       value={renameDraft}
-      onFocus={() => {
+      onFocus={(e) => {
         if (!renameDraft) startRenameDraft(task);
+        const el = e.currentTarget;
+        requestAnimationFrame(() => {
+          const len = el.value.length;
+          try {
+            el.setSelectionRange(len, len);
+          } catch {
+            // ignore
+          }
+        });
       }}
       onChange={(e) => setRenameDraft(e.target.value)}
       onClick={(e) => e.stopPropagation()}
@@ -526,6 +535,9 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                 taskStatusOverrides={taskStatusOverrides}
                 onChangeTaskStatus={onChangeTaskStatus}
                 onPatchTask={onPatchTask}
+                onSelectTask={onSelectTask}
+                onToggleSubtask={onToggleSubtask}
+                onAddSubtask={onAddSubtask}
               />
             </div>
           ))}

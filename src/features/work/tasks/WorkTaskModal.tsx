@@ -20,6 +20,7 @@ import { WorkSmartTextarea } from '../workspace/WorkSmartTextarea';
 import { CLICKUP_PRIORITIES, CLICKUP_STATUSES } from '../design/clickupTokens';
 import { ClickUpDateRangePicker } from '../workspace/ClickUpDateRangePicker';
 import { WorkCompactSelect, type WorkCompactSelectOption } from '../workspace/WorkCompactSelect';
+import { WorkDurationPicker } from '../workspace/WorkDurationPicker';
 import { WorkTagsPopover } from '../workspace/WorkTagsPopover';
 import { useWorkPopoverDismiss } from '../workspace/useWorkPopoverDismiss';
 
@@ -39,14 +40,6 @@ interface WorkTaskModalProps {
   defaultDueDate?: string;
   defaultIsFavorite?: boolean;
 }
-
-const ESTIMATE_PRESETS = [
-  { label: '15د', value: 15 },
-  { label: '30د', value: 30 },
-  { label: '45د', value: 45 },
-  { label: '1س', value: 60 },
-  { label: '2س', value: 120 },
-];
 
 const TIME_SLOTS = Array.from({ length: 36 }, (_, idx) => {
   const totalMinutes = 6 * 60 + idx * 30;
@@ -522,37 +515,16 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
               {/* Estimate */}
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-[var(--cu-text-muted)]">
-                  {isRtl ? 'المدة المتوقعة (دقائق)' : 'Estimate (minutes)'}
+                  {isRtl ? 'المدة المتوقعة' : 'Time estimate'}
                 </label>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Input
-                    type="number"
-                    min={5}
-                    step={5}
-                    value={estimatedMinutes}
-                    onChange={(e) => setEstimatedMinutes(e.target.value ? Number(e.target.value) : '')}
-                    placeholder="25"
-                    className="w-20 min-h-10 md:min-h-8 md:h-8 bg-[var(--cu-bg-input)] font-mono text-xs"
-                  />
-                  {ESTIMATE_PRESETS.map((preset) => {
-                    const active = estimatedMinutes === preset.value;
-                    return (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        onClick={() => setEstimatedMinutes(preset.value)}
-                        className={cn(
-                          'min-h-10 md:min-h-8 md:h-8 px-2.5 rounded-md border text-[11px] font-bold cursor-pointer transition-colors',
-                          active
-                            ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                            : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)]'
-                        )}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <WorkDurationPicker
+                  dir={dir}
+                  variant="bordered"
+                  value={estimatedMinutes === '' ? undefined : estimatedMinutes}
+                  onChange={(mins) => setEstimatedMinutes(mins ?? '')}
+                  placeholder={isRtl ? 'اختر أو اكتب (مثال: 30 أو 1.5h)' : 'Select or type (e.g. 30, 1.5h)'}
+                  className="w-full"
+                />
               </div>
 
               {/* Scheduled Time */}

@@ -58,6 +58,7 @@ interface WorkTableViewProps {
   onSelectTask: (taskId: string) => void;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
   onQuickAdd: (payload: QuickAddSubmitPayload) => Promise<void>;
+  onAddSubtask?: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onOpenTaskMenu?: (task: LifeTask, position: { x: number; y: number }) => void;
   renamingTaskId?: string | null;
@@ -90,6 +91,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   onSelectTask,
   onPatchTask,
   onQuickAdd,
+  onAddSubtask,
   onToggleSubtask,
   onOpenTaskMenu,
   renamingTaskId = null,
@@ -110,8 +112,17 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
       dir={renameDraft ? 'auto' : dir}
       autoFocus
       value={renameDraft}
-      onFocus={() => {
+      onFocus={(e) => {
         if (!renameDraft) setRenameDraft(task.title);
+        const el = e.currentTarget;
+        requestAnimationFrame(() => {
+          const len = el.value.length;
+          try {
+            el.setSelectionRange(len, len);
+          } catch {
+            // ignore
+          }
+        });
       }}
       onChange={(e) => setRenameDraft(e.target.value)}
       onClick={(e) => e.stopPropagation()}
@@ -497,6 +508,9 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               taskStatusOverrides={taskStatusOverrides}
               onChangeTaskStatus={onChangeTaskStatus}
               onPatchTask={onPatchTask}
+              onSelectTask={onSelectTask}
+              onToggleSubtask={onToggleSubtask}
+              onAddSubtask={onAddSubtask}
             />
           </div>
         ))}

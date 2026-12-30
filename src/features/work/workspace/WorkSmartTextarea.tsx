@@ -108,6 +108,26 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
     [externalRef]
   );
 
+  // Place caret at the end of existing text when opened with autoFocus (StrictMode-safe)
+  const didAutoFocusRef = useRef(false);
+  useEffect(() => {
+    if (!autoFocus || didAutoFocusRef.current) return;
+    const raf = requestAnimationFrame(() => {
+      const el = internalRef.current;
+      if (!el) return;
+      didAutoFocusRef.current = true;
+      el.focus();
+      const len = el.value.length;
+      try {
+        el.setSelectionRange(len, len);
+      } catch {
+        // ignore detached selection errors
+      }
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [autoFocus]);
+
   // Auto-grow height up to maxHeight
   useLayoutEffect(() => {
     const el = internalRef.current;

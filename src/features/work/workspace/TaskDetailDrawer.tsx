@@ -9,12 +9,15 @@ import {
   Calendar,
   Check,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Clock,
+  Code2,
   Columns2,
+  Copy,
   Download,
   Eye,
   FileText,
@@ -115,6 +118,11 @@ import {
   getContrastInkClass,
 } from './workStatusConfig';
 import { WorkStatusIcon } from './WorkStatusIcon';
+import { WorkDurationPicker } from './WorkDurationPicker';
+import { formatDurationLabel } from './workDuration';
+import { formatTaskForAiPrompt } from './workAiPrompt';
+import { downloadAllTaskAttachments, downloadTaskAttachment } from './workAttachmentDownload';
+import { WorkImageLightbox, type LightboxImageItem } from './WorkImageLightbox';
 import { WorkRichTextView } from './WorkRichTextView';
 import { WorkSmartTextarea } from './WorkSmartTextarea';
 import { toggleChecklistAtLine } from './workRichText';
@@ -327,13 +335,26 @@ const AttachmentItem: React.FC<{
         )}
 
         {!readOnly && (
-          <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="absolute top-1.5 end-1.5 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+            <button
+              type="button"
+              onClick={() => {
+                void downloadTaskAttachment(attachment, url).then((ok) => {
+                  if (!ok) toast.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
+                });
+              }}
+              className="min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer"
+              title={dir === 'rtl' ? 'تحميل' : 'Download'}
+              aria-label={dir === 'rtl' ? 'تحميل المرفق' : 'Download attachment'}
+            >
+              <Download className="w-3.5 h-3.5 md:w-3 md:h-3" strokeWidth={1.75} />
+            </button>
             <button
               type="button"
               onClick={onToggleCover}
-              className={`h-6 px-1.5 rounded-md text-[10px] font-semibold cursor-pointer ${
+              className={`min-h-9 md:min-h-6 md:h-6 px-2 md:px-1.5 rounded-md text-[10px] font-semibold cursor-pointer ${
                 attachment.isCover
-                  ? 'bg-[#7b68ee] text-white'
+                  ? 'bg-[var(--cu-accent)] text-white'
                   : 'bg-black/65 text-white hover:bg-black/80'
               }`}
             >
@@ -342,12 +363,27 @@ const AttachmentItem: React.FC<{
             <button
               type="button"
               onClick={onDelete}
-              className="w-6 h-6 rounded-md bg-black/65 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer"
-              aria-label="Delete attachment"
+              className="min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer"
+              aria-label={dir === 'rtl' ? 'حذف المرفق' : 'Delete attachment'}
             >
-              <Trash2 className="w-3 h-3" strokeWidth={1.75} />
+              <Trash2 className="w-3.5 h-3.5 md:w-3 md:h-3" strokeWidth={1.75} />
             </button>
           </div>
+        )}
+        {readOnly && (
+          <button
+            type="button"
+            onClick={() => {
+              void downloadTaskAttachment(attachment, url).then((ok) => {
+                if (!ok) toast.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
+              });
+            }}
+            className="absolute top-1.5 end-1.5 min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
+            title={dir === 'rtl' ? 'تحميل' : 'Download'}
+            aria-label={dir === 'rtl' ? 'تحميل المرفق' : 'Download attachment'}
+          >
+            <Download className="w-3.5 h-3.5 md:w-3 md:h-3" strokeWidth={1.75} />
+          </button>
         )}
 
         <div className="px-2 py-1 flex items-center justify-between gap-1 text-[11px]">
@@ -442,9 +478,15 @@ const AttachmentItem: React.FC<{
               </DropdownMenuItem>
             )}
             {url && (
-              <DropdownMenuItem onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
+              <DropdownMenuItem
+                onClick={() => {
+                  void downloadTaskAttachment(attachment, url).then((ok) => {
+                    if (!ok) toast.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
+                  });
+                }}
+              >
                 <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Download</span>
+                <span>{dir === 'rtl' ? 'تحميل' : 'Download'}</span>
               </DropdownMenuItem>
             )}
             {!readOnly && (
@@ -502,9 +544,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   );
   const [attachmentViewMode, setAttachmentViewMode] = useState<'list' | 'grid'>(() => {
     try {
-      return localStorage.getItem(ATTACHMENT_VIEW_KEY) === 'grid' ? 'grid' : 'list';
+      return localStorage.getItem(ATTACHMENT_VIEW_KEY) === 'list' ? 'list' : 'grid';
     } catch {
-      return 'list';
+      return 'grid';
     }
   });
 
@@ -515,7 +557,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [layoutPopoverOpen, setLayoutPopoverOpen] = useState(false);
   const [activityEntries, setActivityEntries] = useState<TaskActivityEntry[]>([]);
-  const [estimateDraft, setEstimateDraft] = useState('');
 
   // Comment composer state
   const [noteDraft, setNoteDraft] = useState('');
@@ -548,8 +589,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [subtaskPriority, setSubtaskPriority] = useState<TaskPriority>('medium');
   const [subtaskDue, setSubtaskDue] = useState<string | undefined>(undefined);
 
-  // Description inline edit mode
+  // Description inline edit mode + long-description collapse
   const [isEditingDesc, setIsEditingDesc] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [descOverflowing, setDescOverflowing] = useState(false);
+  const descReadRef = useRef<HTMLDivElement | null>(null);
   const isEditingDescRef = useRef(false);
   useEffect(() => {
     isEditingDescRef.current = isEditingDesc;
@@ -557,7 +601,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const taskId = task?.id ?? null;
   const taskDesc = task?.description;
   const taskTitle = task?.title;
-  const taskEst = task?.estimatedMinutes;
 
   // Checklists inline drafts
   const [checklistItemDrafts, setChecklistItemDrafts] = useState<Record<string, string>>({});
@@ -567,8 +610,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   // Attachments state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [downloadingAll, setDownloadingAll] = useState(false);
+  const [copyingAi, setCopyingAi] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxState, setLightboxState] = useState<{ items: LightboxImageItem[]; index: number } | null>(null);
 
   // Reset drawer transient state only when switching to a different task
   useEffect(() => {
@@ -576,8 +621,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     setTitleDraft(taskTitle ?? '');
     setDescDraft(taskDesc || '');
     setIsEditingDesc(false);
+    setDescExpanded(false);
     setTagDraft('');
-    setEstimateDraft(taskEst ? String(taskEst) : '');
     setStatusMenuOpen(false);
     setComposerPopover(null);
     setPendingCommentAtts([]);
@@ -588,6 +633,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     setActivityEntries(getTaskActivity(taskId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
+
+  // Measure whether read-mode description overflows the collapsed preview threshold
+  useEffect(() => {
+    const el = descReadRef.current;
+    if (!el || isEditingDesc || !descDraft.trim()) {
+      setDescOverflowing(false);
+      return;
+    }
+    const measure = () => setDescOverflowing(el.scrollHeight > 224);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [descDraft, isEditingDesc, taskId]);
 
   // Keep description draft synced with external updates when not actively editing
   useEffect(() => {
@@ -600,8 +660,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     if (!task) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (lightboxUrl) {
-        setLightboxUrl(null);
+      if (lightboxState) {
+        setLightboxState(null);
         return;
       }
       if (
@@ -625,7 +685,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task, onClose, statusMenuOpen, layoutPopoverOpen, composerPopover, lightboxUrl, descDraft, readOnly]);
+  }, [task, onClose, statusMenuOpen, layoutPopoverOpen, composerPopover, lightboxState, descDraft, readOnly]);
 
   const projectMap = useMemo(() => buildProjectMap(projects), [projects]);
   const workstreamMap = useMemo(() => buildWorkstreamMap(workstreams), [workstreams]);
@@ -914,22 +974,93 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     void patchAndLog({ description: updated }, 'Updated description checklist');
   };
 
-  const handleSaveEstimate = () => {
-    if (readOnly) return;
-    const trimmed = estimateDraft.trim();
-    if (!trimmed) {
-      if (task.estimatedMinutes !== undefined) {
-        void patchAndLog({ estimatedMinutes: undefined }, 'Cleared time estimate');
+  const handleCopyForAi = async (includeLinks: boolean) => {
+    if (!task || copyingAi) return;
+    setCopyingAi(true);
+    const buildMd = async (): Promise<string> => {
+      let attachmentUrls: Record<string, string | null> | undefined;
+      if (includeLinks && attachments.length > 0) {
+        const pairs = await Promise.all(
+          attachments.map(async (att) => [att.id, await getAttachmentSignedUrl(att.storagePath)] as const)
+        );
+        attachmentUrls = Object.fromEntries(pairs);
       }
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (Number.isFinite(parsed) && parsed > 0 && parsed !== task.estimatedMinutes) {
-      void patchAndLog(
-        { estimatedMinutes: Math.round(parsed) },
-        `Set estimate to ${Math.round(parsed)}m`
+      return formatTaskForAiPrompt({
+        task,
+        workstream,
+        folder,
+        project,
+        statusLabel: activeStatusLabel,
+        blockedByTasks,
+        blockingTasks,
+        attachmentUrls,
+      });
+    };
+
+    try {
+      // Preserve user gesture on Safari/iOS when resolving signed URLs before writing clipboard.
+      if (includeLinks && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const blobPromise = buildMd().then((md) => new Blob([md], { type: 'text/plain' }));
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blobPromise })]);
+      } else {
+        const md = await buildMd();
+        try {
+          await navigator.clipboard.writeText(md);
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = md;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+      }
+      toast.success(
+        includeLinks
+          ? dir === 'rtl' ? 'تم نسخ تفاصيل المهمة بروابط المرفقات للـ AI' : 'Copied task context with links for AI'
+          : dir === 'rtl' ? 'تم نسخ تفاصيل المهمة بصيغة Markdown للـ AI' : 'Copied task Markdown for AI'
       );
+    } catch {
+      toast.error(dir === 'rtl' ? 'تعذر النسخ إلى الحافظة' : 'Failed to copy to clipboard');
+    } finally {
+      setCopyingAi(false);
     }
+  };
+
+  const handleDownloadAll = async () => {
+    if (attachments.length === 0 || downloadingAll) return;
+    setDownloadingAll(true);
+    try {
+      const { succeeded, failed } = await downloadAllTaskAttachments(attachments);
+      if (failed === 0) {
+        toast.success(dir === 'rtl' ? `تم تحميل ${succeeded} ملفات` : `Downloaded ${succeeded} files`);
+      } else {
+        toast.warning(
+          dir === 'rtl'
+            ? `تم تحميل ${succeeded} وفشل ${failed}`
+            : `Downloaded ${succeeded}, failed ${failed}`
+        );
+      }
+    } finally {
+      setDownloadingAll(false);
+    }
+  };
+
+  const openImageGallery = (clickedAtt: TaskAttachment, initialUrl?: string) => {
+    const imageAtts = attachments.filter((a) => isImageMimeType(a.mimeType));
+    const items: LightboxImageItem[] = imageAtts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      storagePath: a.storagePath,
+      mimeType: a.mimeType,
+      sizeBytes: a.sizeBytes,
+      initialUrl: a.id === clickedAtt.id ? initialUrl : undefined,
+    }));
+    const idx = Math.max(0, imageAtts.findIndex((a) => a.id === clickedAtt.id));
+    setLightboxState({ items, index: idx });
   };
 
   const handleCommitNewSubtask = async () => {
@@ -1164,7 +1295,20 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       <InlineAttachmentPreview
                         key={att.id}
                         attachment={att}
-                        onPreview={(url) => setLightboxUrl(url)}
+                        onPreview={(url) =>
+                          setLightboxState({
+                            items: [
+                              {
+                                id: att.id,
+                                name: att.name,
+                                storagePath: att.storagePath,
+                                mimeType: att.mimeType,
+                                initialUrl: url,
+                              },
+                            ],
+                            index: 0,
+                          })
+                        }
                       />
                     ))}
                   </>
@@ -1620,6 +1764,53 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               </button>
             )}
 
+            {/* Copy for AI Split Action */}
+            <div className="inline-flex items-center rounded-md border border-[var(--cu-border)] overflow-hidden shrink-0">
+              <button
+                type="button"
+                disabled={copyingAi}
+                onClick={() => void handleCopyForAi(false)}
+                className="min-h-11 md:min-h-7 px-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                title={dir === 'rtl' ? 'نسخ المهمة كـ Markdown للـ AI Editor' : 'Copy task Markdown for AI editor'}
+              >
+                {copyingAi ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Code2 className="w-3.5 h-3.5 text-[var(--cu-accent)]" strokeWidth={1.75} />
+                )}
+                <span className="hidden sm:inline">{dir === 'rtl' ? 'نسخ للـ AI' : 'Copy for AI'}</span>
+              </button>
+              <DropdownMenu dir={dir}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={copyingAi}
+                    className="min-h-11 md:min-h-7 min-w-10 md:min-w-0 md:w-5 border-s border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center cursor-pointer text-[var(--cu-text-muted)] disabled:opacity-50"
+                    aria-label={dir === 'rtl' ? 'خيارات نسخ المهمة للـ AI' : 'Copy for AI options'}
+                  >
+                    <ChevronDown className="w-3 h-3" strokeWidth={2} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent data-work-popover="true" align="end" className="w-56 rounded-lg">
+                  <DropdownMenuItem onClick={() => void handleCopyForAi(false)}>
+                    <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>{dir === 'rtl' ? 'نسخ Markdown (سريع)' : 'Copy Markdown (fast)'}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={attachments.length === 0}
+                    onClick={() => void handleCopyForAi(true)}
+                  >
+                    <Paperclip className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>
+                      {dir === 'rtl'
+                        ? `نسخ مع روابط المرفقات (${attachments.length})`
+                        : `Copy with attachment links (${attachments.length})`}
+                    </span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
             {onOpenShare && (
               <button
                 type="button"
@@ -2009,20 +2200,22 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     onLogManualSession={handleLogManualSession}
                     onDeleteSession={handleDeleteSession}
                   />
-                  {!readOnly && (
-                    <input
-                      type="number"
-                      min={0}
-                      dir={estimateDraft ? 'ltr' : dir}
-                      value={estimateDraft}
-                      onChange={(e) => setEstimateDraft(e.target.value)}
-                      onBlur={handleSaveEstimate}
-                      placeholder={dir === 'rtl' ? 'التقدير (دقيقة)' : 'Estimate (min)'}
-                      aria-label={dir === 'rtl' ? 'الوقت المتوقع بالدقائق' : 'Estimated minutes'}
-                      title={dir === 'rtl' ? 'الوقت المتوقع بالدقائق' : 'Time estimate (minutes)'}
-                      className="h-[28px] w-28 px-2.5 rounded-md bg-transparent border border-[var(--cu-border)]/70 hover:border-[var(--cu-border-strong)] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] focus:border-[var(--cu-accent)] focus:bg-[var(--cu-bg-input)] focus:outline-none text-[12px] font-medium tabular-nums text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] transition-colors"
-                    />
-                  )}
+                  <WorkDurationPicker
+                    dir={dir}
+                    variant="bordered"
+                    value={task.estimatedMinutes}
+                    disabled={readOnly}
+                    onChange={(mins) =>
+                      void patchAndLog(
+                        { estimatedMinutes: mins },
+                        mins
+                          ? `Set estimate to ${formatDurationLabel(mins)}`
+                          : 'Cleared time estimate'
+                      )
+                    }
+                    placeholder={dir === 'rtl' ? 'الوقت المتوقع' : 'Estimate'}
+                    ariaLabel={dir === 'rtl' ? 'الوقت المتوقع' : 'Estimated duration'}
+                  />
                 </div>
               </div>
 
@@ -2150,31 +2343,69 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 }
               />
             ) : descDraft.trim() ? (
-              <div
-                role={readOnly ? undefined : 'button'}
-                tabIndex={readOnly ? undefined : 0}
-                onClick={() => {
-                  if (!readOnly) setIsEditingDesc(true);
-                }}
-                onKeyDown={(e) => {
-                  if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault();
-                    setIsEditingDesc(true);
-                  }
-                }}
-                className={`px-2 py-1.5 -mx-2 rounded-md border border-transparent transition-colors min-h-[60px] ${
-                  readOnly
-                    ? ''
-                    : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-text focus:outline-none focus:ring-1 focus:ring-[var(--cu-accent)]/40'
-                }`}
-              >
-                <WorkRichTextView
-                  text={descDraft}
-                  dir={dir}
-                  readOnly={readOnly}
-                  onToggleChecklistLine={handleToggleDescriptionChecklist}
-                  onSelectTask={onSelectTask}
-                />
+              <div className="space-y-1">
+                <div
+                  role={readOnly ? undefined : 'button'}
+                  tabIndex={readOnly ? undefined : 0}
+                  onClick={() => {
+                    if (!readOnly) setIsEditingDesc(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      setIsEditingDesc(true);
+                    }
+                  }}
+                  className={`relative px-2 py-1.5 -mx-2 rounded-md border border-transparent transition-colors min-h-[60px] ${
+                    !descExpanded && descOverflowing ? 'max-h-[220px] overflow-hidden' : ''
+                  } ${
+                    readOnly
+                      ? ''
+                      : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-text focus:outline-none focus:ring-1 focus:ring-[var(--cu-accent)]/40'
+                  }`}
+                >
+                  <div ref={descReadRef}>
+                    <WorkRichTextView
+                      text={descDraft}
+                      dir={dir}
+                      readOnly={readOnly}
+                      onToggleChecklistLine={handleToggleDescriptionChecklist}
+                      onSelectTask={onSelectTask}
+                    />
+                  </div>
+                  {!descExpanded && descOverflowing && (
+                    <div
+                      className="absolute inset-x-0 bottom-0 h-20 flex items-end justify-center pb-1.5 pointer-events-none backdrop-blur-[1px]"
+                      style={{
+                        background:
+                          'linear-gradient(to top, var(--cu-bg-elevated) 28%, color-mix(in srgb, var(--cu-bg-elevated) 80%, transparent) 65%, transparent)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDescExpanded(true);
+                        }}
+                        className="pointer-events-auto min-h-11 md:min-h-7 px-3.5 md:px-3 rounded-full border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)]/95 backdrop-blur-sm shadow-sm text-[11.5px] font-semibold text-[var(--cu-text-primary)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)] cursor-pointer transition-colors"
+                      >
+                        {dir === 'rtl' ? 'عرض المزيد' : 'Show more'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {descExpanded && descOverflowing && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDescExpanded(false);
+                    }}
+                    className="min-h-11 md:min-h-6 px-2.5 md:px-2 -mx-2 rounded-md text-[11.5px] font-semibold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors"
+                  >
+                    {dir === 'rtl' ? 'عرض أقل' : 'Show less'}
+                  </button>
+                )}
               </div>
             ) : (
               <button
@@ -2620,11 +2851,27 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   )}
                 </span>
 
-                <div className="flex items-center gap-0.5">
+                <div className="flex items-center gap-1">
+                  {attachments.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={downloadingAll}
+                      onClick={() => void handleDownloadAll()}
+                      className="min-h-11 md:min-h-6 px-2.5 md:px-2 rounded-md border border-[var(--cu-border)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)] text-[11px] font-semibold text-[var(--cu-text-secondary)] inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                      title={dir === 'rtl' ? 'تحميل جميع المرفقات' : 'Download all attachments'}
+                    >
+                      {downloadingAll ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Download className="w-3 h-3" strokeWidth={1.75} />
+                      )}
+                      <span>{dir === 'rtl' ? 'تحميل الكل' : 'Download all'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => changeAttachmentViewMode('list')}
-                    className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
+                    className={`min-w-11 min-h-11 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md flex items-center justify-center cursor-pointer ${
                       attachmentViewMode === 'list'
                         ? 'bg-black/[0.08] dark:bg-white/[0.12] text-[var(--cu-text-primary)]'
                         : 'text-[var(--cu-text-muted)] hover:bg-black/[0.04]'
@@ -2636,7 +2883,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => changeAttachmentViewMode('grid')}
-                    className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
+                    className={`min-w-11 min-h-11 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md flex items-center justify-center cursor-pointer ${
                       attachmentViewMode === 'grid'
                         ? 'bg-black/[0.08] dark:bg-white/[0.12] text-[var(--cu-text-primary)]'
                         : 'text-[var(--cu-text-muted)] hover:bg-black/[0.04]'
@@ -2721,7 +2968,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         mode="list"
                         readOnly={readOnly}
                         dir={dir}
-                        onPreview={(url) => setLightboxUrl(url)}
+                        onPreview={(url) => openImageGallery(att, url)}
                         onToggleCover={() => handleToggleCover(att.id)}
                         onDelete={() => handleDeleteAttachment(att)}
                       />
@@ -2740,7 +2987,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                               mode="grid"
                               readOnly={readOnly}
                               dir={dir}
-                              onPreview={(url) => setLightboxUrl(url)}
+                              onPreview={(url) => openImageGallery(att, url)}
                               onToggleCover={() => handleToggleCover(att.id)}
                               onDelete={() => handleDeleteAttachment(att)}
                             />
@@ -2833,31 +3080,22 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         </div>
       </div>
 
-      {/* Fullscreen Lightbox */}
-      {lightboxUrl && (
-        <div
-          data-work-popover="true"
-          className="fixed inset-0 z-[220] bg-black/85 flex items-center justify-center p-4"
-          onClick={(e) => {
-            e.stopPropagation();
-            setLightboxUrl(null);
+      {/* Swipeable Fullscreen Lightbox */}
+      {lightboxState && (
+        <WorkImageLightbox
+          items={lightboxState.items}
+          index={lightboxState.index}
+          dir={dir}
+          onIndexChange={(nextIndex) =>
+            setLightboxState((prev) => (prev ? { ...prev, index: nextIndex } : null))
+          }
+          onClose={() => setLightboxState(null)}
+          onDownload={(item, activeUrl) => {
+            void downloadTaskAttachment(item, activeUrl).then((ok) => {
+              if (!ok) toast.error(dir === 'rtl' ? 'تعذر تحميل الصورة' : 'Failed to download image');
+            });
           }}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxUrl(null)}
-            className="fixed top-4 end-4 w-9 h-9 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
-            aria-label="Close preview"
-          >
-            <X className="w-5 h-5" strokeWidth={1.75} />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="Preview"
-            className="max-w-full max-h-[90dvh] rounded-lg object-contain shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+        />
       )}
     </div>
   );
