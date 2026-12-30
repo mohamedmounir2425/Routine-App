@@ -125,7 +125,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
   if (selectedCount === 0 || readOnly) return null;
 
   const btnCls =
-    'min-h-11 md:min-h-8 px-2.5 rounded-md text-xs font-medium text-white/85 hover:text-white hover:bg-white/10 inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap';
+    'min-h-11 md:min-h-8 px-2.5 rounded-md text-xs font-semibold text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap';
 
   return (
     <>
@@ -134,22 +134,22 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
         data-work-popover="true"
         className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] md:bottom-5 flex justify-center px-3 pointer-events-none z-[calc(var(--z-popover)-1)]"
       >
-        <div className="pointer-events-auto max-w-full overflow-x-auto no-scrollbar rounded-xl bg-neutral-900 dark:bg-[var(--cu-bg-elevated)] text-white border border-white/15 dark:border-[var(--cu-border-strong)] shadow-2xl px-2.5 py-1.5 flex items-center gap-1">
+        <div className="pointer-events-auto max-w-full overflow-x-auto no-scrollbar rounded-xl bg-[var(--cu-bg-elevated)]/95 backdrop-blur-md text-[var(--cu-text-primary)] border border-[var(--cu-border-strong)] shadow-[0_14px_34px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.65)] ring-1 ring-[var(--cu-accent-border)]/40 px-2 py-1.5 flex items-center gap-1">
           {/* Selected count + Clear */}
           <button
             type="button"
             onClick={onClear}
-            className="min-h-11 md:min-h-8 px-2.5 rounded-md border border-white/15 bg-white/10 hover:bg-white/15 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums"
+            className="min-h-11 md:min-h-8 px-2.5 rounded-lg bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 tabular-nums shadow-xs"
           >
             <span>
               {isRtl
                 ? `${selectedCount} محددة`
                 : `${selectedCount} ${selectedCount === 1 ? 'Task' : 'Tasks'} selected`}
             </span>
-            <X className="w-3.5 h-3.5 opacity-80" />
+            <X className="w-3.5 h-3.5 opacity-90" />
           </button>
 
-          <span aria-hidden="true" className="w-px h-5 bg-white/15 mx-1 shrink-0" />
+          <span aria-hidden="true" className="w-px h-5 bg-[var(--cu-border-strong)] mx-1 shrink-0" />
 
           {/* Status */}
           <WorkCompactSelect
@@ -163,10 +163,10 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
               if (found) void onBulkStatus(found);
             }}
             ariaLabel={isRtl ? 'تغيير الحالة' : 'Change status'}
-            className="border-0 bg-transparent hover:bg-white/10 text-white/90 min-h-11 md:min-h-8 px-2.5"
+            className="border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-11 md:min-h-8 px-2.5 shrink-0"
             renderTrigger={() => (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90">
-                <WorkStatusIcon category="active" onSolid size="xs" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-inherit whitespace-nowrap">
+                <WorkStatusIcon category="active" color="var(--cu-accent)" size="xs" />
                 <span>{isRtl ? 'الحالة' : 'Status'}</span>
               </span>
             )}
@@ -185,6 +185,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 onRemoveExternal={onRemoveExternalAssignee}
                 onChangeIds={(ids) => void onBulkAssignees(ids)}
                 ariaLabel={isRtl ? 'تعيين مسؤولين' : 'Assignees'}
+                className="shrink-0"
                 renderTrigger={() => (
                   <span className={btnCls}>
                     <Users className="w-3.5 h-3.5" />
@@ -196,10 +197,10 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
               <ClickUpDateRangePicker
                 dir={dir}
                 compact
-                placeholder={isRtl ? 'التواريخ' : 'Dates'}
+                displayLabel={isRtl ? 'التواريخ' : 'Dates'}
                 onChange={(next) => void onBulkDates(next)}
                 ariaLabel={isRtl ? 'تواريخ المهام' : 'Bulk dates'}
-                className="min-h-8 px-2.5 text-white/85 hover:text-white hover:bg-white/10"
+                className="min-h-8 md:h-8 px-2.5 rounded-md text-xs font-semibold !text-[var(--cu-text-secondary)] hover:!text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] shrink-0 whitespace-nowrap"
               />
 
               <WorkTagsPopover
@@ -208,7 +209,13 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 availableTags={availableTags}
                 onChange={(tags) => void onBulkTags(tags)}
                 placeholder={isRtl ? 'الوسوم' : 'Tags'}
-                className="min-h-8 px-2.5 border-0 bg-transparent text-white/85 hover:text-white hover:bg-white/10"
+                className="p-0 border-0 bg-transparent shrink-0"
+                renderTrigger={() => (
+                  <span className={btnCls}>
+                    <Tag className="w-3.5 h-3.5" />
+                    <span>{isRtl ? 'الوسوم' : 'Tags'}</span>
+                  </span>
+                )}
               />
 
               <WorkCompactSelect
@@ -219,9 +226,9 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 options={moveOptions}
                 onChange={(loc) => void onBulkMove(loc)}
                 ariaLabel={isRtl ? 'نقل' : 'Move'}
-                className="border-0 bg-transparent hover:bg-white/10 text-white/90 min-h-8 px-2.5"
+                className="border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-8 px-2.5 shrink-0"
                 renderTrigger={() => (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-inherit whitespace-nowrap">
                     <FolderInput className="w-3.5 h-3.5" />
                     <span>{isRtl ? 'نقل' : 'Move'}</span>
                   </span>
@@ -246,9 +253,9 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 options={priorityOptions}
                 onChange={(p) => void onBulkPriority(p as TaskPriority)}
                 ariaLabel={isRtl ? 'الأولوية' : 'Priority'}
-                className="border-0 bg-transparent hover:bg-white/10 text-white/90 min-h-8 px-2.5"
+                className="border-0 bg-transparent hover:bg-[var(--cu-bg-surface-hover)] text-[var(--cu-text-secondary)] hover:text-[var(--cu-text-primary)] min-h-8 px-2.5 shrink-0"
                 renderTrigger={() => (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-inherit whitespace-nowrap">
                     <Flag className="w-3.5 h-3.5" />
                     <span>{isRtl ? 'الأولوية' : 'Priority'}</span>
                   </span>
@@ -262,6 +269,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
                 title={isRtl ? 'أرشفة' : 'Archive'}
               >
                 <Archive className="w-3.5 h-3.5" />
+                <span>{isRtl ? 'أرشفة' : 'Archive'}</span>
               </button>
             </>
           )}
@@ -270,7 +278,7 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
           <button
             type="button"
             onClick={() => setConfirmDeleteOpen(true)}
-            className="min-h-11 md:min-h-8 px-2.5 rounded-md text-xs font-medium text-rose-300 hover:text-white hover:bg-rose-500/80 inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            className="min-h-11 md:min-h-8 px-2.5 rounded-md text-xs font-semibold text-danger-text hover:bg-danger-soft inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
             title={isRtl ? 'حذف المحدد' : 'Delete selected'}
             aria-label={isRtl ? 'حذف المهام المحددة' : 'Delete selected tasks'}
           >
