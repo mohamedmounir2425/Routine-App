@@ -1212,18 +1212,28 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   ): Promise<boolean> => {
     if (activeSharedBundle) {
       if (isSharedReadOnly) return false;
+      const grantId = activeSharedBundle.grant.id;
+      const prevBundleTasks = activeSharedBundle.tasks;
+      // Optimistic update so shared edits/moves render immediately without bouncing back
+      upsertSharedTaskInState(grantId, updated);
       const res = await saveSharedWorkTask(
         activeSharedBundle.grant.invitedByUserId,
         updated,
         options
       );
       if (!res.success) {
+        setSharingState((prev) => ({
+          ...prev,
+          sharedBundles: prev.sharedBundles.map((bundle) =>
+            bundle.grant.id === grantId ? { ...bundle, tasks: prevBundleTasks } : bundle
+          ),
+        }));
         toast.error(res.error || 'تعذر حفظ تعديل المهمة المشتركة');
         await loadSharing(true);
         return false;
       }
       if (res.task) {
-        upsertSharedTaskInState(activeSharedBundle.grant.id, res.task);
+        upsertSharedTaskInState(grantId, res.task);
       }
       return true;
     }
@@ -1349,6 +1359,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       activeScopeStatuses
     );
 
+    const siblingOrderMap = new Map(reorderedSiblings.map((s) => [s.id, s.boardOrder]));
+
     if (boardGroupBy === 'status') {
       setTaskCustomStatus(taskId, targetColumnKey);
       refreshStatusStore();
@@ -1356,6 +1368,31 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
 
     if (activeSharedBundle) {
+      const grantId = activeSharedBundle.grant.id;
+      const prevBundleTasks = activeSharedBundle.tasks;
+      const prevStatusKey = statusStore.taskOverrides[taskId] ?? task.status ?? 'TODO';
+
+      // Optimistic update so the card stays in the dropped column at 0ms
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((bundle) => {
+          if (bundle.grant.id !== grantId) return bundle;
+          return {
+            ...bundle,
+            tasks: bundle.tasks.map((item) => {
+              if (item.id === taskId) {
+                return { ...item, ...patch };
+              }
+              const newOrder = siblingOrderMap.get(item.id);
+              if (typeof newOrder === 'number' && newOrder !== item.boardOrder) {
+                return { ...item, boardOrder: newOrder };
+              }
+              return item;
+            }),
+          };
+        }),
+      }));
+
       const res = await saveSharedWorkTask(
         activeSharedBundle.grant.invitedByUserId,
         { ...task, ...patch },
@@ -1365,17 +1402,31 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         }
       );
       if (!res.success) {
+        if (boardGroupBy === 'status') {
+          setTaskCustomStatus(taskId, prevStatusKey);
+          refreshStatusStore();
+        }
+        setSharingState((prev) => ({
+          ...prev,
+          sharedBundles: prev.sharedBundles.map((bundle) =>
+            bundle.grant.id === grantId ? { ...bundle, tasks: prevBundleTasks } : bundle
+          ),
+        }));
         toast.error(res.error || 'تعذر نقل المهمة المشتركة');
         await loadSharing(true);
         return;
       }
       if (res.task) {
-        upsertSharedTaskInState(activeSharedBundle.grant.id, res.task);
+        upsertSharedTaskInState(grantId, res.task);
+      }
+      if (boardGroupBy === 'status' && targetColumnKey === 'DONE') {
+        sounds.playGoChime();
+      }
+      if (shouldPromptWaiting) {
+        setWaitingPromptTaskId(taskId);
       }
       return;
     }
-
-    const siblingOrderMap = new Map(reorderedSiblings.map((s) => [s.id, s.boardOrder]));
 
     // Optimistic update
     setTasks((prev) =>
