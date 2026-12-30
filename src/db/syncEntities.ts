@@ -381,6 +381,11 @@ export const SYNC_ENTITIES: SyncEntity[] = [
       revokedAt: row.revoked_at ?? null,
       partnerDisplayName: row.partner_display_name ?? null,
     }),
+    toCloud: (userId, row) => ({
+      ...simple('share_grants', 'shareGrants', 'invitedByUserId:invited_by_user_id sharedWithUserId:shared_with_user_id invitedEmail:invited_email userSpaceId:user_space_id taskId:task_id projectId:project_id goalPlanId:goal_plan_id workstreamId:workstream_id folderId:folder_id includeChildren:include_children targetTitle:target_title sectionScope:section_scope permission:permission status:status invitedAt:invited_at respondedAt:responded_at revokedAt:revoked_at partnerDisplayName:partner_display_name').toCloud(userId, row),
+      include_children: row.includeChildren === false ? false : true,
+      target_title: row.targetTitle ?? null,
+    }),
   },
   {
     ...simple('shopping_items', 'shoppingItems', 'title:title category:category storeContext:store_context quantityNeeded:quantity_needed unit:unit quantityText:quantity_text quantityPurchased:quantity_purchased quantityStocked:quantity_stocked isBought:is_bought boughtAt:bought_at boughtByUserId:bought_by_user_id priority:priority sourceType:source_type sourceInventoryItemId:source_inventory_item_id householdItemId:household_item_id sourceRecipeId:source_recipe_id legacyTaskId:legacy_task_id notes:notes archivedAt:archived_at createdAt:created_at updatedAt:updated_at'),

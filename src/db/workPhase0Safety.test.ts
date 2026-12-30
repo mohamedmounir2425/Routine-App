@@ -460,6 +460,30 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
   const sgEntity = SYNC_ENTITIES.find((e) => e.cloud === 'share_grants');
   const sgInc = sgEntity?.include;
   const homeGrantOk = Boolean(sgInc?.({ userSpaceId: 'home', goalPlanId: null, workstreamId: null, folderId: null, projectId: null }));
+  const legacyShareCloud = sgEntity?.toCloud('u_owner', {
+    id: 'sg_legacy',
+    invitedByUserId: 'u_owner',
+    sharedWithUserId: null,
+    invitedEmail: 'partner@example.com',
+    userSpaceId: 'home',
+    taskId: null,
+    projectId: null,
+    goalPlanId: null,
+    workstreamId: null,
+    folderId: null,
+    sectionScope: 'all',
+    permission: 'edit',
+    status: 'pending',
+    invitedAt: '2026-12-30T00:00:00.000Z',
+    respondedAt: null,
+    revokedAt: null,
+    partnerDisplayName: null,
+  });
+  check(
+    'share_grants toCloud defaults missing includeChildren to boolean true (never null)',
+    legacyShareCloud?.include_children === true && legacyShareCloud?.target_title === null,
+    JSON.stringify({ include_children: legacyShareCloud?.include_children, target_title: legacyShareCloud?.target_title })
+  );
   const planGrantOk = Boolean(sgInc?.({ userSpaceId: null, goalPlanId: 'plan_1', workstreamId: null, folderId: null, projectId: null }));
   const workWsExcluded = !sgInc?.({ userSpaceId: null, goalPlanId: null, workstreamId: 'ws_1', folderId: null, projectId: null });
   const workSpaceExcluded = !sgInc?.({ userSpaceId: 'work', goalPlanId: null, workstreamId: null, folderId: null, projectId: null });
