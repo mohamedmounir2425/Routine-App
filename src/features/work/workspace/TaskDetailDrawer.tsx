@@ -797,11 +797,16 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       setUploading(true);
       try {
         const added: TaskAttachment[] = [];
+        const usedNames = (task.attachments ?? []).map((a) => a.name);
         for (const file of list) {
-          const res = await uploadTaskAttachment(ownerUserId, task.id, file);
+          const res = await uploadTaskAttachment(ownerUserId, task.id, file, {
+            taskTitle: task.title,
+            existingNames: usedNames,
+          });
           if (res.error) {
             toast.error(`${file.name}: ${res.error}`);
           } else if (res.attachment) {
+            usedNames.push(res.attachment.name);
             added.push(res.attachment);
           }
         }

@@ -174,10 +174,53 @@ export async function compressImageIfNeeded(
   }
 }
 
+const GENERIC_ATTACHMENT_NAME_RE =
+  /^(?:image|img|blob|pasted[_ -]?image|screenshot(?:[_ -]?\d+)?|capture)(?:\.[a-z0-9]{1,8})?$/i;
+
+function truncateAttachmentBase(rawTitle: string, maxLen = 30): string {
+  const cleaned = rawTitle
+    // eslint-disable-next-line no-control-regex
+    .replace(/[<>:"/\\|?*\u0000-\u001F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return 'Attachment';
+  if (cleaned.length <= maxLen) return cleaned;
+  const sliced = cleaned.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const candidate = lastSpace >= 14 ? sliced.slice(0, lastSpace) : sliced;
+  return candidate.replace(/[\s\-_.,:;]+$/g, '') || 'Attachment';
+}
+
+export function resolveSmartAttachmentName(
+  rawName: string,
+  ext: string,
+  taskTitle?: string,
+  existingNames?: string[]
+): string {
+  const cleanExt = (ext || 'png').replace(/^\.+/, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'png';
+  const trimmed = (rawName || '').trim();
+  if (trimmed && !GENERIC_ATTACHMENT_NAME_RE.test(trimmed)) {
+    return trimmed;
+  }
+  const base = truncateAttachmentBase(taskTitle || '', 30);
+  const taken = new Set((existingNames ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
+  let idx = 1;
+  while (taken.has(`${base} #${idx}.${cleanExt}`.toLowerCase())) {
+    idx += 1;
+  }
+  return `${base} #${idx}.${cleanExt}`;
+}
+
+export interface UploadTaskAttachmentOptions {
+  taskTitle?: string;
+  existingNames?: string[];
+}
+
 export async function uploadTaskAttachment(
   ownerUserId: string,
   taskId: string,
-  file: File
+  file: File,
+  options?: UploadTaskAttachmentOptions
 ): Promise<{ attachment?: TaskAttachment; error?: string }> {
   if (!isSupabaseConfigured()) {
     return { error: 'Cloud storage is not configured. Sign in to attach files.' };
@@ -212,7 +255,7 @@ export async function uploadTaskAttachment(
 
   const attachment: TaskAttachment = {
     id: attId,
-    name: file.name || `attachment.${ext}`,
+    name: resolveSmartAttachmentName(file.name, ext, options?.taskTitle, options?.existingNames),
     storagePath,
     mimeType,
     sizeBytes: blob.size,

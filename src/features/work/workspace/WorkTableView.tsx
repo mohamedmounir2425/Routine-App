@@ -517,15 +517,24 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
 
     if (row.kind === 'quick_add') {
       return (
-        <div key={row.key} ref={measureRef} data-index={dataIndex} style={style}>
-          <WorkQuickAddRow
-            dir={dir}
-            groupKey={row.group.key}
-            assigneeOptions={assigneeOptions}
-            availableTags={availableTags}
-            compactTrigger
-            onQuickAdd={onQuickAdd}
-          />
+        <div
+          key={row.key}
+          ref={measureRef}
+          data-index={dataIndex}
+          style={style}
+          className="border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)]"
+        >
+          <div className="sticky start-0 z-[var(--z-sticky)] w-[min(100cqi,680px)] max-w-[100cqi]">
+            <WorkQuickAddRow
+              dir={dir}
+              groupKey={row.group.key}
+              assigneeOptions={assigneeOptions}
+              availableTags={availableTags}
+              compactTrigger
+              onQuickAdd={onQuickAdd}
+              className="border-b-0"
+            />
+          </div>
         </div>
       );
     }
@@ -789,7 +798,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
       )}
 
       {/* Spreadsheet Container */}
-      <div className="max-h-full flex flex-col rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
+      <div className="max-h-full flex flex-col rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden [container-type:inline-size]">
         <div ref={scrollRef} className="overflow-auto">
           <div className="min-w-max">
             {/* Sticky Header Row (draggable columns) */}
@@ -799,7 +808,10 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               onDragEnd={handleColumnDragEnd}
             >
               <div className="sticky top-0 z-[calc(var(--z-sticky)+2)] flex items-center min-h-11 md:min-h-9 border-b border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
-                <div className="sticky start-0 z-[calc(var(--z-sticky)+1)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-2 bg-[var(--cu-bg-app)]/84 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.18)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.45)] border-e border-[var(--cu-border)] min-h-11 md:min-h-9">
+                <div className="sticky start-0 z-[calc(var(--z-sticky)+1)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 bg-[var(--cu-bg-app)]/84 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.18)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.45)] border-e border-[var(--cu-border)] min-h-11 md:min-h-9">
+                  {!readOnly && !isMobile && !shouldVirtualize && Boolean(onReorderTasks) && (
+                    <span aria-hidden="true" className="hidden md:block w-3.5 -ms-1 shrink-0" />
+                  )}
                   {onToggleSelectAll ? (
                     <button
                       type="button"

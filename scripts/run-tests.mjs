@@ -89,6 +89,8 @@ try {
   extraResults.push(...workAssignees.runWorkAssigneesTests());
   const workUndo = await server.ssrLoadModule('/src/features/work/workspace/workUndoStack.test.ts');
   extraResults.push(...workUndo.runWorkUndoStackTests());
+  const taskAttStorage = await server.ssrLoadModule('/src/db/taskAttachmentStorage.test.ts');
+  extraResults.push(...taskAttStorage.runTaskAttachmentStorageTests());
   const syncConflictDiff = await server.ssrLoadModule('/src/features/settings/components/syncConflictDiff.test.ts');
   extraResults.push(...syncConflictDiff.runSyncConflictDiffTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
