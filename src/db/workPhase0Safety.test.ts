@@ -15,6 +15,7 @@ import {
   WORK_SHARING_LIMITS,
   type SharedWorkBundle,
 } from '../features/work/sharing/workSharingService';
+import { flattenWorkPresenceState } from '../features/work/sharing/workPresenceService';
 import {
   mergeOwnerRealtimeRow,
   pushVersionedChanges,
@@ -565,6 +566,28 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
       canAccessWorkSpace({ isConfigured: true, hasUser: true, isOfflineWorkspace: false, workspaceScope: 'user:abc' }) === true &&
       canAccessWorkSpace({ isConfigured: true, hasUser: false, isOfflineWorkspace: true, workspaceScope: 'user:abc' }) === true &&
       canAccessWorkSpace({ isConfigured: false, hasUser: false, isOfflineWorkspace: false, workspaceScope: 'guest' }) === true
+  );
+
+  // 19. Live Presence: flattenWorkPresenceState excludes self, dedups tabs, sorts by name
+  const peers = flattenWorkPresenceState(
+    {
+      me: [{ userId: 'u_me', name: 'Me', scopeKind: 'all', scopeId: 'all', updatedAt: '2026-12-30T10:00:00Z' }],
+      u1: [
+        { userId: 'u_1', name: 'Sara', scopeKind: 'project', scopeId: 'p1', updatedAt: '2026-12-30T09:59:00Z' },
+        { userId: 'u_1', name: 'Sara', scopeKind: 'project', scopeId: 'p2', taskId: 't_9', updatedAt: '2026-12-30T10:05:00Z' },
+      ],
+      u2: [{ userId: 'u_2', name: 'Ahmed', scopeKind: 'workstream', scopeId: 'ws1', updatedAt: '2026-12-30T10:02:00Z' }],
+    },
+    'u_me'
+  );
+  check(
+    'flattenWorkPresenceState filters self, deduplicates tabs by latest timestamp, and sorts',
+    peers.length === 2 &&
+      peers[0].userId === 'u_2' &&
+      peers[1].userId === 'u_1' &&
+      peers[1].scopeId === 'p2' &&
+      peers[1].taskId === 't_9',
+    JSON.stringify(peers)
   );
 
   return results;

@@ -71,6 +71,7 @@ import {
   type WorkAtmosphereId,
   type WorkThemeId,
 } from '../design/workThemes';
+import type { WorkPresenceMember } from '../sharing/workPresenceService';
 
 function renderAtmosphereIcon(id: WorkAtmosphereId, className = 'w-3.5 h-3.5'): React.ReactNode {
   switch (id) {
@@ -144,6 +145,8 @@ interface WorkWorkspaceHeaderProps {
     readOnly: boolean;
   } | null;
   onOpenShare?: () => void;
+  onlinePeers?: WorkPresenceMember[];
+  onSelectOnlinePeer?: (peer: WorkPresenceMember) => void;
   viewMode: WorkViewMode;
   onChangeViewMode: (mode: WorkViewMode) => void;
   onSelectScope: (scope: WorkScope) => void;
@@ -228,6 +231,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   onMoveFavoritesToSidebar,
   sharedBanner = null,
   onOpenShare,
+  onlinePeers = [],
+  onSelectOnlinePeer,
   viewMode,
   onChangeViewMode,
   onSelectScope,
@@ -973,6 +978,95 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
         {/* Far end: Desktop controls + Mobile compact controls */}
         <div className="flex items-center gap-1 shrink-0">
+          {onlinePeers.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="min-h-8 md:h-7 ps-1 pe-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/15 inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                  title={isRtl ? 'المتواجدون حالياً' : 'Online now'}
+                  aria-label={isRtl ? `المتواجدون حالياً (${onlinePeers.length})` : `Online now (${onlinePeers.length})`}
+                >
+                  <span className="flex items-center -space-x-1.5 rtl:space-x-reverse">
+                    {onlinePeers.slice(0, 3).map((peer) => (
+                      <span
+                        key={peer.userId}
+                        className="relative w-5 h-5 rounded-full ring-2 ring-[var(--cu-bg-surface)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[9px] font-bold flex items-center justify-center overflow-hidden shrink-0"
+                      >
+                        {peer.avatarUrl ? (
+                          <img src={peer.avatarUrl} alt={peer.name} className="w-full h-full object-cover" />
+                        ) : (
+                          peer.name.slice(0, 2).toUpperCase()
+                        )}
+                      </span>
+                    ))}
+                    {onlinePeers.length > 3 && (
+                      <span className="w-5 h-5 rounded-full ring-2 ring-[var(--cu-bg-surface)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-secondary)] text-[9px] font-bold flex items-center justify-center shrink-0">
+                        +{onlinePeers.length - 3}
+                      </span>
+                    )}
+                  </span>
+                  <span className="relative flex h-2 w-2 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  </span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                data-work-popover="true"
+                dir={dir}
+                align="end"
+                className="w-64 p-2 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-xl z-[var(--z-popover)]"
+              >
+                <div className="px-2 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)] flex items-center justify-between">
+                  <span>{isRtl ? 'المتواجدون الآن' : 'Online now'}</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {onlinePeers.length}
+                  </span>
+                </div>
+                <div className="space-y-0.5 max-h-60 overflow-y-auto">
+                  {onlinePeers.map((peer) => {
+                    const locationText = peer.taskTitle
+                      ? isRtl
+                        ? `يفتح مهمة: ${peer.taskTitle}`
+                        : `Viewing: ${peer.taskTitle}`
+                      : peer.scopeLabel
+                      ? isRtl
+                        ? `في: ${peer.scopeLabel}`
+                        : `In: ${peer.scopeLabel}`
+                      : isRtl
+                      ? 'متصل الآن'
+                      : 'Active now';
+                    return (
+                      <button
+                        key={peer.userId}
+                        type="button"
+                        onClick={() => onSelectOnlinePeer?.(peer)}
+                        className="w-full min-h-11 md:min-h-10 px-2 py-1.5 rounded-lg hover:bg-[var(--cu-bg-surface-hover)] flex items-center gap-2.5 text-start cursor-pointer transition-colors"
+                      >
+                        <span className="relative w-7 h-7 rounded-full bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[10px] font-bold flex items-center justify-center shrink-0">
+                          {peer.avatarUrl ? (
+                            <img src={peer.avatarUrl} alt={peer.name} className="w-full h-full object-cover rounded-full" />
+                          ) : (
+                            peer.name.slice(0, 2).toUpperCase()
+                          )}
+                          <span className="absolute -bottom-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--cu-bg-elevated)]" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span dir="auto" className="block text-xs font-semibold truncate">
+                            {peer.name}
+                          </span>
+                          <span dir="auto" className="block text-[10.5px] text-[var(--cu-text-muted)] truncate">
+                            {locationText}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
           {!sharedBanner && onOpenShare && (
             <button
               type="button"

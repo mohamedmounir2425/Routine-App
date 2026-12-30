@@ -173,6 +173,16 @@ import {
 } from '../sharing/workSharingService';
 import { WorkBulkActionBar } from './WorkBulkActionBar';
 import {
+  createWorkPresenceChannel,
+  type WorkPresenceHandle,
+  type WorkPresenceMember,
+  type WorkPresenceScopeKind,
+} from '../sharing/workPresenceService';
+import { isSupabaseConfigured } from '../../../lib/supabase';
+import { getAttachmentSignedUrl } from '../../../db/taskAttachmentStorage';
+import { downloadAllTaskAttachments } from './workAttachmentDownload';
+import { formatTasksBulkForAiPrompt } from './workAiPrompt';
+import {
   addExternalAssignee,
   buildTaskAssigneePatch,
   loadExternalAssignees,
@@ -318,6 +328,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     participantNames: {},
     participantAvatars: {},
   });
+  const [onlinePeers, setOnlinePeers] = useState<WorkPresenceMember[]>([]);
+  const presenceHandleRef = useRef<WorkPresenceHandle | null>(null);
   const [externalAssignees, setExternalAssignees] = useState(() => loadExternalAssignees());
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
   const [undoStack, setUndoStack] = useState<WorkUndoEntry[]>([]);
@@ -1054,6 +1066,151 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const meta = authUser?.user_metadata as { avatar_url?: string; picture?: string } | undefined;
     return meta?.avatar_url || meta?.picture || undefined;
   }, [authUser]);
+
+  // Free-Tier-safe Live Presence room (only active when sharing or collaborating)
+  const presenceRoomOwnerId = useMemo(() => {
+    if (!isSupabaseConfigured() || !sharingState.currentUserId) return null;
+    if (activeSharedBundle) return activeSharedBundle.grant.invitedByUserId;
+    if (hasActiveOutgoingShares) return sharingState.currentUserId;
+    return null;
+  }, [activeSharedBundle, hasActiveOutgoingShares, sharingState.currentUserId]);
+
+  useEffect(() => {
+    const uid = sharingState.currentUserId;
+    if (!presenceRoomOwnerId || !uid) {
+      presenceHandleRef.current?.dispose();
+      presenceHandleRef.current = null;
+      setOnlinePeers([]);
+      return;
+    }
+    const handle = createWorkPresenceChannel({
+      roomOwnerId: presenceRoomOwnerId,
+      currentUserId: uid,
+      onSync: (peers) => setOnlinePeers(peers),
+    });
+    presenceHandleRef.current = handle;
+    return () => {
+      handle.dispose();
+      if (presenceHandleRef.current === handle) presenceHandleRef.current = null;
+      setOnlinePeers([]);
+    };
+  }, [presenceRoomOwnerId, sharingState.currentUserId]);
+
+  const authUserDisplayName = useMemo(() => {
+    const meta = authUser?.user_metadata as { full_name?: string; name?: string } | undefined;
+    return (
+      meta?.full_name?.trim() ||
+      meta?.name?.trim() ||
+      authUser?.email?.split('@')[0] ||
+      (workspaceDir === 'rtl' ? 'عضو' : 'Member')
+    );
+  }, [authUser, workspaceDir]);
+
+  useEffect(() => {
+    const handle = presenceHandleRef.current;
+    const uid = sharingState.currentUserId;
+    if (!handle || !uid) return;
+
+    let scopeKind: WorkPresenceScopeKind = 'all';
+    let scopeId = 'all';
+    let scopeLabel = workspaceDir === 'rtl' ? 'كل المهام' : 'All Tasks';
+
+    if (scope.type === 'project' || scope.type === 'shared_project') {
+      scopeKind = 'project';
+      scopeId = scope.projectId;
+      scopeLabel = activeProjects.find((p) => p.id === scope.projectId)?.title || scopeLabel;
+    } else if (scope.type === 'folder' || scope.type === 'shared_folder') {
+      scopeKind = 'folder';
+      scopeId = scope.folderId;
+      scopeLabel = activeFolders.find((f) => f.id === scope.folderId)?.name || scopeLabel;
+    } else if (scope.type === 'workstream' || scope.type === 'shared_workstream') {
+      scopeKind = 'workstream';
+      scopeId = scope.workstreamId;
+      scopeLabel = activeWorkstreams.find((w) => w.id === scope.workstreamId)?.name || scopeLabel;
+    } else if (scope.type === 'shared_workspace') {
+      scopeKind = 'workspace';
+      scopeId = 'work';
+      scopeLabel = activeSharedBundle?.title || (workspaceDir === 'rtl' ? 'كل مساحة العمل' : 'Whole Workspace');
+    }
+
+    const openTask = selectedTaskId ? activeTasks.find((t) => t.id === selectedTaskId) : undefined;
+
+    handle.update({
+      userId: uid,
+      name: authUserDisplayName,
+      avatarUrl: authUserAvatar,
+      scopeKind,
+      scopeId,
+      scopeLabel,
+      taskId: openTask?.id ?? null,
+      taskTitle: openTask?.title ?? null,
+    });
+  }, [
+    presenceRoomOwnerId,
+    sharingState.currentUserId,
+    authUserDisplayName,
+    authUserAvatar,
+    scope,
+    selectedTaskId,
+    activeProjects,
+    activeFolders,
+    activeWorkstreams,
+    activeTasks,
+    activeSharedBundle?.title,
+    workspaceDir,
+  ]);
+
+  const selectedTaskViewers = useMemo(
+    () => (selectedTaskId ? onlinePeers.filter((p) => p.taskId === selectedTaskId) : []),
+    [onlinePeers, selectedTaskId]
+  );
+
+  const handleSelectOnlinePeer = useCallback(
+    (peer: WorkPresenceMember) => {
+      if (peer.taskId && activeTasks.some((t) => t.id === peer.taskId)) {
+        setSelectedTaskId(peer.taskId);
+        return;
+      }
+      if (peer.scopeKind === 'project' && activeProjects.some((p) => p.id === peer.scopeId)) {
+        handleSelectScope(
+          activeSharedBundle
+            ? {
+                type: 'shared_project',
+                grantId: activeSharedBundle.grant.id,
+                ownerId: activeSharedBundle.grant.invitedByUserId,
+                projectId: peer.scopeId,
+              }
+            : { type: 'project', projectId: peer.scopeId }
+        );
+      } else if (peer.scopeKind === 'folder' && activeFolders.some((f) => f.id === peer.scopeId)) {
+        handleSelectScope(
+          activeSharedBundle
+            ? {
+                type: 'shared_folder',
+                grantId: activeSharedBundle.grant.id,
+                ownerId: activeSharedBundle.grant.invitedByUserId,
+                folderId: peer.scopeId,
+              }
+            : { type: 'folder', folderId: peer.scopeId }
+        );
+      } else if (
+        peer.scopeKind === 'workstream' &&
+        activeWorkstreams.some((w) => w.id === peer.scopeId)
+      ) {
+        handleSelectScope(
+          activeSharedBundle
+            ? {
+                type: 'shared_workstream',
+                grantId: activeSharedBundle.grant.id,
+                ownerId: activeSharedBundle.grant.invitedByUserId,
+                workstreamId: peer.scopeId,
+              }
+            : { type: 'workstream', workstreamId: peer.scopeId }
+        );
+      }
+    },
+    [activeTasks, activeProjects, activeFolders, activeWorkstreams, activeSharedBundle, handleSelectScope]
+  );
 
   const handleCreateExternalAssignee = useCallback((name: string): WorkAssigneeOption => {
     const created = addExternalAssignee(name);
@@ -1879,6 +2036,94 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     () => activeTasks.filter((t) => selectedTaskIds.has(t.id)),
     [activeTasks, selectedTaskIds]
   );
+
+  const selectedAttachmentsList = useMemo(
+    () => selectedTasksList.flatMap((t) => t.attachments ?? []),
+    [selectedTasksList]
+  );
+
+  const handleBulkCopyForAi = async () => {
+    if (selectedTasksList.length === 0) return;
+    const statusLabelMap = new Map(activeScopeStatuses.map((s) => [s.id, s.label]));
+    const taskById = new Map(activeTasks.map((t) => [t.id, t]));
+
+    const buildMd = async () => {
+      const contexts = await Promise.all(
+        selectedTasksList.map(async (task) => {
+          const project = task.projectId ? projectMap.get(task.projectId) : undefined;
+          const folder = project?.folderId
+            ? activeFolders.find((f) => f.id === project.folderId)
+            : undefined;
+          const wsId = task.workstreamId || project?.workstreamId || folder?.workstreamId;
+          const workstream = wsId ? activeWorkstreams.find((w) => w.id === wsId) : undefined;
+          const statusKey = statusStore.taskOverrides[task.id] || task.status || 'TODO';
+          const statusLabel = statusLabelMap.get(statusKey) || statusKey;
+          const blockedByTasks = (task.dependsOnTaskIds ?? [])
+            .map((id) => taskById.get(id))
+            .filter((x): x is LifeTask => Boolean(x));
+          const blockingTasks = activeTasks.filter((t) =>
+            (t.dependsOnTaskIds ?? []).includes(task.id)
+          );
+          const attachmentUrls: Record<string, string | null> = {};
+          const atts = task.attachments ?? [];
+          if (atts.length > 0) {
+            await Promise.all(
+              atts.map(async (att) => {
+                attachmentUrls[att.id] = await getAttachmentSignedUrl(att.storagePath);
+              })
+            );
+          }
+          return {
+            task,
+            workstream,
+            folder,
+            project,
+            statusLabel,
+            blockedByTasks,
+            blockingTasks,
+            attachmentUrls,
+          };
+        })
+      );
+      return formatTasksBulkForAiPrompt(contexts);
+    };
+
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const blobPromise = buildMd().then((md) => new Blob([md], { type: 'text/plain' }));
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blobPromise })]);
+      } else {
+        const md = await buildMd();
+        await navigator.clipboard.writeText(md);
+      }
+      toast.success(
+        workspaceDir === 'rtl'
+          ? `تم نسخ ${selectedTasksList.length} مهام للـ AI`
+          : `Copied ${selectedTasksList.length} tasks for AI`
+      );
+    } catch (err) {
+      console.error('Bulk copy for AI failed:', err);
+      toast.error(workspaceDir === 'rtl' ? 'تعذر النسخ للحافظة' : 'Could not copy to clipboard');
+    }
+  };
+
+  const handleBulkDownloadAttachments = async () => {
+    if (selectedAttachmentsList.length === 0) return;
+    const { succeeded, failed } = await downloadAllTaskAttachments(selectedAttachmentsList);
+    if (failed === 0) {
+      toast.success(
+        workspaceDir === 'rtl'
+          ? `تم تحميل ${succeeded} ملفات`
+          : `Downloaded ${succeeded} files`
+      );
+    } else {
+      toast.warning(
+        workspaceDir === 'rtl'
+          ? `تم تحميل ${succeeded} وفشل ${failed}`
+          : `Downloaded ${succeeded}, ${failed} failed`
+      );
+    }
+  };
 
   const runBulkPatch = async (
     patch: Partial<LifeTask>,
@@ -3155,6 +3400,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               : null
           }
           onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
+          onlinePeers={onlinePeers}
+          onSelectOnlinePeer={handleSelectOnlinePeer}
           viewMode={viewMode}
           onChangeViewMode={handleChangeViewMode}
           onSelectScope={handleSelectScope}
@@ -3639,6 +3886,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             )
           }
           onBulkDelete={handleBulkDelete}
+          selectedAttachmentCount={selectedAttachmentsList.length}
+          onBulkCopyForAi={handleBulkCopyForAi}
+          onBulkDownloadAttachments={handleBulkDownloadAttachments}
         />
       )}
 
@@ -3665,6 +3915,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         onSelectTask={setSelectedTaskId}
         readOnly={isSharedReadOnly}
         onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
+        liveViewers={selectedTaskViewers}
         onClose={() => setSelectedTaskId(null)}
         statusList={activeScopeStatuses}
         taskStatusOverrides={statusStore.taskOverrides}

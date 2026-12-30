@@ -137,6 +137,7 @@ import { WorkRichTextView } from './WorkRichTextView';
 import { WorkSmartTextarea } from './WorkSmartTextarea';
 import { toggleChecklistAtLine } from './workRichText';
 import { WorkEntityIcon } from '../design/workIconRegistry';
+import type { WorkPresenceMember } from '../sharing/workPresenceService';
 
 type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
 type ComposerPopover = 'emoji' | 'task' | 'person' | null;
@@ -223,6 +224,7 @@ interface TaskDetailDrawerProps {
   standalone?: boolean;
   onExitStandalone?: () => void;
   onOpenShare?: () => void;
+  liveViewers?: WorkPresenceMember[];
   onClose: () => void;
   statusList?: WorkCustomStatus[];
   taskStatusOverrides?: Record<string, string>;
@@ -535,6 +537,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   standalone = false,
   onExitStandalone,
   onOpenShare,
+  liveViewers = [],
   onClose,
   statusList,
   taskStatusOverrides,
@@ -1779,6 +1782,26 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {liveViewers.length > 0 && (
+              <span
+                className="inline-flex items-center gap-1.5 h-7 px-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold shrink-0"
+                title={liveViewers.map((v) => v.name).join(', ')}
+              >
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                </span>
+                <span dir="auto" className="max-w-[110px] truncate hidden sm:inline">
+                  {liveViewers.length === 1
+                    ? dir === 'rtl'
+                      ? `${liveViewers[0].name} يشاهد`
+                      : `${liveViewers[0].name}`
+                    : dir === 'rtl'
+                    ? `${liveViewers.length} يشاهدون`
+                    : `${liveViewers.length} viewing`}
+                </span>
+              </span>
+            )}
             {!readOnly && (
               <button
                 type="button"
