@@ -19,6 +19,7 @@ import {
   type FocusGuardSettings,
   type TimerGuardEvaluation,
 } from '../focus/focusEngine';
+import { buildDurationSuggestions, formatDurationLabel } from './workDuration';
 
 const IDLE_PRESETS = [10, 15, 30, 60] as const;
 const LONG_SESSION_PRESETS = [120, 240, 360, 480] as const;
@@ -420,7 +421,7 @@ export const WorkTimerGuardModal: React.FC<WorkTimerGuardModalProps> = ({
                 );
               }
             }}
-            placeholder={isRtl ? '45m أو 1:30' : 'e.g. 45m or 1:30'}
+            placeholder={isRtl ? 'مثال: 9 أو 30 أو 1.5h' : 'e.g. 9, 30, 1.5h'}
             className="flex-1 min-w-0 h-11 md:h-8 px-2.5 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-[13px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
           />
           <button
@@ -440,6 +441,19 @@ export const WorkTimerGuardModal: React.FC<WorkTimerGuardModalProps> = ({
           >
             {isRtl ? 'حفظ وإيقاف' : 'Save & stop'}
           </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+          {buildDurationSuggestions(customDraft, dir).slice(0, 6).map((sug) => (
+            <button
+              key={sug.minutes}
+              type="button"
+              onClick={() => setCustomDraft(formatDurationLabel(sug.minutes))}
+              className="min-h-11 md:min-h-6 px-2.5 md:px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)] text-[11px] font-mono font-semibold text-[var(--cu-text-secondary)] cursor-pointer transition-colors"
+              title={sug.sublabel}
+            >
+              {sug.label}
+            </button>
+          ))}
         </div>
       </div>
 

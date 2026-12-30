@@ -23,6 +23,7 @@ import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { Input } from '../../../components/ui/input';
 import { DatePicker } from '../../../components/ui/date-picker';
 import { WorkCompactSelect } from '../workspace/WorkCompactSelect';
+import { WorkDurationPicker } from '../workspace/WorkDurationPicker';
 import { WorkRichTextView } from '../workspace/WorkRichTextView';
 
 interface ProjectHubModalProps {
@@ -483,15 +484,19 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
 
                 <div>
                   <label className="block text-[10px] font-bold text-[var(--cu-text-muted)] mb-1">
-                    الوقت المقدر (بالدقائق)
+                    {isRtl ? 'الوقت المتوقع' : 'Time estimate'}
                   </label>
-                  <Input
-                    type="number"
-                    min={1}
-                    placeholder="مثال: 45"
-                    value={taskEstimatedMinutes}
-                    onChange={(e) => setTaskEstimatedMinutes(e.target.value)}
-                    className="w-full min-h-11 md:min-h-9 rounded-md bg-[var(--cu-bg-input)] border-[var(--cu-border-strong)] text-xs font-mono"
+                  <WorkDurationPicker
+                    dir={dir}
+                    variant="bordered"
+                    value={
+                      taskEstimatedMinutes.trim() && Number(taskEstimatedMinutes) > 0
+                        ? Number(taskEstimatedMinutes)
+                        : undefined
+                    }
+                    onChange={(mins) => setTaskEstimatedMinutes(mins ? String(mins) : '')}
+                    placeholder={isRtl ? 'مثال: 30 أو 1.5h' : 'e.g. 30 or 1.5h'}
+                    className="w-full min-h-11 md:min-h-9"
                   />
                 </div>
               </div>

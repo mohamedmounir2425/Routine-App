@@ -21,7 +21,7 @@ import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
 import type { LifeTask, TaskFocusSession } from '../../../types';
 import { formatMinutesCompact } from '../design/clickupTokens';
-import { parseDurationInput } from '../focus/focusEngine';
+import { buildDurationSuggestions, formatDurationLabel, parseDurationInput } from './workDuration';
 import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 
 interface ClickUpTrackTimePopoverProps {
@@ -108,8 +108,16 @@ export const ClickUpTrackTimePopover: React.FC<ClickUpTrackTimePopoverProps> = (
   const initials = useMemo(() => getInitials(displayName), [displayName]);
   const isGenericSelf = displayName === 'أنا' || displayName === 'Me';
 
-  // Manual time entry draft
+  // Manual time entry draft + smart duration suggestions
   const [timeDraft, setTimeDraft] = useState('');
+  const [timeInputFocused, setTimeInputFocused] = useState(false);
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
+  const blurTimerRef = useRef<number | null>(null);
+  React.useEffect(() => {
+    return () => {
+      if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+    };
+  }, []);
   const [editingRange, setEditingRange] = useState(false);
   const [customStartTime, setCustomStartTime] = useState(() =>
     toTimeInputValue(new Date(Date.now() - 30 * 60000))
@@ -144,10 +152,19 @@ export const ClickUpTrackTimePopover: React.FC<ClickUpTrackTimePopoverProps> = (
     : totalTrackedMins;
   const hasAnySession = sessions.length > 0;
 
+  const durationSuggestions = useMemo(
+    () => buildDurationSuggestions(timeDraft, dir),
+    [timeDraft, dir]
+  );
+
   // Compute effective start/end & minutes for preview + saving
   const parsedMinutes = useMemo(() => {
     const fromInput = parseDurationInput(timeDraft);
     if (fromInput !== null) return fromInput;
+    if (/^\d+$/.test(timeDraft.trim())) {
+      const n = Number.parseInt(timeDraft.trim(), 10);
+      if (n > 0) return n;
+    }
     if (editingRange) {
       const [sh, sm] = customStartTime.split(':').map(Number);
       const [eh, em] = customEndTime.split(':').map(Number);
@@ -321,49 +338,119 @@ export const ClickUpTrackTimePopover: React.FC<ClickUpTrackTimePopoverProps> = (
             </span>
           </div>
 
-          {/* Large Time Entry Input + Live Play/Stop Button */}
-          <div className="px-3.5 py-3 border-b border-[var(--cu-border)] flex items-center gap-2">
-            <input
-              type="text"
-              dir={timeDraft ? 'auto' : dir}
-              value={timeDraft}
-              onChange={(e) => setTimeDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && parsedMinutes) {
-                  e.preventDefault();
-                  void handleSaveManual();
+          {/* Large Time Entry Input + Smart Duration Suggestions + Live Play/Stop Button */}
+          <div className="relative px-3.5 py-3 border-b border-[var(--cu-border)] space-y-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                dir={timeDraft ? 'auto' : dir}
+                value={timeDraft}
+                onFocus={() => {
+                  if (blurTimerRef.current !== null) {
+                    window.clearTimeout(blurTimerRef.current);
+                    blurTimerRef.current = null;
+                  }
+                  setTimeInputFocused(true);
+                }}
+                onBlur={() => {
+                  if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+                  blurTimerRef.current = window.setTimeout(() => {
+                    setTimeInputFocused(false);
+                    blurTimerRef.current = null;
+                  }, 120);
+                }}
+                onChange={(e) => {
+                  setTimeDraft(e.target.value);
+                  setSuggestionIndex(0);
+                }}
+                onKeyDown={(e) => {
+                  if (durationSuggestions.length > 0 && timeInputFocused) {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setSuggestionIndex((prev) => (prev + 1) % durationSuggestions.length);
+                      return;
+                    }
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setSuggestionIndex(
+                        (prev) => (prev - 1 + durationSuggestions.length) % durationSuggestions.length
+                      );
+                      return;
+                    }
+                  }
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    const picked = timeInputFocused ? durationSuggestions[suggestionIndex] : undefined;
+                    if (picked && parseDurationInput(timeDraft) === null && timeDraft.trim()) {
+                      setTimeDraft(picked.label);
+                      setTimeInputFocused(false);
+                    } else if (parsedMinutes) {
+                      void handleSaveManual();
+                    }
+                  }
+                }}
+                placeholder={
+                  isRtl
+                    ? 'أدخل المدة (مثال: 9، 30، 1.5h) أو ابدأ المؤقت'
+                    : 'Enter time (ex: 9, 30, 1.5h) or start timer'
                 }
-              }}
-              placeholder={
-                isRtl
-                  ? 'أدخل المدة (1:30 أو 45m) أو ابدأ المؤقت'
-                  : 'Enter time (ex: 3h 20m) or start timer'
-              }
-              className="flex-1 min-w-0 bg-transparent text-[13.5px] font-medium text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
-            />
-            {isFocused && (
-              <span className="text-[11.5px] font-mono font-bold text-rose-600 dark:text-rose-300 tabular-nums shrink-0">
-                {formatHmsTimer(elapsedSeconds)}
-              </span>
+                className="flex-1 min-w-0 bg-transparent text-[13.5px] font-medium text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none"
+              />
+              {isFocused && (
+                <span className="text-[11.5px] font-mono font-bold text-rose-600 dark:text-rose-300 tabular-nums shrink-0">
+                  {formatHmsTimer(elapsedSeconds)}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void onToggleFocus(task.id)}
+                title={isFocused ? (isRtl ? 'إيقاف وحفظ المؤقت' : 'Stop & save timer') : (isRtl ? 'بدء المؤقت المباشر' : 'Start live timer')}
+                aria-label={isFocused ? (isRtl ? 'إيقاف المؤقت' : 'Stop timer') : (isRtl ? 'بدء المؤقت' : 'Start timer')}
+                className={cn(
+                  'w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors',
+                  isFocused
+                    ? 'bg-rose-500 hover:bg-rose-600 text-white'
+                    : 'bg-black/[0.18] dark:bg-white/20 hover:bg-[var(--cu-accent)] text-white'
+                )}
+              >
+                {isFocused ? (
+                  <span className="w-2.5 h-2.5 rounded-[2px] bg-white block" />
+                ) : (
+                  <Play className="w-3 h-3 fill-current ms-0.5" />
+                )}
+              </button>
+            </div>
+
+            {(timeInputFocused || timeDraft.trim().length > 0) && durationSuggestions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                {durationSuggestions.slice(0, 6).map((sug, idx) => {
+                  const active = idx === suggestionIndex && timeDraft.trim().length > 0;
+                  return (
+                    <button
+                      key={sug.minutes}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setTimeDraft(formatDurationLabel(sug.minutes));
+                        setTimeInputFocused(false);
+                      }}
+                      className={cn(
+                        'min-h-11 md:min-h-6 px-2.5 md:px-2 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors tabular-nums',
+                        active
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                          : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)]'
+                      )}
+                      title={sug.sublabel}
+                    >
+                      <span dir="ltr" className="font-mono">{sug.label}</span>
+                      {timeDraft.trim().length > 0 && (
+                        <span className="text-[10px] opacity-75">{sug.sublabel}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => void onToggleFocus(task.id)}
-              title={isFocused ? 'Stop & save timer' : 'Start live timer'}
-              aria-label={isFocused ? 'Stop timer' : 'Start timer'}
-              className={cn(
-                'w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors',
-                isFocused
-                  ? 'bg-rose-500 hover:bg-rose-600 text-white'
-                  : 'bg-black/[0.18] dark:bg-white/20 hover:bg-[var(--cu-accent)] text-white'
-              )}
-            >
-              {isFocused ? (
-                <span className="w-2.5 h-2.5 rounded-[2px] bg-white block" />
-              ) : (
-                <Play className="w-3 h-3 fill-current ml-0.5" />
-              )}
-            </button>
           </div>
 
           {/* Date/Time Range, Notes, Tags */}

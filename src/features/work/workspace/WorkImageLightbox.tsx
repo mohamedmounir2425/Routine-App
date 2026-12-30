@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Loader2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Loader2, RefreshCw, X } from 'lucide-react';
 import {
   formatFileSize,
   getAttachmentSignedUrl,
@@ -42,16 +42,68 @@ export const WorkImageLightbox: React.FC<WorkImageLightboxProps> = ({
     }
     return seed;
   });
-  const attemptedPathsRef = useRef<Set<string>>(
-    new Set(items.filter((i) => i.initialUrl).map((i) => i.storagePath))
-  );
+  const [failedPaths, setFailedPaths] = useState<Record<string, boolean>>({});
+  const urlCacheRef = useRef<Record<string, string>>(urlCache);
+  const inFlightPathsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    urlCacheRef.current = urlCache;
+  }, [urlCache]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const safeIndex = Math.max(0, Math.min(items.length - 1, index));
   const current = items[safeIndex];
   const hasMultiple = items.length > 1;
   const itemsKey = useMemo(() => items.map((i) => i.storagePath).join('|'), [items]);
+
+  const fetchUrlForPath = useCallback((storagePath: string, force = false) => {
+    if (!storagePath) return;
+    if (!force && (urlCacheRef.current[storagePath] || inFlightPathsRef.current.has(storagePath))) {
+      return;
+    }
+    inFlightPathsRef.current.add(storagePath);
+    if (force) {
+      setFailedPaths((prev) => {
+        if (!prev[storagePath]) return prev;
+        const next = { ...prev };
+        delete next[storagePath];
+        return next;
+      });
+    }
+    void getAttachmentSignedUrl(storagePath)
+      .then((res) => {
+        if (!isMountedRef.current) return;
+        if (res) {
+          urlCacheRef.current = { ...urlCacheRef.current, [storagePath]: res };
+          setUrlCache((prev) => (prev[storagePath] === res ? prev : { ...prev, [storagePath]: res }));
+          setFailedPaths((prev) => {
+            if (!prev[storagePath]) return prev;
+            const next = { ...prev };
+            delete next[storagePath];
+            return next;
+          });
+        } else {
+          setFailedPaths((prev) => (prev[storagePath] ? prev : { ...prev, [storagePath]: true }));
+        }
+      })
+      .catch(() => {
+        if (isMountedRef.current) {
+          setFailedPaths((prev) => (prev[storagePath] ? prev : { ...prev, [storagePath]: true }));
+        }
+      })
+      .finally(() => {
+        inFlightPathsRef.current.delete(storagePath);
+      });
+  }, []);
 
   const goPrev = useCallback(() => {
     if (!hasMultiple) return;
@@ -63,9 +115,18 @@ export const WorkImageLightbox: React.FC<WorkImageLightboxProps> = ({
     onIndexChange((safeIndex + 1) % items.length);
   }, [hasMultiple, safeIndex, items.length, onIndexChange]);
 
-  // Resolve current image URL + preload adjacent images (once per storagePath)
+  // Seed any initialUrl provided and fetch active + adjacent images.
+  // Never cancel resolved URLs on index switch — only guard against unmount.
   useEffect(() => {
-    let cancelled = false;
+    for (const item of items) {
+      if (item.initialUrl && !urlCacheRef.current[item.storagePath]) {
+        urlCacheRef.current = { ...urlCacheRef.current, [item.storagePath]: item.initialUrl };
+        setUrlCache((prev) =>
+          prev[item.storagePath] ? prev : { ...prev, [item.storagePath]: item.initialUrl! }
+        );
+      }
+    }
+
     const targets = [
       items[safeIndex],
       hasMultiple ? items[(safeIndex - 1 + items.length) % items.length] : null,
@@ -73,19 +134,10 @@ export const WorkImageLightbox: React.FC<WorkImageLightboxProps> = ({
     ].filter((x): x is LightboxImageItem => Boolean(x));
 
     for (const item of targets) {
-      if (attemptedPathsRef.current.has(item.storagePath)) continue;
-      attemptedPathsRef.current.add(item.storagePath);
-      void getAttachmentSignedUrl(item.storagePath).then((res) => {
-        if (!cancelled && res) {
-          setUrlCache((prev) => (prev[item.storagePath] ? prev : { ...prev, [item.storagePath]: res }));
-        }
-      });
+      fetchUrlForPath(item.storagePath);
     }
-    return () => {
-      cancelled = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [safeIndex, itemsKey, hasMultiple]);
+  }, [safeIndex, itemsKey, hasMultiple, fetchUrlForPath]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -109,7 +161,10 @@ export const WorkImageLightbox: React.FC<WorkImageLightboxProps> = ({
   }, [onClose, goPrev, goNext, isRtl]);
 
   if (!current) return null;
-  const activeUrl = urlCache[current.storagePath] ?? current.initialUrl ?? null;
+  const activeUrl = failedPaths[current.storagePath]
+    ? null
+    : (urlCache[current.storagePath] ?? current.initialUrl ?? null);
+  const isFailed = Boolean(failedPaths[current.storagePath]) && !activeUrl;
 
   return (
     <div
@@ -132,7 +187,6 @@ export const WorkImageLightbox: React.FC<WorkImageLightboxProps> = ({
         const dy = endTouch.clientY - touchStartYRef.current;
         touchStartXRef.current = null;
         touchStartYRef.current = null;
-        // Horizontal swipe only
         if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
           if (dx < 0) {
             if (isRtl) goPrev();
@@ -211,9 +265,35 @@ export const WorkImageLightbox: React.FC<WorkImageLightboxProps> = ({
             src={activeUrl}
             alt={current.name}
             draggable={false}
+            onError={() => {
+              setFailedPaths((prev) => ({ ...prev, [current.storagePath]: true }));
+              setUrlCache((prev) => {
+                const next = { ...prev };
+                delete next[current.storagePath];
+                return next;
+              });
+              delete urlCacheRef.current[current.storagePath];
+            }}
             className="max-w-full max-h-[82dvh] rounded-lg object-contain shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           />
+        ) : isFailed ? (
+          <div
+            className="flex flex-col items-center gap-3 text-white/85"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="text-sm font-medium">
+              {isRtl ? 'تعذر تحميل الصورة' : 'Could not load image'}
+            </span>
+            <button
+              type="button"
+              onClick={() => fetchUrlForPath(current.storagePath, true)}
+              className="min-h-11 px-4 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>{isRtl ? 'إعادة المحاولة' : 'Retry'}</span>
+            </button>
+          </div>
         ) : (
           <div className="flex items-center justify-center text-white/70">
             <Loader2 className="w-7 h-7 animate-spin" />

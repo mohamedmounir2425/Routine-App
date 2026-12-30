@@ -36,8 +36,10 @@ import {
   PanelRight,
   Paperclip,
   Plus,
+  Repeat2,
   Search,
   Send,
+  SlidersHorizontal,
   Smile,
   Star,
   Tag,
@@ -123,6 +125,14 @@ import { formatDurationLabel } from './workDuration';
 import { formatTaskForAiPrompt } from './workAiPrompt';
 import { downloadAllTaskAttachments, downloadTaskAttachment } from './workAttachmentDownload';
 import { WorkImageLightbox, type LightboxImageItem } from './WorkImageLightbox';
+import { WorkAssigneePopover, type WorkAssigneeOption } from './WorkAssigneePopover';
+import { buildTaskAssigneePatch, resolveTaskAssignees } from './workAssignees';
+import {
+  TASK_DETAIL_FIELD_CATALOG,
+  loadTaskDetailVisibleFields,
+  saveTaskDetailVisibleFields,
+  type TaskDetailFieldId,
+} from './workViewPrefs';
 import { WorkRichTextView } from './WorkRichTextView';
 import { WorkSmartTextarea } from './WorkSmartTextarea';
 import { toggleChecklistAtLine } from './workRichText';
@@ -205,6 +215,9 @@ interface TaskDetailDrawerProps {
   orderedTaskIds?: string[];
   ownerUserId?: string | null;
   collaboratorNames?: string[];
+  assigneeOptions?: WorkAssigneeOption[];
+  onCreateExternalAssignee?: (name: string) => WorkAssigneeOption;
+  onRemoveExternalAssignee?: (id: string) => void;
   onSelectTask?: (taskId: string) => void;
   readOnly?: boolean;
   standalone?: boolean;
@@ -514,6 +527,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   orderedTaskIds,
   ownerUserId,
   collaboratorNames = [],
+  assigneeOptions = [],
+  onCreateExternalAssignee,
+  onRemoveExternalAssignee,
   onSelectTask,
   readOnly = false,
   standalone = false,
@@ -531,7 +547,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onUpdateSubtask,
   onDeleteSubtask,
 }) => {
+  const isRtl = dir === 'rtl';
   const isMobile = useIsMobile();
+  const [visibleFields, setVisibleFields] = useState<TaskDetailFieldId[]>(loadTaskDetailVisibleFields);
+  const [fieldsPopoverOpen, setFieldsPopoverOpen] = useState(false);
+  const toggleDetailField = (fieldId: TaskDetailFieldId) => {
+    setVisibleFields((prev) => {
+      const next = prev.includes(fieldId)
+        ? prev.filter((id) => id !== fieldId)
+        : [...prev, fieldId];
+      saveTaskDetailVisibleFields(next);
+      return next;
+    });
+  };
   const { keyboardInset } = useVisualViewport(Boolean(task) && isMobile);
   const swipeStartXRef = useRef<number | null>(null);
   const swipeStartYRef = useRef<number | null>(null);
@@ -1816,10 +1844,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 type="button"
                 onClick={onOpenShare}
                 className="h-7 px-2 rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-                title="Share"
+                title={isRtl ? 'مشاركة' : 'Share'}
               >
                 <Users className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span className="hidden sm:inline">Share</span>
+                <span className="hidden sm:inline">{isRtl ? 'مشاركة' : 'Share'}</span>
               </button>
             )}
 
@@ -1830,7 +1858,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   ref={layoutTriggerRef}
                   type="button"
                   className="w-7 h-7 rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)] flex items-center justify-center cursor-pointer transition-colors"
-                  title="Switch layout"
+                  title={isRtl ? 'تغيير طريقة العرض' : 'Switch layout'}
                 >
                   {layout === 'modal' ? (
                     <Columns2 className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -1849,14 +1877,14 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 className="w-60 p-2 rounded-lg shadow-lg"
               >
                 <div className="text-[11px] font-semibold text-[var(--cu-text-muted)] mb-1.5 px-1">
-                  Switch layout
+                  {isRtl ? 'تغيير طريقة العرض' : 'Switch layout'}
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   {(
                     [
-                      { key: 'modal', label: 'Modal', icon: <Columns2 className="w-4 h-4" strokeWidth={1.75} /> },
-                      { key: 'fullscreen', label: 'Full', icon: <Maximize2 className="w-4 h-4" strokeWidth={1.75} /> },
-                      { key: 'sidebar', label: 'Sidebar', icon: <PanelRight className="w-4 h-4" strokeWidth={1.75} /> },
+                      { key: 'modal', label: isRtl ? 'نافذة' : 'Modal', icon: <Columns2 className="w-4 h-4" strokeWidth={1.75} /> },
+                      { key: 'fullscreen', label: isRtl ? 'كامل' : 'Full', icon: <Maximize2 className="w-4 h-4" strokeWidth={1.75} /> },
+                      { key: 'sidebar', label: isRtl ? 'جانبي' : 'Sidebar', icon: <PanelRight className="w-4 h-4" strokeWidth={1.75} /> },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -1865,7 +1893,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       onClick={() => handleChangeLayout(opt.key)}
                       className={`p-2 rounded-md border flex flex-col items-center gap-1 text-[11px] font-semibold cursor-pointer transition-colors ${
                         layout === opt.key
-                          ? 'border-[#7b68ee] bg-[#7b68ee]/12 text-[#7b68ee]'
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
                           : 'border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)]'
                       }`}
                     >
@@ -1882,12 +1910,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm(`Delete task "${task.title}"?`)) {
+                  if (window.confirm(isRtl ? `حذف المهمة "${task.title}"؟` : `Delete task "${task.title}"?`)) {
                     void onDeleteTask(task.id).then(() => onClose());
                   }
                 }}
                 className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer transition-colors"
-                title="Delete task"
+                title={isRtl ? 'حذف المهمة' : 'Delete task'}
               >
                 <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
@@ -1897,7 +1925,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               type="button"
               onClick={onClose}
               className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
-              title="Close"
+              title={isRtl ? 'إغلاق' : 'Close'}
             >
               <X className="w-4 h-4" strokeWidth={1.75} />
             </button>
@@ -1918,33 +1946,76 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           >
             {/* Meta row + Borderless Title */}
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-[12px] text-[var(--cu-text-muted)]">
-                <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] font-medium text-[var(--cu-text-secondary)]">
-                  <WorkStatusIcon
-                    category={activeCustomStatus?.category ?? inferStatusCategory(status)}
-                    color={activeStatusColor}
-                    size="xs"
-                  />
-                  <span>Task</span>
-                </span>
-                {subStats.total > 0 && (
-                  <span className="inline-flex items-center gap-1 tabular-nums">
-                    <ListTree className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    {subStats.completed}/{subStats.total}
+              <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--cu-text-muted)] flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] font-medium text-[var(--cu-text-secondary)]">
+                    <WorkStatusIcon
+                      category={activeCustomStatus?.category ?? inferStatusCategory(status)}
+                      color={activeStatusColor}
+                      size="xs"
+                    />
+                    <span>{isRtl ? 'مهمة' : 'Task'}</span>
                   </span>
-                )}
-                {clStats.total > 0 && (
-                  <span className="inline-flex items-center gap-1 tabular-nums">
-                    <CheckSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    {clStats.completed}/{clStats.total}
-                  </span>
-                )}
-                {attachments.length > 0 && (
-                  <span className="inline-flex items-center gap-1 tabular-nums">
-                    <Paperclip className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    {attachments.length}
-                  </span>
-                )}
+                  {subStats.total > 0 && (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <ListTree className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      {subStats.completed}/{subStats.total}
+                    </span>
+                  )}
+                  {clStats.total > 0 && (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <CheckSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      {clStats.completed}/{clStats.total}
+                    </span>
+                  )}
+                  {attachments.length > 0 && (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Paperclip className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      {attachments.length}
+                    </span>
+                  )}
+                </div>
+
+                {/* Customize Visible Fields Popover */}
+                <Popover open={fieldsPopoverOpen} onOpenChange={setFieldsPopoverOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="min-h-11 md:min-h-6 px-2.5 md:px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <SlidersHorizontal className="w-3 h-3" strokeWidth={1.75} />
+                      <span>{isRtl ? 'الحقول' : 'Fields'}</span>
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    data-work-popover="true"
+                    dir={dir}
+                    align="end"
+                    className="w-52 p-1.5 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg z-[var(--z-popover)]"
+                  >
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+                      {isRtl ? 'إظهار / إخفاء الحقول' : 'Show / hide fields'}
+                    </div>
+                    <div className="space-y-0.5">
+                      {TASK_DETAIL_FIELD_CATALOG.map((f) => {
+                        const checked = visibleFields.includes(f.id);
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => toggleDetailField(f.id)}
+                            className="w-full min-h-11 md:min-h-7 px-2 rounded-md flex items-center justify-between gap-2 text-xs hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer text-start"
+                          >
+                            <span className={checked ? 'font-semibold text-[var(--cu-text-primary)]' : 'text-[var(--cu-text-secondary)]'}>
+                              {isRtl ? f.labelAr : f.labelEn}
+                            </span>
+                            {checked && <Check className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </PopoverContent>
+                </Popover>
               </div>
 
               <input
@@ -1971,13 +2042,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             >
               {/* Status */}
               <div className="flex items-center gap-2 min-h-[32px]">
-                <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <WorkStatusIcon
                     category={activeCustomStatus?.category ?? inferStatusCategory(status)}
                     color={activeStatusColor}
                     size="xs"
                   />
-                  <span>Status</span>
+                  <span>{isRtl ? 'الحالة' : 'Status'}</span>
                 </span>
                 <div className="flex items-center gap-1 relative">
                   <button
@@ -2031,7 +2102,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                             ? 'border-emerald-500 bg-emerald-500 text-white'
                             : 'border-[var(--cu-border)] hover:border-emerald-500 hover:text-emerald-500'
                         }`}
-                        title={isDone ? 'Reopen' : 'Mark complete'}
+                        title={isDone ? (isRtl ? 'إعادة فتح' : 'Reopen') : (isRtl ? 'تحديد كمكتمل' : 'Mark complete')}
                       >
                         <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
                       </button>
@@ -2088,11 +2159,62 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </div>
               </div>
 
+              {/* Assignee (multi-select + external name-only + avatars) */}
+              {(visibleFields.includes('assignee') || (task.assignees?.length ?? 0) > 0 || Boolean(task.assignedUserId)) && (
+                <div className="flex items-center gap-2 min-h-[32px]">
+                  <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>{isRtl ? 'المسؤولون' : 'Assignees'}</span>
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    {(() => {
+                      const lookup = new Map(assigneeOptions.map((o) => [o.id, o]));
+                      const resolved = resolveTaskAssignees(task, lookup);
+                      return (
+                        <WorkAssigneePopover
+                          dir={dir}
+                          mode="multi"
+                          triggerVariant="avatars"
+                          disabled={readOnly}
+                          selectedIds={resolved.map((a) => a.id)}
+                          options={assigneeOptions}
+                          onCreateExternal={onCreateExternalAssignee}
+                          onRemoveExternal={onRemoveExternalAssignee}
+                          onChangeIds={(nextIds) => {
+                            const nextPeople = nextIds
+                              .map((id) => {
+                                const opt = lookup.get(id);
+                                if (opt) {
+                                  return {
+                                    id: opt.id,
+                                    name: opt.label,
+                                    avatarUrl: opt.avatarUrl,
+                                    isExternal: opt.isExternal,
+                                  };
+                                }
+                                return resolved.find((r) => r.id === id) ?? null;
+                              })
+                              .filter((x): x is NonNullable<typeof x> => Boolean(x));
+                            void patchAndLog(
+                              buildTaskAssigneePatch(nextPeople),
+                              nextPeople.length > 0
+                                ? `Assigned to ${nextPeople.map((p) => p.name).join(', ')}`
+                                : 'Cleared assignees'
+                            );
+                          }}
+                        />
+                      );
+                    })()}
+                  </div>
+                </div>
+              )}
+
               {/* Priority */}
+              {(visibleFields.includes('priority') || Boolean(task.priority)) && (
               <div className="flex items-center gap-2 min-h-[32px]">
-                <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <Flag className="w-3.5 h-3.5" style={{ color: currentPriorityMeta.color }} strokeWidth={1.75} />
-                  <span>Priority</span>
+                  <span>{isRtl ? 'الأولوية' : 'Priority'}</span>
                 </span>
                 <div className="inline-flex min-w-0">
                   <WorkCompactSelect
@@ -2109,16 +2231,18 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     menuWidth={168}
                     disabled={readOnly}
                     className="w-fit min-w-[96px] gap-2"
-                    ariaLabel="Priority"
+                    ariaLabel={isRtl ? 'الأولوية' : 'Priority'}
                   />
                 </div>
               </div>
+              )}
 
               {/* Dates */}
+              {(visibleFields.includes('dates') || Boolean(task.startDate || task.dueDate)) && (
               <div className="flex items-center gap-2 min-h-[32px]">
-                <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Dates</span>
+                  <span>{isRtl ? 'التواريخ' : 'Dates'}</span>
                 </span>
                 <div className="flex-1 min-w-0">
                   <ClickUpDateRangePicker
@@ -2126,6 +2250,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     startDate={task.startDate}
                     dueDate={task.dueDate}
                     disabled={readOnly}
+                    placeholder={isRtl ? 'فارغ' : 'Empty'}
                     onChange={({ startDate, dueDate }) => {
                       const msg =
                         startDate || dueDate
@@ -2136,18 +2261,82 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   />
                 </div>
               </div>
+              )}
+
+              {/* Deadline */}
+              {(visibleFields.includes('deadline') || Boolean(task.deadlineAt)) && (
+                <div className="flex items-center gap-2 min-h-[32px]">
+                  <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>{isRtl ? 'الموعد النهائي' : 'Deadline'}</span>
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <ClickUpDateRangePicker
+                      singleDate
+                      dir={dir}
+                      dueDate={task.deadlineAt ? task.deadlineAt.slice(0, 10) : undefined}
+                      disabled={readOnly}
+                      placeholder={isRtl ? 'فارغ' : 'Empty'}
+                      ariaLabel={isRtl ? 'الموعد النهائي' : 'Deadline'}
+                      onChange={({ dueDate }) =>
+                        void patchAndLog(
+                          { deadlineAt: dueDate },
+                          dueDate ? `Set deadline to ${dueDate}` : 'Cleared deadline'
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Recurring */}
+              {(visibleFields.includes('recurring') || Boolean(task.isRecurring)) && (
+                <div className="flex items-center gap-2 min-h-[32px]">
+                  <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                    <Repeat2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>{isRtl ? 'التكرار' : 'Recurring'}</span>
+                  </span>
+                  <div className="inline-flex min-w-0">
+                    <WorkCompactSelect
+                      dir={dir}
+                      value={task.isRecurring ? task.recurrenceRule || 'daily' : 'none'}
+                      disabled={readOnly}
+                      searchable={false}
+                      menuWidth={160}
+                      options={[
+                        { value: 'none', label: isRtl ? 'لا يتكرر' : 'None' },
+                        { value: 'daily', label: isRtl ? 'يومياً' : 'Daily' },
+                        { value: 'weekdays', label: isRtl ? 'أيام العمل' : 'Weekdays' },
+                        { value: 'weekly', label: isRtl ? 'أسبوعياً' : 'Weekly' },
+                      ]}
+                      onChange={(val) => {
+                        if (val === 'none') {
+                          void patchAndLog({ isRecurring: false, recurrenceRule: undefined }, 'Cleared recurrence');
+                        } else {
+                          void patchAndLog(
+                            { isRecurring: true, recurrenceRule: val as 'daily' | 'weekdays' | 'weekly' },
+                            `Set recurrence to ${val}`
+                          );
+                        }
+                      }}
+                      ariaLabel={isRtl ? 'التكرار' : 'Recurring'}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Tags */}
+              {(visibleFields.includes('tags') || currentTags.length > 0) && (
               <div className="flex items-center gap-2 min-h-[32px]">
-                <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Tags</span>
+                  <span>{isRtl ? 'الوسوم' : 'Tags'}</span>
                 </span>
                 <div className="flex-1 min-w-0 flex items-center gap-1 flex-wrap">
                   {currentTags.map((t) => (
                     <span
                       key={t}
-                      className="h-[22px] px-1.5 rounded-md bg-[#7b68ee]/12 text-[#7b68ee] text-[11px] font-semibold inline-flex items-center gap-1"
+                      className="h-[22px] px-1.5 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[11px] font-semibold inline-flex items-center gap-1"
                     >
                       <span dir="auto">#{t}</span>
                       {!readOnly && (
@@ -2173,18 +2362,20 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           handleAddTag();
                         }
                       }}
-                      placeholder={dir === 'rtl' ? 'إضافة وسم...' : 'Empty'}
+                      placeholder={isRtl ? 'إضافة وسم...' : 'Empty'}
                       className="h-[26px] w-20 px-1.5 rounded-md bg-transparent text-[12.5px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] focus:border-[var(--cu-border-strong)] focus:bg-[var(--cu-bg-input)] focus:outline-none transition-colors"
                     />
                   )}
                 </div>
               </div>
+              )}
 
               {/* ClickUp-Style Track Time Row */}
+              {(visibleFields.includes('trackTime') || Boolean(task.estimatedMinutes) || trackedMins > 0) && (
               <div className="flex items-center gap-2 min-h-[32px]">
-                <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Track time</span>
+                  <span>{isRtl ? 'تتبع الوقت' : 'Track time'}</span>
                 </span>
                 <div className="flex items-center gap-2 flex-wrap">
                   <ClickUpTrackTimePopover
@@ -2213,17 +2404,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           : 'Cleared time estimate'
                       )
                     }
-                    placeholder={dir === 'rtl' ? 'الوقت المتوقع' : 'Estimate'}
-                    ariaLabel={dir === 'rtl' ? 'الوقت المتوقع' : 'Estimated duration'}
+                    placeholder={isRtl ? 'الوقت المتوقع' : 'Estimate'}
+                    ariaLabel={isRtl ? 'الوقت المتوقع' : 'Estimated duration'}
                   />
                 </div>
               </div>
+              )}
 
               {/* Location */}
+              {visibleFields.includes('location') && (
               <div className="flex items-center gap-2 min-h-[32px]">
-                <span className="w-[88px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
+                <span className="w-[96px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 flex items-center gap-1.5">
                   <List className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Location</span>
+                  <span>{isRtl ? 'الموقع' : 'Location'}</span>
                 </span>
                 <div className="flex-1 min-w-0 grid grid-cols-2 gap-1">
                   <WorkCompactSelect
@@ -2236,11 +2429,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       )
                     }
                     options={workstreamOptions}
-                    placeholder="No Space"
-                    emptyLabel="No Space"
+                    placeholder={isRtl ? 'بدون مساحة' : 'No Space'}
+                    emptyLabel={isRtl ? 'بدون مساحة' : 'No Space'}
                     menuWidth={260}
                     disabled={readOnly}
-                    ariaLabel="Space"
+                    ariaLabel={isRtl ? 'المساحة' : 'Space'}
                   />
                   <WorkCompactSelect
                     dir={dir}
@@ -2255,14 +2448,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       )
                     }
                     options={projectOptions}
-                    placeholder="No List"
-                    emptyLabel="No List"
+                    placeholder={isRtl ? 'بدون قائمة' : 'No List'}
+                    emptyLabel={isRtl ? 'بدون قائمة' : 'No List'}
                     menuWidth={280}
                     disabled={readOnly}
-                    ariaLabel="List"
+                    ariaLabel={isRtl ? 'القائمة' : 'List'}
                   />
                 </div>
               </div>
+              )}
             </div>
 
             {/* Blocking / Waiting-on Strip */}
@@ -2389,7 +2583,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         }}
                         className="pointer-events-auto min-h-11 md:min-h-7 px-3.5 md:px-3 rounded-full border border-[var(--cu-border-strong)] bg-[var(--cu-bg-surface)]/95 backdrop-blur-sm shadow-sm text-[11.5px] font-semibold text-[var(--cu-text-primary)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)] cursor-pointer transition-colors"
                       >
-                        {dir === 'rtl' ? 'عرض المزيد' : 'Show more'}
+                        {isRtl ? 'عرض الكل' : 'Show all'}
                       </button>
                     </div>
                   )}
@@ -2433,13 +2627,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <div className="space-y-2 pt-3 border-t border-[var(--cu-border)]">
               <div className="flex items-center gap-2">
                 <span className="text-[13px] font-bold flex items-center gap-1.5">
-                  <ListTree className="w-3.5 h-3.5 text-[#7b68ee]" strokeWidth={1.75} />
-                  <span>Subtasks</span>
+                  <ListTree className="w-3.5 h-3.5 text-[var(--cu-accent)]" strokeWidth={1.75} />
+                  <span>{isRtl ? 'المهام الفرعية' : 'Subtasks'}</span>
                 </span>
                 {subStats.total > 0 && (
                   <>
                     <span className="text-[11px] font-medium text-[var(--cu-text-muted)] tabular-nums">
-                      {subStats.total - subStats.completed} open
+                      {isRtl ? `${subStats.total - subStats.completed} مفتوحة` : `${subStats.total - subStats.completed} open`}
                     </span>
                     <div className="w-20 h-1 rounded-full bg-[var(--cu-border)] overflow-hidden">
                       <div className="h-full bg-emerald-500 transition-all" style={{ width: `${subStats.percent}%` }} />
@@ -2451,9 +2645,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {(subStats.total > 0 || addingSubtask) && (
                 <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
                   <div className="h-7 px-2.5 grid grid-cols-[1fr_76px_96px_28px] gap-2 items-center border-b border-[var(--cu-border)] text-[11px] font-semibold text-[var(--cu-text-muted)] bg-[var(--cu-bg-app)]/60">
-                    <span>Name</span>
-                    <span className="text-center">Priority</span>
-                    <span className="text-center">Due</span>
+                    <span>{isRtl ? 'الاسم' : 'Name'}</span>
+                    <span className="text-center">{isRtl ? 'الأولوية' : 'Priority'}</span>
+                    <span className="text-center">{isRtl ? 'الاستحقاق' : 'Due'}</span>
                     <span />
                   </div>
 
@@ -2595,9 +2789,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         type="button"
                         disabled={!subtaskDraft.trim()}
                         onClick={() => void handleCommitNewSubtask()}
-                        className="h-6 px-2.5 rounded-md bg-[#7b68ee] hover:bg-[#6c5ce7] text-white text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
+                        className="h-6 px-2.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
                       >
-                        Save
+                        {isRtl ? 'حفظ' : 'Save'}
                       </button>
                     </div>
                   )}
@@ -2611,7 +2805,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   className="h-7 px-2 -mx-2 rounded-md text-[12px] font-medium text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Add subtask</span>
+                  <span>{isRtl ? 'إضافة مهمة فرعية' : 'Add subtask'}</span>
                 </button>
               )}
             </div>
@@ -2620,7 +2814,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <div className="space-y-2 pt-3 border-t border-[var(--cu-border)]">
               <span className="text-[13px] font-bold flex items-center gap-1.5">
                 <GitBranch className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" strokeWidth={1.75} />
-                <span>Dependencies</span>
+                <span>{isRtl ? 'الاعتماديات' : 'Dependencies'}</span>
                 {blockedByTasks.length > 0 && (
                   <span className="text-[11px] font-medium text-[var(--cu-text-muted)] tabular-nums">
                     {blockedByTasks.length}
@@ -2671,11 +2865,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       if (val) toggleDependency(val);
                     }}
                     options={depOptions}
-                    placeholder="+ Add dependency"
+                    placeholder={isRtl ? '+ إضافة اعتمادية' : '+ Add dependency'}
                     searchable
                     menuWidth={310}
                     variant="bordered"
-                    ariaLabel="Add dependency"
+                    ariaLabel={isRtl ? 'إضافة اعتمادية' : 'Add dependency'}
                   />
                 </div>
               )}
@@ -2685,13 +2879,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <div className="space-y-2.5 pt-3 border-t border-[var(--cu-border)]">
               <div className="flex items-center gap-2">
                 <span className="text-[13px] font-bold flex items-center gap-1.5">
-                  <CheckSquare className="w-3.5 h-3.5 text-[#7b68ee]" strokeWidth={1.75} />
-                  <span>Checklists</span>
+                  <CheckSquare className="w-3.5 h-3.5 text-[var(--cu-accent)]" strokeWidth={1.75} />
+                  <span>{isRtl ? 'قوائم التحقق' : 'Checklists'}</span>
                 </span>
                 {clStats.total > 0 && (
                   <>
                     <span className="text-[11px] font-medium text-[var(--cu-text-muted)] tabular-nums">
-                      {clStats.open} open
+                      {isRtl ? `${clStats.open} مفتوحة` : `${clStats.open} open`}
                     </span>
                     <div className="w-20 h-1 rounded-full bg-[var(--cu-border)] overflow-hidden">
                       <div className="h-full bg-[#7b68ee] transition-all" style={{ width: `${clStats.percent}%` }} />
@@ -2833,7 +3027,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   className="h-7 px-2 -mx-2 rounded-md text-[12px] font-medium text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Add checklist</span>
+                  <span>{isRtl ? 'إضافة قائمة تحقق' : 'Add checklist'}</span>
                 </button>
               )}
             </div>
@@ -2843,7 +3037,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-bold flex items-center gap-1.5">
                   <Paperclip className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" strokeWidth={1.75} />
-                  <span>Attachments</span>
+                  <span>{isRtl ? 'المرفقات' : 'Attachments'}</span>
                   {attachments.length > 0 && (
                     <span className="text-[11px] font-medium text-[var(--cu-text-muted)] tabular-nums">
                       {attachments.length}
@@ -2931,17 +3125,17 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     {uploading ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
-                        <span>Uploading...</span>
+                        <span>{isRtl ? 'جاري الرفع...' : 'Uploading...'}</span>
                       </>
                     ) : (
                       <>
-                        <span>Drop files here or</span>
+                        <span>{isRtl ? 'اسحب الملفات هنا أو' : 'Drop files here or'}</span>
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className="underline font-semibold text-[var(--cu-text-primary)] hover:text-[#7b68ee] cursor-pointer"
+                          className="underline font-semibold text-[var(--cu-text-primary)] hover:text-[var(--cu-accent)] cursor-pointer"
                         >
-                          browse
+                          {isRtl ? 'اختر ملفاً' : 'browse'}
                         </button>
                         <span className="hidden sm:inline text-[11px] opacity-75">
                           (or Ctrl+V to paste image)

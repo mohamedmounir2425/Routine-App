@@ -298,3 +298,61 @@ export function loadPinnedDescriptionProjectIds(): Set<string> {
 export function savePinnedDescriptionProjectIds(ids: Set<string>): void {
   writeScoped(WORK_VIEW_PREF_KEYS.pinnedDescriptions, JSON.stringify([...ids]));
 }
+
+export type TaskDetailFieldId =
+  | 'assignee'
+  | 'priority'
+  | 'dates'
+  | 'deadline'
+  | 'recurring'
+  | 'tags'
+  | 'trackTime'
+  | 'location';
+
+export const TASK_DETAIL_FIELD_CATALOG: ReadonlyArray<{
+  id: TaskDetailFieldId;
+  labelEn: string;
+  labelAr: string;
+}> = [
+  { id: 'assignee', labelEn: 'Assignee', labelAr: 'المسؤول' },
+  { id: 'priority', labelEn: 'Priority', labelAr: 'الأولوية' },
+  { id: 'dates', labelEn: 'Dates', labelAr: 'التواريخ' },
+  { id: 'deadline', labelEn: 'Deadline', labelAr: 'الموعد النهائي' },
+  { id: 'recurring', labelEn: 'Recurring', labelAr: 'التكرار' },
+  { id: 'tags', labelEn: 'Tags', labelAr: 'الوسوم' },
+  { id: 'trackTime', labelEn: 'Track time', labelAr: 'تتبع الوقت' },
+  { id: 'location', labelEn: 'Location', labelAr: 'الموقع' },
+];
+
+export const DEFAULT_TASK_DETAIL_FIELDS: TaskDetailFieldId[] = [
+  'assignee',
+  'priority',
+  'dates',
+  'tags',
+  'trackTime',
+  'location',
+];
+
+const VALID_DETAIL_FIELD_IDS = new Set<string>(TASK_DETAIL_FIELD_CATALOG.map((f) => f.id));
+const TASK_DETAIL_FIELDS_KEY = 'work_task_detail_fields_v1';
+
+export function loadTaskDetailVisibleFields(): TaskDetailFieldId[] {
+  const raw = readWithLegacyFallback(TASK_DETAIL_FIELDS_KEY);
+  if (!raw) return DEFAULT_TASK_DETAIL_FIELDS;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const clean = parsed.filter(
+        (id): id is TaskDetailFieldId => typeof id === 'string' && VALID_DETAIL_FIELD_IDS.has(id)
+      );
+      return clean;
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_TASK_DETAIL_FIELDS;
+}
+
+export function saveTaskDetailVisibleFields(fields: TaskDetailFieldId[]): void {
+  writeScoped(TASK_DETAIL_FIELDS_KEY, JSON.stringify(fields));
+}
