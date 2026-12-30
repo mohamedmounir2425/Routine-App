@@ -1,5 +1,12 @@
 import { type RoutineDatabase, type SyncBaseline, type SyncConflict } from './database';
 import { SYNC_ENTITIES, entityKey, syncFingerprint, type SyncEntity, type SyncRow } from './syncEntities';
+import {
+  buildMergedConflictPayload,
+  compareUpdatedAtSide,
+  isTechnicalNoiseOnlyConflict,
+  tryThreeWayAutoMerge,
+  type SyncSide,
+} from './syncMerge';
 import { DEFAULT_USER_SETTINGS, INITIAL_WEEKLY_SCHEDULE } from './seedData';
 
 export interface RemoteVersion { entity_table: string; entity_id: string; revision: number; deleted: boolean; last_operation_id?: string | null }
@@ -23,7 +30,7 @@ export async function captureUnversionedRows(database: RoutineDatabase, uid: str
       const payload = entity.toCloud(uid, row);
       const key = entityKey(entity.cloud, String(payload.id));
       if (!await database.syncBaselines.get(key)) await database.syncBaselines.put({ key, table: entity.cloud,
-        entityId: String(payload.id), localKey: entity.localKey(row), revision: 0, deleted: false, fingerprint: syncFingerprint(payload) });
+        entityId: String(payload.id), localKey: entity.localKey(row), revision: 0, deleted: false, fingerprint: syncFingerprint(payload), basePayload: payload });
     }
   });
 }
@@ -135,7 +142,7 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
       const remoteFp = payloadFingerprint(remotePayload);
       const pending = local.pending.get(key);
       // Recover a lost acknowledgement before considering later local edits a conflict.
-      if (pending?.operationId && version?.last_operation_id === pending.operationId) baseline = { key, table: name, entityId: id, revision: remoteRevision, deleted: remoteDeleted, fingerprint: remoteFp };
+      if (pending?.operationId && version?.last_operation_id === pending.operationId) baseline = { key, table: name, entityId: id, revision: remoteRevision, deleted: remoteDeleted, fingerprint: remoteFp, basePayload: remotePayload };
       const localKey = keyFor(entity, id, localRow, remoteRow, baseline);
       const latestFingerprint = async () => {
         const current = localKey === undefined ? undefined : await database.table(entity.local).get(localKey) as SyncRow | undefined;
@@ -149,9 +156,13 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
             if (reply.deleted || !reply.row) await database.table(entity.local).delete(localKey);
             else await database.table(entity.local).put(entity.fromCloud(reply.row, localRow));
           }
-          const alignedFp = overwrite && reply.row ? syncFingerprint(entity.toCloud(uid, entity.fromCloud(reply.row, localRow))) : sentFp;
+          const alignedPayload = overwrite && reply.row
+            ? entity.toCloud(uid, entity.fromCloud(reply.row, localRow))
+            : (sentFp !== null ? localPayload : null);
+          const alignedFp = overwrite && reply.row ? syncFingerprint(alignedPayload!) : sentFp;
           await database.syncBaselines.put({ key, table: name, entityId: id, localKey,
-            revision: reply.revision, deleted: reply.deleted, fingerprint: reply.deleted ? null : alignedFp });
+            revision: reply.revision, deleted: reply.deleted, fingerprint: reply.deleted ? null : alignedFp,
+            basePayload: reply.deleted ? null : alignedPayload });
           const queued = await database.pendingSync.where('[userId+table+entityId]').equals([uid, name, id]).toArray();
           for (const item of queued) {
             if (currentFp === sentFp || pending?.operationId && item.operationId === pending.operationId) await database.pendingSync.delete(item.id!);
@@ -159,6 +170,105 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
           if (currentFp === localFp) await database.syncConflicts.delete(key);
           else changedDuringSync = true;
         });
+      };
+      const tryAutoReconcile = async (targetRevision: number, targetRow: SyncRow | null, targetDeleted: boolean): Promise<boolean> => {
+        if (!localPayload || !targetRow || targetDeleted) return false;
+        const normalizedRemote = entity.toCloud(uid, entity.fromCloud(targetRow, localRow));
+        const normalizedRemoteFp = payloadFingerprint(normalizedRemote);
+
+        // Case A: Only technical metadata differs (board_order, updated_at, redundant completed_at, mirror UUID)
+        if (isTechnicalNoiseOnlyConflict(localPayload, normalizedRemote)) {
+          const newer = compareUpdatedAtSide(localPayload, normalizedRemote);
+          if (newer !== 'local') {
+            await saveAlignment({ status: 'applied', revision: targetRevision, deleted: false, row: targetRow }, true);
+            return true;
+          }
+          if (await latestFingerprint() !== localFp) { changedDuringSync = true; return true; }
+          try {
+            const noiseReply = await transport.mutate({
+              table: name,
+              id,
+              action: 'upsert',
+              data: localPayload,
+              expectedRevision: targetRevision,
+              operationId: operationId(),
+            });
+            if (noiseReply.status === 'conflict') return false;
+            const ackPayload = noiseReply.deleted
+              ? null
+              : (noiseReply.row ? entity.toCloud(uid, entity.fromCloud(noiseReply.row, localRow)) : localPayload);
+            await database.transaction('rw', stores(database), async () => {
+              const currentFp = await latestFingerprint();
+              await database.syncBaselines.put({
+                key, table: name, entityId: id, localKey,
+                revision: Number(noiseReply.revision), deleted: noiseReply.deleted,
+                fingerprint: noiseReply.deleted ? null : localFp,
+                basePayload: ackPayload,
+              });
+              const queued = await database.pendingSync.where('[userId+table+entityId]').equals([uid, name, id]).toArray();
+              for (const item of queued) await database.pendingSync.delete(item.id!);
+              if (currentFp === localFp) {
+                if (noiseReply.row && localKey !== undefined) await database.table(entity.local).put(entity.fromCloud(noiseReply.row, localRow));
+                await database.syncConflicts.delete(key);
+              } else changedDuringSync = true;
+            });
+            return true;
+          } catch (error) {
+            failures.push(error instanceof Error ? error.message : 'تعذر رفع تعديل');
+            return true;
+          }
+        }
+
+        // Case B: Field-level 3-way auto-merge when a previous base payload is stored
+        if (!baseline || baseline.revision <= 0 || !baseline.basePayload) return false;
+        const mergeResult = tryThreeWayAutoMerge(baseline.basePayload, localPayload, normalizedRemote);
+        if (mergeResult.status !== 'merged') return false;
+
+        const mappedMerged = entity.fromCloud(mergeResult.merged, localRow);
+        const normalizedMerged = entity.toCloud(uid, mappedMerged);
+        const mergedFp = syncFingerprint(normalizedMerged);
+
+        if (mergedFp === normalizedRemoteFp) {
+          await saveAlignment({ status: 'applied', revision: targetRevision, deleted: false, row: targetRow }, true);
+          return true;
+        }
+        if (await latestFingerprint() !== localFp) { changedDuringSync = true; return true; }
+        try {
+          const mergeReply = await transport.mutate({
+            table: name,
+            id,
+            action: 'upsert',
+            data: normalizedMerged,
+            expectedRevision: targetRevision,
+            operationId: operationId(),
+          });
+          if (mergeReply.status === 'conflict') return false;
+          const ackPayload = mergeReply.deleted
+            ? null
+            : (mergeReply.row ? entity.toCloud(uid, entity.fromCloud(mergeReply.row, localRow)) : normalizedMerged);
+          const ackFp = ackPayload ? syncFingerprint(ackPayload) : mergedFp;
+          await database.transaction('rw', stores(database), async () => {
+            const currentFp = await latestFingerprint();
+            await database.syncBaselines.put({
+              key, table: name, entityId: id, localKey,
+              revision: Number(mergeReply.revision), deleted: mergeReply.deleted,
+              fingerprint: mergeReply.deleted ? null : ackFp,
+              basePayload: ackPayload,
+            });
+            const queued = await database.pendingSync.where('[userId+table+entityId]').equals([uid, name, id]).toArray();
+            for (const item of queued) await database.pendingSync.delete(item.id!);
+            if (currentFp === localFp) {
+              if (localKey !== undefined) {
+                await database.table(entity.local).put(mergeReply.row ? entity.fromCloud(mergeReply.row, localRow) : mappedMerged);
+              }
+              await database.syncConflicts.delete(key);
+            } else changedDuringSync = true;
+          });
+          return true;
+        } catch (error) {
+          failures.push(error instanceof Error ? error.message : 'تعذر رفع تعديل');
+          return true;
+        }
       };
       const conflict = async (reply: MutationReply) => {
         await database.transaction('rw', stores(database), async () => {
@@ -187,6 +297,7 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
           continue;
         }
         if (remoteDirty && (remoteRow || version?.deleted) && (unknown || localDirty)) {
+          if (await tryAutoReconcile(remoteRevision, remoteRow ?? null, remoteDeleted)) continue;
           await conflict({ status: 'conflict', revision: remoteRevision, deleted: remoteDeleted, row: remoteRow ?? null });
           continue;
         }
@@ -206,12 +317,18 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
       if (queuedId === undefined) continue;
       try {
         const reply = await transport.mutate(request);
-        if (reply.status === 'conflict') await conflict(reply);
-        else {
+        if (reply.status === 'conflict') {
+          if (!(await tryAutoReconcile(reply.revision, reply.row, reply.deleted))) {
+            await conflict(reply);
+          }
+        } else {
           // Server acknowledgement is a new baseline, even if the user edited again in-flight.
+          const ackPayload = reply.deleted
+            ? null
+            : (reply.row ? entity.toCloud(uid, entity.fromCloud(reply.row, localRow)) : localPayload);
           await database.transaction('rw', stores(database), async () => {
             const currentFp = await latestFingerprint();
-            await database.syncBaselines.put({ key, table: name, entityId: id, localKey, revision: Number(reply.revision), deleted: reply.deleted, fingerprint: reply.deleted ? null : localFp });
+            await database.syncBaselines.put({ key, table: name, entityId: id, localKey, revision: Number(reply.revision), deleted: reply.deleted, fingerprint: reply.deleted ? null : localFp, basePayload: ackPayload });
             const queued = await database.pendingSync.get(queuedId!);
             if (queued?.operationId === request.operationId) await database.pendingSync.delete(queuedId!);
             if (currentFp === localFp) {
@@ -358,6 +475,9 @@ export async function pushVersionedChanges(
           needsFullSync = true;
         } else {
           pushedCount++;
+          const ackPayload = reply.deleted
+            ? null
+            : (reply.row ? entity.toCloud(uid, entity.fromCloud(reply.row, localRow)) : localPayload);
           await database.transaction('rw', stores(database), async () => {
             const currentFp = await latestFingerprint();
             await database.syncBaselines.put({
@@ -368,6 +488,7 @@ export async function pushVersionedChanges(
               revision: Number(reply.revision),
               deleted: reply.deleted,
               fingerprint: reply.deleted ? null : localFp,
+              basePayload: ackPayload,
             });
             const queued = await database.pendingSync.get(queuedId!);
             if (queued?.operationId === request.operationId) {
@@ -504,11 +625,13 @@ export async function mergeOwnerRealtimeRow(
         revision: Number(readReply.revision),
         deleted: true,
         fingerprint: null,
+        basePayload: null,
       });
     } else {
       const mapped = entity.fromCloud(readReply.row, currentRow);
       await database.table(entity.local).put(mapped);
-      const nextFp = syncFingerprint(entity.toCloud(uid, mapped));
+      const nextPayload = entity.toCloud(uid, mapped);
+      const nextFp = syncFingerprint(nextPayload);
       await database.syncBaselines.put({
         key,
         table,
@@ -517,6 +640,7 @@ export async function mergeOwnerRealtimeRow(
         revision: Number(readReply.revision),
         deleted: false,
         fingerprint: nextFp,
+        basePayload: nextPayload,
       });
     }
     await database.syncConflicts.delete(key);
@@ -552,6 +676,7 @@ export async function resolveSyncConflictsBulk(
         continue;
       }
       const remoteLocal = conflict.remote ? entity.fromCloud(conflict.remote, current) : null;
+      const remoteCloud = remoteLocal ? entity.toCloud(uid, remoteLocal) : null;
       if (choice === 'remote' && localKey !== undefined) {
         if (remoteLocal) await database.table(entity.local).put(remoteLocal);
         else await database.table(entity.local).delete(localKey);
@@ -559,7 +684,8 @@ export async function resolveSyncConflictsBulk(
       await database.syncBaselines.put({ key, table: conflict.table, entityId: conflict.entityId, localKey,
         revision: conflict.remoteRevision, deleted: conflict.remoteDeleted,
         allowRestore: choice === 'local' && conflict.remoteDeleted,
-        fingerprint: remoteLocal ? syncFingerprint(entity.toCloud(uid, remoteLocal)) : null });
+        fingerprint: remoteCloud ? syncFingerprint(remoteCloud) : null,
+        basePayload: conflict.remoteDeleted ? null : remoteCloud });
       const pending = await database.pendingSync.where('[userId+table+entityId]').equals([uid, conflict.table, conflict.entityId]).toArray();
       for (const item of pending) await database.pendingSync.delete(item.id!);
       await database.syncConflicts.delete(key);
@@ -567,4 +693,61 @@ export async function resolveSyncConflictsBulk(
     }
   });
   return { resolved, errors };
+}
+
+export async function resolveSyncConflictMerged(
+  database: RoutineDatabase,
+  uid: string,
+  key: string,
+  fieldChoices: Record<string, SyncSide>
+): Promise<void> {
+  await database.transaction('rw', stores(database), async () => {
+    const conflict: SyncConflict | undefined = await database.syncConflicts.get(key);
+    if (!conflict) return;
+    if (!conflict.local || !conflict.remote || conflict.remoteDeleted) {
+      throw new Error('لا يمكن دمج هذا التعارض لأنه يحتوي على حذف.');
+    }
+    const entity = SYNC_ENTITIES.find((item) => item.cloud === conflict.table)!;
+    const baseline = await database.syncBaselines.get(key);
+    const localKey = keyFor(
+      entity,
+      conflict.entityId,
+      entity.fromCloud(conflict.local),
+      conflict.remote,
+      baseline
+    );
+    const current =
+      localKey === undefined
+        ? undefined
+        : ((await database.table(entity.local).get(localKey)) as SyncRow | undefined);
+    if (
+      payloadFingerprint(current ? entity.toCloud(uid, current) : null) !==
+      payloadFingerprint(conflict.local)
+    ) {
+      throw new Error('اتعدلت نسخة الجهاز بعد عرض التعارض. اعمل مزامنة وراجع النسخة الجديدة.');
+    }
+    const mergedCloud = buildMergedConflictPayload(conflict.local, conflict.remote, fieldChoices);
+    const mergedLocal = entity.fromCloud(mergedCloud, current);
+    if (localKey !== undefined) {
+      await database.table(entity.local).put(mergedLocal);
+    }
+    const remoteLocal = entity.fromCloud(conflict.remote, current);
+    const remoteCloud = entity.toCloud(uid, remoteLocal);
+    await database.syncBaselines.put({
+      key,
+      table: conflict.table,
+      entityId: conflict.entityId,
+      localKey,
+      revision: conflict.remoteRevision,
+      deleted: false,
+      fingerprint: syncFingerprint(remoteCloud),
+      basePayload: remoteCloud,
+    });
+    const pending = await database.pendingSync
+      .where('[userId+table+entityId]')
+      .equals([uid, conflict.table, conflict.entityId])
+      .toArray();
+    for (const item of pending) await database.pendingSync.delete(item.id!);
+    await database.syncConflicts.delete(key);
+  });
 }

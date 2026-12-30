@@ -1,13 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
-import { CheckCircle2, Cloud, Loader2, Smartphone, Trash2 } from 'lucide-react';
+import { Check, CheckCircle2, Cloud, GitMerge, Loader2, Smartphone, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ResponsiveOverlay } from '../ui/ResponsiveOverlay';
 import { useAuth } from '../../context/AuthContext';
 import { db, type SyncConflict } from '../../db/database';
-import { resolveSyncConflict, resolveSyncConflictsBulk } from '../../db/versionedSync';
+import {
+  resolveSyncConflict,
+  resolveSyncConflictMerged,
+  resolveSyncConflictsBulk,
+} from '../../db/versionedSync';
+import type { SyncSide } from '../../db/syncMerge';
 import { cn } from '../../lib/utils';
-import { analyzeSyncConflict, formatConflictTimestamp } from './syncConflictDiff';
+import {
+  analyzeSyncConflict,
+  buildDefaultMergeChoices,
+  formatConflictTimestamp,
+  type ConflictAnalysis,
+} from './syncConflictDiff';
 
 export interface SyncConflictResolverModalProps {
   open: boolean;
@@ -26,15 +36,62 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
   const { user, triggerSync } = useAuth();
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [mergingKey, setMergingKey] = useState<string | null>(null);
+  const [mergeChoices, setMergeChoices] = useState<Record<string, SyncSide>>({});
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setMergingKey(null);
+      setMergeChoices({});
+      return;
+    }
     const sub = liveQuery(() => db.syncConflicts.toArray()).subscribe({
       next: (rows) => setConflicts(rows),
       error: () => setConflicts([]),
     });
     return () => sub.unsubscribe();
   }, [open]);
+
+  const startMerge = (key: string, analysis: ConflictAnalysis) => {
+    setMergingKey(key);
+    setMergeChoices(buildDefaultMergeChoices(analysis.changedFields, analysis.newerSide));
+  };
+
+  const cancelMerge = () => {
+    setMergingKey(null);
+    setMergeChoices({});
+  };
+
+  const handleSaveMerge = async (key: string) => {
+    if (!user || busyKey) return;
+    setBusyKey(key);
+    try {
+      await resolveSyncConflictMerged(db, user.id, key, mergeChoices);
+      setMergingKey(null);
+      setMergeChoices({});
+      const remaining = await db.syncConflicts.count();
+      void triggerSync();
+      onResolved?.();
+      if (remaining === 0) {
+        toast.success(
+          isRtl ? 'تم دمج النسختين وحل جميع التعارضات بنجاح' : 'Merged and resolved all conflicts'
+        );
+        onOpenChange(false);
+      } else {
+        toast.success(isRtl ? 'تم دمج النسختين وحفظهما بنجاح' : 'Both versions merged and saved');
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : isRtl
+          ? 'تعذر دمج النسختين'
+          : 'Could not merge versions'
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   const handleResolveOne = async (key: string, choice: 'local' | 'remote') => {
     if (!user || busyKey) return;
@@ -221,7 +278,15 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
             {analyzed.map(({ conflict, analysis }) => {
               const isBusy = busyKey === conflict.key || busyKey === '__all__' || busyKey === '__noise__';
               const isNoiseOnly = analysis.kind === 'edit_vs_edit' && analysis.changedFields.length === 0;
+              const canMerge = analysis.kind === 'edit_vs_edit' && analysis.changedFields.length >= 2;
+              const isMerging = canMerge && mergingKey === conflict.key;
               const autoChoice = analysis.newerSide === 'local' ? 'local' : 'remote';
+              const localSelectedCount = isMerging
+                ? analysis.changedFields.filter((f) => (mergeChoices[f.key] ?? 'remote') === 'local').length
+                : 0;
+              const remoteSelectedCount = isMerging
+                ? analysis.changedFields.length - localSelectedCount
+                : 0;
               return (
                 <article
                   key={conflict.key}
@@ -284,7 +349,11 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
                   ) : (
                     <>
                       <p className="text-[11px] text-text-secondary leading-relaxed">
-                        {analysis.summaryAr}
+                        {isMerging
+                          ? isRtl
+                            ? 'اضغط على القيمة التي تريد الاحتفاظ بها في كل حقل:'
+                            : 'Tap the value you want to keep for each field:'
+                          : analysis.summaryAr}
                       </p>
                       <div className="rounded-md border border-border-default overflow-hidden bg-bg-surface">
                         <div className="grid grid-cols-2 text-[10px] font-bold border-b border-border-default bg-bg-subtle">
@@ -317,6 +386,78 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
                           {analysis.changedFields.map((field) => {
                             const localEmpty = field.localValue === 'غير محدد';
                             const remoteEmpty = field.remoteValue === 'غير محدد';
+                            const pickedSide: SyncSide = mergeChoices[field.key] ?? 'remote';
+                            if (isMerging) {
+                              return (
+                                <div key={field.key} className="text-[11px]" role="radiogroup" aria-label={field.label}>
+                                  <div className="px-2.5 pt-1 text-[9.5px] font-bold text-text-muted">
+                                    {field.label}
+                                  </div>
+                                  <div className="grid grid-cols-2">
+                                    <button
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={pickedSide === 'local'}
+                                      onClick={() =>
+                                        setMergeChoices((prev) => ({ ...prev, [field.key]: 'local' }))
+                                      }
+                                      className={cn(
+                                        'min-h-11 md:min-h-9 px-2.5 py-1.5 border-e border-border-subtle flex items-center gap-1.5 text-start transition-colors cursor-pointer',
+                                        pickedSide === 'local'
+                                          ? 'bg-primary/10 ring-1 ring-inset ring-primary/60 text-text-primary'
+                                          : 'hover:bg-bg-subtle/70 text-text-secondary'
+                                      )}
+                                    >
+                                      <Check
+                                        className={cn(
+                                          'w-3.5 h-3.5 shrink-0',
+                                          pickedSide === 'local' ? 'text-primary opacity-100' : 'opacity-20'
+                                        )}
+                                      />
+                                      <span
+                                        dir="auto"
+                                        className={cn(
+                                          'break-words line-clamp-2 flex-1 min-w-0',
+                                          localEmpty ? 'text-text-muted italic' : 'font-semibold'
+                                        )}
+                                      >
+                                        {field.localValue}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={pickedSide === 'remote'}
+                                      onClick={() =>
+                                        setMergeChoices((prev) => ({ ...prev, [field.key]: 'remote' }))
+                                      }
+                                      className={cn(
+                                        'min-h-11 md:min-h-9 px-2.5 py-1.5 flex items-center gap-1.5 text-start transition-colors cursor-pointer',
+                                        pickedSide === 'remote'
+                                          ? 'bg-primary/10 ring-1 ring-inset ring-primary/60 text-text-primary'
+                                          : 'hover:bg-bg-subtle/70 text-text-secondary'
+                                      )}
+                                    >
+                                      <Check
+                                        className={cn(
+                                          'w-3.5 h-3.5 shrink-0',
+                                          pickedSide === 'remote' ? 'text-primary opacity-100' : 'opacity-20'
+                                        )}
+                                      />
+                                      <span
+                                        dir="auto"
+                                        className={cn(
+                                          'break-words line-clamp-2 flex-1 min-w-0',
+                                          remoteEmpty ? 'text-text-muted italic' : 'font-semibold'
+                                        )}
+                                      >
+                                        {field.remoteValue}
+                                      </span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            }
                             return (
                               <div key={field.key} className="text-[11px]">
                                 <div className="px-2.5 pt-1 text-[9.5px] font-bold text-text-muted">
@@ -373,34 +514,75 @@ export const SyncConflictResolverModal: React.FC<SyncConflictResolverModalProps>
                           : `Auto-resolve (${autoChoice === 'local' ? 'newer local' : 'newer cloud'})`}
                       </span>
                     </button>
+                  ) : isMerging ? (
+                    <div className="grid grid-cols-3 gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={cancelMerge}
+                        className="min-h-10 md:min-h-8 px-2.5 rounded-md border border-border-strong bg-bg-surface hover:bg-bg-subtle text-[11px] font-bold inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
+                      >
+                        {isRtl ? 'إلغاء' : 'Cancel'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleSaveMerge(conflict.key)}
+                        className="col-span-2 min-h-10 md:min-h-8 px-2.5 rounded-md bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <GitMerge className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isRtl
+                            ? `حفظ الدمج (${localSelectedCount} جهاز · ${remoteSelectedCount} سحابة)`
+                            : `Save merge (${localSelectedCount} local · ${remoteSelectedCount} cloud)`}
+                        </span>
+                      </button>
+                    </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleResolveOne(conflict.key, 'local')}
-                        className="min-h-10 md:min-h-8 px-2.5 rounded-md border border-border-strong bg-bg-surface hover:bg-bg-subtle text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Smartphone className="w-3.5 h-3.5" />
-                        )}
-                        <span>{isRtl ? 'نسخة الجهاز' : 'Keep local'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleResolveOne(conflict.key, 'remote')}
-                        className="min-h-10 md:min-h-8 px-2.5 rounded-md bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Cloud className="w-3.5 h-3.5" />
-                        )}
-                        <span>{isRtl ? 'نسخة السحابة' : 'Use cloud'}</span>
-                      </button>
+                    <div className="space-y-2 pt-0.5">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleResolveOne(conflict.key, 'local')}
+                          className="min-h-10 md:min-h-8 px-2.5 rounded-md border border-border-strong bg-bg-surface hover:bg-bg-subtle text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Smartphone className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isRtl ? 'نسخة الجهاز' : 'Keep local'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleResolveOne(conflict.key, 'remote')}
+                          className="min-h-10 md:min-h-8 px-2.5 rounded-md bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Cloud className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isRtl ? 'نسخة السحابة' : 'Use cloud'}</span>
+                        </button>
+                      </div>
+                      {canMerge && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => startMerge(conflict.key, analysis)}
+                          className="w-full min-h-10 md:min-h-8 px-2.5 rounded-md border border-primary/40 bg-primary/5 hover:bg-primary/10 text-primary text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <GitMerge className="w-3.5 h-3.5" />
+                          <span>{isRtl ? 'دمج النسختين' : 'Merge both'}</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </article>

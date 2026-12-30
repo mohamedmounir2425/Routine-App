@@ -1,6 +1,6 @@
 import { RoutineDatabase } from './database';
 import { SYNC_ENTITIES, entityKey, type SyncRow } from './syncEntities';
-import { captureUnversionedRows, resolveSyncConflict, synchronizeVersioned, VERSIONED_SYNC_ORDER, type VersionedTransport, type MutationRequest, type MutationReply } from './versionedSync';
+import { captureUnversionedRows, resolveSyncConflict, resolveSyncConflictMerged, synchronizeVersioned, VERSIONED_SYNC_ORDER, type VersionedTransport, type MutationRequest, type MutationReply } from './versionedSync';
 import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
 import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
 import type { LifeTask } from '../types';
@@ -453,6 +453,163 @@ export async function runVersionedSyncTests() {
         !pendingFin.success &&
         Boolean(pendingFin.error?.includes('الماليات')) &&
         await f.a.financeTransactions.count() === 1
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Field-level 3-way auto-merge: disjoint offline edits merge automatically with zero conflicts
+    const f = await fixture();
+    await f.a.tasks.put({ ...task, id: 'task_merge', description: 'Initial desc', status: 'TODO', priority: 'low', tags: ['v1'] });
+    await f.syncA();
+    await f.syncB();
+    await f.a.tasks.update('task_merge', { description: 'Updated from laptop', tags: ['v1', 'laptop'] });
+    await f.b.tasks.update('task_merge', { status: 'DONE', isCompleted: true, completedAt: '2026-12-30T10:00:00Z', priority: 'high' });
+    const aPush = await f.syncA();
+    const bMerge = await f.syncB();
+    const aAfter = await f.syncA();
+    const finalA = await f.a.tasks.get('task_merge');
+    const finalB = await f.b.tasks.get('task_merge');
+    check(
+      'Field-level 3-way auto-merge combines disjoint offline edits without raising a conflict',
+      aPush.success &&
+        bMerge.success &&
+        aAfter.success &&
+        (await f.b.syncConflicts.count()) === 0 &&
+        finalA?.description === 'Updated from laptop' &&
+        finalA?.status === 'DONE' &&
+        finalA?.isCompleted === true &&
+        finalA?.priority === 'high' &&
+        finalB?.description === 'Updated from laptop' &&
+        finalB?.status === 'DONE' &&
+        finalB?.isCompleted === true &&
+        finalB?.priority === 'high'
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Field-level 3-way auto-merge handles server CAS race cleanly
+    const f = await fixture();
+    await f.a.tasks.put({ ...task, id: 'task_race_merge', description: 'Base desc', priority: 'low' });
+    await f.syncA();
+    await f.syncB();
+    await f.a.tasks.update('task_race_merge', { description: 'Laptop desc' });
+    f.cloud.before(async () => {
+      await f.b.tasks.update('task_race_merge', { priority: 'high' });
+      await f.syncB();
+    });
+    const raced = await f.syncA();
+    await f.syncB();
+    const mergedA = await f.a.tasks.get('task_race_merge');
+    const mergedB = await f.b.tasks.get('task_race_merge');
+    check(
+      'Field-level 3-way auto-merge resolves disjoint server CAS races silently',
+      raced.success &&
+        (await f.a.syncConflicts.count()) === 0 &&
+        mergedA?.description === 'Laptop desc' &&
+        mergedA?.priority === 'high' &&
+        mergedB?.description === 'Laptop desc' &&
+        mergedB?.priority === 'high'
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Overlapping edit on the SAME field still creates a real conflict
+    const f = await fixture();
+    await f.a.tasks.put({ ...task, id: 'task_real_conflict', description: 'Shared base' });
+    await f.syncA();
+    await f.syncB();
+    await f.a.tasks.update('task_real_conflict', { description: 'Laptop text' });
+    await f.b.tasks.update('task_real_conflict', { description: 'Phone text' });
+    await f.syncA();
+    const res = await f.syncB();
+    check(
+      'Overlapping edits on the same field still raise a conflict instead of dropping data',
+      !res.success &&
+        (await f.b.syncConflicts.count()) === 1 &&
+        (await f.b.tasks.get('task_real_conflict'))?.description === 'Phone text'
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Silent technical-noise resolution: only board_order, completed_at (same status), updated_at differ
+    const f = await fixture();
+    await f.a.tasks.put({
+      ...task,
+      id: 'task_noise',
+      status: 'DONE',
+      isCompleted: true,
+      completedAt: '2026-12-30T09:00:00Z',
+      boardOrder: 1000,
+      updatedAt: '2026-12-30T09:00:00Z',
+    });
+    await f.syncA();
+    await f.syncB();
+    await f.a.tasks.update('task_noise', {
+      completedAt: '2026-12-30T09:05:00Z',
+      boardOrder: 2000,
+      updatedAt: '2026-12-30T09:05:00Z',
+    });
+    await f.b.tasks.update('task_noise', {
+      completedAt: '2026-12-30T09:10:00Z',
+      boardOrder: 3000,
+      updatedAt: '2026-12-30T09:10:00Z',
+    });
+    await f.syncA();
+    const noiseRes = await f.syncB();
+    check(
+      'Technical-noise-only differences (board_order, redundant completed_at, updated_at) resolve silently',
+      noiseRes.success && (await f.b.syncConflicts.count()) === 0
+    );
+    f.a.close(); f.b.close();
+  }
+  {
+    // Manual field-by-field merge preserves chosen fields and coupled completion invariant
+    const f = await fixture();
+    const mergeKey = entityKey('life_tasks', 'task_manual_merge');
+    await f.a.tasks.put({
+      ...task,
+      id: 'task_manual_merge',
+      title: 'Initial',
+      description: 'Base',
+      status: 'TODO',
+      isCompleted: false,
+    });
+    await f.syncA();
+    await f.syncB();
+    await f.a.tasks.update('task_manual_merge', {
+      title: 'Cloud Title',
+      description: 'Cloud Desc',
+      status: 'TODO',
+      isCompleted: false,
+    });
+    await f.b.tasks.update('task_manual_merge', {
+      title: 'Local Title',
+      description: 'Local Desc',
+      status: 'DONE',
+      isCompleted: true,
+      completedAt: '2026-12-30T11:00:00Z',
+    });
+    await f.syncA();
+    const conflictRes = await f.syncB();
+    await resolveSyncConflictMerged(f.b, 'owner', mergeKey, {
+      title: 'local',
+      description: 'remote',
+      status: 'local',
+    });
+    const pushMerged = await f.syncB();
+    await f.syncA();
+    const finalMergedA = await f.a.tasks.get('task_manual_merge');
+    const finalMergedB = await f.b.tasks.get('task_manual_merge');
+    check(
+      'Manual field-level merge keeps chosen fields and coupled status/isCompleted invariant',
+      !conflictRes.success &&
+        pushMerged.success &&
+        finalMergedA?.title === 'Local Title' &&
+        finalMergedA?.description === 'Cloud Desc' &&
+        finalMergedA?.status === 'DONE' &&
+        finalMergedA?.isCompleted === true &&
+        finalMergedB?.title === 'Local Title' &&
+        finalMergedB?.description === 'Cloud Desc'
     );
     f.a.close(); f.b.close();
   }

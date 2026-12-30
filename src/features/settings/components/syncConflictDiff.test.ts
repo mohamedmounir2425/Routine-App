@@ -1,5 +1,5 @@
 import type { SyncConflict } from '../../../db/database';
-import { analyzeSyncConflict } from './syncConflictDiff';
+import { analyzeSyncConflict, buildDefaultMergeChoices } from './syncConflictDiff';
 
 export function runSyncConflictDiffTests(): Array<{ name: string; passed: boolean }> {
   const results: Array<{ name: string; passed: boolean }> = [];
@@ -252,6 +252,20 @@ export function runSyncConflictDiffTests(): Array<{ name: string; passed: boolea
     assigneeField?.localValue === 'أنا' &&
       assigneeField?.remoteValue === 'مستخدم مسجل' &&
       Boolean(completedAtField && !completedAtField.localValue.includes('T09:53:59') && !completedAtField.remoteValue.includes('T11:41:46'))
+  );
+
+  // 8. buildDefaultMergeChoices prefers non-empty values and falls back to newerSide
+  const defaults = buildDefaultMergeChoices(
+    [
+      { key: 'title', localValue: 'عنوان', remoteValue: 'غير محدد' },
+      { key: 'description', localValue: 'غير محدد', remoteValue: 'تفاصيل' },
+      { key: 'status', localValue: 'لم تبدأ', remoteValue: 'مكتملة' },
+    ],
+    'local'
+  );
+  check(
+    'buildDefaultMergeChoices prefers non-empty side and falls back to newerSide',
+    defaults.title === 'local' && defaults.description === 'remote' && defaults.status === 'local'
   );
 
   return results;

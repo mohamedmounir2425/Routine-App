@@ -120,6 +120,7 @@ export interface SyncBaseline {
   revision: number;
   deleted: boolean;
   fingerprint: string | null;
+  basePayload?: Record<string, unknown> | null;
   localKey?: string | number;
   allowRestore?: boolean;
 }

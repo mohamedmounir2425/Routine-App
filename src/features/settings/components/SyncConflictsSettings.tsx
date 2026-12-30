@@ -9,6 +9,7 @@ import {
   Cloud,
   Download,
   GitCompareArrows,
+  GitMerge,
   HeartPulse,
   Home,
   Laptop,
@@ -22,13 +23,20 @@ import {
 } from 'lucide-react';
 import { db, type SyncConflict } from '../../../db/database';
 import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
-import { resolveSyncConflict, resolveSyncConflictsBulk } from '../../../db/versionedSync';
+import {
+  resolveSyncConflict,
+  resolveSyncConflictMerged,
+  resolveSyncConflictsBulk,
+} from '../../../db/versionedSync';
+import type { SyncSide } from '../../../db/syncMerge';
 import { useAuth } from '../../../context/AuthContext';
 import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { cn } from '../../../lib/utils';
 import {
   analyzeSyncConflict,
+  buildDefaultMergeChoices,
   formatConflictTimestamp,
+  type ConflictAnalysis,
   type ConflictEntityCategory,
 } from './syncConflictDiff';
 
@@ -64,6 +72,8 @@ export function SyncConflictsSettings() {
   const [busyKey, setBusyKey] = useState<string>('');
   const [expandedUnchanged, setExpandedUnchanged] = useState<Record<string, boolean>>({});
   const [bulkConfirm, setBulkConfirm] = useState<'local' | 'remote' | null>(null);
+  const [mergingKey, setMergingKey] = useState<string | null>(null);
+  const [mergeChoices, setMergeChoices] = useState<Record<string, SyncSide>>({});
   const [statusMessage, setStatusMessage] = useState<{
     text: string;
     tone: 'success' | 'warning' | 'danger';
@@ -126,6 +136,51 @@ export function SyncConflictsSettings() {
     } catch (error) {
       setStatusMessage({
         text: error instanceof Error ? error.message : 'تعذر حفظ الاختيار',
+        tone: 'danger',
+      });
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const startMerge = (key: string, analysis: ConflictAnalysis) => {
+    setMergingKey(key);
+    setMergeChoices(buildDefaultMergeChoices(analysis.changedFields, analysis.newerSide));
+  };
+
+  const cancelMerge = () => {
+    setMergingKey(null);
+    setMergeChoices({});
+  };
+
+  const saveMerge = async (item: SyncConflict) => {
+    if (CURRENT_WORKSPACE === 'guest' || busyKey) return;
+    setBusyKey(item.key);
+    setStatusMessage(null);
+    try {
+      await resolveSyncConflictMerged(db, CURRENT_WORKSPACE.slice(5), item.key, mergeChoices);
+      setMergingKey(null);
+      setMergeChoices({});
+      const syncResult = await triggerSync();
+      if (syncResult.status === 'synced') {
+        setStatusMessage({
+          text: 'تم دمج النسختين وحفظهما ومزامنتهما مع السحابة بنجاح.',
+          tone: 'success',
+        });
+      } else if (syncResult.status === 'skipped') {
+        setStatusMessage({
+          text: 'تم حفظ الدمج على هذا الجهاز، وسيُرفع تلقائياً عند توفر الاتصال.',
+          tone: 'warning',
+        });
+      } else {
+        setStatusMessage({
+          text: syncResult.error || 'تم حفظ الدمج محلياً، لكن تعذرت المزامنة. أعد المحاولة.',
+          tone: 'warning',
+        });
+      }
+    } catch (error) {
+      setStatusMessage({
+        text: error instanceof Error ? error.message : 'تعذر دمج النسختين',
         tone: 'danger',
       });
     } finally {
@@ -273,6 +328,14 @@ export function SyncConflictsSettings() {
             const isItemBusy = busyKey === item.key || busyKey === '__bulk__';
             const isUnchangedOpen = Boolean(expandedUnchanged[item.key]);
             const isDeleteConflict = analysis.kind !== 'edit_vs_edit';
+            const canMerge = analysis.kind === 'edit_vs_edit' && analysis.changedFields.length >= 2;
+            const isMerging = canMerge && mergingKey === item.key;
+            const localSelectedCount = isMerging
+              ? analysis.changedFields.filter((f) => (mergeChoices[f.key] ?? 'remote') === 'local').length
+              : 0;
+            const remoteSelectedCount = isMerging
+              ? analysis.changedFields.length - localSelectedCount
+              : 0;
 
             return (
               <article
@@ -365,6 +428,11 @@ export function SyncConflictsSettings() {
                   {analysis.kind === 'edit_vs_edit' ? (
                     analysis.changedFields.length > 0 ? (
                       <>
+                        {isMerging && (
+                          <p className="text-xs font-semibold text-primary">
+                            اضغط على القيمة التي تريد الاحتفاظ بها في كل حقل:
+                          </p>
+                        )}
                         {/* Desktop: GitHub-style 3-column diff table */}
                         <div className="hidden sm:block rounded-lg border border-border-default bg-bg-surface overflow-hidden">
                           <table className="w-full table-fixed text-start border-collapse text-xs">
@@ -386,59 +454,184 @@ export function SyncConflictsSettings() {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-border-subtle">
-                              {analysis.changedFields.map((field) => (
-                                <tr key={field.key} className="align-top">
-                                  <td className="py-2.5 px-3 font-semibold text-text-primary break-words">
-                                    {field.label}
-                                  </td>
-                                  <td className="py-2.5 px-3 border-s border-border-subtle bg-info-soft/45 text-text-primary">
-                                    <span dir="auto" className="block break-words [overflow-wrap:anywhere] text-start leading-relaxed">
-                                      {field.localValue}
-                                    </span>
-                                  </td>
-                                  <td className="py-2.5 px-3 border-s border-border-subtle bg-space-soft/45 text-text-primary">
-                                    <span dir="auto" className="block break-words [overflow-wrap:anywhere] text-start leading-relaxed">
-                                      {field.remoteValue}
-                                    </span>
-                                  </td>
-                                </tr>
-                              ))}
+                              {analysis.changedFields.map((field) => {
+                                const pickedSide: SyncSide = mergeChoices[field.key] ?? 'remote';
+                                return (
+                                  <tr key={field.key} className="align-top">
+                                    <td className="py-2.5 px-3 font-semibold text-text-primary break-words">
+                                      {field.label}
+                                    </td>
+                                    <td
+                                      className={cn(
+                                        'border-s border-border-subtle text-text-primary',
+                                        isMerging ? 'p-0' : 'py-2.5 px-3 bg-info-soft/45'
+                                      )}
+                                    >
+                                      {isMerging ? (
+                                        <button
+                                          type="button"
+                                          role="radio"
+                                          aria-checked={pickedSide === 'local'}
+                                          onClick={() =>
+                                            setMergeChoices((prev) => ({ ...prev, [field.key]: 'local' }))
+                                          }
+                                          className={cn(
+                                            'w-full min-h-10 py-2.5 px-3 flex items-start gap-2 text-start transition-colors cursor-pointer',
+                                            pickedSide === 'local'
+                                              ? 'bg-primary/10 ring-1 ring-inset ring-primary/60'
+                                              : 'bg-info-soft/20 hover:bg-bg-subtle/70 text-text-secondary'
+                                          )}
+                                        >
+                                          <Check
+                                            className={cn(
+                                              'w-3.5 h-3.5 shrink-0 mt-0.5',
+                                              pickedSide === 'local' ? 'text-primary opacity-100' : 'opacity-20'
+                                            )}
+                                          />
+                                          <span dir="auto" className="block break-words [overflow-wrap:anywhere] text-start leading-relaxed flex-1 min-w-0">
+                                            {field.localValue}
+                                          </span>
+                                        </button>
+                                      ) : (
+                                        <span dir="auto" className="block break-words [overflow-wrap:anywhere] text-start leading-relaxed">
+                                          {field.localValue}
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td
+                                      className={cn(
+                                        'border-s border-border-subtle text-text-primary',
+                                        isMerging ? 'p-0' : 'py-2.5 px-3 bg-space-soft/45'
+                                      )}
+                                    >
+                                      {isMerging ? (
+                                        <button
+                                          type="button"
+                                          role="radio"
+                                          aria-checked={pickedSide === 'remote'}
+                                          onClick={() =>
+                                            setMergeChoices((prev) => ({ ...prev, [field.key]: 'remote' }))
+                                          }
+                                          className={cn(
+                                            'w-full min-h-10 py-2.5 px-3 flex items-start gap-2 text-start transition-colors cursor-pointer',
+                                            pickedSide === 'remote'
+                                              ? 'bg-primary/10 ring-1 ring-inset ring-primary/60'
+                                              : 'bg-space-soft/20 hover:bg-bg-subtle/70 text-text-secondary'
+                                          )}
+                                        >
+                                          <Check
+                                            className={cn(
+                                              'w-3.5 h-3.5 shrink-0 mt-0.5',
+                                              pickedSide === 'remote' ? 'text-primary opacity-100' : 'opacity-20'
+                                            )}
+                                          />
+                                          <span dir="auto" className="block break-words [overflow-wrap:anywhere] text-start leading-relaxed flex-1 min-w-0">
+                                            {field.remoteValue}
+                                          </span>
+                                        </button>
+                                      ) : (
+                                        <span dir="auto" className="block break-words [overflow-wrap:anywhere] text-start leading-relaxed">
+                                          {field.remoteValue}
+                                        </span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>
 
                         {/* Mobile: Stacked per-field diff cards (zero horizontal scrolling) */}
                         <div className="sm:hidden space-y-2.5">
-                          {analysis.changedFields.map((field) => (
-                            <div
-                              key={field.key}
-                              className="rounded-lg border border-border-default bg-bg-surface overflow-hidden"
-                            >
-                              <div className="px-3 py-1.5 border-b border-border-subtle bg-bg-subtle/70 text-xs font-bold text-text-primary">
-                                {field.label}
-                              </div>
-                              <div className="divide-y divide-border-subtle">
-                                <div className="px-3 py-2 bg-info-soft/45 space-y-0.5">
-                                  <span className="text-[11px] font-semibold text-info-text inline-flex items-center gap-1">
-                                    <Laptop className="w-3 h-3" strokeWidth={2} />
-                                    هذا الجهاز
-                                  </span>
-                                  <p dir="auto" className="text-xs text-text-primary break-words text-start leading-relaxed">
-                                    {field.localValue}
-                                  </p>
+                          {analysis.changedFields.map((field) => {
+                            const pickedSide: SyncSide = mergeChoices[field.key] ?? 'remote';
+                            return (
+                              <div
+                                key={field.key}
+                                className="rounded-lg border border-border-default bg-bg-surface overflow-hidden"
+                                role={isMerging ? 'radiogroup' : undefined}
+                                aria-label={isMerging ? field.label : undefined}
+                              >
+                                <div className="px-3 py-1.5 border-b border-border-subtle bg-bg-subtle/70 text-xs font-bold text-text-primary">
+                                  {field.label}
                                 </div>
-                                <div className="px-3 py-2 bg-space-soft/45 space-y-0.5">
-                                  <span className="text-[11px] font-semibold text-space-text inline-flex items-center gap-1">
-                                    <Cloud className="w-3 h-3" strokeWidth={2} />
-                                    السحابة
-                                  </span>
-                                  <p dir="auto" className="text-xs text-text-primary break-words text-start leading-relaxed">
-                                    {field.remoteValue}
-                                  </p>
+                                <div className="divide-y divide-border-subtle">
+                                  {isMerging ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={pickedSide === 'local'}
+                                        onClick={() =>
+                                          setMergeChoices((prev) => ({ ...prev, [field.key]: 'local' }))
+                                        }
+                                        className={cn(
+                                          'w-full min-h-11 px-3 py-2 text-start space-y-0.5 transition-colors cursor-pointer',
+                                          pickedSide === 'local'
+                                            ? 'bg-primary/10 ring-1 ring-inset ring-primary/60'
+                                            : 'bg-info-soft/20'
+                                        )}
+                                      >
+                                        <span className="text-[11px] font-semibold text-info-text inline-flex items-center gap-1">
+                                          <Check className={cn('w-3 h-3', pickedSide === 'local' ? 'text-primary opacity-100' : 'opacity-20')} />
+                                          <Laptop className="w-3 h-3" strokeWidth={2} />
+                                          هذا الجهاز
+                                        </span>
+                                        <p dir="auto" className="text-xs text-text-primary break-words text-start leading-relaxed">
+                                          {field.localValue}
+                                        </p>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={pickedSide === 'remote'}
+                                        onClick={() =>
+                                          setMergeChoices((prev) => ({ ...prev, [field.key]: 'remote' }))
+                                        }
+                                        className={cn(
+                                          'w-full min-h-11 px-3 py-2 text-start space-y-0.5 transition-colors cursor-pointer',
+                                          pickedSide === 'remote'
+                                            ? 'bg-primary/10 ring-1 ring-inset ring-primary/60'
+                                            : 'bg-space-soft/20'
+                                        )}
+                                      >
+                                        <span className="text-[11px] font-semibold text-space-text inline-flex items-center gap-1">
+                                          <Check className={cn('w-3 h-3', pickedSide === 'remote' ? 'text-primary opacity-100' : 'opacity-20')} />
+                                          <Cloud className="w-3 h-3" strokeWidth={2} />
+                                          السحابة
+                                        </span>
+                                        <p dir="auto" className="text-xs text-text-primary break-words text-start leading-relaxed">
+                                          {field.remoteValue}
+                                        </p>
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <div className="px-3 py-2 bg-info-soft/45 space-y-0.5">
+                                        <span className="text-[11px] font-semibold text-info-text inline-flex items-center gap-1">
+                                          <Laptop className="w-3 h-3" strokeWidth={2} />
+                                          هذا الجهاز
+                                        </span>
+                                        <p dir="auto" className="text-xs text-text-primary break-words text-start leading-relaxed">
+                                          {field.localValue}
+                                        </p>
+                                      </div>
+                                      <div className="px-3 py-2 bg-space-soft/45 space-y-0.5">
+                                        <span className="text-[11px] font-semibold text-space-text inline-flex items-center gap-1">
+                                          <Cloud className="w-3 h-3" strokeWidth={2} />
+                                          السحابة
+                                        </span>
+                                        <p dir="auto" className="text-xs text-text-primary break-words text-start leading-relaxed">
+                                          {field.remoteValue}
+                                        </p>
+                                      </div>
+                                    </>
+                                  )}
                                 </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </>
                     ) : (
@@ -549,71 +742,112 @@ export function SyncConflictsSettings() {
                   )}
 
                   {/* Decision Footer */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      disabled={Boolean(busyKey)}
-                      onClick={() => void choose(item, 'local')}
-                      className={cn(
-                        'min-h-11 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer border',
-                        item.local
-                          ? analysis.newerSide === 'local'
-                            ? 'bg-space-primary hover:bg-space-primary-hover text-space-primary-fg border-transparent'
-                            : 'bg-bg-surface hover:bg-bg-subtle text-text-primary border-border-strong'
-                          : 'bg-danger-soft hover:bg-danger-soft/80 text-danger-text border-danger-border'
-                      )}
-                    >
-                      {isItemBusy ? (
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                      ) : item.local ? (
-                        <Laptop className="w-4 h-4 shrink-0" strokeWidth={2} />
-                      ) : (
-                        <Trash2 className="w-4 h-4 shrink-0" strokeWidth={2} />
-                      )}
-                      <span>
-                        {item.local ? 'الاحتفاظ بنسخة هذا الجهاز' : 'اعتماد الحذف من الجهاز'}
-                      </span>
-                      {item.local && analysis.newerSide === 'local' && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-bg-overlay/20 text-[10px] font-bold">
-                          <Check className="w-3 h-3" strokeWidth={2.5} />
-                          الأحدث
+                  {isMerging ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={Boolean(busyKey)}
+                        onClick={cancelMerge}
+                        className="min-h-11 px-4 py-2.5 rounded-lg border border-border-strong bg-bg-surface hover:bg-bg-subtle text-xs sm:text-sm font-bold text-text-primary inline-flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        إلغاء
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => void saveMerge(item)}
+                        className="sm:col-span-2 min-h-11 px-4 py-2.5 rounded-lg bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        {isItemBusy ? (
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        ) : (
+                          <GitMerge className="w-4 h-4 shrink-0" strokeWidth={2} />
+                        )}
+                        <span>
+                          {`حفظ الدمج (${localSelectedCount} جهاز · ${remoteSelectedCount} سحابة)`}
                         </span>
-                      )}
-                    </button>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => void choose(item, 'local')}
+                          className={cn(
+                            'min-h-11 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer border',
+                            item.local
+                              ? analysis.newerSide === 'local'
+                                ? 'bg-space-primary hover:bg-space-primary-hover text-space-primary-fg border-transparent'
+                                : 'bg-bg-surface hover:bg-bg-subtle text-text-primary border-border-strong'
+                              : 'bg-danger-soft hover:bg-danger-soft/80 text-danger-text border-danger-border'
+                          )}
+                        >
+                          {isItemBusy ? (
+                            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          ) : item.local ? (
+                            <Laptop className="w-4 h-4 shrink-0" strokeWidth={2} />
+                          ) : (
+                            <Trash2 className="w-4 h-4 shrink-0" strokeWidth={2} />
+                          )}
+                          <span>
+                            {item.local ? 'الاحتفاظ بنسخة هذا الجهاز' : 'اعتماد الحذف من الجهاز'}
+                          </span>
+                          {item.local && analysis.newerSide === 'local' && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-bg-overlay/20 text-[10px] font-bold">
+                              <Check className="w-3 h-3" strokeWidth={2.5} />
+                              الأحدث
+                            </span>
+                          )}
+                        </button>
 
-                    <button
-                      type="button"
-                      disabled={Boolean(busyKey)}
-                      onClick={() => void choose(item, 'remote')}
-                      className={cn(
-                        'min-h-11 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer border',
-                        item.remote && !item.remoteDeleted
-                          ? analysis.newerSide === 'remote'
-                            ? 'bg-space-primary hover:bg-space-primary-hover text-space-primary-fg border-transparent'
-                            : 'bg-bg-surface hover:bg-bg-subtle text-text-primary border-border-strong'
-                          : 'bg-danger-soft hover:bg-danger-soft/80 text-danger-text border-danger-border'
+                        <button
+                          type="button"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => void choose(item, 'remote')}
+                          className={cn(
+                            'min-h-11 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer border',
+                            item.remote && !item.remoteDeleted
+                              ? analysis.newerSide === 'remote'
+                                ? 'bg-space-primary hover:bg-space-primary-hover text-space-primary-fg border-transparent'
+                                : 'bg-bg-surface hover:bg-bg-subtle text-text-primary border-border-strong'
+                              : 'bg-danger-soft hover:bg-danger-soft/80 text-danger-text border-danger-border'
+                          )}
+                        >
+                          {isItemBusy ? (
+                            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          ) : item.remote && !item.remoteDeleted ? (
+                            <Cloud className="w-4 h-4 shrink-0" strokeWidth={2} />
+                          ) : (
+                            <Trash2 className="w-4 h-4 shrink-0" strokeWidth={2} />
+                          )}
+                          <span>
+                            {item.remote && !item.remoteDeleted
+                              ? 'اعتماد نسخة السحابة'
+                              : 'حذفها من هذا الجهاز أيضاً'}
+                          </span>
+                          {item.remote && !item.remoteDeleted && analysis.newerSide === 'remote' && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-bg-overlay/20 text-[10px] font-bold">
+                              <Check className="w-3 h-3" strokeWidth={2.5} />
+                              الأحدث
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                      {canMerge && (
+                        <button
+                          type="button"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => startMerge(item.key, analysis)}
+                          className="w-full min-h-11 px-4 py-2 rounded-lg border border-primary/40 bg-primary/5 hover:bg-primary/10 text-primary text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          <GitMerge className="w-4 h-4 shrink-0" strokeWidth={2} />
+                          <span>دمج النسختين</span>
+                        </button>
                       )}
-                    >
-                      {isItemBusy ? (
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                      ) : item.remote && !item.remoteDeleted ? (
-                        <Cloud className="w-4 h-4 shrink-0" strokeWidth={2} />
-                      ) : (
-                        <Trash2 className="w-4 h-4 shrink-0" strokeWidth={2} />
-                      )}
-                      <span>
-                        {item.remote && !item.remoteDeleted
-                          ? 'اعتماد نسخة السحابة'
-                          : 'حذفها من هذا الجهاز أيضاً'}
-                      </span>
-                      {item.remote && !item.remoteDeleted && analysis.newerSide === 'remote' && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-bg-overlay/20 text-[10px] font-bold">
-                          <Check className="w-3 h-3" strokeWidth={2.5} />
-                          الأحدث
-                        </span>
-                      )}
-                    </button>
-                  </div>
+                    </div>
+                  )}
                 </div>
               </article>
             );

@@ -1,4 +1,12 @@
 import type { SyncConflict } from '../../db/database';
+import {
+  SYNC_TECHNICAL_KEYS,
+  buildDefaultMergeChoices,
+  isSyncEmptyValue,
+  valuesEqualForSync,
+} from '../../db/syncMerge';
+
+export { buildDefaultMergeChoices };
 
 export type ConflictKind =
   | 'edit_vs_edit'
@@ -42,19 +50,7 @@ export interface ConflictAnalyzeOptions {
   userNames?: Record<string, string>;
 }
 
-const IGNORED_KEYS = new Set([
-  'id',
-  'user_id',
-  'client_data_version',
-  'created_at',
-  'updated_at',
-  'board_order',
-  'sort_order',
-  'completed_by_user_id',
-  'space_id',
-  'source_type',
-  'source_id',
-]);
+const IGNORED_KEYS = SYNC_TECHNICAL_KEYS;
 
 const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -246,75 +242,10 @@ const THEME_WORDS: Record<string, string> = {
 
 const ENUM_VALUE_KEYS = new Set(['status', 'priority', 'state']);
 
-function isEmptyValue(value: unknown): boolean {
-  if (value === null || value === undefined || value === '') return true;
-  if (Array.isArray(value) && value.length === 0) return true;
-  if (typeof value === 'object') {
-    const vals = Object.values(value as Record<string, unknown>);
-    return vals.length === 0 || vals.every((v) => isEmptyValue(v));
-  }
-  return false;
-}
-
-function canonicalizeValue(key: string, value: unknown): unknown {
-  if (isEmptyValue(value)) return null;
-  if (key === 'attachments' && Array.isArray(value)) {
-    return value
-      .map((item) => {
-        if (!item || typeof item !== 'object') return canonicalizeValue('', item);
-        const rec = item as Record<string, unknown>;
-        return {
-          id: String(rec.id ?? rec.storagePath ?? ''),
-          name: String(rec.name ?? rec.fileName ?? ''),
-          storagePath: String(rec.storagePath ?? rec.storage_path ?? ''),
-          isCover: Boolean(rec.isCover),
-        };
-      })
-      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-  }
-  if (key === 'assignees' && Array.isArray(value)) {
-    return value
-      .map((item) => {
-        if (!item || typeof item !== 'object') return canonicalizeValue('', item);
-        const rec = item as Record<string, unknown>;
-        return {
-          id: String(rec.id ?? ''),
-          name: String(rec.name ?? '').trim(),
-        };
-      })
-      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => canonicalizeValue('', item));
-  }
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const k of Object.keys(value as Record<string, unknown>).sort((a, b) =>
-      a.localeCompare(b)
-    )) {
-      const v = (value as Record<string, unknown>)[k];
-      if (v !== undefined) {
-        out[k] = canonicalizeValue(k, v);
-      }
-    }
-    if (Object.values(out).every((v) => v === null)) return null;
-    return out;
-  }
-  if (
-    typeof value === 'string' &&
-    /(_at|At)$/.test(key) &&
-    Number.isFinite(Date.parse(value))
-  ) {
-    return new Date(value).toISOString();
-  }
-  return value;
-}
+const isEmptyValue = isSyncEmptyValue;
 
 export function valuesEqualForDiff(key: string, a: unknown, b: unknown): boolean {
-  return (
-    JSON.stringify(canonicalizeValue(key, a)) ===
-    JSON.stringify(canonicalizeValue(key, b))
-  );
+  return valuesEqualForSync(key, a, b);
 }
 
 function extractItemTitle(item: unknown): string {
