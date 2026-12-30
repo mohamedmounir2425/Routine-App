@@ -18,7 +18,7 @@ import {
 } from '../workspace/workStatusConfig';
 import { WORK_LIST_PRESETS } from '../workspace/workSidebarPrefs';
 import { Input } from '../../../components/ui/input';
-import { Textarea } from '../../../components/ui/textarea';
+import { WorkSmartTextarea } from '../workspace/WorkSmartTextarea';
 import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
 import { WorkEntityIcon } from '../design/workIconRegistry';
 
@@ -525,12 +525,15 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           </div>
 
           {/* Collapsible Optional Details */}
-          <div className="overflow-hidden rounded-2xl border border-border-default bg-bg-subtle/50">
+          <div className="rounded-2xl border border-border-default bg-bg-subtle/50">
             <button
               type="button"
               onClick={() => setShowExtra((v) => !v)}
               aria-expanded={showExtra}
-              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+              className={cn(
+                'flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-start text-xs font-bold text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer',
+                showExtra ? 'rounded-t-2xl' : 'rounded-2xl'
+              )}
             >
               <span className="inline-flex items-center gap-2">
                 <span>تفاصيل إضافية (اختياري)</span>
@@ -555,13 +558,16 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
                     الوصف أو الهدف الأساسي
                   </label>
-                  <Textarea
-                    rows={2}
-                    dir="auto"
+                  <WorkSmartTextarea
+                    variant="bordered"
+                    dir={dir}
                     value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    onChange={setDescription}
+                    showToolbar
+                    enableSlashMenu
+                    minRows={2}
+                    maxHeight={180}
                     placeholder="وصف مختصر لمخرجات المشروع..."
-                    className="text-xs min-h-[72px] resize-none"
                   />
                 </div>
 
@@ -600,11 +606,14 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                 </div>
 
                 {/* Developer Work OS Setup Context */}
-                <div className="rounded-xl bg-bg-surface border border-border-default overflow-hidden text-start">
+                <div className="rounded-xl bg-bg-surface border border-border-default text-start">
                   <button
                     type="button"
                     onClick={() => setIsDevSetupExpanded(!isDevSetupExpanded)}
-                    className="w-full min-h-11 p-3.5 flex items-center justify-between gap-2 hover:bg-bg-subtle transition-colors cursor-pointer"
+                    className={cn(
+                      'w-full min-h-11 p-3.5 flex items-center justify-between gap-2 hover:bg-bg-subtle transition-colors cursor-pointer',
+                      isDevSetupExpanded ? 'rounded-t-xl' : 'rounded-xl'
+                    )}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="shrink-0">💻</span>
@@ -704,13 +713,16 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
 
                         <div className="sm:col-span-2">
                           <label className="block text-[11px] font-bold text-text-muted mb-1">ملاحظات الإعداد (Setup Notes)</label>
-                          <Textarea
-                            rows={2}
-                            dir="auto"
+                          <WorkSmartTextarea
+                            variant="bordered"
+                            dir={dir}
                             value={setupNotes}
-                            onChange={(e) => setSetupNotes(e.target.value)}
+                            onChange={setSetupNotes}
+                            showToolbar
+                            enableSlashMenu
+                            minRows={2}
+                            maxHeight={180}
                             placeholder="متطلبات إضافية، خطوات تهيئة، أو اعتمادات محلية..."
-                            className="bg-bg-subtle text-xs min-h-[72px] resize-none font-['Tajawal']"
                           />
                         </div>
                       </div>

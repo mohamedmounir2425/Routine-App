@@ -15,8 +15,8 @@ import { HomeProject, LifeTask, TaskPriority, TaskStatus, Workstream } from '../
 import { saveTask } from '../../../db/taskQueries';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { Input } from '../../../components/ui/input';
-import { Textarea } from '../../../components/ui/textarea';
 import { FormSegmentedControl } from '../../../components/ui/form-primitives';
+import { WorkSmartTextarea } from '../workspace/WorkSmartTextarea';
 import { CLICKUP_PRIORITIES, CLICKUP_STATUSES } from '../design/clickupTokens';
 import { ClickUpDateRangePicker } from '../workspace/ClickUpDateRangePicker';
 import { WorkCompactSelect, type WorkCompactSelectOption } from '../workspace/WorkCompactSelect';
@@ -427,13 +427,20 @@ export const WorkTaskModal: React.FC<WorkTaskModalProps> = ({
         />
 
         {/* Description (no AI button) */}
-        <Textarea
-          dir="auto"
-          rows={3}
+        <WorkSmartTextarea
+          variant="bordered"
+          dir={dir}
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder={isRtl ? 'أضف وصفاً أو ملاحظات...' : 'Add description...'}
-          className="px-3 py-2 rounded-md border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-none min-h-[76px]"
+          onChange={setDescription}
+          showToolbar
+          enableSlashMenu
+          minRows={3}
+          maxHeight={200}
+          placeholder={
+            isRtl
+              ? 'أضف وصفاً أو ملاحظات... (- لقائمة نقطية، / للأوامر)'
+              : "Add description... Type '- ' for bullets or '/' for commands"
+          }
         />
 
         {/* Compact Quick Metadata Grid: Status, Priority, Dates, Tags */}

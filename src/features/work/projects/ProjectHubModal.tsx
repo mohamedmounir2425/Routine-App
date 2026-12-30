@@ -23,6 +23,7 @@ import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { Input } from '../../../components/ui/input';
 import { DatePicker } from '../../../components/ui/date-picker';
 import { WorkCompactSelect } from '../workspace/WorkCompactSelect';
+import { WorkRichTextView } from '../workspace/WorkRichTextView';
 
 interface ProjectHubModalProps {
   dir?: 'ltr' | 'rtl';
@@ -371,9 +372,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                     <FileText className="w-3.5 h-3.5" />
                     <span>ملاحظات الإعداد والبيئة:</span>
                   </div>
-                  <p dir="auto" className="text-[var(--cu-text-secondary)] whitespace-pre-wrap break-words">
-                    {project.setupNotes}
-                  </p>
+                  <WorkRichTextView text={project.setupNotes} compact />
                 </div>
               )}
             </div>

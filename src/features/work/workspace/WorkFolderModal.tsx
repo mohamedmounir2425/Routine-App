@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Folder, Lock, Trash2 } from 'lucide-react';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { Input } from '../../../components/ui/input';
-import { Textarea } from '../../../components/ui/textarea';
+import { WorkSmartTextarea } from './WorkSmartTextarea';
 import type { WorkFolder, Workstream } from '../../../types';
 import { WORKSTREAM_SWATCHES } from '../design/clickupTokens';
 import { WorkCompactSelect } from './WorkCompactSelect';
@@ -195,13 +195,16 @@ export const WorkFolderModal: React.FC<WorkFolderModalProps> = ({
             <label className="block text-[11.5px] font-bold text-[var(--cu-text-secondary)]">
               Description <span className="font-normal text-[var(--cu-text-muted)]">(optional)</span>
             </label>
-            <Textarea
-              dir="auto"
-              rows={2}
+            <WorkSmartTextarea
+              variant="bordered"
+              dir={dir}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={setDescription}
+              showToolbar
+              enableSlashMenu
+              minRows={2}
+              maxHeight={160}
               placeholder="Tell us a bit about your Folder (optional)"
-              className="px-3 py-2 rounded-md border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-none"
             />
           </div>
 

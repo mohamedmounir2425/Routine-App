@@ -79,6 +79,8 @@ try {
   extraResults.push(...workStatusCfg.runWorkStatusConfigTests());
   const workDashPrefs = await server.ssrLoadModule('/src/features/work/workspace/workDashboardPrefs.test.ts');
   extraResults.push(...workDashPrefs.runWorkDashboardPrefsTests());
+  const workRichText = await server.ssrLoadModule('/src/features/work/workspace/workRichText.test.ts');
+  extraResults.push(...workRichText.runWorkRichTextTests());
   const syncConflictDiff = await server.ssrLoadModule('/src/features/settings/components/syncConflictDiff.test.ts');
   extraResults.push(...syncConflictDiff.runSyncConflictDiffTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);

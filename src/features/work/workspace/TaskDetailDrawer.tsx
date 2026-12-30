@@ -115,6 +115,9 @@ import {
   getContrastInkClass,
 } from './workStatusConfig';
 import { WorkStatusIcon } from './WorkStatusIcon';
+import { WorkRichTextView } from './WorkRichTextView';
+import { WorkSmartTextarea } from './WorkSmartTextarea';
+import { toggleChecklistAtLine } from './workRichText';
 import { WorkEntityIcon } from '../design/workIconRegistry';
 
 type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
@@ -545,6 +548,17 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [subtaskPriority, setSubtaskPriority] = useState<TaskPriority>('medium');
   const [subtaskDue, setSubtaskDue] = useState<string | undefined>(undefined);
 
+  // Description inline edit mode
+  const [isEditingDesc, setIsEditingDesc] = useState(false);
+  const isEditingDescRef = useRef(false);
+  useEffect(() => {
+    isEditingDescRef.current = isEditingDesc;
+  }, [isEditingDesc]);
+  const taskId = task?.id ?? null;
+  const taskDesc = task?.description;
+  const taskTitle = task?.title;
+  const taskEst = task?.estimatedMinutes;
+
   // Checklists inline drafts
   const [checklistItemDrafts, setChecklistItemDrafts] = useState<Record<string, string>>({});
   const [editingChecklistTitleId, setEditingChecklistTitleId] = useState<string | null>(null);
@@ -556,12 +570,14 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [isDragOver, setIsDragOver] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
+  // Reset drawer transient state only when switching to a different task
   useEffect(() => {
-    if (!task) return;
-    setTitleDraft(task.title);
-    setDescDraft(task.description || '');
+    if (!taskId) return;
+    setTitleDraft(taskTitle ?? '');
+    setDescDraft(taskDesc || '');
+    setIsEditingDesc(false);
     setTagDraft('');
-    setEstimateDraft(task.estimatedMinutes ? String(task.estimatedMinutes) : '');
+    setEstimateDraft(taskEst ? String(taskEst) : '');
     setStatusMenuOpen(false);
     setComposerPopover(null);
     setPendingCommentAtts([]);
@@ -569,10 +585,17 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     setSubtaskDraft('');
     setSubtaskPriority('medium');
     setSubtaskDue(undefined);
-    setActivityEntries(getTaskActivity(task.id));
-  }, [task]);
+    setActivityEntries(getTaskActivity(taskId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId]);
 
-  // Drawer Escape listener — yields to any open popover/dropdown first
+  // Keep description draft synced with external updates when not actively editing
+  useEffect(() => {
+    if (!taskId || isEditingDescRef.current) return;
+    setDescDraft(taskDesc || '');
+  }, [taskId, taskDesc]);
+
+  // Drawer Escape listener — yields to any open popover/dropdown or active description edit first
   useEffect(() => {
     if (!task) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -589,11 +612,20 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       ) {
         return;
       }
+      if (isEditingDescRef.current) {
+        const next = descDraft.trim() ? descDraft.trimEnd() : undefined;
+        if (next !== task.description && !readOnly) {
+          void patchAndLog({ description: next }, 'Updated description');
+        }
+        setIsEditingDesc(false);
+        return;
+      }
       onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [task, onClose, statusMenuOpen, layoutPopoverOpen, composerPopover, lightboxUrl]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task, onClose, statusMenuOpen, layoutPopoverOpen, composerPopover, lightboxUrl, descDraft, readOnly]);
 
   const projectMap = useMemo(() => buildProjectMap(projects), [projects]);
   const workstreamMap = useMemo(() => buildWorkstreamMap(workstreams), [workstreams]);
@@ -867,10 +899,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   const handleSaveDesc = () => {
     if (readOnly) return;
-    const next = descDraft.trim() || undefined;
+    const next = descDraft.trim() ? descDraft.trimEnd() : undefined;
     if (next !== task.description) {
       void patchAndLog({ description: next }, 'Updated description');
     }
+  };
+
+  const handleToggleDescriptionChecklist = (lineIndex: number) => {
+    if (readOnly) return;
+    const base = descDraft || task.description || '';
+    const updated = toggleChecklistAtLine(base, lineIndex);
+    if (updated === base) return;
+    setDescDraft(updated);
+    void patchAndLog({ description: updated }, 'Updated description checklist');
   };
 
   const handleSaveEstimate = () => {
@@ -971,44 +1012,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       setPendingCommentAtts([]);
       setComposerPopover(null);
     }
-  };
-
-  const renderCommentText = (text: string) => {
-    const tokenRe = /\[\[task:([^|\]]+)\|([^\]]+)\]\]|(@[\w\u0600-\u06FF]+)/g;
-    const nodes: React.ReactNode[] = [];
-    let lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = tokenRe.exec(text)) !== null) {
-      if (match.index > lastIndex) {
-        nodes.push(text.slice(lastIndex, match.index));
-      }
-      if (match[1] && match[2]) {
-        const refId = match[1];
-        const refTitle = match[2];
-        nodes.push(
-          <button
-            key={`ref-${match.index}`}
-            type="button"
-            onClick={() => onSelectTask?.(refId)}
-            className="inline-flex items-center gap-0.5 px-1.5 py-0 rounded bg-[#7b68ee]/12 text-[#7b68ee] font-semibold hover:underline cursor-pointer mx-0.5"
-          >
-            <Hash className="w-2.5 h-2.5 shrink-0" strokeWidth={2} />
-            <span dir="auto" className="truncate max-w-[160px]">
-              {refTitle}
-            </span>
-          </button>
-        );
-      } else if (match[3]) {
-        nodes.push(
-          <span key={`m-${match.index}`} className="text-[#7b68ee] font-semibold">
-            {match[3]}
-          </span>
-        );
-      }
-      lastIndex = match.index + match[0].length;
-    }
-    if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
-    return nodes;
   };
 
   // Checklist actions
@@ -1150,12 +1153,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       </div>
                     </div>
                     {entry.message && (
-                      <p
-                        dir="auto"
-                        className="text-[12.5px] text-[var(--cu-text-primary)] whitespace-pre-wrap leading-relaxed"
-                      >
-                        {renderCommentText(entry.message)}
-                      </p>
+                      <WorkRichTextView
+                        text={entry.message}
+                        dir={dir}
+                        compact
+                        onSelectTask={onSelectTask}
+                      />
                     )}
                     {entry.attachments?.map((att) => (
                       <InlineAttachmentPreview
@@ -1319,7 +1322,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
           <form
             onSubmit={handleSendComment}
-            className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] focus-within:border-[#7b68ee] transition-colors overflow-hidden"
+            className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] focus-within:border-[var(--cu-accent)] transition-colors"
           >
             {pendingCommentAtts.length > 0 && (
               <div className="px-2 pt-2 flex flex-wrap gap-1">
@@ -1346,25 +1349,34 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               </div>
             )}
 
-            <textarea
-              ref={commentTextareaRef}
-              dir={noteDraft ? 'auto' : dir}
-              rows={2}
+            <WorkSmartTextarea
+              variant="composer"
+              dir={dir}
+              textareaRef={commentTextareaRef}
               value={noteDraft}
-              onChange={(e) => setNoteDraft(e.target.value)}
+              onChange={setNoteDraft}
+              showToolbar={false}
+              enableSlashMenu
+              enterSubmitsOnPlainText
+              onSubmit={() => handleSendComment()}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  handleSendComment();
-                } else if (e.key === '#') {
-                  setComposerPopover('task');
+                if (e.key === '#') {
+                  const el = e.currentTarget;
+                  const pos = el.selectionStart ?? el.value.length;
+                  const lineStart = el.value.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+                  const before = pos <= 0 ? '' : el.value.slice(lineStart, pos);
+                  // Keep line-start `#` available for Markdown headings (`# `, `## `).
+                  if (before.trim().length > 0 && !/^#{1,2}$/.test(before)) {
+                    setComposerPopover('task');
+                  }
                 }
               }}
-              placeholder={dir === 'rtl' ? 'اكتب تعليقاً...' : 'Write a comment...'}
-              className="w-full px-2.5 pt-2 pb-1 bg-transparent text-[13px] text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none resize-none leading-snug"
+              minRows={2}
+              maxHeight={140}
+              placeholder={dir === 'rtl' ? 'اكتب تعليقاً... (- للقائمة، / للأوامر)' : 'Write a comment... (- bullet, / commands)'}
             />
 
-            <div className="px-2 pb-1.5 flex items-center justify-between gap-1">
+            <div className="px-2 pb-1.5 flex items-center justify-between gap-1 rounded-b-lg">
               <div className="flex items-center gap-0.5">
                 <input
                   ref={commentFileInputRef}
@@ -2114,17 +2126,77 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               </div>
             )}
 
-            {/* Borderless Description */}
-            <textarea
-              dir={descDraft ? 'auto' : dir}
-              readOnly={readOnly}
-              rows={3}
-              value={descDraft}
-              onChange={(e) => setDescDraft(e.target.value)}
-              onBlur={handleSaveDesc}
-              placeholder={dir === 'rtl' ? 'أضف وصفاً...' : 'Add description...'}
-              className="w-full px-2 py-1.5 -mx-2 rounded-md border border-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] focus:border-[var(--cu-border)] focus:bg-[var(--cu-bg-input)] focus:outline-none bg-transparent text-[13px] leading-relaxed text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] resize-y transition-colors"
-            />
+            {/* ClickUp-style Rich Description */}
+            {!readOnly && isEditingDesc ? (
+              <WorkSmartTextarea
+                variant="borderless"
+                dir={dir}
+                autoFocus
+                className="-mx-2"
+                value={descDraft}
+                onChange={setDescDraft}
+                onBlur={() => {
+                  handleSaveDesc();
+                  setIsEditingDesc(false);
+                }}
+                showToolbar
+                enableSlashMenu
+                minRows={3}
+                maxHeight={420}
+                placeholder={
+                  dir === 'rtl'
+                    ? 'أضف وصفاً... اكتب - ثم مسافة لقائمة نقطية أو / للأوامر'
+                    : "Add description... Type '- ' for bullets or '/' for commands"
+                }
+              />
+            ) : descDraft.trim() ? (
+              <div
+                role={readOnly ? undefined : 'button'}
+                tabIndex={readOnly ? undefined : 0}
+                onClick={() => {
+                  if (!readOnly) setIsEditingDesc(true);
+                }}
+                onKeyDown={(e) => {
+                  if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    setIsEditingDesc(true);
+                  }
+                }}
+                className={`px-2 py-1.5 -mx-2 rounded-md border border-transparent transition-colors min-h-[60px] ${
+                  readOnly
+                    ? ''
+                    : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-text focus:outline-none focus:ring-1 focus:ring-[var(--cu-accent)]/40'
+                }`}
+              >
+                <WorkRichTextView
+                  text={descDraft}
+                  dir={dir}
+                  readOnly={readOnly}
+                  onToggleChecklistLine={handleToggleDescriptionChecklist}
+                  onSelectTask={onSelectTask}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  if (!readOnly) setIsEditingDesc(true);
+                }}
+                className={`w-full px-2 py-2 -mx-2 rounded-md border border-transparent text-start text-[13px] text-[var(--cu-text-muted)] transition-colors flex flex-wrap items-center justify-between gap-2 ${
+                  readOnly
+                    ? 'cursor-default'
+                    : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-text'
+                }`}
+              >
+                <span>{dir === 'rtl' ? 'أضف وصفاً...' : 'Add description...'}</span>
+                {!readOnly && (
+                  <span className="text-[11px] opacity-70">
+                    {dir === 'rtl' ? "اكتب '-' لقائمة نقطية أو '/' للأوامر" : "Type '-' for bullets or '/' for commands"}
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* Subtasks Compact Table */}
             <div className="space-y-2 pt-3 border-t border-[var(--cu-border)]">

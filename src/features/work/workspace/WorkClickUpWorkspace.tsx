@@ -105,6 +105,7 @@ import { WorkListView } from './WorkListView';
 import { WorkTableView } from './WorkTableView';
 import { WorkKanbanView, type BoardQuickAddPayload } from './WorkKanbanView';
 import { WorkStatusesModal } from './WorkStatusesEditor';
+import { WorkRichTextView } from './WorkRichTextView';
 import { WorkTaskContextMenu } from './WorkTaskContextMenu';
 import {
   DEFAULT_WORKSPACE_STATUSES,
@@ -2610,13 +2611,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
 
         {isActiveDescriptionPinned && activeScopedProject?.description && (
           <div className="mx-3 mt-2 px-3 py-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] flex items-start justify-between gap-2 shrink-0 text-xs">
-            <p dir="auto" className="text-[var(--cu-text-secondary)] whitespace-pre-wrap break-words flex-1 min-w-0">
-              {activeScopedProject.description}
-            </p>
+            <WorkRichTextView
+              text={activeScopedProject.description}
+              dir={workspaceDir}
+              compact
+              className="flex-1 min-w-0 text-[var(--cu-text-secondary)]"
+            />
             <button
               type="button"
               onClick={() => handleTogglePinDescription(activeScopedProject.id)}
-              className="min-h-8 md:min-h-6 px-2 rounded-md text-[10.5px] font-semibold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+              className="min-h-11 md:min-h-6 px-2 rounded-md text-[10.5px] font-semibold text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
             >
               {workspaceDir === 'rtl' ? 'إلغاء التثبيت' : 'Unpin'}
             </button>
