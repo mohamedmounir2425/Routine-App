@@ -93,6 +93,8 @@ try {
   extraResults.push(...workWindowMath.runWorkWindowMathTests());
   const workShortcuts = await server.ssrLoadModule('/src/features/work/workspace/workShortcuts.test.ts');
   extraResults.push(...workShortcuts.runWorkShortcutsTests());
+  const workCustomFields = await server.ssrLoadModule('/src/features/work/workspace/workCustomFields.test.ts');
+  extraResults.push(...workCustomFields.runWorkCustomFieldsTests());
   const workUndo = await server.ssrLoadModule('/src/features/work/workspace/workUndoStack.test.ts');
   extraResults.push(...workUndo.runWorkUndoStackTests());
   const taskAttStorage = await server.ssrLoadModule('/src/db/taskAttachmentStorage.test.ts');

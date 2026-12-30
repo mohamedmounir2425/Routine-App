@@ -1,4 +1,5 @@
 import { LifeSpaceId } from './spaces';
+import type { WorkCustomFieldValue } from './lifeOs';
 
 export type TaskPriority = 'high' | 'medium' | 'low';
 
@@ -152,6 +153,9 @@ export interface LifeTask {
 
   // Work multi-select & external assignees (v6)
   assignees?: TaskAssignee[];
+
+  // Work lightweight custom field values keyed by field id (v7)
+  customFieldValues?: Record<string, WorkCustomFieldValue>;
 }
 
 export type DayPlanSourceType = 'task' | 'project_step' | 'routine_occurrence';

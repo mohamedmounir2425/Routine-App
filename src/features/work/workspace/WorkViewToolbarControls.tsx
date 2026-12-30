@@ -13,6 +13,7 @@ import {
   ListOrdered,
   ListTree,
   Lock,
+  Pencil,
   Pin,
   Plus,
   RotateCcw,
@@ -29,6 +30,7 @@ import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 import { WorkAssigneePopover, type WorkAssigneeOption } from './WorkAssigneePopover';
 import { WorkFilterBuilderBody } from './WorkFilterBuilder';
 import type { WorkCustomStatus } from './workStatusConfig';
+import type { WorkCustomFieldDef } from '../../../types';
 import {
   WORK_COLUMN_CATALOG,
   type WorkColumnId,
@@ -111,6 +113,12 @@ interface WorkColumnsPopoverProps {
   dir?: 'ltr' | 'rtl';
   visibleColumns: WorkColumnId[];
   onToggleColumn: (colId: WorkColumnId) => void;
+  customFields?: WorkCustomFieldDef[];
+  hiddenCustomFieldIds?: string[];
+  onToggleCustomField?: (fieldId: string) => void;
+  onAddCustomField?: () => void;
+  onEditCustomField?: (field: WorkCustomFieldDef) => void;
+  canManageCustomFields?: boolean;
   trigger: React.ReactNode;
   align?: 'start' | 'center' | 'end';
 }
@@ -119,6 +127,12 @@ export const WorkColumnsPopover: React.FC<WorkColumnsPopoverProps> = ({
   dir = 'ltr',
   visibleColumns,
   onToggleColumn,
+  customFields = [],
+  hiddenCustomFieldIds = [],
+  onToggleCustomField,
+  onAddCustomField,
+  onEditCustomField,
+  canManageCustomFields = false,
   trigger,
   align = 'end',
 }) => {
@@ -204,6 +218,62 @@ export const WorkColumnsPopover: React.FC<WorkColumnsPopoverProps> = ({
             </div>
           );
         })
+        )}
+
+        {(customFields.length > 0 || (canManageCustomFields && onAddCustomField)) && (
+          <div className="pt-2 mt-2 border-t border-[var(--cu-border)] space-y-0.5">
+            <div className="px-1.5 py-0.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+              <span>{isRtl ? 'الحقول المخصصة' : 'Custom Fields'}</span>
+              <span className="tabular-nums font-mono">{customFields.length}</span>
+            </div>
+            {customFields.map((cf) => {
+              const cfActive = !hiddenCustomFieldIds.includes(cf.id);
+              return (
+                <div
+                  key={cf.id}
+                  onClick={() => onToggleCustomField?.(cf.id)}
+                  className="min-h-11 md:min-h-8 px-2 rounded-md flex items-center justify-between gap-2 text-xs text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                >
+                  <span dir="auto" className="truncate font-medium flex-1 min-w-0">
+                    {cf.name}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    {canManageCustomFields && onEditCustomField && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          onEditCustomField(cf);
+                        }}
+                        aria-label={isRtl ? 'تعديل الحقل' : 'Edit field'}
+                        className="w-6 h-6 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    )}
+                    <MiniSwitch
+                      checked={cfActive}
+                      onToggle={() => onToggleCustomField?.(cf.id)}
+                      label={cf.name}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+            {canManageCustomFields && onAddCustomField && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onAddCustomField();
+                }}
+                className="w-full min-h-10 md:min-h-8 px-2 mt-1 rounded-md border border-dashed border-[var(--cu-accent)]/50 bg-[var(--cu-accent-soft)]/50 hover:bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isRtl ? 'إضافة حقل مخصص' : 'Add Custom Field'}</span>
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

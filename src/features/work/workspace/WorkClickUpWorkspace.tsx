@@ -195,7 +195,15 @@ import {
 import { WorkFloatingWindow } from './WorkFloatingWindow';
 import { WorkWindowDock } from './WorkWindowDock';
 import { WorkShortcutsModal } from './WorkShortcutsModal';
+import { WorkCustomFieldModal } from './WorkCustomFieldModal';
+import {
+  collectScopedCustomFields,
+  removeProjectCustomField,
+  upsertProjectCustomField,
+  type ScopedCustomFieldDef,
+} from './workCustomFields';
 import { matchWorkShortcut, type WorkShortcutAction } from './workShortcuts';
+import type { WorkCustomFieldDef } from '../../../types';
 import type { WorkSnapDirection } from './workWindowMath';
 import {
   isEditableElement,
@@ -436,6 +444,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     Array<{ taskId: string; minimized: boolean; zIndex: number; cascadeIndex: number }>
   >([]);
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+  const [customFieldModalOpen, setCustomFieldModalOpen] = useState(false);
+  const [editingCustomField, setEditingCustomField] = useState<ScopedCustomFieldDef | null>(null);
   const nextCascadeRef = useRef(0);
   const windowSnapHandlersRef = useRef(new Map<string, (dir: WorkSnapDirection) => void>());
   const registerWindowSnapHandler = useCallback(
@@ -1120,6 +1130,50 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const activeFolders = activeSharedBundle ? activeSharedBundle.folders : folders;
   const activeProjects = activeSharedBundle ? activeSharedBundle.projects : projects;
   const activeTasks = activeSharedBundle ? activeSharedBundle.tasks : tasks;
+
+  const scopedCustomFields = useMemo<ScopedCustomFieldDef[]>(() => {
+    if (scope.type === 'project' || scope.type === 'shared_project') {
+      return collectScopedCustomFields(activeProjects, new Set([scope.projectId]));
+    }
+    if (scope.type === 'folder' || scope.type === 'shared_folder') {
+      const fIds = new Set(
+        activeProjects.filter((p) => p.folderId === scope.folderId).map((p) => p.id)
+      );
+      return collectScopedCustomFields(activeProjects, fIds);
+    }
+    if (scope.type === 'workstream' || scope.type === 'shared_workstream') {
+      const wsIds = new Set(
+        activeProjects.filter((p) => p.workstreamId === scope.workstreamId).map((p) => p.id)
+      );
+      return collectScopedCustomFields(activeProjects, wsIds);
+    }
+    return collectScopedCustomFields(activeProjects);
+  }, [activeProjects, scope]);
+
+  const canManageCustomFields = !isSharedView && activeProjects.some((p) => !p.isArchived);
+
+  const handleSaveCustomField = async (
+    projectId: string,
+    field: WorkCustomFieldDef
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const project = projects.find((p) => p.id === projectId);
+    if (!project) return { ok: false, error: workspaceDir === 'rtl' ? 'القائمة غير موجودة' : 'List not found' };
+    const { fields, error } = upsertProjectCustomField(project.customFields, field);
+    if (error) return { ok: false, error };
+    await updateProject(projectId, { customFields: fields });
+    await loadData();
+    toast.success(workspaceDir === 'rtl' ? `تم حفظ الحقل "${field.name}"` : `Saved field "${field.name}"`);
+    return { ok: true };
+  };
+
+  const handleDeleteCustomField = async (projectId: string, fieldId: string) => {
+    const project = projects.find((p) => p.id === projectId);
+    if (!project) return;
+    const nextFields = removeProjectCustomField(project.customFields, fieldId);
+    await updateProject(projectId, { customFields: nextFields.length > 0 ? nextFields : undefined });
+    await loadData();
+    toast.success(workspaceDir === 'rtl' ? 'تم حذف الحقل المخصص' : 'Custom field deleted');
+  };
 
   // Desktop keyboard shortcuts handler ref (populated after all handlers are declared)
   const shortcutDispatchRef = useRef<(action: WorkShortcutAction) => void>(() => {});
@@ -3979,6 +4033,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
             readOnly={isSharedReadOnly}
+            customFields={scopedCustomFields}
+            canManageCustomFields={canManageCustomFields}
+            onAddCustomField={() => {
+              setEditingCustomField(null);
+              setCustomFieldModalOpen(true);
+            }}
+            onEditCustomField={(field) => {
+              setEditingCustomField(field);
+              setCustomFieldModalOpen(true);
+            }}
           />
         ) : viewMode === 'calendar' ? (
           <div className="flex-1 min-h-0 p-0 overflow-hidden flex">
@@ -4433,6 +4497,22 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         open={shortcutsHelpOpen}
         onOpenChange={setShortcutsHelpOpen}
         dir={workspaceDir}
+      />
+
+      <WorkCustomFieldModal
+        open={customFieldModalOpen}
+        onOpenChange={(next) => {
+          setCustomFieldModalOpen(next);
+          if (!next) setEditingCustomField(null);
+        }}
+        dir={workspaceDir}
+        projects={projects}
+        defaultProjectId={
+          scope.type === 'project' ? scope.projectId : undefined
+        }
+        editingField={editingCustomField}
+        onSave={handleSaveCustomField}
+        onDelete={handleDeleteCustomField}
       />
 
       {/* Waiting Context Quick Popover */}

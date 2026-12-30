@@ -142,6 +142,8 @@ import { WorkEntityIcon } from '../design/workIconRegistry';
 import type { WorkPresenceMember } from '../sharing/workPresenceService';
 import type { WorkFloatingWindowControls } from './WorkFloatingWindow';
 import type { WorkSnapMode } from './workWindowMath';
+import { WorkCustomFieldCell } from './WorkCustomFieldCell';
+import type { WorkCustomFieldValue } from '../../../types';
 
 type TaskDetailLayout = 'modal' | 'fullscreen' | 'sidebar';
 type ComposerPopover = 'emoji' | 'task' | 'person' | null;
@@ -2611,6 +2613,53 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               </div>
               )}
             </div>
+
+            {/* Project Custom Fields Section */}
+            {project?.customFields && project.customFields.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-[var(--cu-border)]">
+                <div className="text-[11px] font-bold text-[var(--cu-text-muted)] uppercase tracking-wider">
+                  {isRtl ? 'الحقول المخصصة' : 'Custom Fields'}
+                </div>
+                <div
+                  className={`grid gap-x-6 gap-y-1 text-[12.5px] ${
+                    isSideLayout ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'
+                  }`}
+                >
+                  {project.customFields.map((cf) => (
+                    <div
+                      key={cf.id}
+                      className="flex items-center gap-2 min-h-[32px] border-b border-[var(--cu-border)]/50"
+                    >
+                      <span
+                        dir="auto"
+                        className="w-[104px] text-[12px] text-[var(--cu-text-muted)] font-medium shrink-0 truncate"
+                        title={cf.name}
+                      >
+                        {cf.name}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <WorkCustomFieldCell
+                          field={cf}
+                          value={task.customFieldValues?.[cf.id]}
+                          dir={dir}
+                          readOnly={readOnly}
+                          onChange={(nextVal: WorkCustomFieldValue) => {
+                            const prev = task.customFieldValues ?? {};
+                            const next: Record<string, WorkCustomFieldValue> = { ...prev };
+                            if (nextVal === null || nextVal === '') delete next[cf.id];
+                            else next[cf.id] = nextVal;
+                            void patchAndLog(
+                              { customFieldValues: Object.keys(next).length > 0 ? next : undefined },
+                              `Updated ${cf.name}`
+                            );
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Blocking / Waiting-on Strip */}
             {(blockingTasks.length > 0 || blockedByTasks.length > 0) && (

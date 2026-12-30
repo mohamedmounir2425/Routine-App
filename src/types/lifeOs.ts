@@ -52,6 +52,30 @@ export interface WorkFolder {
   updatedAt: string;
 }
 
+export type WorkCustomFieldType =
+  | 'money'
+  | 'number'
+  | 'dropdown'
+  | 'checkbox'
+  | 'text'
+  | 'phone_url';
+
+export interface WorkCustomFieldOption {
+  id: string;
+  label: string;
+  color: string;
+}
+
+export interface WorkCustomFieldDef {
+  id: string;
+  name: string;
+  type: WorkCustomFieldType;
+  currency?: string;
+  options?: WorkCustomFieldOption[];
+}
+
+export type WorkCustomFieldValue = string | number | boolean | null;
+
 export interface LifeProject {
   id: string;
   spaceId?: 'home' | 'work'; // Optional for backward compatibility: undefined or 'home' = home project
@@ -86,6 +110,9 @@ export interface LifeProject {
   runCommand?: string;
   requiresVpn?: boolean;
   setupNotes?: string;
+
+  // Work lightweight custom field definitions (v7, capped at 8 per list)
+  customFields?: WorkCustomFieldDef[];
 }
 
 // Backward compatibility aliases

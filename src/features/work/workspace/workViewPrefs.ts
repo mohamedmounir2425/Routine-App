@@ -1,5 +1,9 @@
 import { workspaceStorage } from '../../../db/workspaceScope';
 import {
+  isValidSummaryOp,
+  type WorkColumnSummaryOp,
+} from './workCustomFields';
+import {
   DEFAULT_BOARD_CARD_FIELDS,
   parseStoredWorkScope,
   serializeWorkScope,
@@ -91,7 +95,11 @@ export const DEFAULT_TABLE_COLUMNS: WorkColumnId[] = [
   'progress',
 ];
 
-export type WorkResizableColumnKey = 'name' | WorkColumnId;
+export type WorkResizableColumnKey = 'name' | WorkColumnId | `cf:${string}`;
+
+export function isValidResizableColumnKey(key: string): key is WorkResizableColumnKey {
+  return key === 'name' || VALID_COLUMN_IDS.has(key) || (key.startsWith('cf:') && key.length > 3);
+}
 
 export const WORK_COLUMN_WIDTH_BOUNDS = {
   name: { min: 180, max: 640, defaultPx: 320 },
@@ -140,6 +148,8 @@ export interface WorkViewConfig {
   subtasksMode: WorkSubtasksMode;
   visibleColumns: WorkColumnId[];
   columnWidths?: Partial<Record<WorkResizableColumnKey, number>>;
+  columnSummaries?: Record<string, WorkColumnSummaryOp>;
+  hiddenCustomFieldIds?: string[];
   wrapText: boolean;
   showEmptyStatuses: boolean;
   showTaskLocations: boolean;
@@ -226,13 +236,23 @@ export function loadWorkViewConfig(view: 'list' | 'table'): WorkViewConfig {
     if (parsed.columnWidths && typeof parsed.columnWidths === 'object' && !Array.isArray(parsed.columnWidths)) {
       const cleaned: Partial<Record<WorkResizableColumnKey, number>> = {};
       for (const [k, v] of Object.entries(parsed.columnWidths)) {
-        if ((k === 'name' || VALID_COLUMN_IDS.has(k)) && typeof v === 'number' && Number.isFinite(v)) {
-          const typedKey = k as WorkResizableColumnKey;
-          cleaned[typedKey] = clampWorkColumnWidth(typedKey, v);
+        if (isValidResizableColumnKey(k) && typeof v === 'number' && Number.isFinite(v)) {
+          cleaned[k] = clampWorkColumnWidth(k, v);
         }
       }
       if (Object.keys(cleaned).length > 0) columnWidths = cleaned;
     }
+    let columnSummaries: Record<string, WorkColumnSummaryOp> | undefined;
+    if (parsed.columnSummaries && typeof parsed.columnSummaries === 'object' && !Array.isArray(parsed.columnSummaries)) {
+      const cleanedSummaries: Record<string, WorkColumnSummaryOp> = {};
+      for (const [k, v] of Object.entries(parsed.columnSummaries)) {
+        if (isValidSummaryOp(v)) cleanedSummaries[k] = v;
+      }
+      if (Object.keys(cleanedSummaries).length > 0) columnSummaries = cleanedSummaries;
+    }
+    const hiddenCustomFieldIds = Array.isArray(parsed.hiddenCustomFieldIds)
+      ? parsed.hiddenCustomFieldIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : undefined;
     return {
       groupBy:
         typeof parsed.groupBy === 'string' && VALID_GROUP_BY.has(parsed.groupBy)
@@ -245,6 +265,8 @@ export function loadWorkViewConfig(view: 'list' | 'table'): WorkViewConfig {
           : 'collapsed',
       visibleColumns: Array.isArray(parsed.visibleColumns) ? validCols : fallback.visibleColumns,
       ...(columnWidths ? { columnWidths } : {}),
+      ...(columnSummaries ? { columnSummaries } : {}),
+      ...(hiddenCustomFieldIds && hiddenCustomFieldIds.length > 0 ? { hiddenCustomFieldIds } : {}),
       wrapText: typeof parsed.wrapText === 'boolean' ? parsed.wrapText : fallback.wrapText,
       showEmptyStatuses:
         typeof parsed.showEmptyStatuses === 'boolean'

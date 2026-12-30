@@ -40,7 +40,8 @@ export function taskToCloud(userId: string, task: LifeTask) {
     checklists: task.checklists ?? [],
     attachments: task.attachments ?? [],
     assignees: task.assignees ?? [],
-    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 6,
+    custom_field_values: task.customFieldValues ?? {},
+    created_at: task.createdAt, updated_at: task.updatedAt ?? task.createdAt, client_data_version: 7,
   };
 }
 
@@ -129,9 +130,18 @@ export function taskFromCloud(row: CloudTask, local?: LifeTask): LifeTask {
   if (version < 6) {
     return local?.assignees ? { ...v5, assignees: local.assignees } : v5;
   }
-  return {
+  const v6: LifeTask = {
     ...v5,
     assignees: Array.isArray(row.assignees) && row.assignees.length > 0 ? row.assignees : undefined,
+  };
+  if (version < 7) {
+    return local?.customFieldValues ? { ...v6, customFieldValues: local.customFieldValues } : v6;
+  }
+  const rawCf = row.custom_field_values;
+  const hasCf = rawCf && typeof rawCf === 'object' && !Array.isArray(rawCf) && Object.keys(rawCf).length > 0;
+  return {
+    ...v6,
+    customFieldValues: hasCf ? rawCf : undefined,
   };
 }
 
@@ -344,6 +354,7 @@ export function projectToCloud(userId: string, project: HomeProject) {
     hourly_rate: typeof project.hourlyRate === 'number' ? project.hourlyRate : null,
     is_favorite: project.isFavorite ?? false,
     is_archived: project.isArchived ?? false,
+    custom_fields: project.customFields ?? [],
   };
 }
 
@@ -366,6 +377,10 @@ export function projectFromCloud(row: Partial<ReturnType<typeof projectToCloud>>
     hourlyRate: row.hourly_rate !== null && row.hourly_rate !== undefined ? Number(row.hourly_rate) : undefined,
     isFavorite: row.is_favorite ? true : undefined,
     isArchived: row.is_archived ? true : undefined,
+    customFields:
+      Array.isArray(row.custom_fields) && row.custom_fields.length > 0
+        ? row.custom_fields
+        : undefined,
   };
 }
 

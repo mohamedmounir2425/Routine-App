@@ -117,6 +117,8 @@ export const FIELD_LABELS: Record<string, string> = {
   checklists: 'قوائم التحقق',
   attachments: 'المرفقات',
   assignees: 'المسؤولون',
+  custom_fields: 'الحقول المخصصة',
+  custom_field_values: 'قيم الحقول المخصصة',
   tags: 'الوسوم',
   focus_sessions: 'جلسات التركيز',
   recurring_completion_dates: 'أيام الإنجاز',

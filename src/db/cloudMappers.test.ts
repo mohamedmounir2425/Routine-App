@@ -246,7 +246,7 @@ export async function runCloudMapperTests() {
   );
   check(
     'Task v5 round trip preserves checklists and attachments metadata without erasing on v4 rows',
-    v5Row.client_data_version === 6 &&
+    v5Row.client_data_version === 7 &&
       canonical(taskFromCloud(v5Row)) === canonical({ ...v5Task, isArchived: undefined, actualMinutes: 6 }) &&
       v4LegacyForV5.checklists?.length === 1 &&
       v4LegacyForV5.attachments?.length === 1

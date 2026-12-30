@@ -72,22 +72,28 @@ export const WORK_SHARING_COLUMNS = {
   work_folders:
     'id,user_id,workstream_id,name,description,color,icon,is_favorite,is_private,is_archived,sort_order,created_at,updated_at',
   projects:
-    'id,user_id,space_id,title,description,status,steps,next_action_id,next_action_title,target_date,review_date,household_id,visibility,created_at,completed_at,workstream_id,folder_id,start_date,color,icon,hourly_rate,is_favorite,is_archived,repository_url,dev_url,api_url,branch,run_command,requires_vpn,setup_notes',
+    'id,user_id,space_id,title,description,status,steps,next_action_id,next_action_title,target_date,review_date,household_id,visibility,created_at,completed_at,workstream_id,folder_id,start_date,color,icon,hourly_rate,is_favorite,is_archived,repository_url,dev_url,api_url,branch,run_command,requires_vpn,setup_notes,custom_fields',
   life_tasks:
-    'id,user_id,space_id,title,description,due_date,scheduled_time,estimated_minutes,priority,status,is_completed,completed_at,is_recurring,recurrence_rule,recurring_completion_dates,source_type,source_id,project_id,plan_id,milestone_id,focus_sessions,actual_minutes,waiting_context,interruption_context,deadline_at,commitment,goal_impact,depends_on_task_ids,available_from,is_someday,review_date,task_category,household_id,visibility,assigned_user_id,completed_by_user_id,workstream_id,start_date,board_order,subtasks,is_all_day,start_at,end_at,calendar_item_type,tags,is_favorite,is_archived,checklists,attachments,assignees,created_at,updated_at,client_data_version',
+    'id,user_id,space_id,title,description,due_date,scheduled_time,estimated_minutes,priority,status,is_completed,completed_at,is_recurring,recurrence_rule,recurring_completion_dates,source_type,source_id,project_id,plan_id,milestone_id,focus_sessions,actual_minutes,waiting_context,interruption_context,deadline_at,commitment,goal_impact,depends_on_task_ids,available_from,is_someday,review_date,task_category,household_id,visibility,assigned_user_id,completed_by_user_id,workstream_id,start_date,board_order,subtasks,is_all_day,start_at,end_at,calendar_item_type,tags,is_favorite,is_archived,checklists,attachments,assignees,custom_field_values,created_at,updated_at,client_data_version',
 } as const;
 
 const SHARE_GRANTS_COLUMNS_LEGACY = WORK_SHARING_COLUMNS.share_grants.replace(
   ',include_children,target_title,',
   ','
 );
-const LIFE_TASKS_COLUMNS_LEGACY = WORK_SHARING_COLUMNS.life_tasks.replace(',assignees,', ',');
+const PROJECTS_COLUMNS_LEGACY = WORK_SHARING_COLUMNS.projects.replace(',custom_fields', '');
+const LIFE_TASKS_COLUMNS_LEGACY = WORK_SHARING_COLUMNS.life_tasks
+  .replace(',assignees,', ',')
+  .replace(',custom_field_values,', ',');
 
 function isMissingAssigneesColumnError(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false;
+  const msg = error.message?.toLowerCase() ?? '';
   return (
     error.code === '42703' ||
-    (error.message?.toLowerCase().includes('assignees') ?? false)
+    msg.includes('assignees') ||
+    msg.includes('custom_field_values') ||
+    msg.includes('custom_fields')
   );
 }
 
@@ -521,6 +527,26 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
       return primary;
     };
 
+    const fetchProjectsWithFallback = async () => {
+      const primary = await supabase
+        .from('projects')
+        .select(WORK_SHARING_COLUMNS.projects)
+        .eq('space_id', 'work')
+        .in('user_id', ownerIds)
+        .order('id', { ascending: true })
+        .limit(WORK_SHARING_LIMITS.projects);
+      if (isMissingAssigneesColumnError(primary.error)) {
+        return supabase
+          .from('projects')
+          .select(PROJECTS_COLUMNS_LEGACY)
+          .eq('space_id', 'work')
+          .in('user_id', ownerIds)
+          .order('id', { ascending: true })
+          .limit(WORK_SHARING_LIMITS.projects);
+      }
+      return primary;
+    };
+
     const [wsRes, fldRes, projRes, taskRes] = await Promise.all([
       supabase
         .from('workstreams')
@@ -534,13 +560,7 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
         .in('user_id', ownerIds)
         .order('id', { ascending: true })
         .limit(WORK_SHARING_LIMITS.folders),
-      supabase
-        .from('projects')
-        .select(WORK_SHARING_COLUMNS.projects)
-        .eq('space_id', 'work')
-        .in('user_id', ownerIds)
-        .order('id', { ascending: true })
-        .limit(WORK_SHARING_LIMITS.projects),
+      fetchProjectsWithFallback(),
       fetchTasksWithFallback(),
     ]);
 
@@ -995,6 +1015,7 @@ const TASK_FIELD_TO_CLOUD_COLUMNS: Record<string, string[]> = {
   checklists: ['checklists'],
   attachments: ['attachments'],
   assignees: ['assignees'],
+  customFieldValues: ['custom_field_values'],
 };
 
 /**
@@ -1106,6 +1127,7 @@ export async function saveSharedWorkTask(
     if (isMissingAssigneesColumnError(insertRes.error)) {
       const legacyPayload = { ...payload };
       delete legacyPayload.assignees;
+      delete legacyPayload.custom_field_values;
       legacyPayload.client_data_version = 5;
       insertRes = await supabase
         .from('life_tasks')
@@ -1149,6 +1171,7 @@ export async function saveSharedWorkTask(
   if (isMissingAssigneesColumnError(updateRes.error)) {
     const legacyBody = { ...updatePayload };
     delete legacyBody.assignees;
+    delete legacyBody.custom_field_values;
     if (typeof legacyBody.client_data_version === 'number') legacyBody.client_data_version = 5;
     updateRes = await runUpdate(legacyBody, LIFE_TASKS_COLUMNS_LEGACY);
   }

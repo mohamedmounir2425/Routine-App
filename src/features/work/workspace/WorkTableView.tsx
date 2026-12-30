@@ -17,22 +17,47 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
+  Calculator,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   CornerDownRight,
   GripVertical,
   LayoutList,
   Maximize2,
   MoreHorizontal,
+  Pencil,
   Plus,
   Table2,
+  X,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
-import type { LifeProject, LifeTask, TaskSubtask, Workstream } from '../../../types';
+import type {
+  LifeProject,
+  LifeTask,
+  TaskSubtask,
+  WorkCustomFieldDef,
+  WorkCustomFieldValue,
+  Workstream,
+} from '../../../types';
 import { normalizeTaskStatus } from '../focus/focusEngine';
+import { WorkCustomFieldCell } from './WorkCustomFieldCell';
+import {
+  SUMMARY_OP_OPTIONS,
+  computeCellSelectionStats,
+  computeNumericSummary,
+  formatMoneyValue,
+  formatNumberValue,
+  formatSummaryResult,
+  getDefaultSummaryOpForField,
+  type ScopedCustomFieldDef,
+  type WorkColumnSummaryOp,
+} from './workCustomFields';
 import type { WorkAssigneeOption } from './WorkAssigneePopover';
 import {
   WorkQuickAddRow,
@@ -95,6 +120,10 @@ interface WorkTableViewProps {
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
   readOnly?: boolean;
+  customFields?: ScopedCustomFieldDef[];
+  canManageCustomFields?: boolean;
+  onAddCustomField?: () => void;
+  onEditCustomField?: (field: ScopedCustomFieldDef) => void;
 }
 
 type FlatTableRow =
@@ -277,12 +306,119 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   onCommitRename,
   onCancelRename,
   readOnly = false,
+  customFields = [],
+  canManageCustomFields = false,
+  onAddCustomField,
+  onEditCustomField,
 }) => {
   const isMobile = useIsMobile();
   const isRtl = dir === 'rtl';
   const [mobileDisplay, setMobileDisplay] = useState<'table' | 'cards'>('table');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [renameDraft, setRenameDraft] = useState('');
+  const [calculateMode, setCalculateMode] = useState(false);
+  const [selectedCalcCells, setSelectedCalcCells] = useState<
+    Record<string, { value: number; kind: 'money' | 'number' | 'minutes'; currency?: string }>
+  >({});
+
+  const visibleCustomFields = useMemo(
+    () =>
+      customFields.filter(
+        (cf) => !(viewConfig.hiddenCustomFieldIds ?? []).includes(cf.id)
+      ),
+    [customFields, viewConfig.hiddenCustomFieldIds]
+  );
+
+  const selectedCalcEntries = Object.values(selectedCalcCells);
+  const calcStats = useMemo(
+    () => computeCellSelectionStats(selectedCalcEntries.map((c) => c.value)),
+    [selectedCalcEntries]
+  );
+  const calcDisplayMeta = useMemo<{ kind: 'money' | 'number' | 'minutes'; currency: string }>(() => {
+    if (selectedCalcEntries.length === 0) return { kind: 'number', currency: 'ج.م' };
+    const first = selectedCalcEntries[0];
+    const sameKind = selectedCalcEntries.every((c) => c.kind === first.kind);
+    if (!sameKind) return { kind: 'number', currency: 'ج.م' };
+    if (first.kind === 'money') {
+      const sameCurr = selectedCalcEntries.every((c) => (c.currency || 'ج.م') === (first.currency || 'ج.م'));
+      return { kind: sameCurr ? 'money' : 'number', currency: first.currency || 'ج.م' };
+    }
+    return { kind: first.kind, currency: 'ج.م' };
+  }, [selectedCalcEntries]);
+
+  useEffect(() => {
+    if (selectedCalcEntries.length === 0 && !calculateMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedCalcCells({});
+        setCalculateMode(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedCalcEntries.length, calculateMode]);
+
+  const toggleCalcCell = (
+    cellKey: string,
+    value: number,
+    kind: 'money' | 'number' | 'minutes',
+    currency?: string
+  ) => {
+    setSelectedCalcCells((prev) => {
+      const next = { ...prev };
+      if (cellKey in next) delete next[cellKey];
+      else next[cellKey] = { value, kind, currency };
+      return next;
+    });
+  };
+
+  const handleToggleCustomFieldVisibility = (fieldId: string) => {
+    const curr = viewConfig.hiddenCustomFieldIds ?? [];
+    const next = curr.includes(fieldId) ? curr.filter((id) => id !== fieldId) : [...curr, fieldId];
+    onChangeViewConfig({ hiddenCustomFieldIds: next });
+  };
+
+  const getColumnSummaryOp = (colKey: string, fieldType?: WorkCustomFieldDef['type']): WorkColumnSummaryOp => {
+    const saved = viewConfig.columnSummaries?.[colKey];
+    if (saved) return saved;
+    return getDefaultSummaryOpForField(colKey, fieldType);
+  };
+
+  const setColumnSummaryOp = (colKey: string, op: WorkColumnSummaryOp) => {
+    onChangeViewConfig({
+      columnSummaries: {
+        ...(viewConfig.columnSummaries ?? {}),
+        [colKey]: op,
+      },
+    });
+  };
+
+  const handleUpdateCustomFieldValue = (
+    task: LifeTask,
+    fieldId: string,
+    nextVal: WorkCustomFieldValue
+  ) => {
+    const prev = task.customFieldValues ?? {};
+    const next: Record<string, WorkCustomFieldValue> = { ...prev };
+    if (nextVal === null || nextVal === '') delete next[fieldId];
+    else next[fieldId] = nextVal;
+    void onPatchTask(task.id, {
+      customFieldValues: Object.keys(next).length > 0 ? next : undefined,
+    });
+  };
+
+  const allShownTasks = useMemo(
+    () => groups.flatMap((g) => g.tasks),
+    [groups]
+  );
+
+  const hasAnySummaryColumn = useMemo(
+    () =>
+      viewConfig.visibleColumns.includes('estimate') ||
+      viewConfig.visibleColumns.includes('tracked') ||
+      visibleCustomFields.some((cf) => cf.type === 'money' || cf.type === 'number'),
+    [viewConfig.visibleColumns, visibleCustomFields]
+  );
   const [resizingCol, setResizingCol] = useState<{
     key: WorkResizableColumnKey;
     width: number;
@@ -665,6 +801,34 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           <span className="text-[11px] font-mono tabular-nums text-[var(--cu-text-muted)]">
             {row.group.tasks.length}
           </span>
+          {visibleCustomFields
+            .filter((cf) => cf.type === 'money' || cf.type === 'number')
+            .slice(0, 2)
+            .map((cf) => {
+              const op = getColumnSummaryOp(`cf:${cf.id}`, cf.type);
+              if (op === 'none') return null;
+              const nums = row.group.tasks.map((t) => {
+                const v = t.customFieldValues?.[cf.id];
+                return typeof v === 'number' ? v : null;
+              });
+              const val = computeNumericSummary(nums, op);
+              if (val === null) return null;
+              const formatted = formatSummaryResult(
+                val,
+                op,
+                cf.type === 'money' ? 'money' : 'number',
+                cf.currency,
+                dir
+              );
+              return (
+                <span
+                  key={cf.id}
+                  className="text-[10.5px] font-mono font-bold px-1.5 py-0.5 rounded bg-[var(--cu-bg-surface)] border border-[var(--cu-border)] text-[var(--cu-text-secondary)] tabular-nums"
+                >
+                  {cf.name}: {formatted}
+                </span>
+              );
+            })}
           </div>
         </div>
       );
@@ -896,13 +1060,39 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
             {/* Dynamic Data Cells */}
             {viewConfig.visibleColumns.map((colId) => {
               const colWidthStyle = getColumnWidthStyle(colId);
+              const isNumericBuiltin = colId === 'estimate' || colId === 'tracked';
+              const builtinNum =
+                colId === 'estimate'
+                  ? typeof task.estimatedMinutes === 'number'
+                    ? task.estimatedMinutes
+                    : null
+                  : colId === 'tracked'
+                  ? typeof task.actualMinutes === 'number'
+                    ? task.actualMinutes
+                    : null
+                  : null;
+              const calcKey = `${task.id}:${colId}`;
+              const isCalcSelected = Boolean(selectedCalcCells[calcKey]);
               return (
                 <div
                   key={colId}
                   style={colWidthStyle}
+                  onClickCapture={(e) => {
+                    if (
+                      isNumericBuiltin &&
+                      builtinNum !== null &&
+                      (calculateMode || e.ctrlKey || e.metaKey || e.shiftKey)
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggleCalcCell(calcKey, builtinNum, 'minutes');
+                    }
+                  }}
                   className={cn(
                     'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
-                    !colWidthStyle && getColumnWidthClass(colId)
+                    !colWidthStyle && getColumnWidthClass(colId),
+                    isCalcSelected && 'ring-2 ring-inset ring-[var(--cu-accent)] bg-[var(--cu-accent-soft)]/70',
+                    calculateMode && isNumericBuiltin && builtinNum !== null && 'cursor-pointer'
                   )}
                 >
                   <WorkTaskFieldCell
@@ -925,6 +1115,45 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                     onAddSubtask={onAddSubtask}
                     onCreateExternalAssignee={onCreateExternalAssignee}
                     onRemoveExternalAssignee={onRemoveExternalAssignee}
+                  />
+                </div>
+              );
+            })}
+
+            {/* Custom Field Cells */}
+            {visibleCustomFields.map((cf) => {
+              const colKey = `cf:${cf.id}` as WorkResizableColumnKey;
+              const cfWidthStyle = getColumnWidthStyle(colKey);
+              const calcKey = `${task.id}:${colKey}`;
+              const isCalcSelected = Boolean(selectedCalcCells[calcKey]);
+              return (
+                <div
+                  key={cf.id}
+                  style={cfWidthStyle}
+                  className={cn(
+                    'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
+                    !cfWidthStyle && 'w-32'
+                  )}
+                >
+                  <WorkCustomFieldCell
+                    field={cf}
+                    value={task.customFieldValues?.[cf.id]}
+                    dir={dir}
+                    readOnly={readOnly}
+                    calculateMode={calculateMode}
+                    isSelectedForCalc={isCalcSelected}
+                    onSelectForCalc={
+                      cf.type === 'money' || cf.type === 'number'
+                        ? (_e, num) =>
+                            toggleCalcCell(
+                              calcKey,
+                              num,
+                              cf.type === 'money' ? 'money' : 'number',
+                              cf.currency
+                            )
+                        : undefined
+                    }
+                    onChange={(nextVal) => handleUpdateCustomFieldValue(task, cf.id, nextVal)}
                   />
                 </div>
               );
@@ -1042,17 +1271,71 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   })}
                 </SortableContext>
 
-                {/* Trailing '+' Show/Hide Columns button */}
+                {/* Visible Custom Field Headers */}
+                {visibleCustomFields.map((cf) => {
+                  const colKey = `cf:${cf.id}` as WorkResizableColumnKey;
+                  const cfWidthStyle = getColumnWidthStyle(colKey);
+                  return (
+                    <div
+                      key={cf.id}
+                      style={cfWidthStyle}
+                      className={cn(
+                        'relative group/cfhdr shrink-0 px-2 border-e border-[var(--cu-border)]/70 min-h-11 md:min-h-9 flex items-center justify-between gap-1 select-none',
+                        !cfWidthStyle && 'w-32'
+                      )}
+                    >
+                      <span dir="auto" className="truncate flex-1 min-w-0">
+                        {cf.name}
+                      </span>
+                      {canManageCustomFields && onEditCustomField && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditCustomField(cf);
+                          }}
+                          aria-label={isRtl ? 'تعديل الحقل' : 'Edit field'}
+                          className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover/cfhdr:opacity-100 text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] cursor-pointer shrink-0 transition-opacity"
+                        >
+                          <Pencil className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                      {!isMobile && (
+                        <ColumnResizeHandle
+                          label={isRtl ? 'اسحب لتغيير عرض العمود (نقر مزدوج لإعادة الضبط)' : 'Drag to resize column (double-click to reset)'}
+                          isResizing={resizingCol?.key === colKey}
+                          onPointerDown={(e) => startColumnResize(colKey, e)}
+                          onDoubleClick={() => resetColumnWidth(colKey)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Trailing '+' Show/Hide Columns & Custom Fields button */}
                 <div className="w-11 shrink-0 flex items-center justify-center">
                   <WorkColumnsPopover
                     dir={dir}
                     visibleColumns={viewConfig.visibleColumns}
                     onToggleColumn={handleToggleColumn}
+                    customFields={customFields}
+                    hiddenCustomFieldIds={viewConfig.hiddenCustomFieldIds}
+                    onToggleCustomField={handleToggleCustomFieldVisibility}
+                    onAddCustomField={onAddCustomField}
+                    onEditCustomField={
+                      onEditCustomField
+                        ? (field) => {
+                            const full = customFields.find((c) => c.id === field.id);
+                            if (full) onEditCustomField(full);
+                          }
+                        : undefined
+                    }
+                    canManageCustomFields={canManageCustomFields}
                     trigger={
                       <button
                         type="button"
-                        aria-label={isRtl ? 'إظهار / إخفاء الأعمدة' : 'Show / Hide Columns'}
-                        title={isRtl ? 'إظهار / إخفاء الأعمدة' : 'Show / Hide Columns'}
+                        aria-label={isRtl ? 'إظهار / إخفاء الأعمدة وإضافة حقول مخصصة' : 'Show / Hide Columns & Custom Fields'}
+                        title={isRtl ? 'إظهار / إخفاء الأعمدة وإضافة حقول مخصصة' : 'Show / Hide Columns & Custom Fields'}
                         className="min-w-11 min-h-11 md:min-w-7 md:min-h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] cursor-pointer transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -1097,6 +1380,198 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                 </SortableContext>
               </DndContext>
             )}
+            {/* Sticky Column Footer Summary Row */}
+            {hasAnySummaryColumn && allShownTasks.length > 0 && (
+              <div className="sticky bottom-0 z-[calc(var(--z-sticky)+1)] flex items-center min-h-9 border-t border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)]/95 backdrop-blur-[6px] text-[11px]">
+                <div
+                  style={nameWidthStyle}
+                  className={cn(
+                    'sticky start-0 z-[calc(var(--z-sticky)+2)] shrink-0 px-2.5 flex items-center justify-between gap-2 bg-[var(--cu-bg-app)]/95 border-e border-[var(--cu-border)] min-h-9',
+                    !nameWidthStyle && 'w-[224px] sm:w-[280px] lg:w-[320px]'
+                  )}
+                >
+                  <span className="font-bold text-[var(--cu-text-muted)]">
+                    {isRtl ? 'ملخّص الأعمدة' : 'Summary'}
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={calculateMode}
+                    onClick={() => {
+                      setCalculateMode((prev) => {
+                        if (prev) setSelectedCalcCells({});
+                        return !prev;
+                      });
+                    }}
+                    title={isRtl ? 'تحديد خلايا رقمية للجمع الفوري' : 'Select numeric cells to calculate'}
+                    className={cn(
+                      'h-6 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors',
+                      calculateMode
+                        ? 'border-[var(--cu-accent)] bg-[var(--cu-accent)] text-white'
+                        : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] text-[var(--cu-text-secondary)] hover:border-[var(--cu-accent)] hover:text-[var(--cu-accent)]'
+                    )}
+                  >
+                    <Calculator className="w-3 h-3" />
+                    <span>{isRtl ? 'تحديد للجمع' : 'Calculate'}</span>
+                  </button>
+                </div>
+
+                {viewConfig.visibleColumns.map((colId) => {
+                  const colWidthStyle = getColumnWidthStyle(colId);
+                  const isNumeric = colId === 'estimate' || colId === 'tracked';
+                  if (!isNumeric) {
+                    return (
+                      <div
+                        key={colId}
+                        style={colWidthStyle}
+                        className={cn('shrink-0 border-e border-[var(--cu-border)]/70 min-h-9', !colWidthStyle && getColumnWidthClass(colId))}
+                      />
+                    );
+                  }
+                  const op = getColumnSummaryOp(colId);
+                  const nums = allShownTasks.map((t) =>
+                    colId === 'estimate'
+                      ? typeof t.estimatedMinutes === 'number'
+                        ? t.estimatedMinutes
+                        : null
+                      : typeof t.actualMinutes === 'number'
+                      ? t.actualMinutes
+                      : null
+                  );
+                  const summaryVal = computeNumericSummary(nums, op);
+                  const formatted = formatSummaryResult(summaryVal, op, 'minutes', undefined, dir);
+                  const opMeta = SUMMARY_OP_OPTIONS.find((o) => o.op === op) ?? SUMMARY_OP_OPTIONS[5];
+                  return (
+                    <div
+                      key={colId}
+                      style={colWidthStyle}
+                      className={cn('shrink-0 px-1.5 flex items-center justify-end border-e border-[var(--cu-border)]/70 min-h-9', !colWidthStyle && getColumnWidthClass(colId))}
+                    >
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className="w-full h-7 px-1.5 rounded flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer truncate"
+                          >
+                            {op === 'none' ? (
+                              <span className="text-[var(--cu-text-muted)] text-[10px]">
+                                {isRtl ? 'حساب' : 'Calc'}
+                              </span>
+                            ) : (
+                              <>
+                                <span className="text-[9.5px] font-sans text-[var(--cu-text-muted)]">
+                                  {isRtl ? opMeta.shortAr : opMeta.shortEn}
+                                </span>
+                                <span className="font-bold text-[var(--cu-text-primary)] truncate">
+                                  {formatted || '-'}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                          data-work-popover="true"
+                          dir={dir}
+                          align="end"
+                          className="w-40 p-1 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-xl z-[var(--z-popover)] space-y-0.5"
+                        >
+                          {SUMMARY_OP_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.op}
+                              type="button"
+                              onClick={() => setColumnSummaryOp(colId, opt.op)}
+                              className="w-full min-h-8 px-2 rounded-md flex items-center justify-between text-xs hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                            >
+                              <span>{isRtl ? opt.labelAr : opt.labelEn}</span>
+                              {op === opt.op && <Check className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
+                            </button>
+                          ))}
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  );
+                })}
+
+                {visibleCustomFields.map((cf) => {
+                  const colKey = `cf:${cf.id}` as WorkResizableColumnKey;
+                  const cfWidthStyle = getColumnWidthStyle(colKey);
+                  const isNumeric = cf.type === 'money' || cf.type === 'number';
+                  if (!isNumeric) {
+                    return (
+                      <div
+                        key={cf.id}
+                        style={cfWidthStyle}
+                        className={cn('shrink-0 border-e border-[var(--cu-border)]/70 min-h-9', !cfWidthStyle && 'w-32')}
+                      />
+                    );
+                  }
+                  const op = getColumnSummaryOp(colKey, cf.type);
+                  const nums = allShownTasks.map((t) => {
+                    const v = t.customFieldValues?.[cf.id];
+                    return typeof v === 'number' ? v : null;
+                  });
+                  const summaryVal = computeNumericSummary(nums, op);
+                  const formatted = formatSummaryResult(
+                    summaryVal,
+                    op,
+                    cf.type === 'money' ? 'money' : 'number',
+                    cf.currency,
+                    dir
+                  );
+                  const opMeta = SUMMARY_OP_OPTIONS.find((o) => o.op === op) ?? SUMMARY_OP_OPTIONS[5];
+                  return (
+                    <div
+                      key={cf.id}
+                      style={cfWidthStyle}
+                      className={cn('shrink-0 px-1.5 flex items-center justify-end border-e border-[var(--cu-border)]/70 min-h-9', !cfWidthStyle && 'w-32')}
+                    >
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className="w-full h-7 px-1.5 rounded flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer truncate"
+                          >
+                            {op === 'none' ? (
+                              <span className="text-[var(--cu-text-muted)] text-[10px]">
+                                {isRtl ? 'حساب' : 'Calc'}
+                              </span>
+                            ) : (
+                              <>
+                                <span className="text-[9.5px] font-sans text-[var(--cu-text-muted)]">
+                                  {isRtl ? opMeta.shortAr : opMeta.shortEn}
+                                </span>
+                                <span className="font-bold text-[var(--cu-text-primary)] truncate">
+                                  {formatted || '-'}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                          data-work-popover="true"
+                          dir={dir}
+                          align="end"
+                          className="w-40 p-1 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-xl z-[var(--z-popover)] space-y-0.5"
+                        >
+                          {SUMMARY_OP_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.op}
+                              type="button"
+                              onClick={() => setColumnSummaryOp(colKey, opt.op)}
+                              className="w-full min-h-8 px-2 rounded-md flex items-center justify-between text-xs hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                            >
+                              <span>{isRtl ? opt.labelAr : opt.labelEn}</span>
+                              {op === opt.op && <Check className="w-3.5 h-3.5 text-[var(--cu-accent)]" />}
+                            </button>
+                          ))}
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  );
+                })}
+
+                <div className="w-11 shrink-0" />
+              </div>
+            )}
           </div>
         </div>
         {!readOnly && groups.length === 0 && (
@@ -1113,6 +1588,68 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Floating Excel-style Selected Cells Calculator Bar */}
+      {calcStats && (
+        <div
+          dir={dir}
+          className="fixed bottom-16 md:bottom-4 start-1/2 -translate-x-1/2 z-[var(--z-overlay)] max-w-[94vw] px-3 py-2 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)]/95 backdrop-blur-md shadow-2xl flex items-center gap-3 flex-wrap text-xs"
+        >
+          <span className="inline-flex items-center gap-1.5 font-bold text-[var(--cu-accent)]">
+            <Calculator className="w-3.5 h-3.5" />
+            <span className="tabular-nums">
+              {isRtl ? `${calcStats.count} خلايا` : `${calcStats.count} cells`}
+            </span>
+          </span>
+          <span className="text-[var(--cu-text-secondary)] font-mono tabular-nums">
+            <strong className="font-sans text-[var(--cu-text-muted)] me-1">
+              {isRtl ? 'المجموع:' : 'Sum:'}
+            </strong>
+            <strong className="text-[var(--cu-text-primary)]">
+              {formatSummaryResult(calcStats.sum, 'sum', calcDisplayMeta.kind, calcDisplayMeta.currency, dir)}
+            </strong>
+          </span>
+          <span className="text-[var(--cu-text-secondary)] font-mono tabular-nums">
+            <strong className="font-sans text-[var(--cu-text-muted)] me-1">
+              {isRtl ? 'المتوسط:' : 'Avg:'}
+            </strong>
+            {formatSummaryResult(calcStats.avg, 'avg', calcDisplayMeta.kind, calcDisplayMeta.currency, dir)}
+          </span>
+          <span className="hidden sm:inline text-[var(--cu-text-secondary)] font-mono tabular-nums">
+            <strong className="font-sans text-[var(--cu-text-muted)] me-1">
+              {isRtl ? 'الأعلى:' : 'Max:'}
+            </strong>
+            {formatSummaryResult(calcStats.max, 'max', calcDisplayMeta.kind, calcDisplayMeta.currency, dir)}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const raw =
+                calcDisplayMeta.kind === 'money'
+                  ? formatMoneyValue(calcStats.sum, calcDisplayMeta.currency, dir)
+                  : formatNumberValue(calcStats.sum);
+              void navigator.clipboard.writeText(raw).then(() => {
+                toast.success(isRtl ? `تم نسخ المجموع: ${raw}` : `Copied sum: ${raw}`);
+              });
+            }}
+            className="h-7 px-2 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-accent-soft)] hover:text-[var(--cu-accent)] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Copy className="w-3 h-3" />
+            <span>{isRtl ? 'نسخ' : 'Copy'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCalcCells({});
+              setCalculateMode(false);
+            }}
+            aria-label={isRtl ? 'مسح التحديد' : 'Clear selection'}
+            className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

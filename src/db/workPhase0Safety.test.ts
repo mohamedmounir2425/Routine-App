@@ -390,10 +390,11 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
     patchOut.status === 'IN_PROGRESS' &&
       patchOut.is_completed === false &&
       'updated_at' in patchOut &&
-      patchOut.client_data_version === 6 &&
+      patchOut.client_data_version === 7 &&
       !('subtasks' in patchOut) &&
       !('checklists' in patchOut) &&
       !('assignees' in patchOut) &&
+      !('custom_field_values' in patchOut) &&
       !('title' in patchOut),
     JSON.stringify(patchOut)
   );
