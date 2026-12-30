@@ -1,5 +1,6 @@
 import React from 'react';
-import { FlaskConical, Home, Lock, LogIn, UserPlus } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, FlaskConical, Home, LayoutGrid, Lock, LogIn, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 export interface SpaceAuthGateProps {
@@ -88,6 +89,23 @@ export const SpaceAuthGate: React.FC<SpaceAuthGateProps> = ({ space }) => {
             </p>
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-3 border-t border-border-default">
+          <Link
+            to="/today"
+            className="min-h-10 px-3 rounded-lg text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-bg-subtle inline-flex items-center justify-center gap-1.5 no-underline transition-colors"
+          >
+            <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
+            <span>العودة للصفحة الرئيسية</span>
+          </Link>
+          <Link
+            to="/spaces"
+            className="min-h-10 px-3 rounded-lg text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-bg-subtle inline-flex items-center justify-center gap-1.5 no-underline transition-colors"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" strokeWidth={2} />
+            <span>كل المساحات</span>
+          </Link>
+        </div>
       </section>
     </div>
   );
