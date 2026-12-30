@@ -1,0 +1,434 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Archive,
+  Calendar,
+  Copy,
+  Flag,
+  FolderInput,
+  MoreHorizontal,
+  Tag,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { useIsMobile } from '../../../hooks/useIsMobile';
+import type { LifeProject, TaskPriority, TaskStatus, Workstream } from '../../../types';
+import { CLICKUP_PRIORITIES } from '../design/clickupTokens';
+import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
+import { WorkAssigneePopover, type WorkAssigneeOption } from './WorkAssigneePopover';
+import { WorkCompactSelect, type WorkCompactSelectOption } from './WorkCompactSelect';
+import { WorkStatusIcon } from './WorkStatusIcon';
+import { WorkTagsPopover } from './WorkTagsPopover';
+import type { WorkCustomStatus } from './workStatusConfig';
+
+export interface WorkBulkActionBarProps {
+  dir?: 'ltr' | 'rtl';
+  selectedCount: number;
+  readOnly?: boolean;
+  statusList: WorkCustomStatus[];
+  assigneeOptions: WorkAssigneeOption[];
+  availableTags: string[];
+  projects: LifeProject[];
+  workstreams: Workstream[];
+  onClear: () => void;
+  onBulkStatus: (status: WorkCustomStatus) => Promise<void>;
+  onBulkAssignees: (selectedIds: string[]) => Promise<void>;
+  onCreateExternalAssignee?: (name: string) => WorkAssigneeOption;
+  onRemoveExternalAssignee?: (id: string) => void;
+  onBulkDates: (dates: { startDate?: string; dueDate?: string }) => Promise<void>;
+  onBulkTags: (tags: string[]) => Promise<void>;
+  onBulkMove: (locationKey: string) => Promise<void>;
+  onBulkDuplicate: () => Promise<void>;
+  onBulkPriority: (priority: TaskPriority) => Promise<void>;
+  onBulkArchive: () => Promise<void>;
+  onBulkDelete: () => Promise<void>;
+}
+
+export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
+  dir = 'ltr',
+  selectedCount,
+  readOnly = false,
+  statusList,
+  assigneeOptions,
+  availableTags,
+  projects,
+  workstreams,
+  onClear,
+  onBulkStatus,
+  onBulkAssignees,
+  onCreateExternalAssignee,
+  onRemoveExternalAssignee,
+  onBulkDates,
+  onBulkTags,
+  onBulkMove,
+  onBulkDuplicate,
+  onBulkPriority,
+  onBulkArchive,
+  onBulkDelete,
+}) => {
+  const isMobile = useIsMobile();
+  const isRtl = dir === 'rtl';
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+
+  const statusOptions = useMemo<WorkCompactSelectOption[]>(
+    () =>
+      statusList.map((s) => ({
+        value: s.id,
+        label: s.label,
+        color: s.color,
+        icon: <WorkStatusIcon category={s.category} color={s.color} size="sm" />,
+        group:
+          s.category === 'not_started'
+            ? isRtl ? 'لم تبدأ' : 'Not started'
+            : s.category === 'closed'
+            ? isRtl ? 'مكتملة' : 'Closed'
+            : isRtl ? 'نشطة' : 'Active',
+      })),
+    [statusList, isRtl]
+  );
+
+  const priorityOptions = useMemo<WorkCompactSelectOption[]>(
+    () =>
+      CLICKUP_PRIORITIES.map((p) => ({
+        value: p.key,
+        label: isRtl ? p.labelAr : p.labelEn,
+        icon: <Flag className="w-3.5 h-3.5" style={{ color: p.color, fill: p.color }} />,
+      })),
+    [isRtl]
+  );
+
+  const moveOptions = useMemo<WorkCompactSelectOption[]>(() => {
+    const out: WorkCompactSelectOption[] = [
+      { value: 'unassigned', label: isRtl ? 'بدون تصنيف' : 'Unassigned' },
+    ];
+    for (const ws of workstreams) {
+      out.push({
+        value: `ws:${ws.id}`,
+        label: ws.name,
+        group: isRtl ? 'المساحات' : 'Spaces',
+        color: ws.color,
+      });
+    }
+    for (const p of projects) {
+      out.push({
+        value: `proj:${p.id}`,
+        label: p.title,
+        group: isRtl ? 'القوائم' : 'Lists',
+        color: p.color,
+      });
+    }
+    return out;
+  }, [projects, workstreams, isRtl]);
+
+  if (selectedCount === 0 || readOnly) return null;
+
+  const btnCls =
+    'min-h-11 md:min-h-8 px-2.5 rounded-md text-xs font-medium text-white/85 hover:text-white hover:bg-white/10 inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap';
+
+  return (
+    <>
+      <div
+        dir={dir}
+        data-work-popover="true"
+        className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] md:bottom-5 flex justify-center px-3 pointer-events-none z-[calc(var(--z-popover)-1)]"
+      >
+        <div className="pointer-events-auto max-w-full overflow-x-auto no-scrollbar rounded-xl bg-neutral-900 dark:bg-[var(--cu-bg-elevated)] text-white border border-white/15 dark:border-[var(--cu-border-strong)] shadow-2xl px-2.5 py-1.5 flex items-center gap-1">
+          {/* Selected count + Clear */}
+          <button
+            type="button"
+            onClick={onClear}
+            className="min-h-11 md:min-h-8 px-2.5 rounded-md border border-white/15 bg-white/10 hover:bg-white/15 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums"
+          >
+            <span>
+              {isRtl
+                ? `${selectedCount} محددة`
+                : `${selectedCount} ${selectedCount === 1 ? 'Task' : 'Tasks'} selected`}
+            </span>
+            <X className="w-3.5 h-3.5 opacity-80" />
+          </button>
+
+          <span aria-hidden="true" className="w-px h-5 bg-white/15 mx-1 shrink-0" />
+
+          {/* Status */}
+          <WorkCompactSelect
+            dir={dir}
+            value=""
+            searchable={false}
+            menuWidth={190}
+            options={statusOptions}
+            onChange={(id) => {
+              const found = statusList.find((s) => s.id === id);
+              if (found) void onBulkStatus(found);
+            }}
+            ariaLabel={isRtl ? 'تغيير الحالة' : 'Change status'}
+            className="border-0 bg-transparent hover:bg-white/10 text-white/90 min-h-11 md:min-h-8 px-2.5"
+            renderTrigger={() => (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90">
+                <WorkStatusIcon category="active" onSolid size="xs" />
+                <span>{isRtl ? 'الحالة' : 'Status'}</span>
+              </span>
+            )}
+          />
+
+          {/* Desktop full controls */}
+          {!isMobile && (
+            <>
+              <WorkAssigneePopover
+                dir={dir}
+                mode="multi"
+                triggerVariant="filter"
+                selectedIds={[]}
+                options={assigneeOptions}
+                onCreateExternal={onCreateExternalAssignee}
+                onRemoveExternal={onRemoveExternalAssignee}
+                onChangeIds={(ids) => void onBulkAssignees(ids)}
+                ariaLabel={isRtl ? 'تعيين مسؤولين' : 'Assignees'}
+                renderTrigger={() => (
+                  <span className={btnCls}>
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{isRtl ? 'المسؤولون' : 'Assignees'}</span>
+                  </span>
+                )}
+              />
+
+              <ClickUpDateRangePicker
+                dir={dir}
+                compact
+                placeholder={isRtl ? 'التواريخ' : 'Dates'}
+                onChange={(next) => void onBulkDates(next)}
+                ariaLabel={isRtl ? 'تواريخ المهام' : 'Bulk dates'}
+                className="min-h-8 px-2.5 text-white/85 hover:text-white hover:bg-white/10"
+              />
+
+              <WorkTagsPopover
+                dir={dir}
+                value={[]}
+                availableTags={availableTags}
+                onChange={(tags) => void onBulkTags(tags)}
+                placeholder={isRtl ? 'الوسوم' : 'Tags'}
+                className="min-h-8 px-2.5 border-0 bg-transparent text-white/85 hover:text-white hover:bg-white/10"
+              />
+
+              <WorkCompactSelect
+                dir={dir}
+                value=""
+                searchable
+                menuWidth={240}
+                options={moveOptions}
+                onChange={(loc) => void onBulkMove(loc)}
+                ariaLabel={isRtl ? 'نقل' : 'Move'}
+                className="border-0 bg-transparent hover:bg-white/10 text-white/90 min-h-8 px-2.5"
+                renderTrigger={() => (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90">
+                    <FolderInput className="w-3.5 h-3.5" />
+                    <span>{isRtl ? 'نقل' : 'Move'}</span>
+                  </span>
+                )}
+              />
+
+              <button
+                type="button"
+                onClick={() => void onBulkDuplicate()}
+                className={btnCls}
+                title={isRtl ? 'نسخ المهام المحددة' : 'Duplicate selected tasks'}
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{isRtl ? 'نسخ' : 'Copy'}</span>
+              </button>
+
+              <WorkCompactSelect
+                dir={dir}
+                value=""
+                searchable={false}
+                menuWidth={160}
+                options={priorityOptions}
+                onChange={(p) => void onBulkPriority(p as TaskPriority)}
+                ariaLabel={isRtl ? 'الأولوية' : 'Priority'}
+                className="border-0 bg-transparent hover:bg-white/10 text-white/90 min-h-8 px-2.5"
+                renderTrigger={() => (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90">
+                    <Flag className="w-3.5 h-3.5" />
+                    <span>{isRtl ? 'الأولوية' : 'Priority'}</span>
+                  </span>
+                )}
+              />
+
+              <button
+                type="button"
+                onClick={() => void onBulkArchive()}
+                className={btnCls}
+                title={isRtl ? 'أرشفة' : 'Archive'}
+              >
+                <Archive className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+
+          {/* Delete */}
+          <button
+            type="button"
+            onClick={() => setConfirmDeleteOpen(true)}
+            className="min-h-11 md:min-h-8 px-2.5 rounded-md text-xs font-medium text-rose-300 hover:text-white hover:bg-rose-500/80 inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            title={isRtl ? 'حذف المحدد' : 'Delete selected'}
+            aria-label={isRtl ? 'حذف المهام المحددة' : 'Delete selected tasks'}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isRtl ? 'حذف' : 'Delete'}</span>
+          </button>
+
+          {/* Mobile More Sheet Trigger */}
+          {isMobile && (
+            <button
+              type="button"
+              onClick={() => setMoreSheetOpen(true)}
+              className={btnCls}
+              aria-label={isRtl ? 'المزيد' : 'More'}
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile More Bottom Sheet */}
+      {isMobile && (
+        <ResponsiveOverlay
+          open={moreSheetOpen}
+          onOpenChange={setMoreSheetOpen}
+          dir={dir}
+          kind="details"
+          title={isRtl ? `إجراءات (${selectedCount} مهمة)` : `Bulk actions (${selectedCount})`}
+          bodyClassName="py-3 space-y-2"
+        >
+          <div className="grid grid-cols-1 gap-2">
+            <WorkAssigneePopover
+              dir={dir}
+              mode="multi"
+              triggerVariant="filter"
+              selectedIds={[]}
+              options={assigneeOptions}
+              onCreateExternal={onCreateExternalAssignee}
+              onRemoveExternal={onRemoveExternalAssignee}
+              onChangeIds={(ids) => {
+                setMoreSheetOpen(false);
+                void onBulkAssignees(ids);
+              }}
+              className="w-full min-h-11 border border-[var(--cu-border)] rounded-md px-3 justify-start"
+            />
+
+            <div className="border border-[var(--cu-border)] rounded-md px-2 py-1 flex items-center justify-between">
+              <span className="text-xs font-medium text-[var(--cu-text-secondary)] flex items-center gap-2">
+                <Calendar className="w-3.5 h-3.5" />
+                {isRtl ? 'التواريخ' : 'Dates'}
+              </span>
+              <ClickUpDateRangePicker
+                dir={dir}
+                compact
+                placeholder={isRtl ? 'تحديد' : 'Set dates'}
+                className="min-h-11"
+                onChange={(next) => {
+                  setMoreSheetOpen(false);
+                  void onBulkDates(next);
+                }}
+              />
+            </div>
+
+            <div className="border border-[var(--cu-border)] rounded-md px-2 py-1 flex items-center justify-between">
+              <span className="text-xs font-medium text-[var(--cu-text-secondary)] flex items-center gap-2">
+                <Tag className="w-3.5 h-3.5" />
+                {isRtl ? 'الوسوم' : 'Tags'}
+              </span>
+              <WorkTagsPopover
+                dir={dir}
+                value={[]}
+                availableTags={availableTags}
+                className="min-h-11"
+                onChange={(tags) => {
+                  setMoreSheetOpen(false);
+                  void onBulkTags(tags);
+                }}
+              />
+            </div>
+
+            <WorkCompactSelect
+              dir={dir}
+              value=""
+              searchable={false}
+              variant="bordered"
+              options={priorityOptions}
+              placeholder={isRtl ? 'تغيير الأولوية' : 'Set priority'}
+              onChange={(p) => {
+                setMoreSheetOpen(false);
+                void onBulkPriority(p as TaskPriority);
+              }}
+              className="min-h-11"
+            />
+
+            <WorkCompactSelect
+              dir={dir}
+              value=""
+              searchable
+              variant="bordered"
+              options={moveOptions}
+              placeholder={isRtl ? 'نقل إلى...' : 'Move to...'}
+              onChange={(loc) => {
+                setMoreSheetOpen(false);
+                void onBulkMove(loc);
+              }}
+              className="min-h-11"
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                setMoreSheetOpen(false);
+                void onBulkDuplicate();
+              }}
+              className="min-h-11 px-3 rounded-md border border-[var(--cu-border)] text-xs font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              <Copy className="w-4 h-4" />
+              <span>{isRtl ? 'نسخ المهام' : 'Duplicate tasks'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMoreSheetOpen(false);
+                void onBulkArchive();
+              }}
+              className="min-h-11 px-3 rounded-md border border-[var(--cu-border)] text-xs font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              <Archive className="w-4 h-4" />
+              <span>{isRtl ? 'أرشفة المهام' : 'Archive tasks'}</span>
+            </button>
+          </div>
+        </ResponsiveOverlay>
+      )}
+
+      {/* Delete Confirmation */}
+      <ConfirmOverlay
+        open={confirmDeleteOpen}
+        dir={dir}
+        title={isRtl ? `حذف ${selectedCount} مهام؟` : `Delete ${selectedCount} tasks?`}
+        description={
+          isRtl
+            ? 'يمكنك التراجع فوراً بالضغط على Ctrl+Z بعد الحذف.'
+            : 'You can undo right after deleting using Ctrl+Z.'
+        }
+        confirmLabel={isRtl ? 'حذف' : 'Delete'}
+        cancelLabel={isRtl ? 'إلغاء' : 'Cancel'}
+        destructive
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          setConfirmDeleteOpen(false);
+          void onBulkDelete();
+        }}
+      />
+    </>
+  );
+};
+
+// Keep TaskStatus referenced for strict TS hygiene if needed externally
+export type { TaskStatus };

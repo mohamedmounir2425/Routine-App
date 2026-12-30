@@ -74,6 +74,11 @@ interface WorkListViewProps {
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onDeleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onOpenTaskMenu?: (task: LifeTask, position: { x: number; y: number }) => void;
+  onCreateExternalAssignee?: (name: string) => WorkAssigneeOption;
+  onRemoveExternalAssignee?: (id: string) => void;
+  selectedTaskIds?: Set<string>;
+  onToggleSelectTask?: (taskId: string) => void;
+  onToggleSelectAll?: (taskIds: string[]) => void;
   renamingTaskId?: string | null;
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
@@ -110,6 +115,11 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
   onToggleSubtask,
   onDeleteSubtask,
   onOpenTaskMenu,
+  onCreateExternalAssignee,
+  onRemoveExternalAssignee,
+  selectedTaskIds,
+  onToggleSelectTask,
+  onToggleSelectAll,
   renamingTaskId = null,
   onCommitRename,
   onCancelRename,
@@ -303,6 +313,22 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
           <span className="text-[11px] font-mono tabular-nums text-[var(--cu-text-muted)] px-1">
             {group.tasks.length}
           </span>
+
+          {onToggleSelectAll && group.tasks.length > 0 && !readOnly && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSelectAll(group.tasks.map((t) => t.id));
+              }}
+              aria-label={isRtl ? 'تحديد مهام المجموعة' : 'Select group tasks'}
+              className="ms-1 px-1.5 h-5 rounded text-[10px] font-semibold text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] cursor-pointer transition-colors"
+            >
+              {group.tasks.every((t) => selectedTaskIds?.has(t.id))
+                ? isRtl ? 'إلغاء' : 'Deselect'
+                : isRtl ? 'تحديد الكل' : 'Select all'}
+            </button>
+          )}
         </div>
 
         {/* Flexible Desktop Column Headers */}
@@ -402,6 +428,32 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
             onChangeTaskStatus={onChangeTaskStatus}
             onPatchTask={onPatchTask}
           />
+
+          {onToggleSelectTask && !readOnly && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSelectTask(task.id);
+              }}
+              aria-label={
+                selectedTaskIds?.has(task.id)
+                  ? isRtl ? 'إلغاء تحديد المهمة' : 'Deselect task'
+                  : isRtl ? 'تحديد المهمة' : 'Select task'
+              }
+              aria-pressed={Boolean(selectedTaskIds?.has(task.id))}
+              className={cn(
+                'w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 cursor-pointer transition-all',
+                selectedTaskIds?.has(task.id)
+                  ? 'opacity-100 bg-[var(--cu-accent)] border-[var(--cu-accent)] text-white'
+                  : (selectedTaskIds?.size ?? 0) > 0
+                  ? 'opacity-100 border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)]'
+                  : 'opacity-0 group-hover:opacity-100 border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] hover:border-[var(--cu-accent)]'
+              )}
+            >
+              {selectedTaskIds?.has(task.id) && <Check className="w-3 h-3" strokeWidth={2.5} />}
+            </button>
+          )}
 
           {renamingTaskId === task.id ? (
             renderTitleInput(task)
@@ -538,6 +590,8 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                 onSelectTask={onSelectTask}
                 onToggleSubtask={onToggleSubtask}
                 onAddSubtask={onAddSubtask}
+                onCreateExternalAssignee={onCreateExternalAssignee}
+                onRemoveExternalAssignee={onRemoveExternalAssignee}
               />
             </div>
           ))}

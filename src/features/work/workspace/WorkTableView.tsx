@@ -1,4 +1,20 @@
 import React, { useMemo, useRef, useState } from 'react';
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  arrayMove,
+  horizontalListSortingStrategy,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   Check,
@@ -6,6 +22,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CornerDownRight,
+  GripVertical,
   LayoutList,
   Maximize2,
   MoreHorizontal,
@@ -61,6 +78,12 @@ interface WorkTableViewProps {
   onAddSubtask?: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onOpenTaskMenu?: (task: LifeTask, position: { x: number; y: number }) => void;
+  onCreateExternalAssignee?: (name: string) => WorkAssigneeOption;
+  onRemoveExternalAssignee?: (id: string) => void;
+  selectedTaskIds?: Set<string>;
+  onToggleSelectTask?: (taskId: string) => void;
+  onToggleSelectAll?: (taskIds: string[]) => void;
+  onReorderTasks?: (groupKey: string, orderedTaskIds: string[]) => Promise<void>;
   renamingTaskId?: string | null;
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
@@ -72,6 +95,96 @@ type FlatTableRow =
   | { kind: 'task'; key: string; index: number; group: WorkTaskGroup; task: LifeTask }
   | { kind: 'subtask'; key: string; group: WorkTaskGroup; task: LifeTask; subtask: TaskSubtask; separate?: boolean }
   | { kind: 'quick_add'; key: string; group: WorkTaskGroup };
+
+const SortableColumnHeader: React.FC<{
+  colId: WorkColumnId;
+  label: string;
+  disabled?: boolean;
+}> = ({ colId, label, disabled = false }) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: `col:${colId}`,
+    disabled,
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+      }}
+      {...attributes}
+      {...listeners}
+      className={cn(
+        'shrink-0 px-2 border-e border-[var(--cu-border)]/70 truncate min-h-11 md:min-h-9 flex items-center gap-1 select-none',
+        getColumnWidthClass(colId),
+        !disabled && 'cursor-grab active:cursor-grabbing hover:bg-black/[0.03] dark:hover:bg-white/[0.04]',
+        isDragging && 'opacity-70 bg-[var(--cu-bg-elevated)] shadow-md z-[var(--z-popover)] rounded-sm'
+      )}
+    >
+      <span className="truncate">{label}</span>
+    </div>
+  );
+};
+
+interface SortableTaskRowShellProps {
+  id: string;
+  disabled: boolean;
+  style?: React.CSSProperties;
+  measureRef?: (el: HTMLDivElement | null) => void;
+  dataIndex?: number;
+  selected?: boolean;
+  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
+  children: (dragHandleProps: {
+    attributes: ReturnType<typeof useSortable>['attributes'];
+    listeners: ReturnType<typeof useSortable>['listeners'];
+    isDragging: boolean;
+  }) => React.ReactNode;
+}
+
+const SortableTaskRowShell: React.FC<SortableTaskRowShellProps> = ({
+  id,
+  disabled,
+  style,
+  measureRef,
+  dataIndex,
+  selected = false,
+  onContextMenu,
+  children,
+}) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled,
+  });
+
+  const mergedRef = (el: HTMLDivElement | null) => {
+    setNodeRef(el);
+    measureRef?.(el);
+  };
+
+  return (
+    <div
+      ref={mergedRef}
+      data-index={dataIndex}
+      onContextMenu={onContextMenu}
+      style={{
+        ...style,
+        transform: transform
+          ? `${style?.transform ? `${style.transform} ` : ''}${CSS.Transform.toString(transform)}`
+          : style?.transform,
+        transition,
+      }}
+      className={cn(
+        'group flex items-stretch min-h-11 md:min-h-9 border-b border-[var(--cu-border)] transition-colors',
+        selected
+          ? 'bg-[var(--cu-accent-soft)]/60 hover:bg-[var(--cu-accent-soft)]/80'
+          : 'bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)]',
+        isDragging && 'opacity-80 shadow-lg z-[var(--z-overlay)]'
+      )}
+    >
+      {children({ attributes, listeners, isDragging })}
+    </div>
+  );
+};
 
 export const WorkTableView: React.FC<WorkTableViewProps> = ({
   dir = 'ltr',
@@ -94,6 +207,12 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   onAddSubtask,
   onToggleSubtask,
   onOpenTaskMenu,
+  onCreateExternalAssignee,
+  onRemoveExternalAssignee,
+  selectedTaskIds,
+  onToggleSelectTask,
+  onToggleSelectAll,
+  onReorderTasks,
   renamingTaskId = null,
   onCommitRename,
   onCancelRename,
@@ -105,6 +224,10 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [renameDraft, setRenameDraft] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+  );
 
   const renderTitleInput = (task: LifeTask) => (
     <input
@@ -206,6 +329,17 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     return rows;
   }, [groups, groupBy, collapsedGroups, viewConfig.subtasksMode, showClosedSubtasks, readOnly]);
 
+  const visibleTaskIds = useMemo(
+    () => flatRows.filter((r): r is Extract<FlatTableRow, { kind: 'task' }> => r.kind === 'task').map((r) => r.task.id),
+    [flatRows]
+  );
+
+  const selectedCount = selectedTaskIds?.size ?? 0;
+  const allVisibleSelected =
+    visibleTaskIds.length > 0 && visibleTaskIds.every((id) => selectedTaskIds?.has(id));
+  const someVisibleSelected =
+    !allVisibleSelected && visibleTaskIds.some((id) => selectedTaskIds?.has(id));
+
   const shouldVirtualize = flatRows.length > 150;
   const virtualizer = useVirtualizer({
     count: shouldVirtualize ? flatRows.length : 0,
@@ -213,6 +347,55 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
     estimateSize: () => 40,
     overscan: 14,
   });
+
+  const handleColumnDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const activeId = String(active.id);
+    const overId = String(over.id);
+    if (!activeId.startsWith('col:') || !overId.startsWith('col:')) return;
+    const fromCol = activeId.slice(4) as WorkColumnId;
+    const toCol = overId.slice(4) as WorkColumnId;
+    const oldIdx = viewConfig.visibleColumns.indexOf(fromCol);
+    const newIdx = viewConfig.visibleColumns.indexOf(toCol);
+    if (oldIdx === -1 || newIdx === -1) return;
+    onChangeViewConfig({ visibleColumns: arrayMove(viewConfig.visibleColumns, oldIdx, newIdx) });
+  };
+
+  const handleRowDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id || !onReorderTasks) return;
+    const activeStr = String(active.id);
+    const overStr = String(over.id);
+    if (!activeStr.startsWith('row:') || !overStr.startsWith('row:')) return;
+
+    const activeRow = flatRows.find(
+      (r): r is Extract<FlatTableRow, { kind: 'task' }> => r.kind === 'task' && `row:${r.group.key}:${r.task.id}` === activeStr
+    );
+    const overRow = flatRows.find(
+      (r): r is Extract<FlatTableRow, { kind: 'task' }> => r.kind === 'task' && `row:${r.group.key}:${r.task.id}` === overStr
+    );
+    if (!activeRow || !overRow || activeRow.group.key !== overRow.group.key) return;
+
+    const groupTaskIds = activeRow.group.tasks.map((t) => t.id);
+    const oldIdx = groupTaskIds.indexOf(activeRow.task.id);
+    const newIdx = groupTaskIds.indexOf(overRow.task.id);
+    if (oldIdx === -1 || newIdx === -1) return;
+    void onReorderTasks(activeRow.group.key, arrayMove(groupTaskIds, oldIdx, newIdx));
+  };
+
+  const sortableRowIds = useMemo(
+    () =>
+      flatRows
+        .filter((r): r is Extract<FlatTableRow, { kind: 'task' }> => r.kind === 'task')
+        .map((r) => `row:${r.group.key}:${r.task.id}`),
+    [flatRows]
+  );
+
+  const sortableColIds = useMemo(
+    () => viewConfig.visibleColumns.map((c) => `col:${c}`),
+    [viewConfig.visibleColumns]
+  );
 
   const bottomQuickAddGroupKey = groups[0]?.key ?? (groupBy === 'status' ? 'TODO' : '__all__');
 
@@ -276,38 +459,16 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
             />
           );
         })}
-
-        {!readOnly && (
-          <div className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
-            <WorkQuickAddRow
-              dir={dir}
-              groupKey={bottomQuickAddGroupKey}
-              assigneeOptions={assigneeOptions}
-              onQuickAdd={onQuickAdd}
-            />
-          </div>
-        )}
       </div>
     );
   }
 
-  const renderRow = (row: FlatTableRow, style?: React.CSSProperties, measureRef?: (el: Element | null) => void, dataIndex?: number) => {
-    if (row.kind === 'quick_add') {
-      return (
-        <div key={row.key} ref={measureRef} data-index={dataIndex} style={style}>
-          <WorkQuickAddRow
-            dir={dir}
-            groupKey={row.group.key}
-            statusColor={row.group.color}
-            assigneeOptions={assigneeOptions}
-            availableTags={availableTags}
-            compactTrigger
-            onQuickAdd={onQuickAdd}
-          />
-        </div>
-      );
-    }
-
+  const renderRow = (
+    row: FlatTableRow,
+    style?: React.CSSProperties,
+    measureRef?: (el: HTMLDivElement | null) => void,
+    dataIndex?: number
+  ) => {
     if (row.kind === 'group_header') {
       const isCollapsed = collapsedGroups.has(row.group.key);
       return (
@@ -316,40 +477,55 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           ref={measureRef}
           data-index={dataIndex}
           style={style}
-          className="flex items-center min-h-11 md:min-h-9 px-2 bg-[var(--cu-bg-app)]/80 border-b border-[var(--cu-border)]"
+          className="h-9 px-2.5 flex items-center bg-[var(--cu-bg-app)] border-b border-[var(--cu-border)]"
         >
+          <div className="sticky start-0 z-[var(--z-sticky)] w-fit flex items-center gap-2 bg-[var(--cu-bg-app)] pe-3">
           <button
             type="button"
             onClick={() => toggleGroup(row.group.key)}
-            className="min-w-11 min-h-11 md:min-w-6 md:min-h-6 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer shrink-0"
-            aria-label={
-              isCollapsed
-                ? isRtl ? 'توسيع المجموعة' : 'Expand group'
-                : isRtl ? 'طي المجموعة' : 'Collapse group'
-            }
+            className="flex items-center gap-1.5 text-xs font-bold cursor-pointer text-[var(--cu-text-primary)]"
           >
             {isCollapsed ? (
-              dir === 'ltr' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />
+              dir === 'ltr' ? <ChevronRight className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" /> : <ChevronLeft className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--cu-text-muted)]" />
             )}
+            <span
+              className={cn(
+                'h-5 px-2 rounded-[4px] text-[10.5px] font-bold inline-flex items-center gap-1.5',
+                getContrastInkClass(row.group.color)
+              )}
+              style={{ backgroundColor: row.group.color }}
+            >
+              {groupBy === 'status' && (
+                <WorkStatusIcon
+                  category={row.group.statusCategory ?? inferStatusCategory(row.group.key)}
+                  onSolid
+                  size="xs"
+                />
+              )}
+              <span dir="auto">{row.group.label}</span>
+            </span>
           </button>
-          <span
-            className={cn('h-5 px-2 rounded-[4px] text-[10.5px] font-extrabold inline-flex items-center gap-1.5 shrink-0', getContrastInkClass(row.group.color))}
-            style={{ backgroundColor: row.group.color }}
-          >
-            {groupBy === 'status' && (
-              <WorkStatusIcon
-                category={row.group.statusCategory ?? inferStatusCategory(row.group.key, statusList)}
-                onSolid
-                size="xs"
-              />
-            )}
-            <span dir="auto">{row.group.label}</span>
-          </span>
-          <span className="ms-2 text-[11px] font-mono tabular-nums text-[var(--cu-text-muted)]">
+          <span className="text-[11px] font-mono tabular-nums text-[var(--cu-text-muted)]">
             {row.group.tasks.length}
           </span>
+          </div>
+        </div>
+      );
+    }
+
+    if (row.kind === 'quick_add') {
+      return (
+        <div key={row.key} ref={measureRef} data-index={dataIndex} style={style}>
+          <WorkQuickAddRow
+            dir={dir}
+            groupKey={row.group.key}
+            assigneeOptions={assigneeOptions}
+            availableTags={availableTags}
+            compactTrigger
+            onQuickAdd={onQuickAdd}
+          />
         </div>
       );
     }
@@ -362,32 +538,31 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
           ref={measureRef}
           data-index={dataIndex}
           style={style}
-          className="flex items-center min-h-11 md:min-h-8 border-b border-[var(--cu-border)]/70 bg-[var(--cu-bg-app)]/45 text-xs"
+          className="h-8 flex items-center border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)]/50 hover:bg-[var(--cu-bg-surface-hover)] text-xs"
         >
-          <div className="sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 ps-9 flex items-center gap-2 bg-[var(--cu-bg-surface)]/82 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.14)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.42)] border-e border-[var(--cu-border)] min-h-11 md:min-h-8">
+          <div className="sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 ps-8 pe-2 flex items-center gap-2 bg-[var(--cu-bg-surface)]/80 backdrop-blur-[6px] border-e border-[var(--cu-border)] h-full min-w-0">
             <CornerDownRight className="w-3 h-3 text-[var(--cu-text-muted)] shrink-0" />
             <button
               type="button"
               disabled={readOnly}
               onClick={() => void onToggleSubtask(task.id, st.id)}
-              className="min-w-11 min-h-11 md:min-w-5 md:min-h-5 flex items-center justify-center shrink-0 cursor-pointer"
+              className={cn(
+                'w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center shrink-0 cursor-pointer transition-colors',
+                st.isCompleted
+                  ? 'bg-[var(--cu-status-done)] border-[var(--cu-status-done)] text-white'
+                  : 'border-[var(--cu-border-strong)] hover:border-[var(--cu-accent)]'
+              )}
+              aria-label={st.isCompleted ? 'Undo subtask' : 'Complete subtask'}
             >
-              <span
-                className={cn(
-                  'w-4 h-4 md:w-3.5 md:h-3.5 rounded-[3px] border flex items-center justify-center',
-                  st.isCompleted
-                    ? 'bg-[var(--cu-status-done)] border-[var(--cu-status-done)] text-white'
-                    : 'border-[var(--cu-border-strong)]'
-                )}
-              >
-                {st.isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-              </span>
+              {st.isCompleted && <Check className="w-2.5 h-2.5" strokeWidth={2.5} />}
             </button>
             <span
               dir="auto"
               className={cn(
                 'truncate flex-1',
-                st.isCompleted ? 'line-through text-[var(--cu-text-muted)]' : 'text-[var(--cu-text-secondary)]'
+                st.isCompleted
+                  ? 'line-through text-[var(--cu-text-muted)]'
+                  : 'text-[var(--cu-text-primary)]'
               )}
             >
               {st.title}
@@ -410,114 +585,180 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
       );
     }
 
-    const { task, index } = row;
+    const { task, index, group } = row;
     const status = normalizeTaskStatus(task);
     const isDone = status === 'DONE';
+    const isSelected = Boolean(selectedTaskIds?.has(task.id));
+    const canDragRow = !readOnly && !isMobile && !shouldVirtualize && Boolean(onReorderTasks);
 
     return (
-      <div
+      <SortableTaskRowShell
         key={row.key}
-        ref={measureRef}
-        data-index={dataIndex}
+        id={`row:${group.key}:${task.id}`}
+        disabled={!canDragRow}
         style={style}
+        measureRef={measureRef}
+        dataIndex={dataIndex}
+        selected={isSelected}
         onContextMenu={(e) => {
           if (!onOpenTaskMenu) return;
           e.preventDefault();
           onOpenTaskMenu(task, { x: e.clientX, y: e.clientY });
         }}
-        className="group flex items-stretch min-h-11 md:min-h-9 border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:bg-[var(--cu-bg-surface-hover)] transition-colors"
       >
-        {/* Sticky Name Column */}
-        <div className="sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 bg-[var(--cu-bg-surface)]/82 group-hover:bg-[var(--cu-bg-surface-hover)]/88 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.16)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.42)] border-e border-[var(--cu-border)] min-w-0">
-          <span className="w-4 md:w-6 text-center text-[10px] md:text-[10.5px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
-            {index}
-          </span>
-          <WorkTaskStatusSquare
-            task={task}
-            dir={dir}
-            readOnly={readOnly}
-            statusList={statusList}
-            taskStatusOverrides={taskStatusOverrides}
-            onChangeTaskStatus={onChangeTaskStatus}
-            onPatchTask={onPatchTask}
-          />
-          {renamingTaskId === task.id ? (
-            renderTitleInput(task)
-          ) : (
-            <button
-              type="button"
-              onClick={() => onSelectTask(task.id)}
+        {({ attributes, listeners }) => (
+          <>
+            {/* Sticky Name Column */}
+            <div
               className={cn(
-                'flex-1 min-w-0 flex items-center justify-start text-start text-[12.5px] font-semibold cursor-pointer hover:text-[var(--cu-accent)] transition-colors py-1',
-                isDone ? 'line-through text-[var(--cu-text-muted)]' : 'text-[var(--cu-text-primary)]'
+                'sticky start-0 z-[var(--z-sticky)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-1.5 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.16)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.42)] border-e border-[var(--cu-border)] min-w-0',
+                isSelected
+                  ? 'bg-[var(--cu-accent-soft)]/80'
+                  : 'bg-[var(--cu-bg-surface)]/82 group-hover:bg-[var(--cu-bg-surface-hover)]/88'
               )}
             >
-              <span
-                dir="auto"
-                className={cn(viewConfig.wrapText ? 'whitespace-normal break-words' : 'truncate')}
+              {/* Subtle row drag handle (desktop) */}
+              {canDragRow && (
+                <button
+                  type="button"
+                  {...attributes}
+                  {...listeners}
+                  aria-label={isRtl ? 'إعادة ترتيب الصف' : 'Reorder row'}
+                  className="hidden md:flex w-3.5 h-6 -ms-1 items-center justify-center text-[var(--cu-text-muted)] opacity-0 group-hover:opacity-70 hover:!opacity-100 cursor-grab active:cursor-grabbing shrink-0"
+                >
+                  <GripVertical className="w-3 h-3" />
+                </button>
+              )}
+
+              {/* Row Number <-> Hover/Selected Checkbox (ClickUp style) */}
+              {onToggleSelectTask ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleSelectTask(task.id);
+                  }}
+                  aria-label={isSelected ? (isRtl ? 'إلغاء تحديد المهمة' : 'Deselect task') : (isRtl ? 'تحديد المهمة' : 'Select task')}
+                  aria-pressed={isSelected}
+                  className="relative w-6 h-6 md:w-5 md:h-5 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <span
+                    className={cn(
+                      'text-[10px] md:text-[10.5px] font-mono tabular-nums text-[var(--cu-text-muted)] transition-opacity',
+                      isSelected || selectedCount > 0 ? 'opacity-0' : 'opacity-100 md:group-hover:opacity-0'
+                    )}
+                  >
+                    {index}
+                  </span>
+                  <span
+                    className={cn(
+                      'absolute inset-0 m-auto w-4 h-4 rounded-[4px] border flex items-center justify-center transition-all',
+                      isSelected
+                        ? 'opacity-100 bg-[var(--cu-accent)] border-[var(--cu-accent)] text-white'
+                        : selectedCount > 0
+                        ? 'opacity-100 border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)]'
+                        : 'opacity-0 md:group-hover:opacity-100 border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] hover:border-[var(--cu-accent)]'
+                    )}
+                  >
+                    {isSelected && <Check className="w-3 h-3" strokeWidth={2.5} />}
+                  </span>
+                </button>
+              ) : (
+                <span className="w-4 md:w-6 text-center text-[10px] md:text-[10.5px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
+                  {index}
+                </span>
+              )}
+
+              <WorkTaskStatusSquare
+                task={task}
+                dir={dir}
+                readOnly={readOnly}
+                statusList={statusList}
+                taskStatusOverrides={taskStatusOverrides}
+                onChangeTaskStatus={onChangeTaskStatus}
+                onPatchTask={onPatchTask}
+              />
+              {renamingTaskId === task.id ? (
+                renderTitleInput(task)
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSelectTask(task.id)}
+                  className={cn(
+                    'flex-1 min-w-0 flex items-center justify-start text-start text-[12.5px] font-semibold cursor-pointer hover:text-[var(--cu-accent)] transition-colors py-1',
+                    isDone ? 'line-through text-[var(--cu-text-muted)]' : 'text-[var(--cu-text-primary)]'
+                  )}
+                >
+                  <span
+                    dir="auto"
+                    className={cn(viewConfig.wrapText ? 'whitespace-normal break-words' : 'truncate')}
+                  >
+                    {task.title}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onSelectTask(task.id)}
+                aria-label={isRtl ? 'فتح المهمة' : 'Open task'}
+                className="hidden md:flex md:w-6 md:h-6 rounded md:opacity-0 md:group-hover:opacity-100 items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer transition-opacity"
               >
-                {task.title}
-              </span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onSelectTask(task.id)}
-            aria-label={isRtl ? 'فتح المهمة' : 'Open task'}
-            className="hidden md:flex md:w-6 md:h-6 rounded md:opacity-0 md:group-hover:opacity-100 items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer transition-opacity"
-          >
-            <Maximize2 className="w-3 h-3" />
-          </button>
-          {onOpenTaskMenu && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                const rect = e.currentTarget.getBoundingClientRect();
-                onOpenTaskMenu(task, { x: rect.left, y: rect.bottom + 4 });
-              }}
-              aria-label={isRtl ? 'خيارات المهمة' : 'Task options'}
-              className="w-7 h-7 md:w-6 md:h-6 rounded md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer transition-opacity"
-            >
-              <MoreHorizontal className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+                <Maximize2 className="w-3 h-3" />
+              </button>
+              {onOpenTaskMenu && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    onOpenTaskMenu(task, { x: rect.left, y: rect.bottom + 4 });
+                  }}
+                  aria-label={isRtl ? 'خيارات المهمة' : 'Task options'}
+                  className="w-7 h-7 md:w-6 md:h-6 rounded md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer transition-opacity"
+                >
+                  <MoreHorizontal className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
 
-        {/* Dynamic Data Cells */}
-        {viewConfig.visibleColumns.map((colId) => (
-          <div
-            key={colId}
-            className={cn(
-              'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
-              getColumnWidthClass(colId)
-            )}
-          >
-            <WorkTaskFieldCell
-              colId={colId}
-              task={task}
-              dir={dir}
-              readOnly={readOnly}
-              projectMap={projectMap}
-              workstreamMap={workstreamMap}
-              taskMap={taskMap}
-              assigneeOptions={assigneeOptions}
-              availableTags={availableTags}
-              showTaskLocations={viewConfig.showTaskLocations}
-              statusList={statusList}
-              taskStatusOverrides={taskStatusOverrides}
-              onChangeTaskStatus={onChangeTaskStatus}
-              onPatchTask={onPatchTask}
-              onSelectTask={onSelectTask}
-              onToggleSubtask={onToggleSubtask}
-              onAddSubtask={onAddSubtask}
-            />
-          </div>
-        ))}
+            {/* Dynamic Data Cells */}
+            {viewConfig.visibleColumns.map((colId) => (
+              <div
+                key={colId}
+                className={cn(
+                  'shrink-0 px-1.5 flex items-center border-e border-[var(--cu-border)]/70 min-w-0',
+                  getColumnWidthClass(colId)
+                )}
+              >
+                <WorkTaskFieldCell
+                  colId={colId}
+                  task={task}
+                  dir={dir}
+                  readOnly={readOnly}
+                  projectMap={projectMap}
+                  workstreamMap={workstreamMap}
+                  taskMap={taskMap}
+                  assigneeOptions={assigneeOptions}
+                  availableTags={availableTags}
+                  showTaskLocations={viewConfig.showTaskLocations}
+                  statusList={statusList}
+                  taskStatusOverrides={taskStatusOverrides}
+                  onChangeTaskStatus={onChangeTaskStatus}
+                  onPatchTask={onPatchTask}
+                  onSelectTask={onSelectTask}
+                  onToggleSubtask={onToggleSubtask}
+                  onAddSubtask={onAddSubtask}
+                  onCreateExternalAssignee={onCreateExternalAssignee}
+                  onRemoveExternalAssignee={onRemoveExternalAssignee}
+                />
+              </div>
+            ))}
 
-        {/* Spacer under trailing '+' button */}
-        <div className="w-11 shrink-0" />
-      </div>
+            {/* Spacer under trailing '+' button */}
+            <div className="w-11 shrink-0" />
+          </>
+        )}
+      </SortableTaskRowShell>
     );
   };
 
@@ -547,53 +788,84 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
         </div>
       )}
 
-      {/* Spreadsheet Container — fits tasks tightly with zero blank gap before Quick Add */}
+      {/* Spreadsheet Container */}
       <div className="max-h-full flex flex-col rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden">
         <div ref={scrollRef} className="overflow-auto">
           <div className="min-w-max">
-            {/* Sticky Header Row */}
-            <div className="sticky top-0 z-[var(--z-sticky)] flex items-center min-h-11 md:min-h-9 border-b border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
-              <div className="sticky start-0 z-[calc(var(--z-sticky)+1)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-2 bg-[var(--cu-bg-app)]/84 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.18)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.45)] border-e border-[var(--cu-border)] min-h-11 md:min-h-9">
-                <span className="w-6 text-center font-mono">#</span>
-                <span>{isRtl ? 'الاسم' : 'Name'}</span>
-              </div>
-
-              {viewConfig.visibleColumns.map((colId) => {
-                const meta = WORK_COLUMN_MAP[colId];
-                return (
-                  <div
-                    key={colId}
-                    className={cn(
-                      'shrink-0 px-2 border-e border-[var(--cu-border)]/70 truncate min-h-11 md:min-h-9 flex items-center',
-                      getColumnWidthClass(colId)
-                    )}
-                  >
-                    {isRtl ? meta.labelAr : meta.labelEn}
-                  </div>
-                );
-              })}
-
-              {/* Trailing '+' Show/Hide Columns button */}
-              <div className="w-11 shrink-0 flex items-center justify-center">
-                <WorkColumnsPopover
-                  dir={dir}
-                  visibleColumns={viewConfig.visibleColumns}
-                  onToggleColumn={handleToggleColumn}
-                  trigger={
+            {/* Sticky Header Row (draggable columns) */}
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleColumnDragEnd}
+            >
+              <div className="sticky top-0 z-[calc(var(--z-sticky)+2)] flex items-center min-h-11 md:min-h-9 border-b border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] text-[10.5px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+                <div className="sticky start-0 z-[calc(var(--z-sticky)+1)] w-[224px] sm:w-[280px] lg:w-[320px] shrink-0 px-2 flex items-center gap-2 bg-[var(--cu-bg-app)]/84 backdrop-blur-[6px] shadow-[0_0_10px_-4px_rgba(15,23,42,0.18)] dark:shadow-[0_0_12px_-4px_rgba(0,0,0,0.45)] border-e border-[var(--cu-border)] min-h-11 md:min-h-9">
+                  {onToggleSelectAll ? (
                     <button
                       type="button"
-                      aria-label={isRtl ? 'إظهار / إخفاء الأعمدة' : 'Show / Hide Columns'}
-                      title={isRtl ? 'إظهار / إخفاء الأعمدة' : 'Show / Hide Columns'}
-                      className="min-w-11 min-h-11 md:min-w-7 md:min-h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] cursor-pointer transition-colors"
+                      onClick={() => onToggleSelectAll(visibleTaskIds)}
+                      aria-label={isRtl ? 'تحديد الكل' : 'Select all tasks'}
+                      className="w-6 h-6 md:w-5 md:h-5 flex items-center justify-center shrink-0 cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <span
+                        className={cn(
+                          'w-4 h-4 rounded-[4px] border flex items-center justify-center transition-colors',
+                          allVisibleSelected
+                            ? 'bg-[var(--cu-accent)] border-[var(--cu-accent)] text-white'
+                            : someVisibleSelected
+                            ? 'bg-[var(--cu-accent-soft)] border-[var(--cu-accent)] text-[var(--cu-accent)]'
+                            : 'border-[var(--cu-border-strong)] hover:border-[var(--cu-accent)]'
+                        )}
+                      >
+                        {allVisibleSelected ? (
+                          <Check className="w-3 h-3" strokeWidth={2.5} />
+                        ) : someVisibleSelected ? (
+                          <span className="w-2 h-0.5 bg-[var(--cu-accent)] rounded-full block" />
+                        ) : null}
+                      </span>
                     </button>
-                  }
-                />
-              </div>
-            </div>
+                  ) : (
+                    <span className="w-6 text-center font-mono">#</span>
+                  )}
+                  <span>{isRtl ? 'الاسم' : 'Name'}</span>
+                </div>
 
-            {/* Body Rows */}
+                <SortableContext items={sortableColIds} strategy={horizontalListSortingStrategy}>
+                  {viewConfig.visibleColumns.map((colId) => {
+                    const meta = WORK_COLUMN_MAP[colId];
+                    return (
+                      <SortableColumnHeader
+                        key={colId}
+                        colId={colId}
+                        label={isRtl ? meta.labelAr : meta.labelEn}
+                        disabled={isMobile}
+                      />
+                    );
+                  })}
+                </SortableContext>
+
+                {/* Trailing '+' Show/Hide Columns button */}
+                <div className="w-11 shrink-0 flex items-center justify-center">
+                  <WorkColumnsPopover
+                    dir={dir}
+                    visibleColumns={viewConfig.visibleColumns}
+                    onToggleColumn={handleToggleColumn}
+                    trigger={
+                      <button
+                        type="button"
+                        aria-label={isRtl ? 'إظهار / إخفاء الأعمدة' : 'Show / Hide Columns'}
+                        title={isRtl ? 'إظهار / إخفاء الأعمدة' : 'Show / Hide Columns'}
+                        className="min-w-11 min-h-11 md:min-w-7 md:min-h-7 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] cursor-pointer transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    }
+                  />
+                </div>
+              </div>
+            </DndContext>
+
+            {/* Body Rows (draggable within group on desktop) */}
             {flatRows.length === 0 ? (
               <div className="py-6 px-4 text-center text-xs text-[var(--cu-text-muted)]">
                 {isRtl ? 'لا توجد مهام مطابقة للفلاتر الحالية.' : 'No tasks match the current filters.'}
@@ -617,7 +889,15 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                 })}
               </div>
             ) : (
-              flatRows.map((row) => renderRow(row))
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={handleRowDragEnd}
+              >
+                <SortableContext items={sortableRowIds} strategy={verticalListSortingStrategy}>
+                  {flatRows.map((row) => renderRow(row))}
+                </SortableContext>
+              </DndContext>
             )}
           </div>
         </div>

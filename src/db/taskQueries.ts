@@ -34,6 +34,72 @@ export async function saveTask(task: LifeTask, options?: { localOnly?: boolean }
   }
 }
 
+export async function saveTasksBatch(
+  tasks: LifeTask[],
+  options?: { localOnly?: boolean }
+): Promise<void> {
+  if (tasks.length === 0) return;
+  try {
+    const normalized = tasks.map((task) => {
+      const updated: LifeTask = { ...task };
+      if (!updated.status) {
+        updated.status = updated.isCompleted ? 'DONE' : 'TODO';
+      } else {
+        updated.isCompleted = updated.status === 'DONE';
+      }
+      if (Array.isArray(updated.focusSessions)) {
+        updated.actualMinutes = updated.focusSessions.reduce(
+          (sum, s) => sum + (typeof s.durationMinutes === 'number' ? s.durationMinutes : 0),
+          0
+        );
+      }
+      return updated;
+    });
+    await db.tasks.bulkPut(normalized);
+    if (!options?.localOnly && isSupabaseConfigured()) {
+      void supabase.auth.getSession().then(async ({ data: { session } }) => {
+        if (!session?.user) return;
+        for (const t of normalized) {
+          await syncSingleTask(session.user.id, t);
+        }
+      }).catch((error) => console.warn('Background batch task sync could not start:', error));
+    }
+  } catch (error) {
+    console.error('Failed to batch save tasks:', error);
+    throw error;
+  }
+}
+
+export async function deleteTasksBatch(
+  ids: string[],
+  options?: { skipAttachmentCleanup?: boolean }
+): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    if (!options?.skipAttachmentCleanup) {
+      const existing = await db.tasks.bulkGet(ids);
+      const paths = existing.flatMap((t) =>
+        (t?.attachments ?? []).map((a) => a.storagePath).filter(Boolean)
+      );
+      if (paths.length > 0) {
+        void removeTaskAttachmentFiles(paths);
+      }
+    }
+    await db.tasks.bulkDelete(ids);
+    if (isSupabaseConfigured()) {
+      void supabase.auth.getSession().then(async ({ data: { session } }) => {
+        if (!session?.user) return;
+        for (const id of ids) {
+          await syncSingleTaskDelete(session.user.id, id);
+        }
+      }).catch((error) => console.warn('Background batch delete sync could not start:', error));
+    }
+  } catch (error) {
+    console.error('Failed to batch delete tasks:', error);
+    throw error;
+  }
+}
+
 export async function getTasksBySpace(spaceId: LifeSpaceId): Promise<LifeTask[]> {
   try {
     return await db.tasks.where('spaceId').equals(spaceId).toArray();
@@ -118,14 +184,19 @@ export async function toggleTaskCompletion(id: string, targetDateStr?: string): 
   }
 }
 
-export async function deleteTask(id: string): Promise<void> {
+export async function deleteTask(
+  id: string,
+  options?: { skipAttachmentCleanup?: boolean }
+): Promise<void> {
   try {
-    const existing = await db.tasks.get(id);
-    const attachmentPaths = (existing?.attachments ?? []).map((a) => a.storagePath);
-    await db.tasks.delete(id);
-    if (attachmentPaths.length > 0) {
-      void removeTaskAttachmentFiles(attachmentPaths);
+    if (!options?.skipAttachmentCleanup) {
+      const existing = await db.tasks.get(id);
+      const attachmentPaths = (existing?.attachments ?? []).map((a) => a.storagePath);
+      if (attachmentPaths.length > 0) {
+        void removeTaskAttachmentFiles(attachmentPaths);
+      }
     }
+    await db.tasks.delete(id);
     if (isSupabaseConfigured()) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {

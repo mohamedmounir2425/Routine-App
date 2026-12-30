@@ -85,6 +85,10 @@ try {
   extraResults.push(...workDuration.runWorkDurationTests());
   const workAiPrompt = await server.ssrLoadModule('/src/features/work/workspace/workAiPrompt.test.ts');
   extraResults.push(...workAiPrompt.runWorkAiPromptTests());
+  const workAssignees = await server.ssrLoadModule('/src/features/work/workspace/workAssignees.test.ts');
+  extraResults.push(...workAssignees.runWorkAssigneesTests());
+  const workUndo = await server.ssrLoadModule('/src/features/work/workspace/workUndoStack.test.ts');
+  extraResults.push(...workUndo.runWorkUndoStackTests());
   const syncConflictDiff = await server.ssrLoadModule('/src/features/settings/components/syncConflictDiff.test.ts');
   extraResults.push(...syncConflictDiff.runSyncConflictDiffTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);

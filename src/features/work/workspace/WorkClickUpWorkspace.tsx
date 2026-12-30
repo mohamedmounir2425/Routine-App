@@ -33,7 +33,8 @@ import type {
   Workstream,
   WorkstreamEngagementType,
 } from '../../../types';
-import { deleteTask, getTasksBySpace, saveTask } from '../../../db/taskQueries';
+import { useAuth } from '../../../context/AuthContext';
+import { deleteTask, deleteTasksBatch, getTasksBySpace, saveTask, saveTasksBatch } from '../../../db/taskQueries';
 import { syncAllWithCloud, syncOwnerRealtimeWorkEvent } from '../../../db/syncEngine';
 import {
   archiveProject,
@@ -111,6 +112,7 @@ import {
   DEFAULT_WORKSPACE_STATUSES,
   WORKSPACE_STATUS_NODE_KEY,
   appendCustomStatusToNode,
+  clearTaskCustomStatus,
   cloneStatuses,
   loadStatusConfigStore,
   makeNodeKey,
@@ -153,6 +155,9 @@ import { WorkstreamModal } from './WorkstreamModal';
 import { WorkShareModal } from '../sharing/WorkShareModal';
 import {
   applyRealtimeEventToSharedBundles,
+  batchDeleteSharedWorkTasks,
+  batchUpdateSharedWorkTasks,
+  batchUpsertSharedWorkTasks,
   deleteSharedWorkTask,
   fetchWorkSharingState,
   findMatchingSharedScope,
@@ -165,6 +170,21 @@ import {
   type WorkSharingState,
   type WorkShareTarget,
 } from '../sharing/workSharingService';
+import { WorkBulkActionBar } from './WorkBulkActionBar';
+import {
+  addExternalAssignee,
+  buildTaskAssigneePatch,
+  loadExternalAssignees,
+  makeAssigneeInitials,
+  removeExternalAssignee,
+  resolveTaskAssignees,
+} from './workAssignees';
+import {
+  isEditableElement,
+  popUndoEntry,
+  pushUndoEntry,
+  type WorkUndoEntry,
+} from './workUndoStack';
 import {
   addSubtask,
   buildProjectMap,
@@ -214,6 +234,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   onToggleTheme,
 }) => {
   const isMobile = useIsMobile();
+  const { user: authUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [workTheme, setWorkTheme] = useState<WorkThemeId>(() => loadWorkTheme());
@@ -294,7 +315,18 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     incomingPendingGrants: [],
     sharedBundles: [],
     participantNames: {},
+    participantAvatars: {},
   });
+  const [externalAssignees, setExternalAssignees] = useState(() => loadExternalAssignees());
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
+  const [undoStack, setUndoStack] = useState<WorkUndoEntry[]>([]);
+  const undoStackRef = useRef<WorkUndoEntry[]>(undoStack);
+  useEffect(() => {
+    undoStackRef.current = undoStack;
+  }, [undoStack]);
+  const pushUndo = useCallback((entry: WorkUndoEntry) => {
+    setUndoStack((prev) => pushUndoEntry(prev, entry));
+  }, []);
   const [hasLoadedData, setHasLoadedData] = useState(false);
   const [hasLoadedSharing, setHasLoadedSharing] = useState(false);
   const [pendingDeepLink, setPendingDeepLink] = useState<{
@@ -995,49 +1027,114 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     [activeTasks, activeProjects, effectiveFilterScope, filters, sharingState.currentUserId, activeScopeStatuses, statusStore.taskOverrides]
   );
 
+  const authUserAvatar = useMemo(() => {
+    const meta = authUser?.user_metadata as { avatar_url?: string; picture?: string } | undefined;
+    return meta?.avatar_url || meta?.picture || undefined;
+  }, [authUser]);
+
+  const handleCreateExternalAssignee = useCallback((name: string): WorkAssigneeOption => {
+    const created = addExternalAssignee(name);
+    setExternalAssignees(loadExternalAssignees());
+    return {
+      id: created.id,
+      label: created.name,
+      initials: makeAssigneeInitials(created.name),
+      isExternal: true,
+    };
+  }, []);
+
+  const handleRemoveExternalAssignee = useCallback((id: string) => {
+    setExternalAssignees(removeExternalAssignee(id));
+  }, []);
+
   const assigneeOptions = useMemo<WorkAssigneeOption[]>(() => {
     const countsById = new Map<string, number>();
+    const inlineNames = new Map<string, { name: string; avatarUrl?: string; isExternal?: boolean }>();
     for (const t of activeTasks) {
-      if (t.assignedUserId) {
-        countsById.set(t.assignedUserId, (countsById.get(t.assignedUserId) ?? 0) + 1);
+      for (const a of resolveTaskAssignees(t)) {
+        countsById.set(a.id, (countsById.get(a.id) ?? 0) + 1);
+        if (!inlineNames.has(a.id)) {
+          inlineNames.set(a.id, { name: a.name, avatarUrl: a.avatarUrl, isExternal: a.isExternal });
+        }
       }
     }
-    const idSet = new Set<string>(Object.keys(sharingState.participantNames));
+    const extById = new Map(externalAssignees.map((e) => [e.id, e]));
+    const idSet = new Set<string>([
+      ...Object.keys(sharingState.participantNames),
+      ...externalAssignees.map((e) => e.id),
+      ...countsById.keys(),
+    ]);
     if (sharingState.currentUserId) idSet.add(sharingState.currentUserId);
-    for (const id of countsById.keys()) idSet.add(id);
-
-    const makeInitials = (name: string) =>
-      name
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase() ?? '')
-        .join('') || '?';
 
     return [...idSet]
       .map((id) => {
         const isMe = id === sharingState.currentUserId;
-        const rawName = sharingState.participantNames[id];
+        const ext = extById.get(id);
+        const inline = inlineNames.get(id);
+        const rawName = sharingState.participantNames[id] || ext?.name || inline?.name;
         const label = rawName || (isMe ? (workspaceDir === 'rtl' ? 'أنا' : 'Me') : id.slice(0, 8));
+        const avatarUrl =
+          (isMe ? authUserAvatar : undefined) ||
+          sharingState.participantAvatars[id] ||
+          inline?.avatarUrl;
+        const isExternal = Boolean(ext || inline?.isExternal || id.startsWith('ext_'));
         return {
           id,
           label,
-          initials: makeInitials(label),
+          initials: makeAssigneeInitials(label),
           count: countsById.get(id) ?? 0,
           isMe,
+          avatarUrl,
+          isExternal,
         };
       })
       .sort((a, b) => {
         if (a.isMe) return -1;
         if (b.isMe) return 1;
+        if (Boolean(a.isExternal) !== Boolean(b.isExternal)) return a.isExternal ? 1 : -1;
         return a.label.localeCompare(b.label);
       });
-  }, [activeTasks, sharingState.participantNames, sharingState.currentUserId, workspaceDir]);
+  }, [
+    activeTasks,
+    sharingState.participantNames,
+    sharingState.participantAvatars,
+    sharingState.currentUserId,
+    externalAssignees,
+    authUserAvatar,
+    workspaceDir,
+  ]);
 
   const unassignedTaskCount = useMemo(
-    () => activeTasks.filter((t) => !t.assignedUserId).length,
+    () => activeTasks.filter((t) => resolveTaskAssignees(t).length === 0).length,
     [activeTasks]
   );
+
+  // Clear selection whenever scope or view changes
+  useEffect(() => {
+    setSelectedTaskIds((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [scope, viewMode]);
+
+  const handleToggleSelectTask = useCallback((taskId: string) => {
+    setSelectedTaskIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  }, []);
+
+  const handleToggleSelectAll = useCallback((taskIds: string[]) => {
+    setSelectedTaskIds((prev) => {
+      const allSelected = taskIds.length > 0 && taskIds.every((id) => prev.has(id));
+      const next = new Set(prev);
+      if (allSelected) {
+        for (const id of taskIds) next.delete(id);
+      } else {
+        for (const id of taskIds) next.add(id);
+      }
+      return next;
+    });
+  }, []);
 
   const executionQueueSummary = useMemo(
     () => computeExecutionQueue(boardTasks),
@@ -1287,8 +1384,18 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       patch,
       expectedUpdatedAt: existing.updatedAt ?? existing.createdAt,
     });
-    if (ok && patch.status !== undefined) {
-      flashTaskUpdated(taskId);
+    if (ok) {
+      pushUndo({
+        kind: 'patch_tasks',
+        labelEn: `Update "${existing.title}"`,
+        labelAr: `تعديل "${existing.title}"`,
+        isSharedScope: Boolean(activeSharedBundle),
+        ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+        previousTasks: [existing],
+      });
+      if (patch.status !== undefined) {
+        flashTaskUpdated(taskId);
+      }
     }
 
     if (promptWaiting) {
@@ -1300,6 +1407,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     if (isSharedReadOnly) return;
     const existing = activeTasks.find((t) => t.id === taskId);
     if (!existing) return;
+    const prevStatusId = statusStore.taskOverrides[taskId];
     setTaskCustomStatus(taskId, customStatus.id);
     refreshStatusStore();
     const isClosed = customStatus.category === 'closed';
@@ -1312,6 +1420,24 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       },
       customStatus.coreStatus === 'WAITING' && existing.status !== 'WAITING'
     );
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const top = prev[prev.length - 1];
+      if (
+        top.kind === 'patch_tasks' &&
+        top.previousTasks.length === 1 &&
+        top.previousTasks[0].id === taskId &&
+        !top.statusOverrideRollback
+      ) {
+        const next = prev.slice();
+        next[next.length - 1] = {
+          ...top,
+          statusOverrideRollback: [{ taskId, prevStatusId }],
+        };
+        return next;
+      }
+      return prev;
+    });
   };
 
   const handleDuplicateTask = async (taskId: string) => {
@@ -1599,17 +1725,26 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
 
   const handleDeleteTask = async (taskId: string) => {
     if (isSharedReadOnly) return;
+    const target = activeTasks.find((t) => t.id === taskId);
     if (activeSharedBundle) {
-      const target = activeTasks.find((t) => t.id === taskId);
-      const paths = (target?.attachments ?? []).map((a) => a.storagePath);
+      // Defer Storage file deletion so Ctrl+Z Undo can cleanly restore attachment metadata
       const ok = await deleteSharedWorkTask(
         activeSharedBundle.grant.invitedByUserId,
-        taskId,
-        paths
+        taskId
       );
       if (!ok) {
         toast.error('تعذر حذف المهمة المشتركة');
         return;
+      }
+      if (target) {
+        pushUndo({
+          kind: 'delete_tasks',
+          labelEn: `Delete "${target.title}"`,
+          labelAr: `حذف "${target.title}"`,
+          isSharedScope: true,
+          ownerUserId: activeSharedBundle.grant.invitedByUserId,
+          deletedTasks: [target],
+        });
       }
       const grantId = activeSharedBundle.grant.id;
       setSharingState((prev) => ({
@@ -1621,12 +1756,421 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         ),
       }));
       if (selectedTaskId === taskId) setSelectedTaskId(null);
+      toast.success(workspaceDir === 'rtl' ? 'تم حذف المهمة (Ctrl+Z للتراجع)' : 'Task deleted (Ctrl+Z to undo)');
       return;
     }
+    if (target) {
+      pushUndo({
+        kind: 'delete_tasks',
+        labelEn: `Delete "${target.title}"`,
+        labelAr: `حذف "${target.title}"`,
+        isSharedScope: false,
+        deletedTasks: [target],
+      });
+    }
     setTasks((prev) => prev.filter((t) => t.id !== taskId));
-    await deleteTask(taskId);
+    await deleteTask(taskId, { skipAttachmentCleanup: true });
     bumpCalendarRefresh();
     if (selectedTaskId === taskId) setSelectedTaskId(null);
+    toast.success(workspaceDir === 'rtl' ? 'تم حذف المهمة (Ctrl+Z للتراجع)' : 'Task deleted (Ctrl+Z to undo)');
+  };
+
+  // Workspace-level Undo handler (Ctrl+Z / Cmd+Z)
+  const handleUndo = useCallback(async () => {
+    const { entry, rest } = popUndoEntry(undoStackRef.current);
+    if (!entry) return;
+    setUndoStack(rest);
+    const isRtl = workspaceDir === 'rtl';
+
+    try {
+      if (entry.kind === 'patch_tasks') {
+        if (entry.statusOverrideRollback && entry.statusOverrideRollback.length > 0) {
+          for (const item of entry.statusOverrideRollback) {
+            if (item.prevStatusId) setTaskCustomStatus(item.taskId, item.prevStatusId);
+            else clearTaskCustomStatus(item.taskId);
+          }
+          refreshStatusStore();
+        }
+        if (entry.isSharedScope && entry.ownerUserId) {
+          await batchUpsertSharedWorkTasks(entry.ownerUserId, entry.previousTasks);
+          await loadSharing(true);
+        } else {
+          await saveTasksBatch(entry.previousTasks);
+          setTasks((prev) => {
+            const byId = new Map(entry.previousTasks.map((t) => [t.id, t]));
+            return prev.map((t) => byId.get(t.id) ?? t);
+          });
+          bumpCalendarRefresh();
+        }
+        toast.success(isRtl ? `تم التراجع عن: ${entry.labelAr}` : `Undid: ${entry.labelEn}`);
+      } else if (entry.kind === 'delete_tasks') {
+        if (entry.isSharedScope && entry.ownerUserId) {
+          await batchUpsertSharedWorkTasks(entry.ownerUserId, entry.deletedTasks);
+          await loadSharing(true);
+        } else {
+          await saveTasksBatch(entry.deletedTasks);
+          await loadData();
+          bumpCalendarRefresh();
+        }
+        toast.success(isRtl ? `تم استرجاع: ${entry.labelAr}` : `Restored: ${entry.labelEn}`);
+      } else if (entry.kind === 'create_tasks') {
+        if (entry.isSharedScope && entry.ownerUserId) {
+          await batchDeleteSharedWorkTasks(entry.ownerUserId, entry.createdTaskIds);
+          await loadSharing(true);
+        } else {
+          await deleteTasksBatch(entry.createdTaskIds, { skipAttachmentCleanup: true });
+          await loadData();
+          bumpCalendarRefresh();
+        }
+        toast.success(isRtl ? `تم التراجع عن: ${entry.labelAr}` : `Undid: ${entry.labelEn}`);
+      }
+    } catch {
+      toast.error(isRtl ? 'تعذر التراجع عن العملية' : 'Could not undo action');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceDir]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (e.key.toLowerCase() !== 'z') return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
+      if (undoStackRef.current.length === 0) return;
+      e.preventDefault();
+      void handleUndo();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo]);
+
+  // Bulk mutation helpers (Table & List views)
+  const selectedTasksList = useMemo(
+    () => activeTasks.filter((t) => selectedTaskIds.has(t.id)),
+    [activeTasks, selectedTaskIds]
+  );
+
+  const runBulkPatch = async (
+    patch: Partial<LifeTask>,
+    labelEn: string,
+    labelAr: string
+  ) => {
+    if (isSharedReadOnly || selectedTasksList.length === 0) return;
+    const prevSnapshot = selectedTasksList;
+    const now = new Date().toISOString();
+    const updated = selectedTasksList.map((t) => ({ ...t, ...patch, updatedAt: now }));
+
+    if (activeSharedBundle) {
+      const ownerId = activeSharedBundle.grant.invitedByUserId;
+      const res = await batchUpdateSharedWorkTasks(ownerId, selectedTasksList, patch);
+      if (!res.success) {
+        toast.error(res.error || 'تعذر تحديث المهام المشتركة');
+        return;
+      }
+      const grantId = activeSharedBundle.grant.id;
+      const byId = new Map(updated.map((t) => [t.id, t]));
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((b) =>
+          b.grant.id === grantId ? { ...b, tasks: b.tasks.map((t) => byId.get(t.id) ?? t) } : b
+        ),
+      }));
+    } else {
+      await saveTasksBatch(updated);
+      const byId = new Map(updated.map((t) => [t.id, t]));
+      setTasks((prev) => prev.map((t) => byId.get(t.id) ?? t));
+      bumpCalendarRefresh();
+    }
+
+    pushUndo({
+      kind: 'patch_tasks',
+      labelEn,
+      labelAr,
+      isSharedScope: Boolean(activeSharedBundle),
+      ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+      previousTasks: prevSnapshot,
+    });
+    setSelectedTaskIds(new Set());
+    toast.success(workspaceDir === 'rtl' ? `${labelAr} (Ctrl+Z للتراجع)` : `${labelEn} (Ctrl+Z to undo)`);
+  };
+
+  const handleBulkStatus = async (customStatus: WorkCustomStatus) => {
+    const statusOverrideRollback = selectedTasksList.map((t) => ({
+      taskId: t.id,
+      prevStatusId: statusStore.taskOverrides[t.id],
+    }));
+    const prevSnapshot = selectedTasksList;
+    for (const t of selectedTasksList) setTaskCustomStatus(t.id, customStatus.id);
+    refreshStatusStore();
+    const isClosed = customStatus.category === 'closed';
+    const patch: Partial<LifeTask> = {
+      status: customStatus.coreStatus,
+      isCompleted: isClosed,
+      completedAt: isClosed ? new Date().toISOString() : undefined,
+    };
+    const labelEn = `Set status to ${customStatus.label} (${prevSnapshot.length})`;
+    const labelAr = `تغيير الحالة إلى ${customStatus.label} (${prevSnapshot.length})`;
+    const now = new Date().toISOString();
+    const updated = prevSnapshot.map((t) => ({ ...t, ...patch, updatedAt: now }));
+    if (activeSharedBundle) {
+      const res = await batchUpdateSharedWorkTasks(activeSharedBundle.grant.invitedByUserId, prevSnapshot, patch);
+      if (!res.success) {
+        toast.error(res.error || 'تعذر تحديث المهام المشتركة');
+        return;
+      }
+      const grantId = activeSharedBundle.grant.id;
+      const byId = new Map(updated.map((t) => [t.id, t]));
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((b) =>
+          b.grant.id === grantId ? { ...b, tasks: b.tasks.map((t) => byId.get(t.id) ?? t) } : b
+        ),
+      }));
+    } else {
+      await saveTasksBatch(updated);
+      const byId = new Map(updated.map((t) => [t.id, t]));
+      setTasks((prev) => prev.map((t) => byId.get(t.id) ?? t));
+      bumpCalendarRefresh();
+    }
+    pushUndo({
+      kind: 'patch_tasks',
+      labelEn,
+      labelAr,
+      isSharedScope: Boolean(activeSharedBundle),
+      ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+      previousTasks: prevSnapshot,
+      statusOverrideRollback,
+    });
+    setSelectedTaskIds(new Set());
+    toast.success(workspaceDir === 'rtl' ? `${labelAr} (Ctrl+Z للتراجع)` : `${labelEn} (Ctrl+Z to undo)`);
+  };
+
+  // Merge per-task values (for Tags / Assignees) so existing items are never silently wiped
+  const runBulkPerTaskUpdate = async (
+    transform: (task: LifeTask) => LifeTask,
+    labelEn: string,
+    labelAr: string
+  ) => {
+    if (isSharedReadOnly || selectedTasksList.length === 0) return;
+    const prevSnapshot = selectedTasksList;
+    const now = new Date().toISOString();
+    const updated = prevSnapshot.map((t) => ({ ...transform(t), updatedAt: now }));
+
+    if (activeSharedBundle) {
+      const res = await batchUpsertSharedWorkTasks(activeSharedBundle.grant.invitedByUserId, updated);
+      if (!res.success) {
+        toast.error(res.error || 'تعذر تحديث المهام المشتركة');
+        return;
+      }
+      const grantId = activeSharedBundle.grant.id;
+      const byId = new Map(updated.map((t) => [t.id, t]));
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((b) =>
+          b.grant.id === grantId ? { ...b, tasks: b.tasks.map((t) => byId.get(t.id) ?? t) } : b
+        ),
+      }));
+    } else {
+      await saveTasksBatch(updated);
+      const byId = new Map(updated.map((t) => [t.id, t]));
+      setTasks((prev) => prev.map((t) => byId.get(t.id) ?? t));
+      bumpCalendarRefresh();
+    }
+
+    pushUndo({
+      kind: 'patch_tasks',
+      labelEn,
+      labelAr,
+      isSharedScope: Boolean(activeSharedBundle),
+      ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+      previousTasks: prevSnapshot,
+    });
+    setSelectedTaskIds(new Set());
+    toast.success(workspaceDir === 'rtl' ? `${labelAr} (Ctrl+Z للتراجع)` : `${labelEn} (Ctrl+Z to undo)`);
+  };
+
+  const handleBulkAssignees = async (ids: string[]) => {
+    const lookup = new Map(assigneeOptions.map((o) => [o.id, o]));
+    const addedPeople = ids
+      .filter((id) => id !== '__unassigned__')
+      .map((id) => {
+        const opt = lookup.get(id);
+        return opt
+          ? { id: opt.id, name: opt.label, avatarUrl: opt.avatarUrl, isExternal: opt.isExternal }
+          : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    if (addedPeople.length === 0) return;
+    await runBulkPerTaskUpdate(
+      (task) => {
+        const existing = resolveTaskAssignees(task, lookup);
+        return { ...task, ...buildTaskAssigneePatch([...existing, ...addedPeople]) };
+      },
+      `Added assignees (${selectedTasksList.length})`,
+      `إضافة مسؤولين (${selectedTasksList.length})`
+    );
+  };
+
+  const handleBulkMove = async (locationKey: string) => {
+    if (locationKey === 'unassigned') {
+      await runBulkPatch(
+        { projectId: undefined, workstreamId: undefined, sourceType: 'manual' },
+        `Moved ${selectedTasksList.length} tasks to Unassigned`,
+        `نقل ${selectedTasksList.length} مهام إلى بدون تصنيف`
+      );
+      return;
+    }
+    if (locationKey.startsWith('ws:')) {
+      const wsId = locationKey.slice(3);
+      await runBulkPatch(
+        { workstreamId: wsId, projectId: undefined, sourceType: 'manual' },
+        `Moved ${selectedTasksList.length} tasks`,
+        `نقل ${selectedTasksList.length} مهام`
+      );
+      return;
+    }
+    if (locationKey.startsWith('proj:')) {
+      const projId = locationKey.slice(5);
+      const proj = activeProjects.find((p) => p.id === projId);
+      await runBulkPatch(
+        { projectId: projId, workstreamId: proj?.workstreamId, sourceType: 'project' },
+        `Moved ${selectedTasksList.length} tasks`,
+        `نقل ${selectedTasksList.length} مهام`
+      );
+    }
+  };
+
+  const handleBulkDuplicate = async () => {
+    if (isSharedReadOnly || selectedTasksList.length === 0) return;
+    const capped = selectedTasksList.slice(0, 50);
+    const now = new Date().toISOString();
+    const clones: LifeTask[] = capped.map((existing, idx) => ({
+      ...existing,
+      id: `task_work_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+      title: `${existing.title} (${workspaceDir === 'rtl' ? 'نسخة' : 'copy'})`,
+      attachments: [],
+      isFavorite: false,
+      focusSessions: [],
+      actualMinutes: 0,
+      boardOrder: (existing.boardOrder ?? 0) + 500 + idx * 10,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    if (activeSharedBundle) {
+      const ownerId = activeSharedBundle.grant.invitedByUserId;
+      const res = await batchUpsertSharedWorkTasks(ownerId, clones);
+      if (!res.success) {
+        toast.error(res.error || 'تعذر نسخ المهام المشتركة');
+        return;
+      }
+      await loadSharing(true);
+    } else {
+      await saveTasksBatch(clones);
+      setTasks((prev) => [...prev, ...clones]);
+      bumpCalendarRefresh();
+    }
+
+    pushUndo({
+      kind: 'create_tasks',
+      labelEn: `Duplicate ${clones.length} tasks`,
+      labelAr: `نسخ ${clones.length} مهام`,
+      isSharedScope: Boolean(activeSharedBundle),
+      ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+      createdTaskIds: clones.map((c) => c.id),
+    });
+    setSelectedTaskIds(new Set());
+    toast.success(
+      workspaceDir === 'rtl'
+        ? `تم نسخ ${clones.length} مهام`
+        : `Duplicated ${clones.length} tasks`
+    );
+  };
+
+  const handleBulkDelete = async () => {
+    if (isSharedReadOnly || selectedTasksList.length === 0) return;
+    const ids = selectedTasksList.map((t) => t.id);
+    const snapshot = selectedTasksList;
+
+    if (activeSharedBundle) {
+      const ownerId = activeSharedBundle.grant.invitedByUserId;
+      const res = await batchDeleteSharedWorkTasks(ownerId, ids);
+      if (!res.success) {
+        toast.error(res.error || 'تعذر حذف المهام المشتركة');
+        return;
+      }
+      const grantId = activeSharedBundle.grant.id;
+      const idSet = new Set(ids);
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((b) =>
+          b.grant.id === grantId ? { ...b, tasks: b.tasks.filter((t) => !idSet.has(t.id)) } : b
+        ),
+      }));
+    } else {
+      await deleteTasksBatch(ids, { skipAttachmentCleanup: true });
+      const idSet = new Set(ids);
+      setTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
+      bumpCalendarRefresh();
+    }
+
+    pushUndo({
+      kind: 'delete_tasks',
+      labelEn: `Delete ${snapshot.length} tasks`,
+      labelAr: `حذف ${snapshot.length} مهام`,
+      isSharedScope: Boolean(activeSharedBundle),
+      ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+      deletedTasks: snapshot,
+    });
+    if (selectedTaskId && ids.includes(selectedTaskId)) setSelectedTaskId(null);
+    setSelectedTaskIds(new Set());
+    toast.success(
+      workspaceDir === 'rtl'
+        ? `تم حذف ${snapshot.length} مهام (Ctrl+Z للتراجع)`
+        : `Deleted ${snapshot.length} tasks (Ctrl+Z to undo)`
+    );
+  };
+
+  const handleReorderTableRows = async (_groupKey: string, orderedTaskIds: string[]) => {
+    if (isSharedReadOnly || orderedTaskIds.length === 0) return;
+    const byId = new Map(activeTasks.map((t) => [t.id, t]));
+    const prevTasks = orderedTaskIds.map((id) => byId.get(id)).filter((t): t is LifeTask => Boolean(t));
+    if (prevTasks.length === 0) return;
+    const now = new Date().toISOString();
+    const updated = prevTasks.map((t, idx) => ({
+      ...t,
+      boardOrder: (idx + 1) * 1000,
+      updatedAt: now,
+    }));
+
+    if (activeSharedBundle) {
+      const ownerId = activeSharedBundle.grant.invitedByUserId;
+      const res = await batchUpsertSharedWorkTasks(ownerId, updated);
+      if (!res.success) {
+        toast.error(res.error || 'تعذر حفظ ترتيب الصفوف');
+        return;
+      }
+      const grantId = activeSharedBundle.grant.id;
+      const updMap = new Map(updated.map((t) => [t.id, t]));
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((b) =>
+          b.grant.id === grantId ? { ...b, tasks: b.tasks.map((t) => updMap.get(t.id) ?? t) } : b
+        ),
+      }));
+    } else {
+      await saveTasksBatch(updated);
+      const updMap = new Map(updated.map((t) => [t.id, t]));
+      setTasks((prev) => prev.map((t) => updMap.get(t.id) ?? t));
+    }
+
+    pushUndo({
+      kind: 'patch_tasks',
+      labelEn: 'Reorder rows',
+      labelAr: 'إعادة ترتيب الصفوف',
+      isSharedScope: Boolean(activeSharedBundle),
+      ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+      previousTasks: prevTasks,
+    });
   };
 
   const handleToggleFocus = async (taskId: string) => {
@@ -2661,6 +3205,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onToggleSubtask={handleToggleSubtask}
             onDeleteSubtask={handleDeleteSubtask}
             onOpenTaskMenu={handleOpenTaskMenu}
+            onCreateExternalAssignee={handleCreateExternalAssignee}
+            onRemoveExternalAssignee={handleRemoveExternalAssignee}
+            selectedTaskIds={selectedTaskIds}
+            onToggleSelectTask={handleToggleSelectTask}
+            onToggleSelectAll={handleToggleSelectAll}
             renamingTaskId={renamingTaskId}
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
@@ -2688,6 +3237,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onAddSubtask={handleAddSubtask}
             onToggleSubtask={handleToggleSubtask}
             onOpenTaskMenu={handleOpenTaskMenu}
+            onCreateExternalAssignee={handleCreateExternalAssignee}
+            onRemoveExternalAssignee={handleRemoveExternalAssignee}
+            selectedTaskIds={selectedTaskIds}
+            onToggleSelectTask={handleToggleSelectTask}
+            onToggleSelectAll={handleToggleSelectAll}
+            onReorderTasks={handleReorderTableRows}
             renamingTaskId={renamingTaskId}
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
@@ -2961,6 +3516,60 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         )}
       </div>
 
+      {/* Floating Bulk Action Bar (Table & List views) */}
+      {(viewMode === 'table' || viewMode === 'list') && (
+        <WorkBulkActionBar
+          dir={workspaceDir}
+          selectedCount={selectedTasksList.length}
+          readOnly={isSharedReadOnly}
+          statusList={activeScopeStatuses}
+          assigneeOptions={assigneeOptions}
+          availableTags={availableWorkspaceTags}
+          projects={activeProjects}
+          workstreams={activeWorkstreams}
+          onClear={() => setSelectedTaskIds(new Set())}
+          onBulkStatus={handleBulkStatus}
+          onBulkAssignees={handleBulkAssignees}
+          onCreateExternalAssignee={handleCreateExternalAssignee}
+          onRemoveExternalAssignee={handleRemoveExternalAssignee}
+          onBulkDates={(dates) =>
+            runBulkPatch(
+              dates,
+              `Updated dates (${selectedTasksList.length})`,
+              `تحديث التواريخ (${selectedTasksList.length})`
+            )
+          }
+          onBulkTags={async (tags) => {
+            if (tags.length === 0) return;
+            await runBulkPerTaskUpdate(
+              (task) => ({
+                ...task,
+                tags: [...new Set([...(task.tags ?? []), ...tags])],
+              }),
+              `Added tags (${selectedTasksList.length})`,
+              `إضافة وسوم (${selectedTasksList.length})`
+            );
+          }}
+          onBulkMove={handleBulkMove}
+          onBulkDuplicate={handleBulkDuplicate}
+          onBulkPriority={(priority) =>
+            runBulkPatch(
+              { priority },
+              `Set priority to ${priority} (${selectedTasksList.length})`,
+              `تغيير الأولوية (${selectedTasksList.length})`
+            )
+          }
+          onBulkArchive={() =>
+            runBulkPatch(
+              { isArchived: true },
+              `Archived ${selectedTasksList.length} tasks`,
+              `أرشفة ${selectedTasksList.length} مهام`
+            )
+          }
+          onBulkDelete={handleBulkDelete}
+        />
+      )}
+
       {/* Task Detail Side Drawer / Modal / Fullscreen */}
       <TaskDetailDrawer
         dir={workspaceDir}
@@ -2978,6 +3587,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             : sharingState.currentUserId
         }
         collaboratorNames={Object.values(sharingState.participantNames)}
+        assigneeOptions={assigneeOptions}
+        onCreateExternalAssignee={handleCreateExternalAssignee}
+        onRemoveExternalAssignee={handleRemoveExternalAssignee}
         onSelectTask={setSelectedTaskId}
         readOnly={isSharedReadOnly}
         onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
