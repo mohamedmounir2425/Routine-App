@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -570,6 +570,18 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
     setSearchOpen(true);
     requestAnimationFrame(() => searchInputRef.current?.focus());
   };
+
+  useEffect(() => {
+    const onFocusSidebarSearch = () => {
+      setSearchOpen(true);
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select?.();
+      });
+    };
+    window.addEventListener('work:focus-sidebar-search', onFocusSidebarSearch);
+    return () => window.removeEventListener('work:focus-sidebar-search', onFocusSidebarSearch);
+  }, []);
 
   const toggleMenu = (
     next: Exclude<ActiveMenuState, null>,

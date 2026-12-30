@@ -195,6 +195,7 @@ import {
 import { WorkFloatingWindow } from './WorkFloatingWindow';
 import { WorkWindowDock } from './WorkWindowDock';
 import { WorkShortcutsModal } from './WorkShortcutsModal';
+import { matchWorkShortcut, type WorkShortcutAction } from './workShortcuts';
 import type { WorkSnapDirection } from './workWindowMath';
 import {
   isEditableElement,
@@ -251,7 +252,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   onToggleTheme,
 }) => {
   const isMobile = useIsMobile();
-  const { user: authUser } = useAuth();
+  const { user: authUser, triggerSync } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [workTheme, setWorkTheme] = useState<WorkThemeId>(() => loadWorkTheme());
@@ -1120,124 +1121,37 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const activeProjects = activeSharedBundle ? activeSharedBundle.projects : projects;
   const activeTasks = activeSharedBundle ? activeSharedBundle.tasks : tasks;
 
-  // Desktop keyboard shortcuts: Ctrl+\ (toggle sidebar), Alt+T (new task), floating windows & snap
+  // Desktop keyboard shortcuts handler ref (populated after all handlers are declared)
+  const shortcutDispatchRef = useRef<(action: WorkShortcutAction) => void>(() => {});
+
   useEffect(() => {
     const onToggleShortcuts = () => setShortcutsHelpOpen((prev) => !prev);
     window.addEventListener('work:toggle-shortcuts', onToggleShortcuts);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.code === 'Backslash' || e.key === '\\')) {
-        e.preventDefault();
-        handleToggleSidebar();
-        return;
-      }
-
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyT') {
-        if (isEditableElement(e.target) || isSharedView) return;
-        e.preventDefault();
-        setNewTaskOverrideScope(null);
-        setNewTaskModalOpen(true);
-        return;
-      }
-
-      // Close topmost active floating task window on Escape (desktop)
-      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        if (isMobile || standaloneTaskMode || shortcutsHelpOpen) return;
-        if (isEditableElement(e.target)) return;
-        if (
-          document.querySelector(
-            '[data-work-popover="true"], [data-radix-popper-content-wrapper], [role="dialog"]'
-          )
-        ) {
-          return;
-        }
-        if (desktopActiveWindow) {
-          e.preventDefault();
-          closeTaskWindow(desktopActiveWindow.taskId);
-        }
-        return;
-      }
-
-      // Alt + Shift + W: Close all open floating task windows
-      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyW') {
-        if (openTaskWindows.length === 0) return;
-        e.preventDefault();
-        closeAllTaskWindows();
-        return;
-      }
-
-      // Alt + [ / ]: Cycle between open floating task windows
-      if (
-        e.altKey &&
-        !e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        (e.code === 'BracketLeft' || e.code === 'BracketRight')
-      ) {
-        if (openTaskWindows.length <= 1) return;
-        e.preventDefault();
-        cycleTaskWindow(e.code === 'BracketRight' ? 1 : -1);
-        return;
-      }
-
-      // Alt + Arrow keys: Windows-style snap for active floating window
-      if (
-        e.altKey &&
-        !e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        (e.code === 'ArrowLeft' ||
-          e.code === 'ArrowRight' ||
-          e.code === 'ArrowUp' ||
-          e.code === 'ArrowDown')
-      ) {
-        if (isEditableElement(e.target) || !desktopActiveWindow) return;
-        const handler = windowSnapHandlersRef.current.get(desktopActiveWindow.taskId);
-        if (!handler) return;
-        const map = {
-          ArrowLeft: 'left',
-          ArrowRight: 'right',
-          ArrowUp: 'up',
-          ArrowDown: 'down',
-        } as const;
-        e.preventDefault();
-        handler(map[e.code]);
-        return;
-      }
-
-      if (isEditableElement(e.target)) return;
-
-      // Shift + /: Toggle keyboard shortcuts help modal
-      if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'Slash') {
-        e.preventDefault();
-        setShortcutsHelpOpen((prev) => !prev);
-        return;
-      }
-
-      // /: Quick focus search bar
-      if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'Slash') {
-        if (shortcutsHelpOpen || desktopActiveWindow) return;
-        e.preventDefault();
-        window.dispatchEvent(new CustomEvent('work:focus-search'));
-      }
+      const hasOpenOverlay = Boolean(
+        document.querySelector(
+          '[data-work-popover="true"], [data-radix-popper-content-wrapper], [role="dialog"]'
+        )
+      );
+      const action = matchWorkShortcut(e, {
+        isEditable: isEditableElement(e.target) || isEditableElement(document.activeElement),
+        hasActiveWindow: !isMobile && !standaloneTaskMode && Boolean(desktopActiveWindow),
+        hasOpenOverlay,
+        shortcutsHelpOpen,
+        openWindowCount: openTaskWindows.length,
+      });
+      if (!action) return;
+      e.preventDefault();
+      shortcutDispatchRef.current(action);
     };
+
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('work:toggle-shortcuts', onToggleShortcuts);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [
-    handleToggleSidebar,
-    isSharedView,
-    isMobile,
-    standaloneTaskMode,
-    shortcutsHelpOpen,
-    desktopActiveWindow,
-    openTaskWindows.length,
-    closeTaskWindow,
-    closeAllTaskWindows,
-    cycleTaskWindow,
-  ]);
+  }, [isMobile, standaloneTaskMode, shortcutsHelpOpen, desktopActiveWindow, openTaskWindows.length]);
 
   const availableWorkspaceTags = useMemo(() => {
     const set = new Set<string>();
@@ -2304,7 +2218,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-      if (e.key.toLowerCase() !== 'z') return;
+      if (e.code !== 'KeyZ' && e.key.toLowerCase() !== 'z') return;
       if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
       if (undoStackRef.current.length === 0) return;
       e.preventDefault();
@@ -3192,6 +3106,191 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       if (fld) await saveWorkFolder({ ...fld, isPrivate: isPrivate ? true : undefined });
     }
     await loadData();
+  };
+
+  shortcutDispatchRef.current = (action: WorkShortcutAction) => {
+    const isRtl = workspaceDir === 'rtl';
+    switch (action) {
+      case 'toggle_help':
+        setShortcutsHelpOpen((prev) => !prev);
+        break;
+      case 'toggle_sidebar':
+        handleToggleSidebar();
+        break;
+      case 'view_list':
+        handleChangeViewMode('list');
+        break;
+      case 'view_board':
+        handleChangeViewMode('board');
+        break;
+      case 'view_table':
+        handleChangeViewMode('table');
+        break;
+      case 'view_calendar':
+        handleChangeViewMode('calendar');
+        break;
+      case 'view_gantt':
+        handleChangeViewMode('gantt');
+        break;
+      case 'view_dashboard':
+        handleChangeViewMode('dashboard');
+        break;
+      case 'scope_all':
+        handleSelectScope({ type: 'all' });
+        break;
+      case 'toggle_queue':
+        handleToggleExecutionQueue();
+        break;
+      case 'new_task':
+        if (isSharedReadOnly) break;
+        setNewTaskOverrideScope(null);
+        setNewTaskModalOpen(true);
+        break;
+      case 'new_list': {
+        if (isSharedView) break;
+        setEditingProject(null);
+        const wsId =
+          scope.type === 'workstream'
+            ? scope.workstreamId
+            : scope.type === 'folder'
+            ? folders.find((f) => f.id === scope.folderId)?.workstreamId
+            : scope.type === 'project'
+            ? projects.find((p) => p.id === scope.projectId)?.workstreamId
+            : undefined;
+        const fId =
+          scope.type === 'folder'
+            ? scope.folderId
+            : scope.type === 'project'
+            ? projects.find((p) => p.id === scope.projectId)?.folderId ?? null
+            : null;
+        setDefaultProjectWorkstreamId(wsId);
+        setDefaultProjectFolderId(fId);
+        setProjectModalOpen(true);
+        break;
+      }
+      case 'new_space':
+        if (isSharedView) break;
+        setEditingWorkstream(null);
+        setWorkstreamModalOpen(true);
+        break;
+      case 'focus_search':
+        window.dispatchEvent(new CustomEvent('work:focus-search'));
+        break;
+      case 'focus_sidebar_search':
+        if (!sidebarOpen) handleToggleSidebar();
+        requestAnimationFrame(() => {
+          window.dispatchEvent(new CustomEvent('work:focus-sidebar-search'));
+        });
+        break;
+      case 'toggle_me_mode':
+        setFilters((prev) => {
+          const next = !prev.meMode;
+          toast.info(
+            next
+              ? isRtl
+                ? 'تم تفعيل وضع «مهامي فقط»'
+                : 'Me Mode enabled'
+              : isRtl
+              ? 'تم إيقاف وضع «مهامي فقط»'
+              : 'Me Mode disabled'
+          );
+          return { ...prev, meMode: next };
+        });
+        break;
+      case 'toggle_completed':
+        setFilters((prev) => {
+          const next = !prev.showCompleted;
+          toast.info(
+            next
+              ? isRtl
+                ? 'إظهار المهام المكتملة'
+                : 'Showing completed tasks'
+              : isRtl
+              ? 'إخفاء المهام المكتملة'
+              : 'Hiding completed tasks'
+          );
+          return { ...prev, showCompleted: next };
+        });
+        break;
+      case 'clear_filters':
+        setFilters((prev) => ({
+          ...DEFAULT_FILTERS,
+          searchQuery: '',
+          showCompleted: prev.showCompleted,
+        }));
+        toast.info(isRtl ? 'تم مسح الفلاتر والبحث' : 'Filters cleared');
+        break;
+      case 'open_share':
+        if (!isSharedView) handleOpenShareForCurrentScope();
+        break;
+      case 'trigger_sync':
+        if (authUser) {
+          toast.info(isRtl ? 'جارٍ المزامنة...' : 'Syncing...');
+          void triggerSync();
+        }
+        break;
+      case 'toggle_theme':
+        onToggleTheme?.();
+        break;
+      case 'toggle_dir':
+        handleToggleWorkspaceDir();
+        break;
+      case 'toggle_focus_timer':
+        if (desktopActiveWindow) {
+          void handleToggleFocus(desktopActiveWindow.taskId);
+        } else if (focusedTask) {
+          void requestStopFocus();
+        }
+        break;
+      case 'toggle_active_task_done':
+        if (desktopActiveWindow && !isSharedReadOnly) {
+          const activeTask = activeTasks.find((t) => t.id === desktopActiveWindow.taskId);
+          if (activeTask) {
+            const nextDone = !(activeTask.isCompleted || activeTask.status === 'DONE');
+            void handlePatchTask(activeTask.id, {
+              status: nextDone ? 'DONE' : 'TODO',
+              isCompleted: nextDone,
+              completedAt: nextDone ? new Date().toISOString() : undefined,
+            });
+          }
+        }
+        break;
+      case 'minimize_window':
+        if (desktopActiveWindow) minimizeTaskWindow(desktopActiveWindow.taskId);
+        break;
+      case 'close_top_window':
+        if (desktopActiveWindow) {
+          closeTaskWindow(desktopActiveWindow.taskId);
+        } else if (selectedTaskIds.size > 0) {
+          setSelectedTaskIds(new Set());
+        }
+        break;
+      case 'close_all_windows':
+        closeAllTaskWindows();
+        break;
+      case 'cycle_window_prev':
+        cycleTaskWindow(-1);
+        break;
+      case 'cycle_window_next':
+        cycleTaskWindow(1);
+        break;
+      case 'snap_left':
+      case 'snap_right':
+      case 'snap_up':
+      case 'snap_down': {
+        if (!desktopActiveWindow) break;
+        const handler = windowSnapHandlersRef.current.get(desktopActiveWindow.taskId);
+        if (!handler) break;
+        const dirMap = {
+          snap_left: 'left',
+          snap_right: 'right',
+          snap_up: 'up',
+          snap_down: 'down',
+        } as const;
+        handler(dirMap[action]);
+        break;
+      }
+    }
   };
 
   // ============================================================================
