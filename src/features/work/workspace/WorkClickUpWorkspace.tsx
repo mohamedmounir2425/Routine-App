@@ -3423,6 +3423,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
                     title: activeSharedBundle.title,
                     subPath,
                     scopeBadge: desc.modeBadge,
+                    scopeDescription: desc.description,
                     ownerName: activeSharedBundle.ownerName,
                     readOnly: isSharedReadOnly,
                   };

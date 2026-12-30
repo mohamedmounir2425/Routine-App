@@ -111,11 +111,15 @@ function buildPayloadKey(p: WorkPresencePayload): string {
   ]);
 }
 
+const pendingTeardowns = new Map<string, Promise<unknown>>();
+
 /**
  * Free-Tier-safe Realtime Presence channel:
  * - zero DB queries / zero storage writes (in-memory WebSocket presence only)
  * - deduplicates identical payloads so re-renders never emit extra messages
- * - pauses tracking when the tab is hidden and re-tracks on visibility restore
+ * - keeps presence tracked while tab is hidden (pauses non-essential updates)
+ *   so switching tabs/windows doesn't drop collaborators offline
+ * - defers channel creation & awaits in-flight teardown to prevent React StrictMode collisions
  */
 export function createWorkPresenceChannel(options: {
   roomOwnerId: string;
@@ -127,21 +131,29 @@ export function createWorkPresenceChannel(options: {
     return { update: () => {}, dispose: () => {} };
   }
 
+  const topic = `presence:work:${roomOwnerId}`;
   let disposed = false;
   let subscribed = false;
+  let hasTrackedOnce = false;
   let lastKey = '';
   let latestPayload: WorkPresencePayload | null = null;
-
-  const channel = supabase.channel(`presence:work:${roomOwnerId}`, {
-    config: { presence: { key: currentUserId } },
-  });
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  let startTimer: ReturnType<typeof setTimeout> | null = null;
 
   const emitTrackIfAllowed = (payload: WorkPresencePayload, force = false) => {
-    if (disposed || !subscribed) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if (disposed || !subscribed || !channel) return;
+    if (
+      !force &&
+      hasTrackedOnce &&
+      typeof document !== 'undefined' &&
+      document.hidden
+    ) {
+      return;
+    }
     const key = buildPayloadKey(payload);
     if (!force && key === lastKey) return;
     lastKey = key;
+    hasTrackedOnce = true;
     const full: WorkPresenceMember = {
       ...payload,
       updatedAt: new Date().toISOString(),
@@ -151,33 +163,51 @@ export function createWorkPresenceChannel(options: {
     });
   };
 
-  channel.on('presence', { event: 'sync' }, () => {
-    if (disposed) return;
+  const emitPeers = () => {
+    if (disposed || !channel) return;
     const raw = channel.presenceState() as Record<string, unknown[]>;
     onSync(flattenWorkPresenceState(raw, currentUserId));
-  });
+  };
 
-  channel.subscribe((status) => {
-    if (disposed) return;
-    if (status === 'SUBSCRIBED') {
-      subscribed = true;
-      if (latestPayload) emitTrackIfAllowed(latestPayload, true);
-    } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-      subscribed = false;
+  const startChannel = async () => {
+    const previousTeardown = pendingTeardowns.get(topic);
+    if (previousTeardown) {
+      await previousTeardown.catch(() => {
+        // ignore
+      });
     }
-  });
+    if (disposed) return;
+
+    const nextChannel = supabase.channel(topic, {
+      config: { presence: { key: currentUserId } },
+    });
+    channel = nextChannel;
+
+    nextChannel
+      .on('presence', { event: 'sync' }, emitPeers)
+      .on('presence', { event: 'join' }, emitPeers)
+      .on('presence', { event: 'leave' }, emitPeers);
+
+    nextChannel.subscribe((status) => {
+      if (disposed || channel !== nextChannel) return;
+      if (status === 'SUBSCRIBED') {
+        subscribed = true;
+        if (latestPayload) emitTrackIfAllowed(latestPayload, true);
+      } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        subscribed = false;
+      }
+    });
+  };
+
+  startTimer = setTimeout(() => {
+    startTimer = null;
+    void startChannel();
+  }, 0);
 
   const handleVisibility = () => {
     if (disposed) return;
-    if (document.hidden) {
-      lastKey = '';
-      if (subscribed) {
-        void channel.untrack().catch(() => {
-          // ignore
-        });
-      }
-    } else if (latestPayload) {
-      emitTrackIfAllowed(latestPayload, true);
+    if (!document.hidden && latestPayload) {
+      emitTrackIfAllowed(latestPayload);
     }
   };
 
@@ -193,15 +223,31 @@ export function createWorkPresenceChannel(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (startTimer !== null) {
+        clearTimeout(startTimer);
+        startTimer = null;
+      }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
+      const activeChannel = channel;
+      channel = null;
+      if (!activeChannel) return;
       if (subscribed) {
-        void channel.untrack().catch(() => {
+        subscribed = false;
+        void activeChannel.untrack().catch(() => {
           // ignore
         });
       }
-      void supabase.removeChannel(channel);
+      const teardown = supabase.removeChannel(activeChannel).catch(() => {
+        // ignore
+      });
+      pendingTeardowns.set(topic, teardown);
+      void teardown.finally(() => {
+        if (pendingTeardowns.get(topic) === teardown) {
+          pendingTeardowns.delete(topic);
+        }
+      });
     },
   };
 }

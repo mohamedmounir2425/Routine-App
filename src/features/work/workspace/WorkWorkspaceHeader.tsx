@@ -9,6 +9,7 @@ import {
   Filter,
   Folder,
   GanttChartSquare,
+  Info,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -141,6 +142,7 @@ interface WorkWorkspaceHeaderProps {
     title: string;
     subPath?: string;
     scopeBadge?: string;
+    scopeDescription?: string;
     ownerName: string;
     readOnly: boolean;
   } | null;
@@ -714,6 +716,93 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         rulesMatch: 'and',
       }));
 
+  const sharedInfoPopover = sharedBanner ? (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="w-7 h-7 md:w-6 md:h-6 rounded-md text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+          aria-label={isRtl ? 'تفاصيل المشاركة' : 'Share details'}
+          title={isRtl ? 'تفاصيل المشاركة' : 'Share details'}
+        >
+          <Info className="w-3.5 h-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        data-work-popover="true"
+        dir={dir}
+        align="start"
+        className="w-64 p-3 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-xl z-[var(--z-popover)] space-y-2.5"
+      >
+        <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--cu-text-primary)] pb-1.5 border-b border-[var(--cu-border)]">
+          <Users className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
+          <span>{isRtl ? 'تفاصيل المشاركة' : 'Share Details'}</span>
+        </div>
+        <div className="space-y-2 text-[11.5px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--cu-text-muted)] shrink-0">
+              {isRtl ? 'المالك' : 'Owner'}
+            </span>
+            <span
+              dir="auto"
+              className="font-semibold px-1.5 py-0.5 rounded-sm bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] truncate"
+            >
+              {sharedBanner.ownerName}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--cu-text-muted)] shrink-0">
+              {isRtl ? 'الصلاحية' : 'Permission'}
+            </span>
+            <span className="font-bold px-1.5 py-0.5 rounded-sm border border-[var(--cu-border)] text-[var(--cu-text-secondary)] inline-flex items-center gap-1 shrink-0">
+              {sharedBanner.readOnly && <Lock className="w-2.5 h-2.5" />}
+              {sharedBanner.readOnly
+                ? isRtl
+                  ? 'عرض فقط'
+                  : 'View only'
+                : isRtl
+                ? 'قابل للتعديل'
+                : 'Can edit'}
+            </span>
+          </div>
+          {sharedBanner.scopeBadge && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--cu-text-muted)] shrink-0">
+                  {isRtl ? 'النطاق' : 'Scope'}
+                </span>
+                <span className="font-bold px-1.5 py-0.5 rounded-sm bg-[var(--cu-bg-column)] border border-[var(--cu-border)] text-[var(--cu-text-secondary)] shrink-0">
+                  {sharedBanner.scopeBadge}
+                </span>
+              </div>
+              {sharedBanner.scopeDescription && (
+                <p
+                  dir="auto"
+                  className="text-[10.5px] leading-relaxed text-[var(--cu-text-muted)]"
+                >
+                  {sharedBanner.scopeDescription}
+                </p>
+              )}
+            </div>
+          )}
+          {scopeTrackedMinutes > 0 && (
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--cu-border)]">
+              <span className="text-[var(--cu-text-muted)] shrink-0">
+                {isRtl ? 'الوقت المسجّل' : 'Tracked time'}
+              </span>
+              <span className="font-mono font-semibold text-[11px] px-1.5 py-0.5 rounded-sm bg-[var(--cu-status-done-soft)] text-[var(--cu-status-done)] shrink-0">
+                {formatMinutesCompact(scopeTrackedMinutes)}
+                {scopeBillableAmount > 0
+                  ? ` • ${formatCurrencyCompact(scopeBillableAmount, scopeCurrency)}`
+                  : ''}
+              </span>
+            </div>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  ) : null;
+
   return (
     <header className="bg-[var(--cu-bg-surface)] border-b border-[var(--cu-border)] shrink-0">
       {/* Row 1: Space-Native Header (Desktop & Mobile — replaces global system Navbar) */}
@@ -789,6 +878,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             <span dir="auto" className="text-[14px] font-extrabold text-[var(--cu-text-primary)] truncate">
               {mobileActiveTitle}
             </span>
+            {sharedBanner && sharedInfoPopover}
           </div>
 
           {/* Desktop: Full Clickable Breadcrumbs */}
@@ -812,18 +902,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                     </span>
                   </>
                 )}
-                {sharedBanner.scopeBadge && (
-                  <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-sm bg-[var(--cu-bg-column)] border border-[var(--cu-border)] text-[var(--cu-text-secondary)] shrink-0">
-                    {sharedBanner.scopeBadge}
-                  </span>
-                )}
-                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-sm bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] shrink-0">
-                  {sharedBanner.ownerName}
-                </span>
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm border border-[var(--cu-border)] text-[var(--cu-text-muted)] inline-flex items-center gap-1 shrink-0">
-                  {sharedBanner.readOnly && <Lock className="w-2.5 h-2.5" />}
-                  {sharedBanner.readOnly ? (isRtl ? 'عرض فقط' : 'View only') : isRtl ? 'قابل للتعديل' : 'Can edit'}
-                </span>
+                {sharedInfoPopover}
               </span>
             )}
 
@@ -968,7 +1047,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                 {activeRate} {activeWorkstream?.currency || 'EGP'}/س
               </span>
             )}
-            {scopeTrackedMinutes > 0 && (
+            {!sharedBanner && scopeTrackedMinutes > 0 && (
               <span className="hidden xl:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--cu-status-done-soft)] text-[var(--cu-status-done)] shrink-0">
                 <span>{formatMinutesCompact(scopeTrackedMinutes)}</span>
                 {scopeBillableAmount > 0 && (
@@ -1012,6 +1091,9 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   <span className="relative flex h-2 w-2 shrink-0">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  </span>
+                  <span className="hidden sm:inline text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums whitespace-nowrap">
+                    {isRtl ? `${onlinePeers.length} متصل` : `${onlinePeers.length} online`}
                   </span>
                 </button>
               </PopoverTrigger>
