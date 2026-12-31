@@ -32,6 +32,8 @@ import { seedDevDemoDatabase } from './devDemoSeed';
 import { RoutineDatabase } from './database';
 import { createWorkspaceStorage } from './workspaceScope';
 import { validateInventoryRecord } from '../features/home/inventory/inventoryModel';
+import { validateHealthRecord } from './healthValidation';
+import { getWorkoutOccurrences } from '../features/health/public';
 import type { LifeTask } from '../types';
 
 export interface Phase0TestResult {
@@ -613,16 +615,44 @@ export async function runWorkPhase0SafetyTests(): Promise<Phase0TestResult[]> {
   }
   const demoWorkTasks = (await demoDb.tasks.toArray()).filter((t) => t.spaceId === 'work');
   const demoHomeTasks = (await demoDb.tasks.toArray()).filter((t) => t.spaceId === 'home');
+  const demoHealthTasks = (await demoDb.tasks.toArray()).filter((t) => t.spaceId === 'health');
+  const demoHealthRecords = await demoDb.healthRecords.toArray();
+  const healthErrors: string[] = [];
+  for (const hr of demoHealthRecords) {
+    try { validateHealthRecord(hr); } catch (e) { healthErrors.push(`${hr.id}(${hr.kind}): ${e instanceof Error ? e.message : e}`); }
+  }
+  const allHealthValid = demoHealthRecords.length > 0 && healthErrors.length === 0;
+  const demoTodayOccurrences = await getWorkoutOccurrences(undefined, demoDb);
+  const demoWeightRecords = demoHealthRecords.filter((r) => r.kind === 'weight');
+  const demoNutLogs = demoHealthRecords.filter((r) => r.kind === 'nutritionLog');
+  const demoPlans = demoHealthRecords.filter((r) => r.kind === 'plan');
+  const demoWorkoutLogs = await demoDb.workoutLogs.toArray();
+  const demoExCount = await demoDb.exercises.count();
   check(
-    'seedDevDemoDatabase populates valid Home and Work demo data idempotently',
+    'seedDevDemoDatabase populates valid Home, Work, and Health demo data idempotently',
     seededFirst === true &&
       seededSecond === false &&
       allInvValid &&
+      allHealthValid &&
       demoWorkTasks.length >= 6 &&
       demoHomeTasks.length >= 2 &&
+      demoHealthTasks.length >= 3 &&
+      demoPlans.length >= 4 &&
+      demoTodayOccurrences.length >= 1 &&
+      demoWeightRecords.length >= 5 &&
+      demoNutLogs.length >= 5 &&
+      demoWorkoutLogs.length >= 6 &&
+      demoExCount >= 10 &&
       (await demoDb.workstreams.count()) >= 2 &&
       (await demoDb.recipes.count()) >= 3 &&
-      (await demoDb.shoppingItems.count()) >= 4
+      (await demoDb.shoppingItems.count()) >= 4,
+    JSON.stringify({
+      seededFirst, seededSecond, allInvValid, allHealthValid, healthErrors,
+      work: demoWorkTasks.length, home: demoHomeTasks.length, health: demoHealthTasks.length,
+      plans: demoPlans.length, todayOcc: demoTodayOccurrences.length,
+      weights: demoWeightRecords.length, nutLogs: demoNutLogs.length, wLogs: demoWorkoutLogs.length,
+      ex: demoExCount,
+    })
   );
   demoStorage.clear();
   demoDb.close();

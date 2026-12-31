@@ -1,5 +1,6 @@
 import React from 'react';
 import { Play, Pause, SkipForward, SkipBack, Check } from 'lucide-react';
+import { triggerHaptic } from '../../../../utils/haptics';
 
 interface PlayerControlsProps {
   currentIndex: number;
@@ -19,66 +20,78 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   onNext,
 }) => {
   return (
-    <div className="w-full max-w-lg mx-auto shrink-0 flex items-center justify-center gap-2 sm:gap-3 py-2.5 border-t border-border-default relative z-10">
-      {/* Back / السابق button */}
+    <div className="relative z-10 mx-auto flex w-full max-w-lg shrink-0 items-center justify-center gap-2 border-t border-border-default pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:gap-3">
+      {/* Back / السابق */}
       <button
         type="button"
-        onClick={onPrev}
+        onClick={() => {
+          triggerHaptic(12);
+          onPrev();
+        }}
         disabled={currentIndex === 0}
-        className="min-h-11 px-3 sm:px-4 py-2.5 rounded-2xl border border-border-default bg-bg-surface text-text-secondary hover:text-text-primary disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-95 flex items-center gap-1.5 shadow-xs"
+        className="flex min-h-12 cursor-pointer items-center gap-1.5 rounded-2xl border border-border-default bg-bg-surface px-3 py-2.5 text-text-secondary shadow-xs transition-all hover:text-text-primary active:scale-95 disabled:pointer-events-none disabled:opacity-30 sm:px-4"
         title="التمرين السابق"
       >
-        <SkipForward className="w-4 h-4 text-text-muted" />
-        <span className="text-xs font-bold font-['Tajawal']">السابق</span>
+        <SkipForward className="h-4 w-4 text-text-muted" />
+        <span className="text-xs font-bold">السابق</span>
       </button>
 
       {/* Play / Pause */}
       <button
         type="button"
-        onClick={onTogglePause}
+        onClick={() => {
+          triggerHaptic(12);
+          onTogglePause();
+        }}
         aria-label={isPaused ? 'استئناف' : 'إيقاف مؤقت'}
-        className={`min-h-11 px-4 sm:px-5 py-2.5 rounded-2xl font-bold border shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5 ${
+        className={`flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-4 py-2.5 font-bold shadow-sm transition-all active:scale-95 sm:px-5 ${
           isPaused
-            ? 'bg-warning-base border-warning-base text-on-accent'
-            : 'bg-bg-surface-elevated border-border-strong text-text-primary hover:bg-bg-subtle'
+            ? 'border-warning-base bg-warning-base text-on-accent'
+            : 'border-border-strong bg-bg-surface-elevated text-text-primary hover:bg-bg-subtle'
         }`}
         title={isPaused ? 'استئناف المؤقت' : 'إيقاف كل المؤقتات مؤقتًا'}
       >
         {isPaused ? (
           <>
-            <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
-            <span className="text-xs sm:text-sm font-black font-['Tajawal']">استئناف</span>
+            <Play className="h-4 w-4 fill-current sm:h-5 sm:w-5" />
+            <span className="text-xs font-black sm:text-sm">استئناف</span>
           </>
         ) : (
           <>
-            <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
-            <span className="text-xs sm:text-sm font-black font-['Tajawal']">إيقاف مؤقت</span>
+            <Pause className="h-4 w-4 fill-current sm:h-5 sm:w-5" />
+            <span className="text-xs font-black sm:text-sm">إيقاف مؤقت</span>
           </>
         )}
       </button>
 
-      {/* Complete / تم ✓ button */}
+      {/* Complete / تم ✓ */}
       {onComplete && (
         <button
           type="button"
-          onClick={onComplete}
-          className="min-h-11 px-4 sm:px-5 py-2.5 rounded-2xl bg-space-primary text-space-primary-fg font-black shadow-sm hover:bg-space-primary-hover transition-all active:scale-95 flex items-center gap-1.5"
+          onClick={() => {
+            triggerHaptic(16);
+            onComplete();
+          }}
+          className="flex min-h-12 cursor-pointer items-center gap-1.5 rounded-2xl bg-space-primary px-5 py-2.5 font-black text-space-primary-fg shadow-sm transition-all hover:bg-space-primary-hover active:scale-95 sm:px-6"
           title="إتمام التمرين الحالي والانتقال للتالي"
         >
-          <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]" />
-          <span className="text-xs sm:text-sm font-black font-['Tajawal']">تم</span>
+          <Check className="h-4 w-4 stroke-[3] sm:h-5 sm:w-5" />
+          <span className="text-xs font-black sm:text-sm">تم</span>
         </button>
       )}
 
-      {/* Skip / تخطي button */}
+      {/* Skip / تخطي */}
       <button
         type="button"
-        onClick={onNext}
-        className="min-h-11 px-3 sm:px-4 py-2.5 rounded-2xl border border-border-default bg-bg-surface text-text-secondary hover:text-text-primary transition-all active:scale-95 flex items-center gap-1.5 shadow-xs"
+        onClick={() => {
+          triggerHaptic(12);
+          onNext();
+        }}
+        className="flex min-h-12 cursor-pointer items-center gap-1.5 rounded-2xl border border-border-default bg-bg-surface px-3 py-2.5 text-text-secondary shadow-xs transition-all hover:text-text-primary active:scale-95 sm:px-4"
         title="تخطي التمرين دون احتسابه مكتملًا"
       >
-        <span className="text-xs font-bold font-['Tajawal']">تخطي</span>
-        <SkipBack className="w-4 h-4 text-text-muted" />
+        <span className="text-xs font-bold">تخطي</span>
+        <SkipBack className="h-4 w-4 text-text-muted" />
       </button>
     </div>
   );

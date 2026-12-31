@@ -57,6 +57,28 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
               ? ` • ${setTracker.currentSide === 'right' ? 'الجانب الأيمن' : 'الجانب الأيسر'}`
               : ''}
           </span>
+
+          {setTracker.totalSets > 1 && (
+            <div className="flex items-center gap-1" aria-label={`التقدم في المجموعات: ${setTracker.currentSet} من ${setTracker.totalSets}`}>
+              {Array.from({ length: setTracker.totalSets }).map((_, i) => {
+                const idx = i + 1;
+                const done = idx < setTracker.currentSet;
+                const current = idx === setTracker.currentSet;
+                return (
+                  <span
+                    key={idx}
+                    className={`h-2 rounded-full transition-all ${
+                      current
+                        ? 'w-5 bg-space-primary animate-pulse'
+                        : done
+                          ? 'w-2.5 bg-success-base'
+                          : 'w-2 bg-border-strong'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -128,8 +150,8 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
         {/* Counter Area: Circular Timer or Pure Reps Badge */}
         <div className="shrink-0 flex flex-col items-center gap-1.5">
           {setTracker.exerciseMode === 'pure_reps' ? (
-            <div className="flex flex-col items-center gap-1 p-2.5 rounded-2xl bg-bg-subtle border border-border-default text-center min-w-[104px]">
-              <span className="text-3xl sm:text-4xl font-black font-mono text-space-text leading-none">
+            <div className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-bg-subtle border border-border-default text-center min-w-[116px]">
+              <span className="text-4xl sm:text-5xl font-black font-mono text-space-text leading-none">
                 {presc?.reps ?? currentExercise.reps ?? 10}
               </span>
               <span className="text-[10px] text-text-secondary font-bold">

@@ -8,7 +8,8 @@ import type { TrainingPlan, TrainingRun } from '../../../types/health';
 import type { Exercise, WorkoutLog } from '../../../types';
 import { DEFAULT_USER_SETTINGS } from '../../../db/seedData';
 import { getLocalDateString, parseLocalDate } from '../../../utils/dateUtils';
-import { adherence, archiveTraining, changeOccurrence, getWorkoutOccurrences, healthRows, localToday, migrateHealth, occurrencesForDate, pauseTraining, playbackForSession, putHealth, recordTrainingExecution, routineForSession, startTrainingRun } from './trainingRepository';
+import { adherence, archiveTraining, changeOccurrence, condenseRoutineForQuickMode, getWorkoutOccurrences, healthRows, localToday, migrateHealth, occurrencesForDate, pauseTraining, playbackForSession, putHealth, recordTrainingExecution, routineForSession, startTrainingRun } from './trainingRepository';
+import { resolveExerciseMedia, filterExercisesDataset } from '../../../utils/exerciseMedia';
 import { activateNutrition, activeNutrition, emptyNutrition, logNutrition, saveNutrition, saveWeight } from './nutritionRepository';
 import { emptyRecipe } from '../../home/recipes/recipeModel';
 import { aggregateTodayFeed } from '../../today/todayAggregator';
@@ -131,6 +132,36 @@ export async function runHealthRedesignTests() {
   const backup=await exportCompleteBackup();const before=await db.healthRecords.count();await db.healthRecords.clear();await db.workoutLogs.clear();const imported=await importCompleteBackup(backup);await importCompleteBackup(backup);
   check('Portable backup restores all health data repeatedly without duplicating plans, logs or appointments',imported.success&&await db.healthRecords.count()===before&&(await activeNutrition())?.id===meals.id&&(await healthRows('nutritionLog')).length===1);
   check('Account caches are physically isolated for health records',(await healthRows('nutrition',database)).length===2&&(await healthRows('nutrition')).length===1);
+
+  // Honest exercise media resolution (no fake push-up fallback) & quick-mode routine condensation
+  const unknownMedia = resolveExerciseMedia({ ...exercise, id: 'totally-unknown-xyz', name: 'Zzq Unknown Mobility Move', animationSlug: undefined, gifUrl: undefined, datasetId: undefined });
+  const mappedMedia = resolveExerciseMedia('bk-glute-bridge');
+  const explicitGifMedia = resolveExerciseMedia({ ...exercise, gifUrl: 'https://example.com/custom.gif', thumbnailUrl: 'https://example.com/custom.jpg' });
+  const datasetPage = filterExercisesDataset({ query: 'plank', limit: 10 });
+  check('Exercise media resolver returns null for unknown movements and resolves valid matches', unknownMedia === null && mappedMedia !== null && explicitGifMedia?.gifUrl === 'https://example.com/custom.gif' && datasetPage.items.length > 0 && datasetPage.items.length <= 10);
+
+  const multiSetRoutine = routineForSession(
+    { ...plan, sessions: [{ id: 's-quick', name: 'جلسة كاملة', items: [{ id: 'i1', exerciseId: exercise.id, sets: 3, reps: 12, restSeconds: 30 }, { id: 'i2', exerciseId: exercise.id, sets: 2, durationSeconds: 45, restSeconds: 0 }] }] },
+    { id: 's-quick', name: 'جلسة كاملة', items: [{ id: 'i1', exerciseId: exercise.id, sets: 3, reps: 12, restSeconds: 30 }, { id: 'i2', exerciseId: exercise.id, sets: 2, durationSeconds: 45, restSeconds: 0 }] },
+    due[0]
+  );
+  const quickExercisesInput: Exercise[] = [
+    { ...exercise, id: 'i1', restAfterSeconds: 30 },
+    { ...exercise, id: 'i2', restAfterSeconds: 0 },
+  ];
+  const quick = condenseRoutineForQuickMode(multiSetRoutine, quickExercisesInput);
+  check(
+    'Quick mode clamps sets to 1, caps rest at 10s while preserving 0, keeps occurrenceId, and does not mutate original',
+    quick.routine.prescriptions?.every(p => p.sets === 1) === true &&
+      quick.routine.prescriptions?.[0].restSeconds === 10 &&
+      quick.routine.prescriptions?.[1].restSeconds === 0 &&
+      quick.exercises[0].restAfterSeconds === 10 &&
+      quick.exercises[1].restAfterSeconds === 0 &&
+      quick.routine.occurrenceId === due[0].id &&
+      quick.routine.trainingPlanId === plan.id &&
+      multiSetRoutine.prescriptions?.[0].sets === 3
+  );
+
   database.close();await database.delete();
   return results;
 }

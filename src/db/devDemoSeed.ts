@@ -1,10 +1,19 @@
 import type { RoutineDatabase } from './database';
 import { workspaceStorage } from './workspaceScope';
-import { DEFAULT_USER_SETTINGS } from './seedData';
-import type { HomeProject, LifeTask, WorkFolder, Workstream } from '../types';
+import { DEFAULT_USER_SETTINGS, INITIAL_EXERCISES } from './seedData';
+import type { HomeProject, LifeTask, WorkFolder, Workstream, WorkoutLog } from '../types';
+import type {
+  HealthRecord,
+  NutritionLog,
+  NutritionPlan,
+  TrainingPlan,
+  TrainingRun,
+  WeightMeasurement,
+  WorkoutOccurrence,
+} from '../types/health';
 import type { HouseholdItem, InventoryItem, Recipe, ShoppingItem } from '../features/home/public';
 
-export const DEMO_SEED_MARKER = 'lifeos_dev_demo_seeded_v1';
+export const DEMO_SEED_MARKER = 'lifeos_dev_demo_seeded_v2';
 
 function offsetIsoDate(daysFromToday: number): string {
   const d = new Date();
@@ -14,6 +23,13 @@ function offsetIsoDate(daysFromToday: number): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function offsetIsoTimestamp(daysFromToday: number, hour = 19, minute = 30): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromToday);
+  d.setHours(hour, minute, 0, 0);
+  return d.toISOString();
 }
 
 export async function seedDevDemoDatabase(
@@ -820,12 +836,423 @@ export async function seedDevDemoDatabase(
       createdAt: now,
       updatedAt: now,
     },
+    {
+      id: 'demo_hlt_1',
+      spaceId: 'health',
+      title: 'متابعة جلسة العلاج الطبيعي للظهر',
+      priority: 'high',
+      status: 'TODO',
+      isCompleted: false,
+      dueDate: in3Days,
+      estimatedMinutes: 45,
+      tags: ['صحة', 'ظهر'],
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'demo_hlt_2',
+      spaceId: 'health',
+      title: 'شراء حبل مقاومة متوسط الشد',
+      priority: 'medium',
+      status: 'TODO',
+      isCompleted: false,
+      dueDate: in5Days,
+      estimatedMinutes: 20,
+      tags: ['أدوات'],
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'demo_hlt_3',
+      spaceId: 'health',
+      title: 'حجز مراجعة متابعة أسفل الظهر',
+      priority: 'medium',
+      status: 'TODO',
+      isCompleted: false,
+      dueDate: in14Days,
+      estimatedMinutes: 30,
+      tags: ['مراجعة'],
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  // ================= HEALTH SPACE DEMO DATA =================
+  const todayDate = new Date();
+  todayDate.setHours(12, 0, 0, 0);
+  const todayDow = todayDate.getDay();
+
+  const demoPlanActive: TrainingPlan = {
+    id: 'demo_health_plan_active',
+    name: 'درع الظهر وتقوية الجذع اليومية',
+    description: 'روتين يومي متدرج لتثبيت الجذع وتخفيف الحمل على الفقرات',
+    painTracking: true,
+    archived: false,
+    template: false,
+    updatedAt: now,
+    sessions: [
+      {
+        id: 'demo_sess_core_back',
+        name: 'جلسة التثبيت والإطالة',
+        items: [
+          { id: 'demo_ex_1', exerciseId: 'bk-gentle-cat-camel', sets: 1, durationSeconds: 45, restSeconds: 10 },
+          { id: 'demo_ex_2', exerciseId: 'ab-mcgill-curlup', sets: 2, reps: 10, restSeconds: 15 },
+          {
+            id: 'demo_ex_3',
+            exerciseId: 'obl-side-plank-knees',
+            sets: 2,
+            durationSeconds: 20,
+            restSeconds: 15,
+            sides: 'each',
+            notes: 'ثبّت الكوع تحت الكتف مباشرة',
+          },
+          { id: 'demo_ex_4', exerciseId: 'bk-bird-dog', sets: 2, reps: 10, restSeconds: 15, sides: 'each' },
+          { id: 'demo_ex_5', exerciseId: 'bk-glute-bridge', sets: 3, reps: 12, restSeconds: 15 },
+        ],
+      },
+      {
+        id: 'demo_sess_mobility',
+        name: 'تمدد وفك تيبس المساء',
+        items: [
+          { id: 'demo_ex_m1', exerciseId: 'bk-prone-cobra', sets: 2, durationSeconds: 30, restSeconds: 10 },
+          { id: 'demo_ex_m2', exerciseId: 'bk-wall-angels', sets: 2, reps: 10, restSeconds: 10 },
+          { id: 'demo_ex_m3', exerciseId: 'bk-standing-lumbar-extension', sets: 1, durationSeconds: 45, restSeconds: 0 },
+        ],
+      },
+    ],
+  };
+
+  const demoRunActive: TrainingRun = {
+    id: 'demo_health_run_active',
+    planId: demoPlanActive.id,
+    startDate: offsetIsoDate(-14),
+    effectiveFrom: offsetIsoDate(-14),
+    pauses: [],
+    rules: [
+      { id: 'demo_rule_today', sessionId: 'demo_sess_core_back', day: todayDow, time: '19:30' },
+      { id: 'demo_rule_plus2', sessionId: 'demo_sess_mobility', day: (todayDow + 2) % 7, time: '20:00' },
+      { id: 'demo_rule_plus4', sessionId: 'demo_sess_core_back', day: (todayDow + 4) % 7, time: '19:30' },
+      { id: 'demo_rule_plus5', sessionId: 'demo_sess_mobility', day: (todayDow + 5) % 7, time: '19:00' },
+    ],
+    restDays: [(todayDow + 1) % 7, (todayDow + 3) % 7],
+  };
+
+  const demoOccurrences: WorkoutOccurrence[] = [
+    {
+      id: `occ:demo_health_run_active:demo_rule_plus5:${offsetIsoDate(-2)}`,
+      runId: demoRunActive.id,
+      planId: demoPlanActive.id,
+      sessionId: 'demo_sess_mobility',
+      originalDate: offsetIsoDate(-2),
+      date: offsetIsoDate(-2),
+      time: '19:00',
+      status: 'completed',
+    },
+    {
+      id: `occ:demo_health_run_active:demo_rule_plus4:${offsetIsoDate(-3)}`,
+      runId: demoRunActive.id,
+      planId: demoPlanActive.id,
+      sessionId: 'demo_sess_core_back',
+      originalDate: offsetIsoDate(-3),
+      date: offsetIsoDate(-3),
+      time: '19:30',
+      status: 'completed',
+    },
+    {
+      id: `occ:demo_health_run_active:demo_rule_plus2:${offsetIsoDate(-5)}`,
+      runId: demoRunActive.id,
+      planId: demoPlanActive.id,
+      sessionId: 'demo_sess_mobility',
+      originalDate: offsetIsoDate(-5),
+      date: offsetIsoDate(-5),
+      time: '20:00',
+      status: 'partial',
+    },
+  ];
+
+  const demoPlanUnscheduled: TrainingPlan = {
+    id: 'demo_health_plan_unscheduled',
+    name: 'تمدد الصباح السريع',
+    description: 'خطة حرة بدون جدول جاهزة للتشغيل في أي وقت',
+    painTracking: false,
+    archived: false,
+    template: false,
+    updatedAt: now,
+    sessions: [
+      {
+        id: 'demo_sess_morning',
+        name: 'جلسة الصباح',
+        items: [
+          { id: 'demo_ms_1', exerciseId: 'bk-gentle-cat-camel', sets: 1, durationSeconds: 45, restSeconds: 10 },
+          { id: 'demo_ms_2', exerciseId: 'bk-wall-angels', sets: 1, reps: 10, restSeconds: 10 },
+          { id: 'demo_ms_3', exerciseId: 'bk-standing-lumbar-extension', sets: 1, durationSeconds: 45, restSeconds: 0 },
+        ],
+      },
+    ],
+  };
+
+  const demoPlanPaused: TrainingPlan = {
+    id: 'demo_health_plan_paused',
+    name: 'تقوية الجذع المتوسطة',
+    description: 'مرحلة إضافية لتثبيت الحوض والجانبين',
+    painTracking: true,
+    archived: false,
+    template: false,
+    updatedAt: now,
+    sessions: [
+      {
+        id: 'demo_sess_mid',
+        name: 'تثبيت الحوض',
+        items: [
+          { id: 'demo_md_1', exerciseId: 'ab-dead-bug', sets: 2, reps: 10, restSeconds: 15 },
+          { id: 'demo_md_2', exerciseId: 'obl-clamshell', sets: 2, reps: 12, restSeconds: 15, sides: 'each' },
+          { id: 'demo_md_3', exerciseId: 'obl-pallof-press', sets: 2, reps: 10, restSeconds: 15, sides: 'each' },
+        ],
+      },
+    ],
+  };
+
+  const demoRunPaused: TrainingRun = {
+    id: 'demo_health_run_paused',
+    planId: demoPlanPaused.id,
+    startDate: offsetIsoDate(-10),
+    effectiveFrom: offsetIsoDate(-10),
+    pauses: [{ from: offsetIsoDate(-3) }],
+    rules: [
+      { id: 'demo_rule_paused_1', sessionId: 'demo_sess_mid', day: (todayDow + 1) % 7, time: '18:30' },
+      { id: 'demo_rule_paused_2', sessionId: 'demo_sess_mid', day: (todayDow + 4) % 7, time: '18:30' },
+    ],
+  };
+
+  const demoPlanArchived: TrainingPlan = {
+    id: 'demo_health_plan_archived',
+    name: 'برنامج الإحماء السابق',
+    description: 'خطة مؤرشفة للاحتفاظ بسجلها التاريخي',
+    painTracking: false,
+    archived: true,
+    template: false,
+    updatedAt: now,
+    sessions: [
+      {
+        id: 'demo_sess_arch',
+        name: 'إحماء خفيف',
+        items: [
+          { id: 'demo_ar_1', exerciseId: 'bk-gentle-cat-camel', sets: 1, durationSeconds: 40, restSeconds: 10 },
+          { id: 'demo_ar_2', exerciseId: 'bk-glute-bridge', sets: 1, reps: 10, restSeconds: 10 },
+        ],
+      },
+    ],
+  };
+
+  const demoNutritionMeals: NutritionPlan = {
+    id: 'demo_nut_meals',
+    name: 'نظامي اليومي المتوازن',
+    description: 'وجبات بيتية خفيفة لدعم الطاقة والالتزام',
+    mode: 'meals',
+    text: '',
+    notes: 'شرب كوب ماء قبل كل وجبة وتجنب الأكل قبل النوم بساعتين.',
+    startDate: offsetIsoDate(-21),
+    tracking: true,
+    weightTracking: true,
+    trackingId: 'demo_nut_track_1',
+    updatedAt: now,
+    meals: [
+      {
+        id: 'demo_meal_bf',
+        name: 'الفطار',
+        text: 'فول بالزيت والليمون + بيضتان مسلوقتان + نصف رغيف بلدي',
+        portion: 'حصتي: 4 ملاعق فول + بيضتين',
+        alternatives: 'جبنة قريش بالخيار والطماطم',
+        notes: 'قبل الشغل',
+        recipeId: 'demo_rec_1',
+        recipeTitle: 'فطار مصري سريع',
+      },
+      {
+        id: 'demo_meal_ln',
+        name: 'الغداء',
+        text: 'صدر دجاج مشوي أو سمك + 6 ملاعق أرز + طبق سلطة كبير',
+        portion: 'طبق متوسط',
+        alternatives: 'بقوليات مطبوخة مع سلطة',
+        notes: 'بعد العودة من العمل',
+      },
+      {
+        id: 'demo_meal_dn',
+        name: 'العشاء',
+        text: 'سلطة تونة مصفاة بالخضار والليمون',
+        portion: 'علبة تونة واحدة',
+        alternatives: 'زبادي يوناني مع ثمرة فاكهة',
+        notes: 'عشاء خفيف',
+        recipeId: 'demo_rec_4',
+        recipeTitle: 'سلطة تونة بالخضار',
+      },
+      {
+        id: 'demo_meal_sn',
+        name: 'سناك',
+        text: 'حفنة مكسرات نيئة + ثمرة تفاح أو موز',
+        portion: 'حفنة صغيرة',
+        alternatives: 'فشار بدون زيت',
+        notes: 'بين المغرب والعشاء',
+      },
+    ],
+  };
+
+  const demoNutritionText: NutritionPlan = {
+    id: 'demo_nut_text',
+    name: 'نظام الصيام المتقطع (مكتوب)',
+    description: 'قواعد عامة للرجوع إليها عند الحاجة',
+    mode: 'text',
+    text: '• نافذة الأكل من 12 ظهرًا حتى 8 مساءً\n• الوجبة الأولى: بروتين + خضار + كربوهيدرات معقدة\n• الوجبة الثانية: بروتين خفيف + سلطة\n• مشروبات بدون سكر خلال الصيام',
+    meals: [],
+    notes: '',
+    tracking: false,
+    weightTracking: false,
+    trackingId: 'demo_nut_track_2',
+    updatedAt: now,
+  };
+
+  const demoNutritionLogs: NutritionLog[] = [
+    { d: -6, status: 'yes' as const, note: 'التزام ممتاز' },
+    { d: -5, status: 'partial' as const, note: 'عشاء متأخر بسبب الشغل' },
+    { d: -4, status: 'yes' as const, note: '' },
+    { d: -2, status: 'yes' as const, note: 'وجبات البيت كلها خفيفة' },
+    { d: -1, status: 'partial' as const, note: 'سناك إضافي في المساء' },
+  ].map(({ d, status, note }) => {
+    const date = offsetIsoDate(d);
+    return {
+      id: `nutrition-day:${demoNutritionMeals.id}:${demoNutritionMeals.trackingId}:${date}`,
+      planId: demoNutritionMeals.id,
+      trackingId: demoNutritionMeals.trackingId,
+      date,
+      status,
+      note,
+    };
+  });
+
+  const demoWeights: WeightMeasurement[] = [
+    { id: 'demo_wt_kg_1', planId: demoNutritionMeals.id, date: offsetIsoDate(-20), value: 84.2, unit: 'kg' },
+    { id: 'demo_wt_kg_2', planId: demoNutritionMeals.id, date: offsetIsoDate(-15), value: 83.6, unit: 'kg' },
+    { id: 'demo_wt_kg_3', planId: demoNutritionMeals.id, date: offsetIsoDate(-10), value: 83.1, unit: 'kg' },
+    { id: 'demo_wt_kg_4', planId: demoNutritionMeals.id, date: offsetIsoDate(-5), value: 82.7, unit: 'kg' },
+    { id: 'demo_wt_kg_5', planId: demoNutritionMeals.id, date: offsetIsoDate(-1), value: 82.3, unit: 'kg' },
+  ];
+
+  const demoWorkoutLogs: WorkoutLog[] = [
+    {
+      id: 'demo_wlog_1',
+      routineId: 'demo_sess_morning',
+      routineName: 'تمدد الصباح السريع · جلسة الصباح',
+      trainingPlanId: demoPlanUnscheduled.id,
+      completedAt: offsetIsoTimestamp(-1, 7, 15),
+      durationMinutes: 8,
+      elapsedSeconds: 480,
+      exercisesCompleted: 3,
+      totalExercises: 3,
+      difficultyRating: 'easy',
+      notes: 'خفيفة قبل الشغل، فرق واضح في راحة أسفل الظهر.',
+    },
+    {
+      id: 'demo_wlog_2',
+      routineId: 'demo_sess_mobility',
+      routineName: 'درع الظهر وتقوية الجذع اليومية · تمدد وفك تيبس المساء',
+      trainingPlanId: demoPlanActive.id,
+      trainingRunId: demoRunActive.id,
+      occurrenceId: demoOccurrences[0].id,
+      completedAt: offsetIsoTimestamp(-2, 19, 25),
+      durationMinutes: 12,
+      elapsedSeconds: 720,
+      exercisesCompleted: 3,
+      totalExercises: 3,
+      difficultyRating: 'moderate',
+      prePainScore: 4,
+      postPainScore: 2,
+      notes: 'انخفاض واضح في الشد بعد الكوبرا وانزلاق الحائط.',
+    },
+    {
+      id: 'demo_wlog_3',
+      routineId: 'demo_sess_core_back',
+      routineName: 'درع الظهر وتقوية الجذع اليومية · جلسة التثبيت والإطالة',
+      trainingPlanId: demoPlanActive.id,
+      trainingRunId: demoRunActive.id,
+      occurrenceId: demoOccurrences[1].id,
+      completedAt: offsetIsoTimestamp(-3, 20, 0),
+      durationMinutes: 18,
+      elapsedSeconds: 1080,
+      exercisesCompleted: 5,
+      totalExercises: 5,
+      difficultyRating: 'moderate',
+      prePainScore: 3,
+      postPainScore: 1,
+      notes: 'الجلسة كاملة بتركيز ممتاز على التنفس.',
+    },
+    {
+      id: 'demo_wlog_4',
+      routineId: 'demo_sess_mobility',
+      routineName: 'درع الظهر وتقوية الجذع اليومية · تمدد وفك تيبس المساء',
+      trainingPlanId: demoPlanActive.id,
+      trainingRunId: demoRunActive.id,
+      occurrenceId: demoOccurrences[2].id,
+      completedAt: offsetIsoTimestamp(-5, 20, 15),
+      durationMinutes: 7,
+      elapsedSeconds: 420,
+      exercisesCompleted: 2,
+      totalExercises: 3,
+      difficultyRating: 'easy',
+      prePainScore: 4,
+      postPainScore: 2,
+      notes: 'نسخة سريعة بسبب الإرهاق.',
+    },
+    {
+      id: 'demo_wlog_5',
+      routineId: 'demo_sess_core_back',
+      routineName: 'درع الظهر وتقوية الجذع اليومية · جلسة التثبيت والإطالة',
+      trainingPlanId: demoPlanActive.id,
+      completedAt: offsetIsoTimestamp(-8, 19, 40),
+      durationMinutes: 16,
+      elapsedSeconds: 960,
+      exercisesCompleted: 5,
+      totalExercises: 5,
+      difficultyRating: 'challenging',
+      prePainScore: 5,
+      postPainScore: 3,
+      notes: 'بداية التحسن بعد يوم جلوس طويل.',
+    },
+    {
+      id: 'demo_wlog_6',
+      routineId: 'demo_sess_morning',
+      routineName: 'تمدد الصباح السريع · جلسة الصباح',
+      trainingPlanId: demoPlanUnscheduled.id,
+      completedAt: offsetIsoTimestamp(-11, 7, 10),
+      durationMinutes: 9,
+      elapsedSeconds: 540,
+      exercisesCompleted: 3,
+      totalExercises: 3,
+      difficultyRating: 'easy',
+    },
+  ];
+
+  const demoHealthRecords: HealthRecord[] = [
+    { id: demoPlanActive.id, kind: 'plan', data: demoPlanActive },
+    { id: demoRunActive.id, kind: 'run', data: demoRunActive },
+    ...demoOccurrences.map((occ): HealthRecord => ({ id: occ.id, kind: 'occurrence', data: occ })),
+    { id: demoPlanUnscheduled.id, kind: 'plan', data: demoPlanUnscheduled },
+    { id: demoPlanPaused.id, kind: 'plan', data: demoPlanPaused },
+    { id: demoRunPaused.id, kind: 'run', data: demoRunPaused },
+    { id: demoPlanArchived.id, kind: 'plan', data: demoPlanArchived },
+    { id: demoNutritionMeals.id, kind: 'nutrition', data: demoNutritionMeals },
+    { id: demoNutritionText.id, kind: 'nutrition', data: demoNutritionText },
+    { id: 'health-preferences', kind: 'preferences', data: { activeNutritionId: demoNutritionMeals.id } },
+    ...demoNutritionLogs.map((log): HealthRecord => ({ id: log.id, kind: 'nutritionLog', data: log })),
+    ...demoWeights.map((w): HealthRecord => ({ id: w.id, kind: 'weight', data: w })),
+    ...demoWorkoutLogs.map((log): HealthRecord => ({ id: log.id, kind: 'execution', data: log })),
   ];
 
   await database.transaction(
     'rw',
     [
       database.settings,
+      database.exercises,
+      database.healthRecords,
+      database.workoutLogs,
       database.householdItems,
       database.inventoryItems,
       database.shoppingItems,
@@ -843,6 +1270,9 @@ export async function seedDevDemoDatabase(
         hasCompletedOnboarding: true,
         enabledSpaces: ['worship', 'health', 'work', 'home', 'plans', 'finance', 'marsa'],
       });
+      await database.exercises.bulkPut(INITIAL_EXERCISES);
+      await database.healthRecords.bulkPut(demoHealthRecords);
+      await database.workoutLogs.bulkPut(demoWorkoutLogs);
       await database.householdItems.bulkPut(demoHouseholdItems);
       await database.inventoryItems.bulkPut(demoInventoryItems);
       await database.shoppingItems.bulkPut(demoShoppingItems);

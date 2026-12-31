@@ -1,0 +1,85 @@
+/* ============================================================
+   HEALTH SPACE — DESIGN TOKENS
+   Palette 1 (Default): Vitality (Global Space Emerald/Teal Accent)
+   Palette 2 (Alternate): Calm Recovery (Soft Sage & Slate)
+   ============================================================ */
+
+:root {
+  --h-bg: var(--bg-canvas);
+  --h-panel: var(--bg-surface);
+  --h-surface: var(--bg-surface);
+  --h-surface-elevated: var(--bg-surface-elevated);
+  --h-surface-inset: var(--bg-subtle);
+  --h-border: var(--border-default);
+  --h-border-strong: var(--border-strong);
+
+  --h-text: var(--text-primary);
+  --h-text-secondary: var(--text-secondary);
+  --h-text-muted: var(--text-muted);
+
+  --h-primary: var(--space-primary);
+  --h-primary-hover: var(--space-primary-hover);
+  --h-on-primary: var(--space-primary-fg);
+  --h-primary-soft: var(--space-soft);
+  --h-primary-border: var(--space-border);
+  --h-primary-ink: var(--space-text);
+
+  --h-success: var(--success-base);
+  --h-success-soft: var(--success-soft);
+  --h-success-border: var(--success-border);
+  --h-success-ink: var(--success-text);
+
+  --h-warning: var(--warning-base);
+  --h-warning-soft: var(--warning-soft);
+  --h-warning-border: var(--warning-border);
+  --h-warning-ink: var(--warning-text);
+
+  --h-danger: var(--danger-base);
+  --h-danger-soft: var(--danger-soft);
+  --h-danger-border: var(--danger-border);
+  --h-danger-ink: var(--danger-text);
+}
+
+/* Alternate Calm Recovery Palette (Dark) */
+html[data-health-palette='calm'] {
+  --h-bg: #0c1211;
+  --h-panel: #111917;
+  --h-surface: #141e1b;
+  --h-surface-elevated: #192522;
+  --h-surface-inset: #101715;
+  --h-border: rgba(167, 196, 184, 0.14);
+  --h-border-strong: rgba(167, 196, 184, 0.26);
+
+  --h-text: #eef3f0;
+  --h-text-secondary: #cbd6d0;
+  --h-text-muted: #8ea198;
+
+  --h-primary: #6ea894;
+  --h-primary-hover: #82ba9f;
+  --h-on-primary: #0b1411;
+  --h-primary-soft: rgba(110, 168, 148, 0.14);
+  --h-primary-border: rgba(110, 168, 148, 0.34);
+  --h-primary-ink: #9ad0bc;
+}
+
+/* Alternate Calm Recovery Palette (Light) */
+html.light[data-health-palette='calm'] {
+  --h-bg: #f3f6f4;
+  --h-panel: #fbfcfa;
+  --h-surface: #ffffff;
+  --h-surface-elevated: #ffffff;
+  --h-surface-inset: #eaf0ec;
+  --h-border: rgba(44, 68, 58, 0.12);
+  --h-border-strong: rgba(44, 68, 58, 0.24);
+
+  --h-text: #18231e;
+  --h-text-secondary: #394b42;
+  --h-text-muted: #60756b;
+
+  --h-primary: #3b7a67;
+  --h-primary-hover: #2f6555;
+  --h-on-primary: #ffffff;
+  --h-primary-soft: rgba(59, 122, 103, 0.11);
+  --h-primary-border: rgba(59, 122, 103, 0.3);
+  --h-primary-ink: #2c6252;
+}
