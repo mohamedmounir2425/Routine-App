@@ -21,99 +21,84 @@ const server = await createServer({
   appType: 'custom',
   define: { 'import.meta.env.VITE_SUPABASE_URL': '""', 'import.meta.env.VITE_SUPABASE_ANON_KEY': '""' },
 });
+const SUITES = [
+  { id: 'todayScenarios', path: '/src/features/today/todayScenarios.test.ts', run: (m) => m.runAllDeterministicScenarios(), printResults: false },
+  { id: 'workdayTimeEngine', path: '/src/features/work/time/workdayTimeEngine.test.ts', run: (m) => m.runWorkdayTimeEngineTests() },
+  { id: 'focusEngine', path: '/src/features/work/focus/focusEngine.test.ts', run: (m) => m.runFocusEngineTests() },
+  { id: 'reliability', path: '/src/db/reliability.test.ts', run: (m) => m.runReliabilityTests() },
+  { id: 'todayDecisionEngine', path: '/src/features/today/todayDecisionEngine.test.ts', run: (m) => m.runTodayDecisionTests() },
+  { id: 'todayRhythmEngine', path: '/src/features/today/todayRhythmEngine.test.ts', run: (m) => m.runTodayRhythmEngineTests() },
+  { id: 'todayGroupingEngine', path: '/src/features/today/todayGroupingEngine.test.ts', run: (m) => m.runTodayGroupingEngineTests() },
+  { id: 'spaceTaskService', path: '/src/features/today/spaceTaskService.test.ts', run: (m) => m.runSpaceTaskTests() },
+  { id: 'syncSafety', path: '/src/db/syncSafety.test.ts', run: (m) => m.runSyncSafetyTests() },
+  { id: 'cloudMappers', path: '/src/db/cloudMappers.test.ts', run: (m) => m.runCloudMapperTests() },
+  { id: 'workspaceIsolation', path: '/src/db/workspaceIsolation.test.ts', run: (m) => m.runWorkspaceIsolationTests() },
+  { id: 'versionedSync', path: '/src/db/versionedSync.test.ts', run: (m) => m.runVersionedSyncTests() },
+  { id: 'recipeModel', path: '/src/features/home/recipes/recipeModel.test.ts', run: (m) => m.runRecipeTests() },
+  { id: 'inventory', path: '/src/features/home/inventory/inventory.test.ts', run: (m) => m.runInventoryTests() },
+  { id: 'shopping', path: '/src/features/home/shopping/shopping.test.ts', run: (m) => m.runShoppingTests() },
+  { id: 'healthRepository', path: '/src/features/health/data/healthRepository.test.ts', run: (m) => m.runHealthRepositoryTests() },
+  { id: 'healthRedesign', path: '/src/features/health/data/healthRedesign.test.ts', run: (m) => m.runHealthRedesignTests() },
+  { id: 'worshipV2', path: '/src/features/worship/__tests__/worshipV2.test.ts', run: (m) => m.runWorshipV2Tests() },
+  { id: 'slice5KitchenAndSharing', path: '/src/features/home/slice5KitchenAndSharing.test.ts', run: (m) => m.runSlice5Tests() },
+  { id: 'kitchenBackup', path: '/src/features/home/inventory/kitchenBackup.test.ts', run: (m) => m.runKitchenBackupTests() },
+  { id: 'globalShortcuts', path: '/src/shared/shortcuts/globalShortcuts.test.ts', run: (m) => m.runGlobalShortcutsTests() },
+  { id: 'plansAndLearningSync', path: '/src/db/plansAndLearningSync.test.ts', run: (m) => m.runPlansAndLearningSyncTests() },
+  { id: 'planCockpitEngine', path: '/src/features/plans/planCockpitEngine.test.ts', run: (m) => m.runPlanCockpitEngineTests() },
+  { id: 'workWorkspaceEngine', path: '/src/features/work/workspace/workWorkspaceEngine.test.ts', run: (m) => m.runWorkWorkspaceEngineTests() },
+  { id: 'workDailyPlanEngine', path: '/src/features/work/workspace/workDailyPlanEngine.test.ts', run: (m) => m.runWorkDailyPlanEngineTests() },
+  { id: 'workTransferService', path: '/src/features/work/sharing/workTransferService.test.ts', run: (m) => m.runWorkTransferServiceTests() },
+  { id: 'calendarMath', path: '/src/shared/calendar/calendarMath.test.ts', run: (m) => m.runCalendarMathTests() },
+  { id: 'calendarAdapter', path: '/src/components/calendar/calendarAdapter.test.ts', run: (m) => m.runCalendarAdapterTests() },
+  { id: 'ganttMath', path: '/src/shared/gantt/ganttMath.test.ts', run: (m) => m.runGanttMathTests() },
+  { id: 'executionQueue', path: '/src/shared/tasks/executionQueue.test.ts', run: (m) => m.runExecutionQueueTests() },
+  { id: 'financeEngine', path: '/src/features/finance/financeEngine.test.ts', run: (m) => m.runFinanceEngineTests() },
+  { id: 'marsaModel', path: '/src/features/marsa/marsaModel.test.ts', run: (m) => m.runMarsaTests() },
+  { id: 'workPhase0Safety', path: '/src/db/workPhase0Safety.test.ts', run: (m) => m.runWorkPhase0SafetyTests() },
+  { id: 'workSidebarPrefs', path: '/src/features/work/workspace/workSidebarPrefs.test.ts', run: (m) => m.runWorkSidebarPrefsTests() },
+  { id: 'workViewPrefs', path: '/src/features/work/workspace/workViewPrefs.test.ts', run: (m) => m.runWorkViewPrefsTests() },
+  { id: 'workStatusConfig', path: '/src/features/work/workspace/workStatusConfig.test.ts', run: (m) => m.runWorkStatusConfigTests() },
+  { id: 'workDashboardPrefs', path: '/src/features/work/workspace/workDashboardPrefs.test.ts', run: (m) => m.runWorkDashboardPrefsTests() },
+  { id: 'workRichText', path: '/src/features/work/workspace/workRichText.test.ts', run: (m) => m.runWorkRichTextTests() },
+  { id: 'workDuration', path: '/src/features/work/workspace/workDuration.test.ts', run: (m) => m.runWorkDurationTests() },
+  { id: 'workAiPrompt', path: '/src/features/work/workspace/workAiPrompt.test.ts', run: (m) => m.runWorkAiPromptTests() },
+  { id: 'workAttachmentDownload', path: '/src/features/work/workspace/workAttachmentDownload.test.ts', run: (m) => m.runWorkAttachmentDownloadTests() },
+  { id: 'workAssignees', path: '/src/features/work/workspace/workAssignees.test.ts', run: (m) => m.runWorkAssigneesTests() },
+  { id: 'workWindowMath', path: '/src/features/work/workspace/workWindowMath.test.ts', run: (m) => m.runWorkWindowMathTests() },
+  { id: 'workShortcuts', path: '/src/features/work/workspace/workShortcuts.test.ts', run: (m) => m.runWorkShortcutsTests() },
+  { id: 'workCustomFields', path: '/src/features/work/workspace/workCustomFields.test.ts', run: (m) => m.runWorkCustomFieldsTests() },
+  { id: 'workUndoStack', path: '/src/features/work/workspace/workUndoStack.test.ts', run: (m) => m.runWorkUndoStackTests() },
+  { id: 'taskAttachmentStorage', path: '/src/db/taskAttachmentStorage.test.ts', run: (m) => m.runTaskAttachmentStorageTests() },
+  { id: 'syncConflictDiff', path: '/src/features/settings/components/syncConflictDiff.test.ts', run: (m) => m.runSyncConflictDiffTests() },
+  { id: 'quickNotes', path: '/src/components/quickNotes/quickNotes.test.ts', run: (m) => m.runQuickNotesTests() },
+];
+
+const filters = process.argv.slice(2).map((arg) => arg.trim().toLowerCase()).filter(Boolean);
+const selectedSuites = filters.length > 0
+  ? SUITES.filter((suite) => filters.some((f) => suite.id.toLowerCase().includes(f) || suite.path.toLowerCase().includes(f)))
+  : SUITES;
+
 try {
-  const today = await server.ssrLoadModule('/src/features/today/todayScenarios.test.ts');
-  const results = await today.runAllDeterministicScenarios();
-  const time = await server.ssrLoadModule('/src/features/work/time/workdayTimeEngine.test.ts');
-  const focus = await server.ssrLoadModule('/src/features/work/focus/focusEngine.test.ts');
-  const workResults = [...time.runWorkdayTimeEngineTests(), ...focus.runFocusEngineTests()];
-  const reliability = await server.ssrLoadModule('/src/db/reliability.test.ts');
-  const decisions = await server.ssrLoadModule('/src/features/today/todayDecisionEngine.test.ts');
-  const todayRhythm = await server.ssrLoadModule('/src/features/today/todayRhythmEngine.test.ts');
-  const todayGrouping = await server.ssrLoadModule('/src/features/today/todayGroupingEngine.test.ts');
-  const globalShortcuts = await server.ssrLoadModule('/src/shared/shortcuts/globalShortcuts.test.ts');
-  const spaces = await server.ssrLoadModule('/src/features/today/spaceTaskService.test.ts');
-  const syncSafety = await server.ssrLoadModule('/src/db/syncSafety.test.ts');
-  const cloudMappers = await server.ssrLoadModule('/src/db/cloudMappers.test.ts');
-  const workspaceIsolation = await server.ssrLoadModule('/src/db/workspaceIsolation.test.ts');
-  const versioned = await server.ssrLoadModule('/src/db/versionedSync.test.ts');
-  const recipes = await server.ssrLoadModule('/src/features/home/recipes/recipeModel.test.ts');
-  const inventory = await server.ssrLoadModule('/src/features/home/inventory/inventory.test.ts');
-  const shopping = await server.ssrLoadModule('/src/features/home/shopping/shopping.test.ts');
-  const health = await server.ssrLoadModule('/src/features/health/data/healthRepository.test.ts');
-  const extraResults = [...workResults, ...await reliability.runReliabilityTests(), ...await decisions.runTodayDecisionTests(), ...await todayRhythm.runTodayRhythmEngineTests(), ...await todayGrouping.runTodayGroupingEngineTests(), ...await spaces.runSpaceTaskTests(), ...await syncSafety.runSyncSafetyTests(), ...await cloudMappers.runCloudMapperTests(), ...await workspaceIsolation.runWorkspaceIsolationTests(), ...await versioned.runVersionedSyncTests()];
-  extraResults.push(...await recipes.runRecipeTests());
-  extraResults.push(...await inventory.runInventoryTests());
-  extraResults.push(...await shopping.runShoppingTests());
-  extraResults.push(...await health.runHealthRepositoryTests());
-  const redesign = await server.ssrLoadModule('/src/features/health/data/healthRedesign.test.ts');
-  extraResults.push(...await redesign.runHealthRedesignTests());
-  const worshipV2 = await server.ssrLoadModule('/src/features/worship/__tests__/worshipV2.test.ts');
-  extraResults.push(...await worshipV2.runWorshipV2Tests());
-  const slice5 = await server.ssrLoadModule('/src/features/home/slice5KitchenAndSharing.test.ts');
-  extraResults.push(...await slice5.runSlice5Tests());
-  const kitchenBackup = await server.ssrLoadModule('/src/features/home/inventory/kitchenBackup.test.ts');
-  extraResults.push(...await kitchenBackup.runKitchenBackupTests());
-  extraResults.push(...globalShortcuts.runGlobalShortcutsTests());
-  const plansLearning = await server.ssrLoadModule('/src/db/plansAndLearningSync.test.ts');
-  extraResults.push(...await plansLearning.runPlansAndLearningSyncTests());
-  const plansCockpit = await server.ssrLoadModule('/src/features/plans/planCockpitEngine.test.ts');
-  extraResults.push(...await plansCockpit.runPlanCockpitEngineTests());
-  const workWorkspace = await server.ssrLoadModule('/src/features/work/workspace/workWorkspaceEngine.test.ts');
-  extraResults.push(...workWorkspace.runWorkWorkspaceEngineTests());
-  const workDailyPlan = await server.ssrLoadModule('/src/features/work/workspace/workDailyPlanEngine.test.ts');
-  extraResults.push(...await workDailyPlan.runWorkDailyPlanEngineTests());
-  const workTransfer = await server.ssrLoadModule('/src/features/work/sharing/workTransferService.test.ts');
-  extraResults.push(...workTransfer.runWorkTransferServiceTests());
-  const calendarMath = await server.ssrLoadModule('/src/shared/calendar/calendarMath.test.ts');
-  extraResults.push(...calendarMath.runCalendarMathTests());
-  const calendarAdapter = await server.ssrLoadModule('/src/components/calendar/calendarAdapter.test.ts');
-  extraResults.push(...calendarAdapter.runCalendarAdapterTests());
-  const ganttMath = await server.ssrLoadModule('/src/shared/gantt/ganttMath.test.ts');
-  extraResults.push(...ganttMath.runGanttMathTests());
-  const executionQueue = await server.ssrLoadModule('/src/shared/tasks/executionQueue.test.ts');
-  extraResults.push(...executionQueue.runExecutionQueueTests());
-  const financeEngine = await server.ssrLoadModule('/src/features/finance/financeEngine.test.ts');
-  extraResults.push(...await financeEngine.runFinanceEngineTests());
-  const marsaTests = await server.ssrLoadModule('/src/features/marsa/marsaModel.test.ts');
-  extraResults.push(...await marsaTests.runMarsaTests());
-  const workPhase0 = await server.ssrLoadModule('/src/db/workPhase0Safety.test.ts');
-  extraResults.push(...await workPhase0.runWorkPhase0SafetyTests());
-  const workSidebarPrefs = await server.ssrLoadModule('/src/features/work/workspace/workSidebarPrefs.test.ts');
-  extraResults.push(...workSidebarPrefs.runWorkSidebarPrefsTests());
-  const workViewPrefs = await server.ssrLoadModule('/src/features/work/workspace/workViewPrefs.test.ts');
-  extraResults.push(...workViewPrefs.runWorkViewPrefsTests());
-  const workStatusCfg = await server.ssrLoadModule('/src/features/work/workspace/workStatusConfig.test.ts');
-  extraResults.push(...workStatusCfg.runWorkStatusConfigTests());
-  const workDashPrefs = await server.ssrLoadModule('/src/features/work/workspace/workDashboardPrefs.test.ts');
-  extraResults.push(...workDashPrefs.runWorkDashboardPrefsTests());
-  const workRichText = await server.ssrLoadModule('/src/features/work/workspace/workRichText.test.ts');
-  extraResults.push(...workRichText.runWorkRichTextTests());
-  const workDuration = await server.ssrLoadModule('/src/features/work/workspace/workDuration.test.ts');
-  extraResults.push(...workDuration.runWorkDurationTests());
-  const workAiPrompt = await server.ssrLoadModule('/src/features/work/workspace/workAiPrompt.test.ts');
-  extraResults.push(...workAiPrompt.runWorkAiPromptTests());
-  const workAttDownload = await server.ssrLoadModule('/src/features/work/workspace/workAttachmentDownload.test.ts');
-  extraResults.push(...workAttDownload.runWorkAttachmentDownloadTests());
-  const workAssignees = await server.ssrLoadModule('/src/features/work/workspace/workAssignees.test.ts');
-  extraResults.push(...workAssignees.runWorkAssigneesTests());
-  const workWindowMath = await server.ssrLoadModule('/src/features/work/workspace/workWindowMath.test.ts');
-  extraResults.push(...workWindowMath.runWorkWindowMathTests());
-  const workShortcuts = await server.ssrLoadModule('/src/features/work/workspace/workShortcuts.test.ts');
-  extraResults.push(...workShortcuts.runWorkShortcutsTests());
-  const workCustomFields = await server.ssrLoadModule('/src/features/work/workspace/workCustomFields.test.ts');
-  extraResults.push(...workCustomFields.runWorkCustomFieldsTests());
-  const workUndo = await server.ssrLoadModule('/src/features/work/workspace/workUndoStack.test.ts');
-  extraResults.push(...workUndo.runWorkUndoStackTests());
-  const taskAttStorage = await server.ssrLoadModule('/src/db/taskAttachmentStorage.test.ts');
-  extraResults.push(...taskAttStorage.runTaskAttachmentStorageTests());
-  const syncConflictDiff = await server.ssrLoadModule('/src/features/settings/components/syncConflictDiff.test.ts');
-  extraResults.push(...syncConflictDiff.runSyncConflictDiffTests());
-  const quickNotes = await server.ssrLoadModule('/src/components/quickNotes/quickNotes.test.ts');
-  extraResults.push(...await quickNotes.runQuickNotesTests());
-  for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
-  if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
-  console.log(`Checked ${results.length + extraResults.length} scenarios.`);
+  if (selectedSuites.length === 0) {
+    console.error(`No test suites matched filter(s): ${filters.join(', ')}`);
+    console.error(`Available suites: ${SUITES.map((s) => s.id).join(', ')}`);
+    process.exitCode = 1;
+  } else {
+    if (filters.length > 0) {
+      console.log(`Running ${selectedSuites.length}/${SUITES.length} test suites matching: ${filters.join(', ')}`);
+    }
+    const allResults = [];
+    for (const suite of selectedSuites) {
+      const mod = await server.ssrLoadModule(suite.path);
+      const suiteResults = await suite.run(mod);
+      if (suite.printResults !== false) {
+        for (const result of suiteResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
+      }
+      allResults.push(...suiteResults);
+    }
+    if (allResults.some((result) => !result.passed)) process.exitCode = 1;
+    console.log(`Checked ${allResults.length} scenarios.`);
+  }
 } finally {
   await server.close();
 }
