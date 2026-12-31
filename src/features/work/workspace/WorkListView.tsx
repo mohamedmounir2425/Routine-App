@@ -755,7 +755,9 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                   <WorkQuickAddRow
                     dir={dir}
                     groupKey={row.group.key}
+                    statusColor={row.group.color}
                     assigneeOptions={assigneeOptions}
+                    availableTags={availableTags}
                     onQuickAdd={onQuickAdd}
                   />
                 )}
@@ -781,8 +783,9 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
           return (
             <section
               key={group.key}
-              className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-x-auto"
+              className="rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] overflow-hidden [container-type:inline-size]"
             >
+              <div className="overflow-x-auto">
               <div className="md:min-w-max">
                 {renderGroupHeader(group)}
 
@@ -846,14 +849,16 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                   })}
 
                   {!readOnly && (
-                    <WorkQuickAddRow
-                      dir={dir}
-                      groupKey={group.key}
-                      statusColor={group.color}
-                      assigneeOptions={assigneeOptions}
-                      availableTags={availableTags}
-                      onQuickAdd={onQuickAdd}
-                    />
+                    <div className="sticky start-0 z-[var(--z-sticky)] w-[100cqi] max-w-[100cqi]">
+                      <WorkQuickAddRow
+                        dir={dir}
+                        groupKey={group.key}
+                        statusColor={group.color}
+                        assigneeOptions={assigneeOptions}
+                        availableTags={availableTags}
+                        onQuickAdd={onQuickAdd}
+                      />
+                    </div>
                   )}
 
                   {showFooter && (
@@ -881,6 +886,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                   )}
                 </div>
               )}
+              </div>
               </div>
             </section>
           );

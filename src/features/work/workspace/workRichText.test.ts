@@ -1,7 +1,9 @@
 import {
   applyImageMention,
   applySlashCommand,
+  computeCaretPopoverPosition,
   detectImageMentionQuery,
+  detectLineRtlAtIndex,
   detectSlashQuery,
   handleRichTextBackspace,
   handleRichTextEnter,
@@ -158,6 +160,74 @@ export function runWorkRichTextTests() {
       mqInvalid === null &&
       mqApplied.value === 'راجع @[مراجعة التصميم #1.webp] ' &&
       mqApplied.selectionStart === mqApplied.value.length
+  );
+
+  // 16. Caret popover positioning & per-line RTL detection
+  const ltrBelow = computeCaretPopoverPosition({
+    caretLeft: 120,
+    caretRight: 130,
+    caretTop: 200,
+    caretBottom: 220,
+    menuWidth: 288,
+    menuHeight: 180,
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    isRtl: false,
+  });
+  check(
+    'workRichText: computeCaretPopoverPosition opens below aligned to caretLeft for LTR',
+    ltrBelow.placement === 'below' && ltrBelow.left === 120 && ltrBelow.top === 226
+  );
+
+  const rtlClamped = computeCaretPopoverPosition({
+    caretLeft: 100,
+    caretRight: 110,
+    caretTop: 200,
+    caretBottom: 220,
+    menuWidth: 288,
+    menuHeight: 180,
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    isRtl: true,
+  });
+  const rtlAligned = computeCaretPopoverPosition({
+    caretLeft: 700,
+    caretRight: 710,
+    caretTop: 200,
+    caretBottom: 220,
+    menuWidth: 288,
+    menuHeight: 180,
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    isRtl: true,
+  });
+  check(
+    'workRichText: computeCaretPopoverPosition aligns right edge for RTL and clamps to margin',
+    rtlAligned.left === 710 - 288 && rtlClamped.left === 8
+  );
+
+  const flippedAbove = computeCaretPopoverPosition({
+    caretLeft: 300,
+    caretRight: 310,
+    caretTop: 720,
+    caretBottom: 740,
+    menuWidth: 288,
+    menuHeight: 180,
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    isRtl: false,
+  });
+  check(
+    'workRichText: computeCaretPopoverPosition flips above near bottom of viewport',
+    flippedAbove.placement === 'above' && flippedAbove.top === 720 - 6 - 180
+  );
+
+  check(
+    'workRichText: detectLineRtlAtIndex detects Arabic, English, and neutral fallback',
+    detectLineRtlAtIndex('Hello world\nمرحبا @', 18, false) === true &&
+      detectLineRtlAtIndex('مرحبا\nHello @', 12, true) === false &&
+      detectLineRtlAtIndex('123 @', 4, true) === true &&
+      detectLineRtlAtIndex('123 @', 4, false) === false
   );
 
   return results;

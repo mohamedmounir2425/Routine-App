@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bold,
   CheckSquare,
@@ -19,7 +20,9 @@ import {
   RICH_SLASH_COMMANDS,
   applyImageMention,
   applySlashCommand,
+  computeCaretPopoverPosition,
   detectImageMentionQuery,
+  detectLineRtlAtIndex,
   detectSlashQuery,
   handleRichTextBackspace,
   handleRichTextEnter,
@@ -94,6 +97,104 @@ function findScrollParent(el: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+interface CaretViewportRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+function measureTextareaCaretViewportRect(
+  textarea: HTMLTextAreaElement,
+  anchorIndex: number
+): CaretViewportRect {
+  const computed = window.getComputedStyle(textarea);
+  const taRect = textarea.getBoundingClientRect();
+  const mirror = document.createElement('div');
+
+  mirror.style.position = 'fixed';
+  mirror.style.top = '0px';
+  mirror.style.left = '-9999px';
+  mirror.style.visibility = 'hidden';
+  mirror.style.pointerEvents = 'none';
+  mirror.style.overflow = 'hidden';
+  mirror.style.boxSizing = 'border-box';
+  mirror.style.width = `${textarea.clientWidth}px`;
+  mirror.style.border = '0px';
+
+  mirror.style.fontFamily = computed.fontFamily;
+  mirror.style.fontSize = computed.fontSize;
+  mirror.style.fontWeight = computed.fontWeight;
+  mirror.style.fontStyle = computed.fontStyle;
+  mirror.style.fontVariant = computed.fontVariant;
+  mirror.style.letterSpacing = computed.letterSpacing;
+  mirror.style.wordSpacing = computed.wordSpacing;
+  mirror.style.lineHeight = computed.lineHeight;
+  mirror.style.textTransform = computed.textTransform;
+  mirror.style.textIndent = computed.textIndent;
+  mirror.style.textAlign = computed.textAlign;
+  mirror.style.tabSize = computed.tabSize;
+  mirror.style.paddingTop = computed.paddingTop;
+  mirror.style.paddingRight = computed.paddingRight;
+  mirror.style.paddingBottom = computed.paddingBottom;
+  mirror.style.paddingLeft = computed.paddingLeft;
+  mirror.style.whiteSpace = 'pre-wrap';
+  mirror.style.wordWrap = 'break-word';
+  mirror.style.overflowWrap = 'break-word';
+
+  // Preserve per-paragraph dir="auto" so Arabic & English lines match the textarea bidi layout
+  if (textarea.dir === 'auto') {
+    mirror.dir = 'auto';
+    mirror.style.unicodeBidi = 'plaintext';
+  } else {
+    mirror.style.direction = computed.direction;
+  }
+
+  const idx = Math.max(0, Math.min(anchorIndex, textarea.value.length));
+  mirror.appendChild(document.createTextNode(textarea.value.slice(0, idx)));
+
+  const marker = document.createElement('span');
+  marker.textContent = textarea.value.slice(idx, idx + 1) || '\u200b';
+  mirror.appendChild(marker);
+
+  const nextNl = textarea.value.indexOf('\n', idx + 1);
+  const tailEnd = nextNl === -1 ? idx + 120 : Math.min(nextNl, idx + 120);
+  const tail = textarea.value.slice(idx + 1, tailEnd);
+  if (tail) {
+    mirror.appendChild(document.createTextNode(tail));
+  }
+
+  document.body.appendChild(mirror);
+  try {
+    const mirrorRect = mirror.getBoundingClientRect();
+    const markerRect = marker.getBoundingClientRect();
+    const borderLeft = parseFloat(computed.borderLeftWidth) || 0;
+    const borderTop = parseFloat(computed.borderTopWidth) || 0;
+    const parsedLh = parseFloat(computed.lineHeight);
+    const lineHeight =
+      markerRect.height > 0
+        ? markerRect.height
+        : Number.isFinite(parsedLh)
+          ? parsedLh
+          : (parseFloat(computed.fontSize) || 14) * 1.4;
+
+    const rawLeft =
+      taRect.left + borderLeft + (markerRect.left - mirrorRect.left) - textarea.scrollLeft;
+    const rawTop =
+      taRect.top + borderTop + (markerRect.top - mirrorRect.top) - textarea.scrollTop;
+
+    const left = Math.min(Math.max(taRect.left, rawLeft), taRect.right);
+    const maxTop = Math.max(taRect.top, taRect.bottom - lineHeight);
+    const top = Math.min(Math.max(taRect.top, rawTop), maxTop);
+    const right = Math.min(taRect.right, left + Math.max(markerRect.width, 8));
+    const bottom = Math.min(taRect.bottom, top + lineHeight);
+
+    return { left, right, top, bottom };
+  } finally {
+    mirror.remove();
+  }
+}
+
 export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   value,
   onChange,
@@ -130,7 +231,11 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionState, setMentionState] = useState<{ startIndex: number; query: string } | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
-  const [openUpward, setOpenUpward] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{
+    left: number;
+    top: number;
+    maxHeight: number;
+  } | null>(null);
 
   const isRtl = dir === 'rtl';
   const effectiveShowToolbar = showToolbar ?? variant !== 'composer';
@@ -255,14 +360,66 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
     activeEl?.scrollIntoView({ block: 'nearest' });
   }, [mentionOpen, mentionIndex]);
 
-  // Decide whether the floating menu should open upward or downward based on viewport space
+  // Position caret-anchored floating menu right at the active @ or / token
+  const updatePopoverPosition = useCallback(() => {
+    const el = internalRef.current;
+    const anchorIndex = mentionOpen
+      ? mentionState?.startIndex ?? null
+      : slashOpen
+        ? slashState?.startIndex ?? null
+        : null;
+
+    if ((!mentionOpen && !slashOpen) || anchorIndex === null || !el) {
+      setPopoverPos(null);
+      return;
+    }
+
+    const caret = measureTextareaCaretViewportRect(el, anchorIndex);
+    const activeMenuEl = mentionOpen ? mentionMenuRef.current : slashMenuRef.current;
+    const fallbackWidth = Math.min(mentionOpen ? 288 : 240, window.innerWidth - 16);
+    const itemCount = mentionOpen ? filteredMentions.length : filteredCommands.length;
+    const menuWidth = activeMenuEl?.offsetWidth || fallbackWidth;
+    const menuHeight = activeMenuEl?.offsetHeight || Math.min(240, itemCount * 38 + 34);
+    const lineIsRtl = detectLineRtlAtIndex(el.value, anchorIndex, isRtl);
+
+    const pos = computeCaretPopoverPosition({
+      caretLeft: caret.left,
+      caretRight: caret.right,
+      caretTop: caret.top,
+      caretBottom: caret.bottom,
+      menuWidth,
+      menuHeight,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      isRtl: lineIsRtl,
+    });
+    setPopoverPos({ left: pos.left, top: pos.top, maxHeight: pos.maxHeight });
+  }, [
+    mentionOpen,
+    slashOpen,
+    mentionState?.startIndex,
+    slashState?.startIndex,
+    filteredMentions.length,
+    filteredCommands.length,
+    isRtl,
+  ]);
+
   useLayoutEffect(() => {
-    if ((!slashOpen && !mentionOpen) || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const spaceAbove = rect.top;
-    setOpenUpward(spaceBelow < 240 && spaceAbove > spaceBelow);
-  }, [slashOpen, mentionOpen]);
+    updatePopoverPosition();
+  }, [updatePopoverPosition, value]);
+
+  useEffect(() => {
+    if (!mentionOpen && !slashOpen) return;
+    const el = internalRef.current;
+    window.addEventListener('scroll', updatePopoverPosition, true);
+    window.addEventListener('resize', updatePopoverPosition);
+    el?.addEventListener('scroll', updatePopoverPosition);
+    return () => {
+      window.removeEventListener('scroll', updatePopoverPosition, true);
+      window.removeEventListener('resize', updatePopoverPosition);
+      el?.removeEventListener('scroll', updatePopoverPosition);
+    };
+  }, [mentionOpen, slashOpen, updatePopoverPosition]);
 
   const closeSlashMenu = useCallback(() => {
     setSlashState(null);
@@ -549,7 +706,12 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
 
   const handleContainerBlur = (e: React.FocusEvent<HTMLDivElement>) => {
     const nextTarget = e.relatedTarget as Node | null;
-    if (nextTarget && containerRef.current?.contains(nextTarget)) {
+    if (
+      nextTarget &&
+      (containerRef.current?.contains(nextTarget) ||
+        mentionMenuRef.current?.contains(nextTarget) ||
+        slashMenuRef.current?.contains(nextTarget))
+    ) {
       return;
     }
     setSlashState(null);
@@ -749,114 +911,132 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
         </div>
       )}
 
-      {mentionOpen && (
-        <div
-          ref={mentionMenuRef}
-          data-work-popover="true"
-          role="listbox"
-          aria-label={isRtl ? 'اختيار صورة من المرفقات' : 'Attach image reference'}
-          className={cn(
-            'absolute start-0 z-[var(--z-popover)] w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 max-h-60 overflow-y-auto',
-            openUpward ? 'bottom-[calc(100%+4px)]' : 'top-[calc(100%+4px)]'
-          )}
-        >
-          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--cu-text-muted)]">
-            {isRtl ? 'صور المهمة (@)' : 'Task images (@)'}
-          </div>
-          {filteredMentions.map((opt, idx) => {
-            const active = idx === mentionIndex;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onMouseDown={keepFocus}
-                onMouseEnter={() => setMentionIndex(idx)}
-                onClick={() => handleSelectImageMention(opt)}
-                className={cn(
-                  'w-full min-h-11 md:min-h-9 px-2 py-1 rounded-md flex items-center justify-between gap-2 text-[12px] cursor-pointer transition-colors text-start',
-                  active
-                    ? 'bg-black/[0.06] dark:bg-white/[0.09] text-[var(--cu-text-primary)]'
-                    : 'text-[var(--cu-text-secondary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-                )}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  {opt.thumbnailUrl ? (
-                    <img
-                      src={opt.thumbnailUrl}
-                      alt=""
-                      className="w-6 h-6 rounded object-cover border border-[var(--cu-border)] shrink-0"
-                    />
-                  ) : (
-                    <span className="w-6 h-6 rounded bg-[var(--cu-bg-surface)] border border-[var(--cu-border)] flex items-center justify-center text-[var(--cu-text-muted)] shrink-0">
-                      <ImageIcon className="w-3.5 h-3.5" strokeWidth={1.75} />
+      {mentionOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={mentionMenuRef}
+            data-work-popover="true"
+            role="listbox"
+            aria-label={isRtl ? 'اختيار صورة من المرفقات' : 'Attach image reference'}
+            style={
+              popoverPos
+                ? {
+                    left: popoverPos.left,
+                    top: popoverPos.top,
+                    maxHeight: popoverPos.maxHeight,
+                  }
+                : { left: -9999, top: -9999, visibility: 'hidden' }
+            }
+            className="fixed z-[var(--z-popover)] w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 overflow-y-auto"
+          >
+            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--cu-text-muted)]">
+              {isRtl ? 'صور المهمة (@)' : 'Task images (@)'}
+            </div>
+            {filteredMentions.map((opt, idx) => {
+              const active = idx === mentionIndex;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onMouseDown={keepFocus}
+                  onMouseEnter={() => setMentionIndex(idx)}
+                  onClick={() => handleSelectImageMention(opt)}
+                  className={cn(
+                    'w-full min-h-11 md:min-h-9 px-2 py-1 rounded-md flex items-center justify-between gap-2 text-[12px] cursor-pointer transition-colors text-start',
+                    active
+                      ? 'bg-black/[0.06] dark:bg-white/[0.09] text-[var(--cu-text-primary)]'
+                      : 'text-[var(--cu-text-secondary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                  )}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    {opt.thumbnailUrl ? (
+                      <img
+                        src={opt.thumbnailUrl}
+                        alt=""
+                        className="w-6 h-6 rounded object-cover border border-[var(--cu-border)] shrink-0"
+                      />
+                    ) : (
+                      <span className="w-6 h-6 rounded bg-[var(--cu-bg-surface)] border border-[var(--cu-border)] flex items-center justify-center text-[var(--cu-text-muted)] shrink-0">
+                        <ImageIcon className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      </span>
+                    )}
+                    <span dir="auto" className="truncate font-medium">
+                      {opt.name}
+                    </span>
+                  </span>
+                  {opt.sizeLabel && (
+                    <span className="text-[10px] text-[var(--cu-text-muted)] tabular-nums shrink-0">
+                      {opt.sizeLabel}
                     </span>
                   )}
-                  <span dir="auto" className="truncate font-medium">
-                    {opt.name}
-                  </span>
-                </span>
-                {opt.sizeLabel && (
-                  <span className="text-[10px] text-[var(--cu-text-muted)] tabular-nums shrink-0">
-                    {opt.sizeLabel}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
 
-      {slashOpen && (
-        <div
-          ref={slashMenuRef}
-          data-work-popover="true"
-          role="listbox"
-          aria-label={isRtl ? 'أوامر التنسيق السريع' : 'Slash commands'}
-          className={cn(
-            'absolute start-0 z-[var(--z-popover)] w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 max-h-60 overflow-y-auto',
-            openUpward ? 'bottom-[calc(100%+4px)]' : 'top-[calc(100%+4px)]'
-          )}
-        >
-          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--cu-text-muted)]">
-            {isRtl ? 'تنسيق سريع' : 'Basic blocks'}
-          </div>
-          {filteredCommands.map((cmd, idx) => {
-            const active = idx === slashIndex;
-            return (
-              <button
-                key={cmd.id}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onMouseDown={keepFocus}
-                onMouseEnter={() => setSlashIndex(idx)}
-                onClick={() => handleSelectSlashCommand(cmd.id)}
-                className={cn(
-                  'w-full min-h-11 md:min-h-8 px-2 rounded-md flex items-center justify-between gap-2 text-[12.5px] cursor-pointer transition-colors text-start',
-                  active
-                    ? 'bg-black/[0.06] dark:bg-white/[0.09] text-[var(--cu-text-primary)]'
-                    : 'text-[var(--cu-text-secondary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-                )}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className="text-[var(--cu-text-muted)] shrink-0">
-                    {SLASH_COMMAND_ICONS[cmd.id]}
-                  </span>
-                  <span className="truncate">{isRtl ? cmd.labelAr : cmd.labelEn}</span>
-                </span>
-                <span
-                  dir="ltr"
-                  className="text-[10.5px] font-mono text-[var(--cu-text-muted)] shrink-0"
+      {slashOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={slashMenuRef}
+            data-work-popover="true"
+            role="listbox"
+            aria-label={isRtl ? 'أوامر التنسيق السريع' : 'Slash commands'}
+            style={
+              popoverPos
+                ? {
+                    left: popoverPos.left,
+                    top: popoverPos.top,
+                    maxHeight: popoverPos.maxHeight,
+                  }
+                : { left: -9999, top: -9999, visibility: 'hidden' }
+            }
+            className="fixed z-[var(--z-popover)] w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 overflow-y-auto"
+          >
+            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--cu-text-muted)]">
+              {isRtl ? 'تنسيق سريع' : 'Basic blocks'}
+            </div>
+            {filteredCommands.map((cmd, idx) => {
+              const active = idx === slashIndex;
+              return (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onMouseDown={keepFocus}
+                  onMouseEnter={() => setSlashIndex(idx)}
+                  onClick={() => handleSelectSlashCommand(cmd.id)}
+                  className={cn(
+                    'w-full min-h-11 md:min-h-8 px-2 rounded-md flex items-center justify-between gap-2 text-[12.5px] cursor-pointer transition-colors text-start',
+                    active
+                      ? 'bg-black/[0.06] dark:bg-white/[0.09] text-[var(--cu-text-primary)]'
+                      : 'text-[var(--cu-text-secondary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                  )}
                 >
-                  {cmd.hint}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="text-[var(--cu-text-muted)] shrink-0">
+                      {SLASH_COMMAND_ICONS[cmd.id]}
+                    </span>
+                    <span className="truncate">{isRtl ? cmd.labelAr : cmd.labelEn}</span>
+                  </span>
+                  <span
+                    dir="ltr"
+                    className="text-[10.5px] font-mono text-[var(--cu-text-muted)] shrink-0"
+                  >
+                    {cmd.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

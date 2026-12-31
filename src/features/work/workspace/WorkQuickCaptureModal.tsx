@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Flag, Image as ImageIcon, List, Maximize2, PenLine, Tag, X } from 'lucide-react';
-import { isImageMimeType } from '../../../db/taskAttachmentStorage';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { cn } from '../../../lib/utils';
 import type { LifeProject, TaskPriority, Workstream } from '../../../types';
@@ -11,7 +10,9 @@ import { WorkTagsPopover } from './WorkTagsPopover';
 import { buildPriorityOptions } from './workTaskCellHelpers';
 import {
   deriveQuickTaskFields,
+  extractPastedImageFiles,
   handleBulletTextareaKeyDown,
+  isStagedImageFile,
 } from './workQuickCapture';
 
 export interface QuickCaptureSubmitPayload {
@@ -82,7 +83,7 @@ export const WorkQuickCaptureModal: React.FC<WorkQuickCaptureModalProps> = ({
   }, []);
 
   const stageImageFiles = useCallback((files: File[]) => {
-    const imgs = files.filter((f) => isImageMimeType(f.type));
+    const imgs = files.filter((f) => isStagedImageFile(f));
     if (imgs.length === 0) return;
     setStagedImages((prev) => {
       const seen = new Set(prev.map((p) => `${p.file.name}:${p.file.size}:${p.file.lastModified}`));
@@ -226,12 +227,10 @@ export const WorkQuickCaptureModal: React.FC<WorkQuickCaptureModalProps> = ({
             value={details}
             onChange={(e) => setDetails(e.target.value)}
             onPaste={(e) => {
-              const pastedImages = Array.from(e.clipboardData?.items ?? [])
-                .filter((item) => item.kind === 'file' && isImageMimeType(item.type))
-                .map((item) => item.getAsFile())
-                .filter((f): f is File => Boolean(f));
+              const pastedImages = extractPastedImageFiles(e.clipboardData);
               if (pastedImages.length > 0) {
                 e.preventDefault();
+                e.stopPropagation();
                 stageImageFiles(pastedImages);
               }
             }}

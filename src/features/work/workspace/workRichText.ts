@@ -852,3 +852,78 @@ export function applyImageMention(
   const nextCaret = safeStart + replacement.length;
   return { value: nextValue, selectionStart: nextCaret, selectionEnd: nextCaret };
 }
+
+export interface CaretPopoverPositionInput {
+  caretLeft: number;
+  caretRight: number;
+  caretTop: number;
+  caretBottom: number;
+  menuWidth: number;
+  menuHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  isRtl: boolean;
+  gap?: number;
+  margin?: number;
+}
+
+export interface CaretPopoverPosition {
+  left: number;
+  top: number;
+  maxHeight: number;
+  placement: 'below' | 'above';
+}
+
+const STRONG_RTL_CHAR_RE = /[\u0591-\u07FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
+const STRONG_LTR_CHAR_RE = /[A-Za-z]/;
+
+/**
+ * Determines paragraph direction on the line containing `index`, matching `dir="auto"` behavior.
+ */
+export function detectLineRtlAtIndex(
+  text: string,
+  index: number,
+  fallbackRtl: boolean
+): boolean {
+  const safeIdx = Math.max(0, Math.min(text.length, index));
+  const lineStart = getLineStart(text, safeIdx);
+  const nextNl = text.indexOf('\n', lineStart);
+  const line = nextNl === -1 ? text.slice(lineStart) : text.slice(lineStart, nextNl);
+
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (STRONG_RTL_CHAR_RE.test(ch)) return true;
+    if (STRONG_LTR_CHAR_RE.test(ch)) return false;
+  }
+  return fallbackRtl;
+}
+
+/**
+ * Computes fixed viewport coordinates for a caret-anchored popover menu,
+ * clamping to viewport margins and flipping above when bottom space is tight.
+ */
+export function computeCaretPopoverPosition(
+  input: CaretPopoverPositionInput
+): CaretPopoverPosition {
+  const gap = input.gap ?? 6;
+  const margin = input.margin ?? 8;
+
+  const rawLeft = input.isRtl ? input.caretRight - input.menuWidth : input.caretLeft;
+  const maxLeft = Math.max(margin, input.viewportWidth - input.menuWidth - margin);
+  const left = Math.round(Math.min(Math.max(margin, rawLeft), maxLeft));
+
+  const spaceBelow = Math.max(0, input.viewportHeight - input.caretBottom - gap - margin);
+  const spaceAbove = Math.max(0, input.caretTop - gap - margin);
+  const placement: 'below' | 'above' =
+    spaceBelow < input.menuHeight && spaceAbove > spaceBelow ? 'above' : 'below';
+
+  const availableSpace = placement === 'above' ? spaceAbove : spaceBelow;
+  const maxHeight = Math.max(96, Math.min(240, Math.floor(availableSpace)));
+  const usedHeight = Math.min(input.menuHeight, maxHeight);
+  const top =
+    placement === 'above'
+      ? Math.round(Math.max(margin, input.caretTop - gap - usedHeight))
+      : Math.round(Math.min(input.viewportHeight - margin - usedHeight, input.caretBottom + gap));
+
+  return { left, top, maxHeight, placement };
+}

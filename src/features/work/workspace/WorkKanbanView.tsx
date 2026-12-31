@@ -81,7 +81,9 @@ import { WorkStatusIcon } from './WorkStatusIcon';
 import { WorkCustomFieldBadges } from './WorkCustomFieldBadges';
 import {
   deriveQuickTaskFields,
+  extractPastedImageFiles,
   handleBulletTextareaKeyDown,
+  isStagedImageFile,
   splitMultiLinePaste,
 } from './workQuickCapture';
 import {
@@ -1054,7 +1056,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
   }, []);
 
   const stageImageFiles = useCallback((files: File[]) => {
-    const imgs = files.filter((f) => isImageMimeType(f.type));
+    const imgs = files.filter((f) => isStagedImageFile(f));
     if (imgs.length === 0) return;
     setStagedImages((prev) => {
       const seen = new Set(prev.map((p) => `${p.file.name}:${p.file.size}:${p.file.lastModified}`));
@@ -1355,6 +1357,14 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
         {readOnly ? null : isAdding ? (
           <div
             ref={quickAddRef}
+            onPaste={(e) => {
+              const pastedImages = extractPastedImageFiles(e.clipboardData);
+              if (pastedImages.length > 0) {
+                e.preventDefault();
+                e.stopPropagation();
+                stageImageFiles(pastedImages);
+              }
+            }}
             className="rounded-[var(--cu-radius-md)] border border-[var(--cu-accent)] bg-[var(--cu-bg-surface)] p-3 space-y-2 shadow-sm"
           >
             <div className="flex items-center gap-1.5">
@@ -1364,12 +1374,10 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onPaste={(e) => {
-                  const pastedImages = Array.from(e.clipboardData?.items ?? [])
-                    .filter((item) => item.kind === 'file' && isImageMimeType(item.type))
-                    .map((item) => item.getAsFile())
-                    .filter((f): f is File => Boolean(f));
+                  const pastedImages = extractPastedImageFiles(e.clipboardData);
                   if (pastedImages.length > 0) {
                     e.preventDefault();
+                    e.stopPropagation();
                     stageImageFiles(pastedImages);
                     return;
                   }
@@ -1488,12 +1496,10 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 value={draftDescription}
                 onChange={(e) => setDraftDescription(e.target.value)}
                 onPaste={(e) => {
-                  const pastedImages = Array.from(e.clipboardData?.items ?? [])
-                    .filter((item) => item.kind === 'file' && isImageMimeType(item.type))
-                    .map((item) => item.getAsFile())
-                    .filter((f): f is File => Boolean(f));
+                  const pastedImages = extractPastedImageFiles(e.clipboardData);
                   if (pastedImages.length > 0) {
                     e.preventDefault();
+                    e.stopPropagation();
                     stageImageFiles(pastedImages);
                   }
                 }}

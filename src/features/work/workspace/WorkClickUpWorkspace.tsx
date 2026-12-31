@@ -383,6 +383,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     saveWorkAtmosphere(next);
   };
   const [tasks, setTasks] = useState<LifeTask[]>([]);
+  const tasksRef = useRef<LifeTask[]>(tasks);
+  tasksRef.current = tasks;
   const [projects, setProjects] = useState<LifeProject[]>([]);
   const [folders, setFolders] = useState<WorkFolder[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
@@ -1297,6 +1299,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
     return map;
   }, [sharingState.sharedBundles]);
+
+  const sharedBundlesRef = useRef<SharedWorkBundle[]>(sharingState.sharedBundles);
+  sharedBundlesRef.current = sharingState.sharedBundles;
 
   const resolveTaskContext = useCallback(
     (
@@ -2337,7 +2342,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       }
       return true;
     }
-    const prevSnapshot = tasks;
+    const prevSnapshot = tasksRef.current;
     setTasks((prev) => {
       const exists = prev.some((t) => t.id === updated.id);
       return exists ? prev.map((t) => (t.id === updated.id ? updated : t)) : [...prev, updated];
@@ -2724,9 +2729,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const overrideStartDate = !isString ? titleOrPayload.startDate : undefined;
     const overrideDueDate = isString ? undefined : titleOrPayload.dueDate;
     const overrideAssignee = !isString ? titleOrPayload.assignedUserId : undefined;
-    const overrideTags = isBoardPayload ? titleOrPayload.tags : undefined;
-    const pendingFiles = isBoardPayload ? titleOrPayload.pendingFiles : undefined;
-    const openInDetails = isBoardPayload ? Boolean(titleOrPayload.openInDetails) : false;
+    const overrideTags = !isString ? titleOrPayload.tags : undefined;
+    const pendingFiles = !isString ? titleOrPayload.pendingFiles : undefined;
+    const openInDetails = !isString ? Boolean(titleOrPayload.openInDetails) : false;
 
     const shiftIsoDays = (delta: number): string => {
       const d = new Date();
@@ -2855,12 +2860,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     };
 
     try {
-      await persistWorkTask(newTask, { isCreate: true });
+      const created = await persistWorkTask(newTask, { isCreate: true });
+      if (!created) return;
       if (openInDetails) {
         setSelectedTaskId(newTask.id);
       }
       if (pendingFiles && pendingFiles.length > 0) {
-        void uploadStagedFilesForNewTask(newTask, pendingFiles);
+        void uploadStagedFilesForNewTask(newTask, pendingFiles, activeSharedBundle);
       }
       if (!isSharedView && status === 'WAITING' && !openInDetails) {
         setWaitingPromptTaskId(newTask.id);
@@ -2875,8 +2881,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     }
   };
 
-  const uploadStagedFilesForNewTask = async (task: LifeTask, files: File[]) => {
-    const ownerId = activeSharedBundle?.grant.invitedByUserId ?? authUser?.id ?? '';
+  const uploadStagedFilesForNewTask = async (
+    task: LifeTask,
+    files: File[],
+    targetBundle: SharedWorkBundle | null = activeSharedBundle
+  ) => {
+    const ownerId = targetBundle?.grant.invitedByUserId ?? authUser?.id ?? '';
     if (!ownerId) {
       appFeedback.notify({
         type: 'warning',
@@ -2915,15 +2925,36 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       }
     }
     if (uploaded.length > 0) {
+      const latestTask = targetBundle
+        ? sharedBundlesRef.current
+            .find((b) => b.grant.id === targetBundle.grant.id)
+            ?.tasks.find((t) => t.id === task.id) ?? task
+        : tasksRef.current.find((t) => t.id === task.id) ?? task;
+      const existingAttachments = latestTask.attachments ?? [];
+      const hasExistingCover = existingAttachments.some((a) => a.isCover);
       const withCover = uploaded.map((att, idx) =>
-        idx === 0 && isImageMimeType(att.mimeType) ? { ...att, isCover: true } : att
+        !hasExistingCover && idx === 0 && isImageMimeType(att.mimeType)
+          ? { ...att, isCover: true }
+          : att
       );
-      await handlePatchTask(task.id, { attachments: withCover });
-      appFeedback.success(
-        workspaceDir === 'rtl'
-          ? `تم رفع ${withCover.length} صورة للمهمة`
-          : `Uploaded ${withCover.length} image(s) to task`
+      const mergedAttachments = [...existingAttachments, ...withCover];
+      const updatedTask: LifeTask = {
+        ...latestTask,
+        attachments: mergedAttachments,
+        updatedAt: new Date().toISOString(),
+      };
+      const saved = await persistWorkTask(
+        updatedTask,
+        { patch: { attachments: mergedAttachments } },
+        targetBundle
       );
+      if (saved) {
+        appFeedback.success(
+          workspaceDir === 'rtl'
+            ? `تم رفع ${withCover.length} صورة للمهمة`
+            : `Uploaded ${withCover.length} image(s) to task`
+        );
+      }
     }
   };
 
@@ -2960,7 +2991,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         setSelectedTaskId(newTask.id);
       }
       if (payload.pendingFiles && payload.pendingFiles.length > 0) {
-        void uploadStagedFilesForNewTask(newTask, payload.pendingFiles);
+        void uploadStagedFilesForNewTask(newTask, payload.pendingFiles, activeSharedBundle);
       }
       appFeedback.success(workspaceDir === 'rtl' ? 'تم حفظ المهمة' : 'Task captured');
       if (!isSharedView && newTask.status === 'WAITING' && !payload.openInDetails) {

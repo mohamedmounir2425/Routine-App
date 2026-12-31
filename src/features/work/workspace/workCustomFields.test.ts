@@ -36,7 +36,11 @@ import {
   groupTasks,
   sortTasksByColumn,
 } from './workWorkspaceEngine';
-import { deriveQuickTaskFields, splitMultiLinePaste } from './workQuickCapture';
+import {
+  deriveQuickTaskFields,
+  isStagedImageFile,
+  splitMultiLinePaste,
+} from './workQuickCapture';
 import { resolveSpaceTreeShareTargets } from '../sharing/workSharingService';
 import type { WorkFolder, Workstream } from '../../../types';
 
@@ -585,6 +589,14 @@ export function runWorkCustomFieldsTests(): Array<{ name: string; passed: boolea
       sp1?.title === 'عنوان المهمة الأولى' &&
       sp1.description === 'السطر الثاني من التفاصيل\nالسطر الثالث' &&
       sp2 === null
+  );
+
+  check(
+    'workQuickCapture: isStagedImageFile accepts raster MIME, rejects SVG, falls back to extension',
+    isStagedImageFile({ type: 'image/png', name: 'shot.png' }) &&
+      !isStagedImageFile({ type: 'image/svg+xml', name: 'vector.svg' }) &&
+      isStagedImageFile({ type: '', name: 'photo.WEBP' }) &&
+      !isStagedImageFile({ type: '', name: 'doc.pdf' })
   );
 
   // Space hierarchy tree picker target resolution

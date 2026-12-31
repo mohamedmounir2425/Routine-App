@@ -94,3 +94,35 @@ export function handleBulletTextareaKeyDown(
   }
   return false;
 }
+
+const IMAGE_FILE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i;
+
+/**
+ * Accepts raster image MIME types (excluding SVG) or falls back to extension when MIME is empty.
+ */
+export function isStagedImageFile(file: Pick<File, 'type' | 'name'>): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime) {
+    return mime.startsWith('image/') && mime !== 'image/svg+xml';
+  }
+  return IMAGE_FILE_EXT_RE.test(file.name || '');
+}
+
+/**
+ * Extracts pasted raster image files from a ClipboardEvent's DataTransfer,
+ * falling back to `clipboardData.files` when `items` omits them.
+ */
+export function extractPastedImageFiles(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return [];
+  const fromItems: File[] = [];
+  for (const item of Array.from(clipboardData.items ?? [])) {
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile();
+    if (!file) continue;
+    if (isStagedImageFile({ type: file.type || item.type, name: file.name })) {
+      fromItems.push(file);
+    }
+  }
+  if (fromItems.length > 0) return fromItems;
+  return Array.from(clipboardData.files ?? []).filter((f) => isStagedImageFile(f));
+}
