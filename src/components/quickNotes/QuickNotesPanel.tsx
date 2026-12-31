@@ -12,15 +12,15 @@ import {
   Home,
   Image as ImageIcon,
   Layers,
+  LayoutPanelLeft,
   ListTodo,
   Loader2,
-  Maximize2,
-  Minimize2,
   MoreHorizontal,
   Palette,
   Pin,
   PinOff,
   Plus,
+  RotateCcw,
   Search,
   StickyNote,
   Sun,
@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { Drawer, DrawerContent } from '../ui/drawer';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { ConfirmOverlay } from '../ui/ResponsiveOverlay';
 import {
   DropdownMenu,
@@ -84,6 +85,15 @@ import {
   isQuickNoteEmpty,
   resolveFriendlySpaceFromPathname,
 } from './quickNotesEngine';
+import {
+  QUICK_NOTES_DOCK_DEFAULT_W,
+  clampDockWidth,
+  clampFloatingRect,
+  computeDefaultFloatingRect,
+  type QuickNotesFloatingRect,
+  type QuickNotesWindowMode,
+  type QuickNotesWindowPrefs,
+} from './quickNotesWindowPrefs';
 
 export interface QuickNotesPanelProps {
   open: boolean;
@@ -93,8 +103,24 @@ export interface QuickNotesPanelProps {
   dir: 'rtl' | 'ltr';
   language: 'ar' | 'en';
   userId?: string | null;
+  windowPrefs: QuickNotesWindowPrefs;
+  onChangeWindowPrefs: (next: QuickNotesWindowPrefs) => void;
+  onResizingChange?: (isResizing: boolean) => void;
   onActiveCountChange?: (count: number) => void;
 }
+
+type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
+const FLOAT_RESIZE_HANDLES: Array<{ edge: ResizeEdge; className: string }> = [
+  { edge: 'n', className: 'top-0 inset-x-3 h-1.5 cursor-ns-resize' },
+  { edge: 's', className: 'bottom-0 inset-x-3 h-1.5 cursor-ns-resize' },
+  { edge: 'e', className: 'right-0 inset-y-3 w-1.5 cursor-ew-resize' },
+  { edge: 'w', className: 'left-0 inset-y-3 w-1.5 cursor-ew-resize' },
+  { edge: 'ne', className: 'top-0 right-0 w-3.5 h-3.5 cursor-nesw-resize' },
+  { edge: 'nw', className: 'top-0 left-0 w-3.5 h-3.5 cursor-nwse-resize' },
+  { edge: 'se', className: 'bottom-0 right-0 w-3.5 h-3.5 cursor-nwse-resize' },
+  { edge: 'sw', className: 'bottom-0 left-0 w-3.5 h-3.5 cursor-nwse-resize' },
+];
 
 type AfterConvertMode = 'archive' | 'keep' | 'delete';
 
@@ -257,6 +283,9 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
   dir,
   language,
   userId,
+  windowPrefs,
+  onChangeWindowPrefs,
+  onResizingChange,
   onActiveCountChange,
 }) => {
   const isMobile = useIsMobile();
@@ -270,7 +299,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
   const [listTab, setListTab] = useState<'active' | 'archived'>('active');
   const [searchQuery, setSearchQuery] = useState('');
   const [totalImageCount, setTotalImageCount] = useState(0);
-  const [expandedWidth, setExpandedWidth] = useState(false);
+  const [layoutPopoverOpen, setLayoutPopoverOpen] = useState(false);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [savingTask, setSavingTask] = useState(false);
@@ -306,8 +335,242 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
   const saveTimerRef = useRef<number | null>(null);
   const creatingPromiseRef = useRef<Promise<QuickNote> | null>(null);
   const wasOpenRef = useRef(false);
+  const windowPrefsRef = useRef(windowPrefs);
+  windowPrefsRef.current = windowPrefs;
+  const onChangeWindowPrefsRef = useRef(onChangeWindowPrefs);
+  onChangeWindowPrefsRef.current = onChangeWindowPrefs;
+  const onResizingChangeRef = useRef(onResizingChange);
+  onResizingChangeRef.current = onResizingChange;
+  const layoutHoverTimerRef = useRef<number | null>(null);
+  const dockResizeRef = useRef<{
+    pointerId: number;
+    side: 'left' | 'right';
+    startX: number;
+    startWidth: number;
+  } | null>(null);
+  const floatDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originRect: QuickNotesFloatingRect;
+  } | null>(null);
+  const floatResizeRef = useRef<{
+    pointerId: number;
+    edge: ResizeEdge;
+    startX: number;
+    startY: number;
+    originRect: QuickNotesFloatingRect;
+  } | null>(null);
 
   draftRef.current = draft;
+
+  const openLayoutPopoverOnHover = useCallback(() => {
+    if (layoutHoverTimerRef.current !== null) {
+      window.clearTimeout(layoutHoverTimerRef.current);
+      layoutHoverTimerRef.current = null;
+    }
+    setLayoutPopoverOpen(true);
+  }, []);
+
+  const scheduleLayoutPopoverClose = useCallback(() => {
+    if (layoutHoverTimerRef.current !== null) {
+      window.clearTimeout(layoutHoverTimerRef.current);
+    }
+    layoutHoverTimerRef.current = window.setTimeout(() => {
+      setLayoutPopoverOpen(false);
+      layoutHoverTimerRef.current = null;
+    }, 160);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (layoutHoverTimerRef.current !== null) {
+        window.clearTimeout(layoutHoverTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Re-clamp floating rect and dock width on viewport resize
+  useEffect(() => {
+    const onResize = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const cur = windowPrefsRef.current;
+      const nextDockW = clampDockWidth(cur.dockWidth, vw);
+      const nextRect = clampFloatingRect(cur.floatingRect, vw, vh);
+      if (
+        nextDockW !== cur.dockWidth ||
+        nextRect.x !== cur.floatingRect.x ||
+        nextRect.y !== cur.floatingRect.y ||
+        nextRect.width !== cur.floatingRect.width ||
+        nextRect.height !== cur.floatingRect.height
+      ) {
+        onChangeWindowPrefsRef.current({
+          ...cur,
+          dockWidth: nextDockW,
+          floatingRect: nextRect,
+        });
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Smooth pointer drag & resize handlers (docked split width + floating drag & 8-edge resize)
+  useEffect(() => {
+    const restoreSelection = () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.userSelect = '';
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const dockResize = dockResizeRef.current;
+      if (dockResize && e.pointerId === dockResize.pointerId) {
+        const dx = e.clientX - dockResize.startX;
+        const rawWidth =
+          dockResize.side === 'right'
+            ? dockResize.startWidth - dx
+            : dockResize.startWidth + dx;
+        const nextWidth = clampDockWidth(rawWidth, window.innerWidth);
+        onChangeWindowPrefsRef.current({
+          ...windowPrefsRef.current,
+          dockWidth: nextWidth,
+        });
+        return;
+      }
+
+      const drag = floatDragRef.current;
+      if (drag && e.pointerId === drag.pointerId) {
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        const nextRect = clampFloatingRect(
+          {
+            ...drag.originRect,
+            x: drag.originRect.x + dx,
+            y: drag.originRect.y + dy,
+          },
+          window.innerWidth,
+          window.innerHeight
+        );
+        onChangeWindowPrefsRef.current({
+          ...windowPrefsRef.current,
+          floatingRect: nextRect,
+        });
+        return;
+      }
+
+      const fResize = floatResizeRef.current;
+      if (fResize && e.pointerId === fResize.pointerId) {
+        const dx = e.clientX - fResize.startX;
+        const dy = e.clientY - fResize.startY;
+        const o = fResize.originRect;
+        let nextX = o.x;
+        let nextY = o.y;
+        let nextW = o.width;
+        let nextH = o.height;
+
+        if (fResize.edge.includes('e')) nextW = o.width + dx;
+        if (fResize.edge.includes('s')) nextH = o.height + dy;
+        if (fResize.edge.includes('w')) {
+          nextW = o.width - dx;
+          nextX = o.x + dx;
+        }
+        if (fResize.edge.includes('n')) {
+          nextH = o.height - dy;
+          nextY = o.y + dy;
+        }
+
+        const clamped = clampFloatingRect(
+          { x: nextX, y: nextY, width: nextW, height: nextH },
+          window.innerWidth,
+          window.innerHeight
+        );
+        // Keep opposite edge pinned when clamping hits minimum size on w/n edges
+        if (fResize.edge.includes('w') && clamped.width !== Math.round(nextW)) {
+          clamped.x = o.x + (o.width - clamped.width);
+        }
+        if (fResize.edge.includes('n') && clamped.height !== Math.round(nextH)) {
+          clamped.y = o.y + (o.height - clamped.height);
+        }
+        onChangeWindowPrefsRef.current({
+          ...windowPrefsRef.current,
+          floatingRect: clamped,
+        });
+      }
+    };
+
+    const endInteraction = (e: PointerEvent) => {
+      if (dockResizeRef.current && e.pointerId === dockResizeRef.current.pointerId) {
+        dockResizeRef.current = null;
+        onResizingChangeRef.current?.(false);
+        restoreSelection();
+      }
+      if (floatDragRef.current && e.pointerId === floatDragRef.current.pointerId) {
+        floatDragRef.current = null;
+        restoreSelection();
+      }
+      if (floatResizeRef.current && e.pointerId === floatResizeRef.current.pointerId) {
+        floatResizeRef.current = null;
+        restoreSelection();
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', endInteraction);
+    window.addEventListener('pointercancel', endInteraction);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', endInteraction);
+      window.removeEventListener('pointercancel', endInteraction);
+      onResizingChangeRef.current?.(false);
+      restoreSelection();
+    };
+  }, []);
+
+  const handleSetWindowMode = (mode: QuickNotesWindowMode) => {
+    const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+    const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
+    onChangeWindowPrefs({
+      ...windowPrefs,
+      mode,
+      dockWidth: clampDockWidth(windowPrefs.dockWidth, vw),
+      floatingRect: clampFloatingRect(windowPrefs.floatingRect, vw, vh),
+    });
+    setLayoutPopoverOpen(false);
+  };
+
+  const handleResetWindowSize = () => {
+    const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+    const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
+    if (windowPrefs.mode === 'floating') {
+      onChangeWindowPrefs({
+        ...windowPrefs,
+        floatingRect: computeDefaultFloatingRect(vw, vh),
+      });
+    } else {
+      onChangeWindowPrefs({
+        ...windowPrefs,
+        dockWidth: clampDockWidth(QUICK_NOTES_DOCK_DEFAULT_W, vw),
+      });
+    }
+    setLayoutPopoverOpen(false);
+  };
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMobile || windowPrefs.mode !== 'floating') return;
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, a, [data-no-drag="true"]')) return;
+    e.preventDefault();
+    floatDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originRect: windowPrefs.floatingRect,
+    };
+    document.body.style.userSelect = 'none';
+  };
 
   const updateActiveBadge = useCallback(
     (rows: QuickNote[]) => {
@@ -1061,8 +1324,14 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
 
   const panelBody = (
     <div dir={dir} className="flex flex-col h-full min-h-0 bg-bg-surface text-text-primary">
-      {/* Compact Header */}
-      <div className="px-3 py-2 border-b border-border-default flex items-center justify-between gap-1.5 shrink-0 bg-bg-surface-elevated">
+      {/* Compact Header (draggable in Floating mode) */}
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        className={cn(
+          'px-3 py-2 border-b border-border-default flex items-center justify-between gap-1.5 shrink-0 bg-bg-surface-elevated',
+          !isMobile && windowPrefs.mode === 'floating' && 'cursor-grab active:cursor-grabbing select-none'
+        )}
+      >
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="size-7 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
             <StickyNote className="size-3.5" />
@@ -1108,14 +1377,83 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
             <span>{totalImageCount}/{MAX_QUICK_NOTE_IMAGES}</span>
           </span>
           {!isMobile && (
-            <button
-              type="button"
-              onClick={() => setExpandedWidth((v) => !v)}
-              title={expandedWidth ? (ar ? 'عرض مدمج' : 'Compact') : ar ? 'توسيع العرض' : 'Expand'}
-              className="size-7 rounded-lg flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-bg-subtle cursor-pointer"
-            >
-              {expandedWidth ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-            </button>
+            <Popover open={layoutPopoverOpen} onOpenChange={setLayoutPopoverOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  onMouseEnter={openLayoutPopoverOnHover}
+                  onMouseLeave={scheduleLayoutPopoverClose}
+                  aria-label={ar ? 'وضع وتقسيم النافذة' : 'Window layout'}
+                  title={ar ? 'وضع وتقسيم النافذة' : 'Window layout'}
+                  className="size-7 rounded-lg flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-bg-subtle cursor-pointer"
+                >
+                  <LayoutPanelLeft className="size-3.5" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                sideOffset={6}
+                dir={dir}
+                onMouseEnter={openLayoutPopoverOnHover}
+                onMouseLeave={scheduleLayoutPopoverClose}
+                className="w-60 p-2 rounded-xl shadow-xl space-y-2 z-[140]"
+              >
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] font-bold text-text-secondary">
+                    {ar ? 'وضع المفكرة' : 'Notepad layout'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5" dir="ltr">
+                  {(
+                    [
+                      {
+                        mode: 'dock-left' as QuickNotesWindowMode,
+                        label: ar ? 'تقسيم شمال' : 'Dock Left',
+                        box: 'inset-y-0 left-0 w-2/5',
+                      },
+                      {
+                        mode: 'dock-right' as QuickNotesWindowMode,
+                        label: ar ? 'تقسيم يمين' : 'Dock Right',
+                        box: 'inset-y-0 right-0 w-2/5',
+                      },
+                      {
+                        mode: 'floating' as QuickNotesWindowMode,
+                        label: ar ? 'نافذة حرة' : 'Floating',
+                        box: 'top-1 left-2 right-2 bottom-1 rounded-[2px]',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = windowPrefs.mode === opt.mode;
+                    return (
+                      <button
+                        key={opt.mode}
+                        type="button"
+                        onClick={() => handleSetWindowMode(opt.mode)}
+                        className={cn(
+                          'p-1.5 rounded-lg border flex flex-col items-center gap-1 text-[10px] font-bold cursor-pointer transition-colors',
+                          active
+                            ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                            : 'border-border-default bg-bg-canvas hover:bg-bg-subtle text-text-secondary'
+                        )}
+                      >
+                        <span className="relative w-9 h-5 rounded-[3px] border border-current/45 overflow-hidden block">
+                          <span className={cn('absolute bg-current/70', opt.box)} />
+                        </span>
+                        <span className="leading-tight text-center">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetWindowSize}
+                  className="w-full min-h-7 px-2 rounded-lg border border-border-default bg-bg-canvas hover:bg-bg-subtle text-[10.5px] font-semibold text-text-secondary flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="size-3" />
+                  <span>{ar ? 'استعادة الحجم الافتراضي' : 'Reset default size'}</span>
+                </button>
+              </PopoverContent>
+            </Popover>
           )}
           <button
             type="button"
@@ -1368,15 +1706,15 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
             </div>
           )}
 
-          {/* Framed Paper Area */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-2 space-y-2">
+          {/* Framed Paper Area (Full flexible height) */}
+          <div className="flex-1 min-h-0 flex flex-col px-3 pb-2 gap-2 overflow-hidden">
             <input
               type="text"
               dir="auto"
               value={draft.title}
               onChange={(e) => applyDraftPatch({ title: e.target.value })}
               placeholder={ar ? 'عنوان اختياري…' : 'Optional title…'}
-              className="w-full rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] px-3 py-2 text-[13.5px] font-extrabold text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] transition-colors"
+              className="shrink-0 w-full rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-input)] px-3 py-2 text-[13.5px] font-extrabold text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] transition-colors"
             />
 
             <WorkSmartTextarea
@@ -1388,8 +1726,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
               variant="bordered"
               showToolbar
               enableSlashMenu
-              minRows={7}
-              maxHeight={isMobile ? 250 : 320}
+              fillHeight
               textareaRef={editorTextareaRef}
               ariaLabel={ar ? 'محرر المفكرة السريعة' : 'Quick Notes editor'}
               placeholder={
@@ -1397,12 +1734,12 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
                   ? 'اكتب أفكارك هنا… استخدم شريط التنسيق أو / أو الصق صورك بـ Ctrl+V'
                   : 'Write your thoughts… use the toolbar, /, or paste images (Ctrl+V)'
               }
-              className="rounded-lg shadow-xs"
+              className="flex-1 min-h-0 rounded-lg shadow-xs"
               textareaClassName="text-[13px] leading-relaxed"
             />
 
             {/* Compact Image Strip under editor */}
-            <div className="space-y-1.5 pt-0.5">
+            <div className="shrink-0 space-y-1.5 pt-0.5">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -1759,16 +2096,78 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     );
   }
 
+  if (windowPrefs.mode === 'dock-right' || windowPrefs.mode === 'dock-left') {
+    const side = windowPrefs.mode === 'dock-right' ? 'right' : 'left';
+    return (
+      <aside
+        role="complementary"
+        aria-label={ar ? 'المفكرة السريعة' : 'Quick Notes'}
+        style={{ width: windowPrefs.dockWidth }}
+        className={cn(
+          'fixed inset-y-0 z-[95] bg-bg-surface border-border-strong shadow-2xl flex flex-col overflow-hidden',
+          side === 'right' ? 'right-0 border-l' : 'left-0 border-r'
+        )}
+      >
+        {/* Split Resize Handle */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={ar ? 'تغيير عرض المفكرة السريعة' : 'Resize Quick Notes'}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            dockResizeRef.current = {
+              pointerId: e.pointerId,
+              side,
+              startX: e.clientX,
+              startWidth: windowPrefs.dockWidth,
+            };
+            onResizingChangeRef.current?.(true);
+            document.body.style.userSelect = 'none';
+          }}
+          className={cn(
+            'absolute inset-y-0 w-1.5 z-20 cursor-ew-resize hover:bg-[var(--cu-accent)]/45 active:bg-[var(--cu-accent)] transition-colors',
+            side === 'right' ? 'left-0' : 'right-0'
+          )}
+        />
+        {panelBody}
+      </aside>
+    );
+  }
+
+  const fRect = windowPrefs.floatingRect;
   return (
     <aside
       role="complementary"
       aria-label={ar ? 'المفكرة السريعة' : 'Quick Notes'}
-      className={cn(
-        'fixed bottom-[118px] right-5 z-[95] rounded-2xl border border-border-strong bg-bg-surface shadow-2xl overflow-hidden flex flex-col transition-[width] duration-200',
-        expandedWidth ? 'w-[540px]' : 'w-[420px]'
-      )}
-      style={{ height: 'min(620px, calc(100dvh - 140px))' }}
+      style={{
+        left: fRect.x,
+        top: fRect.y,
+        width: fRect.width,
+        height: fRect.height,
+      }}
+      className="fixed z-[95] rounded-2xl border border-border-strong bg-bg-surface shadow-2xl overflow-hidden flex flex-col"
     >
+      {FLOAT_RESIZE_HANDLES.map((h) => (
+        <div
+          key={h.edge}
+          aria-hidden="true"
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            floatResizeRef.current = {
+              pointerId: e.pointerId,
+              edge: h.edge,
+              startX: e.clientX,
+              startY: e.clientY,
+              originRect: fRect,
+            };
+            document.body.style.userSelect = 'none';
+          }}
+          className={cn('absolute z-20', h.className)}
+        />
+      ))}
       {panelBody}
     </aside>
   );

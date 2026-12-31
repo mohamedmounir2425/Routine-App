@@ -614,7 +614,34 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const statusMenuRef = useRef<HTMLDivElement | null>(null);
   const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
   const layoutMenuRef = useRef<HTMLDivElement | null>(null);
+  const layoutHoverTimerRef = useRef<number | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
+
+  const openLayoutPopoverOnHover = useCallback(() => {
+    if (layoutHoverTimerRef.current !== null) {
+      window.clearTimeout(layoutHoverTimerRef.current);
+      layoutHoverTimerRef.current = null;
+    }
+    setLayoutPopoverOpen(true);
+  }, []);
+
+  const scheduleLayoutPopoverClose = useCallback(() => {
+    if (layoutHoverTimerRef.current !== null) {
+      window.clearTimeout(layoutHoverTimerRef.current);
+    }
+    layoutHoverTimerRef.current = window.setTimeout(() => {
+      setLayoutPopoverOpen(false);
+      layoutHoverTimerRef.current = null;
+    }, 160);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (layoutHoverTimerRef.current !== null) {
+        window.clearTimeout(layoutHoverTimerRef.current);
+      }
+    };
+  }, []);
 
   useWorkPopoverDismiss(statusMenuOpen, () => setStatusMenuOpen(false), [
     statusTriggerRef,
@@ -2035,6 +2062,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <button
                   ref={layoutTriggerRef}
                   type="button"
+                  onMouseEnter={openLayoutPopoverOnHover}
+                  onMouseLeave={scheduleLayoutPopoverClose}
                   className="w-7 h-7 rounded-md border border-[var(--cu-border)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)] flex items-center justify-center cursor-pointer transition-colors"
                   title={isRtl ? 'تغيير طريقة العرض' : 'Switch layout'}
                 >
@@ -2052,6 +2081,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 data-work-popover="true"
                 dir={dir}
                 align="end"
+                onMouseEnter={openLayoutPopoverOnHover}
+                onMouseLeave={scheduleLayoutPopoverClose}
                 className="w-64 p-2 rounded-lg shadow-lg space-y-2.5"
               >
                 {floatingWindow ? (

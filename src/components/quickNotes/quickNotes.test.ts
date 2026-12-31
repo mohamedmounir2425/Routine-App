@@ -29,6 +29,15 @@ import {
   resolveFriendlySpaceFromPathname,
   textLinesToChecklist,
 } from './quickNotesEngine';
+import {
+  QUICK_NOTES_DOCK_MAX_W,
+  QUICK_NOTES_DOCK_MIN_W,
+  clampDockWidth,
+  clampFloatingRect,
+  computeDefaultFloatingRect,
+  loadQuickNotesWindowPrefs,
+  saveQuickNotesWindowPrefs,
+} from './quickNotesWindowPrefs';
 
 function makeDummyImageBlob(label: string): Blob {
   return new Blob([`fake-img-${label}`], { type: 'image/webp' });
@@ -277,6 +286,29 @@ export async function runQuickNotesTests(): Promise<Array<{ name: string; passed
       Boolean(noteStillThere) &&
       batchResult.count === 3 &&
       (dayPlanAfterBatch?.selectedItems?.length ?? 0) === 4
+  );
+
+  // 7. Window prefs geometry clamping & persistence
+  const clampedFloat = clampFloatingRect({ x: -500, y: 9999, width: 100, height: 100 }, 1280, 720);
+  const defFloat = computeDefaultFloatingRect(1280, 720);
+  saveQuickNotesWindowPrefs({
+    mode: 'dock-right',
+    dockWidth: 510,
+    floatingRect: { x: 40, y: 50, width: 460, height: 560 },
+  });
+  const loadedPrefs = loadQuickNotesWindowPrefs('dock-left');
+  check(
+    'quickNotesWindowPrefs: clamps dock width, keeps floating window in bounds, and persists prefs',
+    clampDockWidth(100, 1400) === QUICK_NOTES_DOCK_MIN_W &&
+      clampDockWidth(999, 1400) === QUICK_NOTES_DOCK_MAX_W &&
+      clampDockWidth(600, 800) === 480 &&
+      clampedFloat.x >= 12 &&
+      clampedFloat.width === 360 &&
+      clampedFloat.height === 420 &&
+      defFloat.x >= 12 &&
+      loadedPrefs.mode === 'dock-right' &&
+      loadedPrefs.dockWidth === 510 &&
+      loadedPrefs.floatingRect.x === 40
   );
 
   await db.quickNotes.clear();

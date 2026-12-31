@@ -24,6 +24,7 @@ import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { ChordIndicatorPill } from './components/shortcuts/ChordIndicatorPill';
 import { ConnectionSyncPill } from './components/sync/ConnectionSyncPill';
 import { QuickNotesGlobalWidget } from './components/quickNotes/QuickNotesGlobalWidget';
+import type { QuickNotesDockLayout } from './components/quickNotes/quickNotesWindowPrefs';
 
 const GlobalCommandPalette = lazy(() =>
   import('./components/shortcuts/GlobalCommandPalette').then((m) => ({
@@ -108,6 +109,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
     handleInstallPwa, handleInstallSpacePwa, deferredPrompt, promptSpaceId, activePwaSpace,
     handleUpdateSettings, loadAppData } = app;
   const [installGuideSpaceId, setInstallGuideSpaceId] = useState<PwaSpaceId | null>(null);
+  const [quickNotesDock, setQuickNotesDock] = useState<QuickNotesDockLayout>(null);
   const triggerInstallSpacePwa = async (spaceId: PwaSpaceId): Promise<InstallSpaceResult> => {
     const result = await handleInstallSpacePwa(spaceId);
     if (result === 'ios-guide' || result === 'manual-guide') {
@@ -178,7 +180,18 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   };
 
   return (
-    <div className={`min-h-screen bg-[#070b14] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-['Tajawal'] relative overflow-x-hidden ${isHomeSpace ? 'home-app' : ''} ${isTvMode ? 'tv-mode text-lg' : ''}`}>
+    <div
+      style={
+        quickNotesDock
+          ? quickNotesDock.side === 'right'
+            ? { paddingRight: quickNotesDock.width }
+            : { paddingLeft: quickNotesDock.width }
+          : undefined
+      }
+      className={`min-h-screen bg-[#070b14] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-['Tajawal'] relative overflow-x-hidden ${
+        quickNotesDock?.isResizing ? '' : 'transition-[padding] duration-200'
+      } ${isHomeSpace ? 'home-app' : ''} ${isTvMode ? 'tv-mode text-lg' : ''}`}
+    >
       {/* Apple Liquid Glass Dynamic Ambient Fluid Mesh Background (isolated away from /marsa and /plans) */}
       {!isMarsaSpace && !isPlansSpace && (
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
@@ -393,6 +406,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
         language={language}
         userId={user?.id}
         hidden={isBlockedOnAuthGate || isWorkoutActive || isTvMode}
+        onDockLayoutChange={setQuickNotesDock}
       />
 
       {/* DEV-only collapsible theme preview tool */}

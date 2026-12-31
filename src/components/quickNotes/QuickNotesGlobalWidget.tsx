@@ -1,8 +1,14 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { StickyNote } from 'lucide-react';
 import { db } from '../../db/database';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { isQuickNoteEmpty } from './quickNotesEngine';
+import {
+  loadQuickNotesWindowPrefs,
+  saveQuickNotesWindowPrefs,
+  type QuickNotesDockLayout,
+  type QuickNotesWindowPrefs,
+} from './quickNotesWindowPrefs';
 
 const QuickNotesPanel = lazy(() =>
   import('./QuickNotesPanel').then((m) => ({ default: m.QuickNotesPanel }))
@@ -16,6 +22,7 @@ export interface QuickNotesGlobalWidgetProps {
   language: 'ar' | 'en';
   userId?: string | null;
   hidden?: boolean;
+  onDockLayoutChange?: (layout: QuickNotesDockLayout) => void;
 }
 
 export const QuickNotesGlobalWidget: React.FC<QuickNotesGlobalWidgetProps> = ({
@@ -26,12 +33,22 @@ export const QuickNotesGlobalWidget: React.FC<QuickNotesGlobalWidgetProps> = ({
   language,
   userId,
   hidden = false,
+  onDockLayoutChange,
 }) => {
   const isMobile = useIsMobile();
   const ar = language === 'ar';
   const dir = ar ? 'rtl' : 'ltr';
   const [hasBeenOpened, setHasBeenOpened] = useState(false);
   const [activeCount, setActiveCount] = useState(0);
+  const [isResizing, setIsResizing] = useState(false);
+  const [windowPrefs, setWindowPrefs] = useState<QuickNotesWindowPrefs>(() =>
+    loadQuickNotesWindowPrefs(ar ? 'dock-left' : 'dock-right')
+  );
+
+  const handleChangeWindowPrefs = useCallback((next: QuickNotesWindowPrefs) => {
+    setWindowPrefs(next);
+    saveQuickNotesWindowPrefs(next);
+  }, []);
 
   useEffect(() => {
     if (open) setHasBeenOpened(true);
@@ -53,9 +70,31 @@ export const QuickNotesGlobalWidget: React.FC<QuickNotesGlobalWidgetProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (!onDockLayoutChange) return;
+    if (
+      open &&
+      !hidden &&
+      !isMobile &&
+      (windowPrefs.mode === 'dock-right' || windowPrefs.mode === 'dock-left')
+    ) {
+      onDockLayoutChange({
+        side: windowPrefs.mode === 'dock-right' ? 'right' : 'left',
+        width: windowPrefs.dockWidth,
+        isResizing,
+      });
+    } else {
+      onDockLayoutChange(null);
+    }
+    return () => {
+      onDockLayoutChange(null);
+    };
+  }, [open, hidden, isMobile, windowPrefs.mode, windowPrefs.dockWidth, isResizing, onDockLayoutChange]);
+
   if (hidden) return null;
 
-  const hideTrigger = isMobile && open;
+  const isDockedDesktop = !isMobile && open && windowPrefs.mode !== 'floating';
+  const hideTrigger = (isMobile && open) || isDockedDesktop;
 
   return (
     <>
@@ -95,6 +134,9 @@ export const QuickNotesGlobalWidget: React.FC<QuickNotesGlobalWidgetProps> = ({
             dir={dir}
             language={language}
             userId={userId}
+            windowPrefs={windowPrefs}
+            onChangeWindowPrefs={handleChangeWindowPrefs}
+            onResizingChange={setIsResizing}
             onActiveCountChange={setActiveCount}
           />
         </Suspense>

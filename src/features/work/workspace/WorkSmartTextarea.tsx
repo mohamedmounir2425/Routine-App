@@ -43,6 +43,7 @@ export interface WorkSmartTextareaProps {
   disabled?: boolean;
   minRows?: number;
   maxHeight?: number;
+  fillHeight?: boolean;
   stickyToolbar?: boolean;
   variant?: 'borderless' | 'bordered' | 'composer';
   showToolbar?: boolean;
@@ -97,6 +98,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   disabled = false,
   minRows = 3,
   maxHeight = Infinity,
+  fillHeight = false,
   stickyToolbar = false,
   variant = 'bordered',
   showToolbar,
@@ -159,6 +161,11 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   useLayoutEffect(() => {
     const el = internalRef.current;
     if (!el) return;
+    if (fillHeight) {
+      el.style.height = '';
+      el.style.overflowY = '';
+      return;
+    }
     const scrollParent = findScrollParent(el);
     const savedScrollTop = scrollParent ? scrollParent.scrollTop : null;
     const savedWindowScrollY = !scrollParent ? window.scrollY : null;
@@ -174,7 +181,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
     } else if (savedWindowScrollY !== null && window.scrollY !== savedWindowScrollY) {
       window.scrollTo(window.scrollX, savedWindowScrollY);
     }
-  }, [value, maxHeight, minRows]);
+  }, [value, maxHeight, minRows, fillHeight]);
 
   const filteredCommands = useMemo(() => {
     if (!slashState) return [];
@@ -460,6 +467,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
       onBlur={handleContainerBlur}
       className={cn(
         'relative',
+        fillHeight && 'flex flex-col min-h-0',
         variant === 'bordered' &&
           'rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] focus-within:border-[var(--cu-accent)] transition-colors',
         variant === 'borderless' &&
@@ -487,6 +495,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
         }}
         className={cn(
           'block w-full bg-transparent text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none resize-none leading-relaxed',
+          fillHeight && 'flex-1 min-h-0 h-full overflow-y-auto',
           variant === 'composer'
             ? 'px-2.5 pt-2 pb-1 text-[13px] leading-snug'
             : variant === 'borderless'
@@ -501,7 +510,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
           role="toolbar"
           aria-label={isRtl ? 'أدوات التنسيق' : 'Formatting toolbar'}
           className={cn(
-            'flex items-center gap-0.5 px-1.5 py-1 border-t border-[var(--cu-border)] overflow-x-auto no-scrollbar',
+            'flex items-center gap-0.5 px-1.5 py-1 border-t border-[var(--cu-border)] overflow-x-auto no-scrollbar shrink-0',
             stickyToolbar && 'sticky bottom-0 z-10 bg-[var(--cu-bg-input)] rounded-b-md'
           )}
         >
