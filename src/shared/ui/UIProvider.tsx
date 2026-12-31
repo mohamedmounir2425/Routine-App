@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { App as AntdApp, ConfigProvider } from 'antd';
+import type { Locale } from 'antd/es/locale';
 import { StyleProvider } from '@ant-design/cssinjs';
-import arEG from 'antd/locale/ar_EG';
-import enUS from 'antd/locale/en_US';
 import { createApplicationTheme } from '../theme/applicationTheme';
 import { AppFeedbackBridge } from './appFeedback';
 import {
@@ -38,6 +37,21 @@ export function UIProvider({
 }) {
   const [observedSpace, setObservedSpace] = useState<ThemeSpaceId | undefined>(readRootSpace);
   const [observedPreset, setObservedPreset] = useState<ThemePresetId>(readRootPreset);
+  const [antdLocale, setAntdLocale] = useState<Locale | undefined>(undefined);
+
+  useEffect(() => {
+    let active = true;
+    const loader =
+      language === 'ar'
+        ? import('antd/locale/ar_EG').then((m) => m.default)
+        : import('antd/locale/en_US').then((m) => m.default);
+    void loader.then((loc) => {
+      if (active) setAntdLocale(loc);
+    });
+    return () => {
+      active = false;
+    };
+  }, [language]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -67,7 +81,7 @@ export function UIProvider({
       <ConfigProvider
         theme={theme}
         direction={language === 'ar' ? 'rtl' : 'ltr'}
-        locale={language === 'ar' ? arEG : enUS}
+        locale={antdLocale}
       >
         <AntdApp
           component={false}

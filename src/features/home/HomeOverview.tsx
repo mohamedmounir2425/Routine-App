@@ -125,6 +125,8 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   );
 }
 
+let shoppingMigrationDone = false;
+
 export function HomeOverview() {
   const { message } = App.useApp();
   const { user } = useAuth();
@@ -185,7 +187,10 @@ export function HomeOverview() {
   }, [today]);
 
   useEffect(() => {
-    void migrateLegacyShoppingTasks();
+    if (!shoppingMigrationDone) {
+      shoppingMigrationDone = true;
+      void migrateLegacyShoppingTasks();
+    }
     const sub = liveQuery(async () => ({
       tasks: await db.tasks.where('spaceId').equals('home').toArray(),
       shoppingItems: await db.shoppingItems.toArray(),

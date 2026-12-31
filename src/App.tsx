@@ -2,11 +2,9 @@ import { useState, lazy, Suspense, useEffect, useMemo } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAppController, type InstallSpaceResult } from './app/useAppController';
 import { Navbar } from './components/common/Navbar';
-import { SpacePwaInstallModal } from './components/common/SpacePwaInstallModal';
 import { SpaceContextBar } from './components/layout/SpaceContextBar';
 import { WorkspaceBootSkeleton } from './components/layout/WorkspaceBootSkeleton';
 import { getPwaSpaceConfig, getSpaceFaviconUrl, isPwaSpaceId, type PwaSpaceId } from './config/pwaSpaces';
-import { AuthModal } from './components/auth/AuthModal';
 import { useAuth } from './context/AuthContext';
 import { CURRENT_WORKSPACE, canAccessProtectedSpace } from './db/workspaceScope';
 import { DevThemeSwitcher } from './components/dev/DevThemeSwitcher';
@@ -14,7 +12,6 @@ import { DevDemoBanner } from './components/dev/DevDemoBanner';
 import { Toaster } from './components/ui/sonner';
 import { useHealthIntegration } from './features/health/public';
 import { HealthProvider } from './features/health/ui';
-import { SpacesPage, SpacesOnboardingModal } from './features/spaces';
 import { SpaceBoundary } from './shared/ui/SpaceBoundary';
 import { UIProvider } from './shared/ui/UIProvider';
 import { normalizeSpaceId, type CanonicalSpaceId } from './shared/theme/themeTokens';
@@ -22,6 +19,11 @@ import { useTranslation } from './i18n';
 import type { NutritionRecipeAdapter } from './types/health';
 import type { LifeSpaceId } from './types/spaces';
 import { useContextualSwipeNavigation } from './hooks/useContextualSwipeNavigation';
+
+const SpacesPage = lazy(() => import('./features/spaces').then(module => ({ default: module.SpacesPage })));
+const SpacesOnboardingModal = lazy(() => import('./features/spaces').then(module => ({ default: module.SpacesOnboardingModal })));
+const AuthModal = lazy(() => import('./components/auth/AuthModal').then(module => ({ default: module.AuthModal })));
+const SpacePwaInstallModal = lazy(() => import('./components/common/SpacePwaInstallModal').then(module => ({ default: module.SpacePwaInstallModal })));
 
 const HealthSpace = lazy(() => import('./features/health').then(module => ({ default: module.HealthSpace })));
 const HomeSpace = lazy(() => import('./features/home').then(module => ({ default: module.HomeSpace })));
@@ -69,7 +71,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const location = useLocation();
   const isHomeSpace = location.pathname.startsWith('/home');
   const isWorkSpace = location.pathname.startsWith('/work');
-  const { user, isConfigured, isOfflineWorkspace, isDemoMode } = useAuth();
+  const { user, isConfigured, isOfflineWorkspace, isDemoMode, isAuthModalOpen } = useAuth();
   const isBlockedOnAuthGate =
     (isWorkSpace || isHomeSpace) &&
     !canAccessProtectedSpace({
@@ -271,23 +273,32 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       </main>
 
       {/* Spaces First-Launch Onboarding Modal */}
-      <SpacesOnboardingModal
-        isOpen={!settings.hasCompletedOnboarding && !isBlockedOnAuthGate}
-        onSave={handleCompleteOnboarding}
-      />
+      {!settings.hasCompletedOnboarding && !isBlockedOnAuthGate && (
+        <Suspense fallback={null}>
+          <SpacesOnboardingModal isOpen onSave={handleCompleteOnboarding} />
+        </Suspense>
+      )}
 
       {/* Per-Space PWA Install Modal & Guide */}
-      <SpacePwaInstallModal
-        guideSpaceId={installGuideSpaceId}
-        onCloseGuide={() => setInstallGuideSpaceId(null)}
-        promptSpaceId={promptSpaceId}
-        canPrompt={!!deferredPrompt}
-        activePwaSpace={activePwaSpace}
-        onInstallSpacePwa={triggerInstallSpacePwa}
-      />
+      {(installGuideSpaceId !== null || location.search.includes('install=1')) && (
+        <Suspense fallback={null}>
+          <SpacePwaInstallModal
+            guideSpaceId={installGuideSpaceId}
+            onCloseGuide={() => setInstallGuideSpaceId(null)}
+            promptSpaceId={promptSpaceId}
+            canPrompt={!!deferredPrompt}
+            activePwaSpace={activePwaSpace}
+            onInstallSpacePwa={triggerInstallSpacePwa}
+          />
+        </Suspense>
+      )}
 
       {/* Cloud Authentication Modal */}
-      <AuthModal />
+      {isAuthModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal />
+        </Suspense>
+      )}
 
       {/* Global Consumer-App Toast Notifications */}
       <Toaster />

@@ -202,9 +202,15 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       setLowEnergy(isLowEnergyModeToday(getLocalDateString()));
       void loadFeed();
     };
+    let lastDateKey = getLocalDateString();
     const timer = window.setInterval(() => {
-      setNow(new Date());
-      if (document.visibilityState === 'visible') void loadFeed();
+      const nextDate = new Date();
+      setNow(nextDate);
+      const nextDateKey = getLocalDateString(nextDate);
+      if (nextDateKey !== lastDateKey) {
+        lastDateKey = nextDateKey;
+        if (document.visibilityState === 'visible') void loadFeed();
+      }
     }, 60_000);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);

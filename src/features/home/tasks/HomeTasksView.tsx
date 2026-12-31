@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { App, Input, Popconfirm, Tooltip } from 'antd';
 import { liveQuery } from 'dexie';
@@ -42,7 +42,9 @@ import { HomeTaskModal } from './HomeTaskModal';
 import { HomeMaintenanceModal } from '../maintenance/HomeMaintenanceModal';
 import { HomeRoutineModal } from '../routines/HomeRoutineModal';
 import { isShoppingTask, isMaintenanceTask, isHomeTaskDone } from '../homeTasks';
-import { ClickUpCalendar } from '../../../components/calendar/ClickUpCalendar';
+const ClickUpCalendar = lazy(() =>
+  import('../../../components/calendar/ClickUpCalendar').then((m) => ({ default: m.ClickUpCalendar }))
+);
 import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import {
   DropdownMenu,
@@ -628,6 +630,7 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
 
         {isCalendarView ? (
           <div className="min-w-0">
+            <Suspense fallback={<div className="p-8 text-center text-sm text-home-muted">جارٍ تحميل التقويم…</div>}>
             <ClickUpCalendar
               mode="space"
               spaceId="home"
@@ -702,6 +705,7 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
               onTasksChanged={() => setCalendarRefreshKey(k => k + 1)}
               className="h-[calc(100vh-220px)] min-h-[540px]"
             />
+            </Suspense>
           </div>
         ) : (
         <>

@@ -1,4 +1,3 @@
-import { toPng } from 'html-to-image';
 import { db } from '../../db/database';
 import { calculatePlanProgress } from '../../db/goalPlanQueries';
 import { getProjects } from '../../db/projectQueries';
@@ -834,6 +833,7 @@ export async function exportGanttAsPng(
       ? '#16181f'
       : '#ffffff';
 
+  const { toPng } = await import('html-to-image');
   const dataUrl = await toPng(element, {
     backgroundColor: bg,
     pixelRatio: 2,

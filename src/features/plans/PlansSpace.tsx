@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { liveQuery } from 'dexie';
@@ -39,16 +39,18 @@ import { addDaysToLocalDate, getLocalDateString } from '../../utils/dateUtils';
 import { cn } from '../../lib/utils';
 import { PlansWorkspaceShell } from './PlansWorkspaceShell';
 import { usePlansPrefs } from './plansPrefs';
-import { PlansOverview } from './PlansOverview';
-import { PlansListView } from './list/PlansListView';
-import { PlansAmbitionsView } from './ambitions/PlansAmbitionsView';
-import { PlansRewardsView } from './rewards/PlansRewardsView';
 import { PlanModal } from './list/PlanModal';
-import { PlansLearningView } from './learning/PlansLearningView';
-import { PlansMasterTasksView } from './tasks/PlansMasterTasksView';
-import { PlanRoadmapView } from './roadmap/PlanRoadmapView';
 import { PlansSharingProvider, usePlansSharing } from './sharing/PlansSharingContext';
 import { PartnersManageSheet } from './sharing/PartnersManageSheet';
+import { WorkspaceBootSkeleton } from '../../components/layout/WorkspaceBootSkeleton';
+
+const PlansOverview = lazy(() => import('./PlansOverview').then((m) => ({ default: m.PlansOverview })));
+const PlansListView = lazy(() => import('./list/PlansListView').then((m) => ({ default: m.PlansListView })));
+const PlansAmbitionsView = lazy(() => import('./ambitions/PlansAmbitionsView').then((m) => ({ default: m.PlansAmbitionsView })));
+const PlansRewardsView = lazy(() => import('./rewards/PlansRewardsView').then((m) => ({ default: m.PlansRewardsView })));
+const PlansLearningView = lazy(() => import('./learning/PlansLearningView').then((m) => ({ default: m.PlansLearningView })));
+const PlansMasterTasksView = lazy(() => import('./tasks/PlansMasterTasksView').then((m) => ({ default: m.PlansMasterTasksView })));
+const PlanRoadmapView = lazy(() => import('./roadmap/PlanRoadmapView').then((m) => ({ default: m.PlanRoadmapView })));
 
 export interface PlansSpaceProps {
   theme?: 'dark' | 'light';
@@ -354,18 +356,20 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
       onOpenVault={() => navigate('/plans/rewards')}
       onOpenPartners={() => setPartnersSheetOpen(true)}
     >
-      <Routes>
-        <Route index element={<PlansOverview />} />
-        <Route path="list" element={<PlansListView />} />
-        <Route path="ambitions" element={<PlansAmbitionsView />} />
-        <Route path="rewards" element={<PlansRewardsView />} />
-        <Route path="roadmap/:planId" element={<PlanRoadmapView />} />
-        <Route path="learning" element={<PlansLearningView />} />
-        <Route path="tasks" element={<PlansMasterTasksView />} />
-        <Route path="goals" element={<Navigate to="/plans/list" replace />} />
-        <Route path="progress" element={<Navigate to="/plans" replace />} />
-        <Route path="*" element={<Navigate to="/plans" replace />} />
-      </Routes>
+      <Suspense fallback={<WorkspaceBootSkeleton variant="app" compact />}>
+        <Routes>
+          <Route index element={<PlansOverview />} />
+          <Route path="list" element={<PlansListView />} />
+          <Route path="ambitions" element={<PlansAmbitionsView />} />
+          <Route path="rewards" element={<PlansRewardsView />} />
+          <Route path="roadmap/:planId" element={<PlanRoadmapView />} />
+          <Route path="learning" element={<PlansLearningView />} />
+          <Route path="tasks" element={<PlansMasterTasksView />} />
+          <Route path="goals" element={<Navigate to="/plans/list" replace />} />
+          <Route path="progress" element={<Navigate to="/plans" replace />} />
+          <Route path="*" element={<Navigate to="/plans" replace />} />
+        </Routes>
+      </Suspense>
 
       {/* ================= 1-TAP THUMB-ZONE FILTER STRIP (Above BottomNavBar on Mobile) ================= */}
       <AnimatePresence>

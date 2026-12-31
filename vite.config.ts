@@ -65,6 +65,27 @@ export default defineConfig({
         plans: fileURLToPath(new URL('./shells/plans.html', import.meta.url)),
         today: fileURLToPath(new URL('./shells/today.html', import.meta.url)),
       },
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('/@xyflow/')) return 'vendor-flow';
+          if (id.includes('/recharts/') || id.includes('/d3-')) return 'vendor-charts';
+          if (id.includes('/@dnd-kit/')) return 'vendor-dnd';
+          if (id.includes('/@phosphor-icons/')) return 'vendor-phosphor';
+          if (id.includes('/framer-motion/') || id.includes('/motion-dom/') || id.includes('/motion-utils/')) return 'vendor-motion';
+          if (id.includes('/antd/') || id.includes('/@ant-design/') || id.includes('/rc-') || id.includes('/@rc-component/')) return 'vendor-antd';
+          if (id.includes('/lucide-react/')) return 'vendor-icons';
+          if (id.includes('/dexie') || id.includes('/@supabase/')) return 'vendor-data';
+          if (
+            id.includes('/node_modules/react/') ||
+            id.includes('/node_modules/react-dom/') ||
+            id.includes('/node_modules/scheduler/') ||
+            id.includes('/node_modules/react-router')
+          ) {
+            return 'vendor-react';
+          }
+        },
+      },
     },
   },
   server: {
@@ -85,26 +106,48 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: false,
-      includeAssets: [
-        'icon.svg',
-        'icon-192.png',
-        'icon-512.png',
-        'sw-space-routing.js',
-        'manifests/*.webmanifest',
-        'icons/spaces/*.png',
-      ],
+      includeAssets: [],
       devOptions: {
         enabled: true,
         type: 'classic',
       },
       workbox: {
         importScripts: ['/sw-space-routing.js'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackAllowlist: [/^(?!\/__).*/],
         navigateFallbackDenylist: [/^\/(worship|health|work|home|plans|today)(\/|$)/],
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff2,webmanifest}'],
+        globPatterns: [
+          'index.html',
+          'shells/*.html',
+          'manifests/*.webmanifest',
+          'sw-space-routing.js',
+          'icon.svg',
+          'icons/spaces/*.png',
+          'assets/{main,vendor-react,vendor-data}-*.{js,css}',
+        ],
         runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin, request }) =>
+              sameOrigin &&
+              url.pathname.startsWith('/assets/') &&
+              (request.destination === 'script' || request.destination === 'style'),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'app-lazy-chunks',
+              expiration: { maxEntries: 140, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            urlPattern: ({ request }) => request.destination === 'image',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'app-images',
+              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',

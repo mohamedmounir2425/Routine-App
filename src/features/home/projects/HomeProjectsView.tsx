@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { App, Popconfirm, Tooltip } from 'antd';
 import { liveQuery } from 'dexie';
 import {
@@ -39,7 +39,9 @@ import { useSharedHome } from '../sharing/SharedHomeContext';
 import { SharedSectionGate, ReadOnlyBanner } from '../sharing/SharedSectionGate';
 import { emitHomeCollabEvent } from '../sharing/homeRealtimeService';
 import { isShoppingTask } from '../homeTasks';
-import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
+const ClickUpGantt = lazy(() =>
+  import('../../../components/gantt/ClickUpGantt').then((m) => ({ default: m.ClickUpGantt }))
+);
 import { ExecutionQueuePanel } from '../../../components/tasks/ExecutionQueuePanel';
 import { HomeTaskDetailHost } from '../tasks/HomeTaskDetailHost';
 
@@ -457,6 +459,7 @@ export const HomeProjectsView: React.FC = () => {
           onOpenTask={(t) => setActiveHomeTask(t)}
         />
       ) : viewMode === 'gantt' ? (
+        <Suspense fallback={<div className="p-8 text-center text-sm text-home-muted">جارٍ تحميل المخطط الزمني…</div>}>
         <ClickUpGantt
           scopeKey={
             isViewingShared && sharedData
@@ -488,6 +491,7 @@ export const HomeProjectsView: React.FC = () => {
           }}
           className="h-[calc(100vh-210px)] min-h-[520px]"
         />
+        </Suspense>
       ) : isLoading ? (
         <div className="flex flex-col gap-3.5">
           <div className="h-36 animate-pulse rounded-2xl bg-home-raised/70" />

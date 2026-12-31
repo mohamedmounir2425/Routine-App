@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -25,7 +25,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '../../../db/database';
-import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
+const ClickUpGantt = lazy(() =>
+  import('../../../components/gantt/ClickUpGantt').then((m) => ({ default: m.ClickUpGantt }))
+);
 import type {
   GoalHealthStatus,
   GoalPlan,
@@ -1110,19 +1112,21 @@ export const PlansListView: React.FC<PlansListViewProps> = ({ initialHorizon }) 
       </div>
 
       {viewMode === 'gantt' ? (
-        <ClickUpGantt
-          scopeKey="plans:portfolio"
-          spaceId="plans"
-          dataSource="plans-portfolio"
-          planCategoryFilter={categoryFilter}
-          refreshKey={metaVersion}
-          onOpenGroup={(grp) => navigate(`/plans/roadmap/${grp.key}`)}
-          onOpenMilestone={(planId, ms) => {
-            const p = plans.find((x) => x.id === planId);
-            if (p) setEditingMilestone({ plan: p, milestone: ms });
-          }}
-          className="h-[calc(100vh-220px)] min-h-[540px]"
-        />
+        <Suspense fallback={<div className="p-8 text-center text-sm text-text-muted">جارٍ تحميل المخطط الزمني…</div>}>
+          <ClickUpGantt
+            scopeKey="plans:portfolio"
+            spaceId="plans"
+            dataSource="plans-portfolio"
+            planCategoryFilter={categoryFilter}
+            refreshKey={metaVersion}
+            onOpenGroup={(grp) => navigate(`/plans/roadmap/${grp.key}`)}
+            onOpenMilestone={(planId, ms) => {
+              const p = plans.find((x) => x.id === planId);
+              if (p) setEditingMilestone({ plan: p, milestone: ms });
+            }}
+            className="h-[calc(100vh-220px)] min-h-[540px]"
+          />
+        </Suspense>
       ) : (
         <>
           {!sharedOnly && (

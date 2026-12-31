@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
@@ -374,36 +374,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (!workspaceReady || !user?.id || offlineWorkspace || isDemoMode) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let first = true;
-    let signature = '';
-    const subscription = liveQuery(async () => JSON.stringify([
-      await Promise.all(SYNC_ENTITIES.map(entity => db.table(entity.local).toArray())),
-      (await db.pendingSync.toArray()).map(item => [item.table, item.entityId, item.operationId, item.action, item.data]),
-    ])).subscribe({
-      next: value => {
-        if (value === signature) return;
-        signature = value;
-        if (first) { first = false; return; }
-        setSyncStatus('idle');
-        clearTimeout(timer);
-        timer = setTimeout(() => { void runSync(user.id, 'push'); }, 1500);
-      },
-      error: () => { setSyncStatus('error'); setSyncError('تعذر متابعة التعديلات المحلية. أعد المزامنة.'); },
-    });
+    let disposed = false;
+
+    const schedulePush = () => {
+      if (disposed || isSyncingRef.current) return;
+      setSyncStatus('idle');
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!disposed && !isSyncingRef.current) void runSync(user.id, 'push');
+      }, 1500);
+    };
+
+    // O(1) Dexie table hooks replace the previous 48-table liveQuery + JSON.stringify scan
+    const cleanups: Array<() => void> = [];
+    const watchedTableNames = new Set<string>([
+      ...SYNC_ENTITIES.map((e) => e.local),
+      'pendingSync',
+    ]);
+
+    for (const tableName of watchedTableNames) {
+      try {
+        const table = db.table(tableName);
+        const onCreate = () => schedulePush();
+        const onUpdate = () => schedulePush();
+        const onDelete = () => schedulePush();
+        table.hook('creating', onCreate);
+        table.hook('updating', onUpdate);
+        table.hook('deleting', onDelete);
+        cleanups.push(() => {
+          table.hook('creating').unsubscribe(onCreate);
+          table.hook('updating').unsubscribe(onUpdate);
+          table.hook('deleting').unsubscribe(onDelete);
+        });
+      } catch {
+        // Skip optional tables unavailable in current schema
+      }
+    }
+
     const FULL_SYNC_INTERVAL_MS = 10 * 60 * 1000;
     const periodicFullSync = window.setInterval(() => {
-      if (
-        typeof navigator !== 'undefined' &&
-        !navigator.onLine
-      ) {
-        return;
-      }
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState !== 'visible'
-      ) {
-        return;
-      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (Date.now() - lastFullSyncAtRef.current < FULL_SYNC_INTERVAL_MS) return;
       void runSync(user.id, 'full');
     }, FULL_SYNC_INTERVAL_MS);
@@ -417,10 +428,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      disposed = true;
       clearTimeout(timer);
       window.clearInterval(periodicFullSync);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      subscription.unsubscribe();
+      cleanups.forEach((fn) => fn());
     };
   }, [workspaceReady, user?.id, offlineWorkspace, isDemoMode, runSync]);
 
@@ -516,12 +528,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.location.reload();
   }, [isDemoMode]);
 
-  return <AuthContext.Provider value={{
+  const contextValue = useMemo<AuthContextType>(() => ({
     user, session, isLoading, isConfigured, isOfflineWorkspace: offlineWorkspace, isDemoMode, isDevDemoAvailable, syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount,
     isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal, setAuthModalMode,
     signInWithEmail, signInWithGoogle, signUpWithEmail, signOut, resetPassword, triggerSync,
     enterDevDemoMode, exitDevDemoMode, resetDevDemoMode,
-  }}>
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [
+    user, session, isLoading, isConfigured, offlineWorkspace, isDemoMode, isDevDemoAvailable,
+    syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount,
+    isAuthModalOpen, authModalMode, triggerSync, enterDevDemoMode, exitDevDemoMode, resetDevDemoMode,
+  ]);
+
+  return <AuthContext.Provider value={contextValue}>
     {workspaceReady ? <>
       {offlineWorkspace && <p role="status" dir="rtl" className="fixed bottom-20 inset-x-4 z-[90] rounded-xl bg-amber-950 border border-amber-500/40 p-3 text-xs text-amber-100 shadow-lg">بيانات الحساب المحفوظة متاحة محليًا. المزامنة متوقفة لحين عودة الاتصال أو تسجيل الدخول.</p>}
       {children}

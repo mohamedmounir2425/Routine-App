@@ -1,39 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { motion } from 'framer-motion';
-import { DotLottieReact } from '@lottiefiles/dotlottie-react';
-
-const assetAvailabilityCache = new Map<string, boolean>();
-const assetInflightChecks = new Map<string, Promise<boolean>>();
-
-function checkLottieAsset(src: string): Promise<boolean> {
-  if (assetAvailabilityCache.has(src)) {
-    return Promise.resolve(assetAvailabilityCache.get(src) ?? false);
-  }
-  const existing = assetInflightChecks.get(src);
-  if (existing) return existing;
-
-  const promise = fetch(src, { method: 'HEAD' })
-    .then((res) => {
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      // Reject Vite SPA HTML fallback so DotLottieReact never attempts to parse index.html
-      const available = res.ok && !contentType.includes('text/html');
-      assetAvailabilityCache.set(src, available);
-      return available;
-    })
-    .catch(() => {
-      assetAvailabilityCache.set(src, false);
-      return false;
-    })
-    .finally(() => {
-      assetInflightChecks.delete(src);
-    });
-
-  assetInflightChecks.set(src, promise);
-  return promise;
-}
 
 interface LottieOrFallbackProps {
-  src: string;
+  src?: string;
   fallback: React.ReactNode;
   className?: string;
   loop?: boolean;
@@ -41,36 +10,9 @@ interface LottieOrFallbackProps {
 }
 
 export const LottieOrFallback: React.FC<LottieOrFallbackProps> = ({
-  src,
   fallback,
-  className,
-  loop = true,
-  autoplay = true,
 }) => {
-  const [available, setAvailable] = useState<boolean>(
-    () => assetAvailabilityCache.get(src) ?? false
-  );
-
-  useEffect(() => {
-    let active = true;
-    void checkLottieAsset(src).then((ok) => {
-      if (active) setAvailable(ok);
-    });
-    return () => {
-      active = false;
-    };
-  }, [src]);
-
-  if (!available) return <>{fallback}</>;
-
-  return (
-    <DotLottieReact
-      src={src}
-      loop={loop}
-      autoplay={autoplay}
-      className={className}
-    />
-  );
+  return <>{fallback}</>;
 };
 
 export const WarmStreakFlame: React.FC<{ active?: boolean; className?: string }> = ({

@@ -40,7 +40,7 @@ import {
   PlanMilestone,
   WorkoutScheduleEntry 
 } from '../types';
-import {
+import type {
   AzkarLog,
   WorshipSettings,
   PrayerDailyLog,
@@ -52,15 +52,10 @@ import {
   LearningItem,
   LearningLog,
 } from '../features/worship/public';
-import { DayPlan } from '../types/tasks';
+import type { DayPlan } from '../types/tasks';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
-import { 
-  INITIAL_EXERCISES, 
-  INITIAL_ROUTINES, 
-  DEFAULT_USER_SETTINGS, 
-  ALL_PLAN_ROUTINES 
-} from './seedData';
+import { DEFAULT_USER_SETTINGS } from './seeds/tipsAndDefaults';
 
 export interface PendingSyncItem {
   id?: number;
@@ -400,6 +395,16 @@ export const db = new RoutineDatabase();
 // Initialize DB with seed data on first run or when updated
 export async function initializeDatabase(forceRefresh: boolean = false): Promise<void> {
   try {
+    const [exerciseCount, routineCount, hasSettings] = await Promise.all([
+      db.exercises.count(),
+      db.routines.count(),
+      db.settings.get('current_settings').then(Boolean),
+    ]);
+    // Fast path: skip loading seedData chunk (~74KB) when already seeded.
+    if (!forceRefresh && exerciseCount > 0 && routineCount > 0 && hasSettings) {
+      return;
+    }
+    const { INITIAL_EXERCISES, INITIAL_ROUTINES, ALL_PLAN_ROUTINES } = await import('./seedData');
     await db.transaction('rw', [db.exercises, db.routines, db.weeklySchedule, db.settings, db.syncBaselines], async () => {
       // Repair missing defaults without deleting user-created records or schedules.
       const existingExercises = new Map((await db.exercises.toArray()).map(exercise => [exercise.id, exercise]));

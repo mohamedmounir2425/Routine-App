@@ -157,7 +157,6 @@ export const PlansOverview: React.FC = () => {
       learningItems,
       learningLogs,
       projects,
-      _vaults,
       wishlist,
       demoExists,
     ] = await Promise.all([
@@ -169,11 +168,9 @@ export const PlansOverview: React.FC = () => {
       db.learningItems.toArray(),
       db.learningLogs.toArray(),
       db.projects.toArray(),
-      db.financeVaults.toArray(),
       listWishlistItemsForRewards(),
       hasPlansDemoData(),
     ]);
-    void _vaults;
 
     const projectsById = new Map<string, LifeProject>(projects.map((p) => [p.id, p]));
     const activePlans = plans

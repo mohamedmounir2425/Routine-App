@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Popover } from 'antd';
 import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, RefreshCw, Download, CalendarDays } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { getPwaSpaceFromPathname, getSpaceLogoUrl, type PwaSpaceId } from '../../config/pwaSpaces';
 import { useTranslation } from '../../i18n';
 import { useAuth } from '../../context/AuthContext';
@@ -81,6 +81,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const activeTabPath = getActiveTabPath();
 
   useEffect(() => {
+    if (workArea || plansArea || (typeof window !== 'undefined' && window.innerWidth < 768)) {
+      return;
+    }
     const updateIndicator = () => {
       const activeBtn = desktopTabRefs.current[activeTabPath] || desktopTabRefs.current['/today'];
       const nav = desktopNavRef.current;
@@ -95,17 +98,14 @@ export const Navbar: React.FC<NavbarProps> = ({
       }
     };
 
-    updateIndicator();
     const raf = requestAnimationFrame(updateIndicator);
-    const timer = setTimeout(updateIndicator, 60);
     window.addEventListener('resize', updateIndicator);
 
     return () => {
       cancelAnimationFrame(raf);
-      clearTimeout(timer);
       window.removeEventListener('resize', updateIndicator);
     };
-  }, [currentPath, activeTabPath]);
+  }, [currentPath, activeTabPath, workArea, plansArea]);
 
   return (
     <>
@@ -226,130 +226,119 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Cloud Sync & User Profile */}
             <div className="relative">
               {user ? (
-                <Popover
-                  open={isUserMenuOpen}
-                  onOpenChange={setIsUserMenuOpen}
-                  trigger="click"
-                  placement="bottomLeft"
-                  arrow={false}
-                  zIndex={130}
-                  styles={{
-                    container: {
-                      padding: 0,
-                      background: 'transparent',
-                      boxShadow: 'none',
-                    },
-                  }}
-                  content={
-                    <div
-                      dir="rtl"
-                      className="w-64 rounded-2xl border border-border-default bg-bg-surface-elevated text-text-primary p-3 shadow-[var(--shadow-elevated)] font-['Tajawal'] text-xs"
+                <Popover open={isUserMenuOpen} onOpenChange={setIsUserMenuOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      title={user.email}
+                      className="min-h-11 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-space-soft border border-space-border hover:opacity-90 text-text-primary transition-all cursor-pointer"
                     >
-                      <div className="px-2 py-1.5 border-b border-border-default mb-2">
-                        <p className="font-bold truncate">
-                          {user.user_metadata?.full_name || 'بطل أفق'}
-                        </p>
-                        <p
-                          className="text-[11px] truncate text-text-muted"
-                          dir="ltr"
-                        >
-                          {user.email}
-                        </p>
+                      <div className="w-5 h-5 rounded-full bg-space-primary flex items-center justify-center text-space-primary-fg font-bold text-[10px]">
+                        {(user.user_metadata?.full_name || user.email || 'U')[0].toUpperCase()}
                       </div>
-
-                      <div
-                        role="status"
-                        className={`px-2 py-2 text-[11px] leading-relaxed break-words rounded-xl mb-1.5 ${
-                          syncError
-                            ? 'bg-danger-soft text-danger-text border border-danger-border'
-                            : 'bg-bg-subtle text-text-secondary border border-border-subtle'
+                      <span className="text-xs font-bold hidden lg:inline max-w-[80px] truncate">
+                        {user.user_metadata?.full_name || user.email?.split('@')[0]}
+                      </span>
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          syncStatus === 'syncing'
+                            ? 'bg-warning-base animate-ping'
+                            : syncStatus === 'error'
+                              ? 'bg-danger-base'
+                              : syncStatus === 'synced'
+                                ? 'bg-success-base'
+                                : 'bg-text-muted'
                         }`}
-                      >
-                        {syncError ||
-                          (pendingCount > 0
-                            ? `تعديلات لم تتزامن: ${pendingCount}`
-                            : syncStatus === 'synced'
-                              ? 'اكتملت آخر محاولة مزامنة'
-                              : 'المزامنة غير مؤكدة؛ بياناتك على الجهاز')}
-                        {lastSyncedAt && (
-                          <p className="mt-1 text-[10.5px] text-text-muted">
-                            آخر نجاح: {lastSyncedAt.toLocaleString('ar-EG')}
-                          </p>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={syncStatus === 'syncing'}
-                        onClick={() => {
-                          void triggerSync();
-                          setIsUserMenuOpen(false);
-                        }}
-                        className="w-full min-h-11 flex items-center gap-2 px-2.5 py-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-all text-right cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw
-                          className={`w-3.5 h-3.5 text-success-text ${
-                            syncStatus === 'syncing' ? 'animate-spin' : ''
-                          }`}
-                        />
-                        <span className="font-semibold">مزامنة البيانات الآن</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void signOut();
-                          setIsUserMenuOpen(false);
-                        }}
-                        className="w-full min-h-11 flex items-center gap-2 px-2.5 py-2 rounded-xl text-danger-text hover:bg-danger-soft transition-all text-right mt-1 cursor-pointer"
-                      >
-                        <LogOut className="w-3.5 h-3.5 text-danger-text" />
-                        <span className="font-semibold">تسجيل الخروج</span>
-                      </button>
-                    </div>
-                  }
-                >
-                  <button
-                    type="button"
-                    title={user.email}
-                    className="min-h-10 sm:min-h-11 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-space-soft border border-space-border hover:opacity-90 text-text-primary transition-all cursor-pointer"
+                        title={
+                          syncStatus === 'syncing'
+                            ? 'جاري المزامنة...'
+                            : syncStatus === 'error'
+                              ? syncError || 'خطأ في المزامنة'
+                              : syncStatus === 'synced'
+                                ? 'اكتملت آخر محاولة مزامنة'
+                                : 'محفوظ على الجهاز؛ المزامنة غير مؤكدة'
+                        }
+                      />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="end"
+                    sideOffset={8}
+                    dir={language === 'ar' ? 'rtl' : 'ltr'}
+                    className="w-64 rounded-2xl border border-border-default bg-bg-surface-elevated text-text-primary p-3 shadow-[var(--shadow-elevated)] font-['Tajawal'] text-xs z-[130]"
                   >
-                    <div className="w-5 h-5 rounded-full bg-space-primary flex items-center justify-center text-space-primary-fg font-bold text-[10px]">
-                      {(user.user_metadata?.full_name || user.email || 'U')[0].toUpperCase()}
+                    <div className="px-2 py-1.5 border-b border-border-default mb-2">
+                      <p className="font-bold truncate">
+                        {user.user_metadata?.full_name || user.email?.split('@')[0] || (language === 'ar' ? 'مستخدم' : 'User')}
+                      </p>
+                      <p className="text-[11px] truncate text-text-muted" dir="ltr">
+                        {user.email}
+                      </p>
                     </div>
-                    <span className="text-xs font-bold hidden lg:inline max-w-[80px] truncate">
-                      {user.user_metadata?.full_name || user.email?.split('@')[0]}
-                    </span>
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        syncStatus === 'syncing'
-                          ? 'bg-warning-base animate-ping'
-                          : syncStatus === 'error'
-                            ? 'bg-danger-base'
-                            : syncStatus === 'synced'
-                              ? 'bg-success-base'
-                              : 'bg-text-muted'
+
+                    <div
+                      role="status"
+                      className={`px-2 py-2 text-[11px] leading-relaxed break-words rounded-xl mb-1.5 ${
+                        syncError
+                          ? 'bg-danger-soft text-danger-text border border-danger-border'
+                          : 'bg-bg-subtle text-text-secondary border border-border-subtle'
                       }`}
-                      title={
-                        syncStatus === 'syncing'
-                          ? 'جاري المزامنة...'
-                          : syncStatus === 'error'
-                            ? syncError || 'خطأ في المزامنة'
-                            : syncStatus === 'synced'
-                              ? 'اكتملت آخر محاولة مزامنة'
-                              : 'محفوظ على الجهاز؛ المزامنة غير مؤكدة'
-                      }
-                    />
-                  </button>
+                    >
+                      {syncError ||
+                        (pendingCount > 0
+                          ? `تعديلات لم تتزامن: ${pendingCount}`
+                          : syncStatus === 'synced'
+                            ? 'اكتملت آخر محاولة مزامنة'
+                            : 'المزامنة غير مؤكدة؛ بياناتك على الجهاز')}
+                      {lastSyncedAt && (
+                        <p className="mt-1 text-[10.5px] text-text-muted">
+                          آخر نجاح: {lastSyncedAt.toLocaleString('ar-EG')}
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={syncStatus === 'syncing'}
+                      onClick={() => {
+                        void triggerSync();
+                        setIsUserMenuOpen(false);
+                      }}
+                      className="w-full min-h-11 flex items-center gap-2 px-2.5 py-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-bg-subtle transition-all text-start cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-success-text ${
+                          syncStatus === 'syncing' ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span className="font-semibold">
+                        {language === 'ar' ? 'مزامنة البيانات الآن' : 'Sync now'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void signOut();
+                        setIsUserMenuOpen(false);
+                      }}
+                      className="w-full min-h-11 flex items-center gap-2 px-2.5 py-2 rounded-xl text-danger-text hover:bg-danger-soft transition-all text-start mt-1 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5 text-danger-text" />
+                      <span className="font-semibold">
+                        {language === 'ar' ? 'تسجيل الخروج' : 'Sign out'}
+                      </span>
+                    </button>
+                  </PopoverContent>
                 </Popover>
               ) : (
                 <button
                   onClick={() => openAuthModal('signin')}
                   title="تسجيل الدخول لمزامنة البيانات بين الأجهزة"
-                  className="min-h-10 sm:min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-space-soft hover:opacity-90 border border-space-border text-space-text text-xs font-bold transition-all shadow-sm cursor-pointer"
+                  className="min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-space-soft hover:opacity-90 border border-space-border text-space-text text-xs font-bold transition-all shadow-sm cursor-pointer"
                 >
                   <Cloud className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">مزامنة</span>
+                  <span className="hidden sm:inline">{language === 'ar' ? 'مزامنة' : 'Sync'}</span>
                 </button>
               )}
             </div>

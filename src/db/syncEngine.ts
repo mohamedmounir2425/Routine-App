@@ -36,7 +36,7 @@ import {
   PlanMilestone,
   WorkoutScheduleEntry
 } from '../types';
-import { AzkarLog } from '../features/worship/public';
+import type { AzkarLog } from '../features/worship/public';
 
 export interface SyncResult {
   success: boolean;

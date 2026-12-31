@@ -1,4 +1,4 @@
-import React, { useMemo, useState, type ReactNode } from 'react';
+import React, { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { Routes, Route, Navigate, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Dropdown, Tooltip, type MenuProps } from 'antd';
 import {
@@ -20,12 +20,12 @@ import {
 import { triggerHaptic, useHapticsEnabled } from '../../utils/haptics';
 import { IslamicPatternBg, MihrabIcon, TasbeehIcon } from './components/WorshipIcons';
 import { WorshipUIProvider, useWorshipData } from './WorshipUIProvider';
-import { AzkarHubView } from './azkar/AzkarHubView';
-import { WorshipProgress } from './progress/WorshipProgress';
-import { TodayWirdTimelineTab } from './components/TodayWirdTimelineTab';
-import { ZenTasbeehTab } from './components/ZenTasbeehTab';
-import { QuranHifzTab } from './components/QuranHifzTab';
-import { UnifiedLearningHub } from '../../components/learning/UnifiedLearningHub';
+const AzkarHubView = lazy(() => import('./azkar/AzkarHubView').then((m) => ({ default: m.AzkarHubView })));
+const WorshipProgress = lazy(() => import('./progress/WorshipProgress').then((m) => ({ default: m.WorshipProgress })));
+const TodayWirdTimelineTab = lazy(() => import('./components/TodayWirdTimelineTab').then((m) => ({ default: m.TodayWirdTimelineTab })));
+const ZenTasbeehTab = lazy(() => import('./components/ZenTasbeehTab').then((m) => ({ default: m.ZenTasbeehTab })));
+const QuranHifzTab = lazy(() => import('./components/QuranHifzTab').then((m) => ({ default: m.QuranHifzTab })));
+const UnifiedLearningHub = lazy(() => import('../../components/learning/UnifiedLearningHub').then((m) => ({ default: m.UnifiedLearningHub })));
 import { WorshipSmartNudgeBanner } from './components/WorshipSmartNudgeBanner';
 import {
   computeWorshipSmartNudges,
@@ -829,6 +829,7 @@ function WorshipSpaceShell() {
                 : 'flex-1 px-3.5 pt-3.5 pb-24 sm:px-5 md:px-6 md:pt-4 md:pb-8 max-w-4xl w-full mx-auto'
             }
           >
+            <Suspense fallback={<div className="p-8 text-center text-sm opacity-70">جارٍ تحميل مساحة العبادة…</div>}>
             <Routes>
               <Route
                 index
@@ -863,6 +864,7 @@ function WorshipSpaceShell() {
               <Route path="prayers" element={<Navigate to="/worship" replace />} />
               <Route path="*" element={<Navigate to="/worship" replace />} />
             </Routes>
+            </Suspense>
           </div>
         </div>
       </div>

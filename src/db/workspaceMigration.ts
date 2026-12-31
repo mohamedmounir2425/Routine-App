@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { RoutineDatabase } from './database';
-import { BACKUP_TABLES, isPortableKey } from './backup';
+import { BACKUP_TABLES, isPortableKey } from './backupConstants';
 import { LEGACY_DATABASE_NAME, createWorkspaceStorage, workspaceDatabaseName } from './workspaceScope';
 
 interface LegacyArchive {

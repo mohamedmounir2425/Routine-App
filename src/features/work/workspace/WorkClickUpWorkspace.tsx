@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { appFeedback } from '../../../shared/ui/appFeedback';
@@ -87,7 +87,7 @@ import {
 import { useWorkTimerGuard } from './useWorkTimerGuard';
 import { WorkTimerGuardModal } from './WorkTimerGuardModal';
 import { sounds } from '../../../utils/audio';
-import { WorkDashboardView } from './WorkDashboardView';
+const WorkDashboardView = lazy(() => import('./WorkDashboardView').then((m) => ({ default: m.WorkDashboardView })));
 import { ProjectHubModal } from '../projects/ProjectHubModal';
 import { WorkProjectModal } from '../projects/WorkProjectModal';
 import { WorkTaskModal } from '../tasks/WorkTaskModal';
@@ -104,11 +104,12 @@ import {
   type WorkThemeId,
 } from '../design/workThemes';
 import { WorkListView } from './WorkListView';
-import { WorkTableView } from './WorkTableView';
+const WorkTableView = lazy(() => import('./WorkTableView').then((m) => ({ default: m.WorkTableView })));
 import type { WorkBatchTaskUpdate } from './workTableFillHandle';
-import { WorkKanbanView, type BoardQuickAddPayload } from './WorkKanbanView';
-import { WorkStatusesModal } from './WorkStatusesEditor';
-import { WorkRichTextView } from './WorkRichTextView';
+import type { BoardQuickAddPayload } from './WorkKanbanView';
+const WorkKanbanView = lazy(() => import('./WorkKanbanView').then((m) => ({ default: m.WorkKanbanView })));
+const WorkStatusesModal = lazy(() => import('./WorkStatusesEditor').then((m) => ({ default: m.WorkStatusesModal })));
+const WorkRichTextView = lazy(() => import('./WorkRichTextView').then((m) => ({ default: m.WorkRichTextView })));
 import { WorkTaskContextMenu } from './WorkTaskContextMenu';
 import {
   DEFAULT_WORKSPACE_STATUSES,
@@ -145,16 +146,16 @@ import {
   saveWorkspaceScope,
   type WorkViewConfig,
 } from './workViewPrefs';
-import { ClickUpCalendar } from '../../../components/calendar/ClickUpCalendar';
-import { ClickUpGantt } from '../../../components/gantt/ClickUpGantt';
+const ClickUpCalendar = lazy(() => import('../../../components/calendar/ClickUpCalendar').then((m) => ({ default: m.ClickUpCalendar })));
+const ClickUpGantt = lazy(() => import('../../../components/gantt/ClickUpGantt').then((m) => ({ default: m.ClickUpGantt })));
 import { ExecutionQueuePanel } from '../../../components/tasks/ExecutionQueuePanel';
 import { computeExecutionQueue } from '../../../shared/tasks/executionQueue';
-import { TaskDetailDrawer } from './TaskDetailDrawer';
+const TaskDetailDrawer = lazy(() => import('./TaskDetailDrawer').then((m) => ({ default: m.TaskDetailDrawer })));
 import { useWorkExitGuard } from './useWorkExitGuard';
 import { WaitingContextPopover } from './WaitingContextPopover';
 import { WorkFolderModal } from './WorkFolderModal';
 import { WorkstreamModal } from './WorkstreamModal';
-import { WorkShareModal } from '../sharing/WorkShareModal';
+const WorkShareModal = lazy(() => import('../sharing/WorkShareModal').then((m) => ({ default: m.WorkShareModal })));
 import {
   applyRealtimeEventToSharedBundles,
   batchDeleteSharedWorkTasks,
@@ -184,7 +185,11 @@ import { isSupabaseConfigured } from '../../../lib/supabase';
 import { getAttachmentSignedUrl } from '../../../db/taskAttachmentStorage';
 import { downloadAllTaskAttachments, downloadAttachmentsAsZip } from './workAttachmentDownload';
 import { formatTasksBulkForAiPrompt } from './workAiPrompt';
-import { SyncConflictResolverModal } from '../../../components/sync/SyncConflictResolverModal';
+const SyncConflictResolverModal = lazy(() =>
+  import('../../../components/sync/SyncConflictResolverModal').then((m) => ({
+    default: m.SyncConflictResolverModal,
+  }))
+);
 import {
   addExternalAssignee,
   buildTaskAssigneePatch,
@@ -3986,6 +3991,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         className="flex h-[100dvh] max-md:h-[calc(100dvh-64px)] min-h-[480px] w-full rounded-none bg-[var(--cu-bg-elevated)] overflow-hidden"
       >
         {selectedTask ? (
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-sm text-[var(--cu-text-muted)]">{workspaceDir === 'rtl' ? 'جارٍ تحميل المهمة…' : 'Loading task…'}</div>}>
           <TaskDetailDrawer
             standalone
             dir={workspaceDir}
@@ -4021,6 +4027,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onUpdateSubtask={handleUpdateSubtask}
             onDeleteSubtask={handleDeleteSubtask}
           />
+          </Suspense>
         ) : !hasLoadedData ? (
           <div className="flex-1 flex items-center justify-center text-sm text-[var(--cu-text-muted)]">
             {workspaceDir === 'rtl' ? 'جارٍ تحميل المهمة…' : 'Loading task…'}
@@ -4041,6 +4048,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           </div>
         )}
 
+        {Boolean(shareTarget) && (
+        <Suspense fallback={null}>
         <WorkShareModal
           dir={workspaceDir}
           isOpen={Boolean(shareTarget)}
@@ -4052,6 +4061,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           onChanged={() => void loadSharing()}
           onTogglePrivate={handleTogglePrivateTarget}
         />
+        </Suspense>
+        )}
       </div>
     );
   }
@@ -4297,12 +4308,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
 
         {isActiveDescriptionPinned && activeScopedProject?.description && (
           <div className="mx-3 mt-2 px-3 py-2 rounded-lg border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] flex items-start justify-between gap-2 shrink-0 text-xs">
-            <WorkRichTextView
-              text={activeScopedProject.description}
-              dir={workspaceDir}
-              compact
-              className="flex-1 min-w-0 text-[var(--cu-text-secondary)]"
-            />
+            <Suspense fallback={null}>
+              <WorkRichTextView
+                text={activeScopedProject.description}
+                dir={workspaceDir}
+                compact
+                className="flex-1 min-w-0 text-[var(--cu-text-secondary)]"
+              />
+            </Suspense>
             <button
               type="button"
               onClick={() => handleTogglePinDescription(activeScopedProject.id)}
@@ -4752,6 +4765,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       )}
 
       {/* Task Detail: Floating multi-window manager on Desktop, single Drawer on Mobile */}
+      <Suspense fallback={null}>
       {isMobile ? (
         <TaskDetailDrawer
           dir={workspaceDir}
@@ -4873,6 +4887,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           />
         </>
       )}
+      </Suspense>
 
       <WorkShortcutsModal
         open={shortcutsHelpOpen}
@@ -4964,6 +4979,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       />
 
       {/* In-Workspace Compact Sync Conflict Resolver */}
+      {conflictModalOpen && (
+      <Suspense fallback={null}>
       <SyncConflictResolverModal
         open={conflictModalOpen}
         onOpenChange={setConflictModalOpen}
@@ -4973,8 +4990,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           bumpCalendarRefresh();
         }}
       />
+      </Suspense>
+      )}
 
       {/* Sharing & Permissions Modal */}
+      {Boolean(shareTarget) && (
+      <Suspense fallback={null}>
       <WorkShareModal
         dir={workspaceDir}
         isOpen={Boolean(shareTarget)}
@@ -4991,6 +5012,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         onChanged={() => void loadSharing()}
         onTogglePrivate={handleTogglePrivateTarget}
       />
+      </Suspense>
+      )}
 
       {/* Project Hub Modal */}
       <ProjectHubModal
@@ -5076,6 +5099,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             ? 'وراثة من المجلد / المساحة'
             : `Inherit (${resolved.inheritedFrom})`;
         return (
+          <Suspense fallback={null}>
           <WorkStatusesModal
             dir={workspaceDir}
             isOpen
@@ -5100,6 +5124,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               appFeedback.success(workspaceDir === 'rtl' ? 'تم حفظ حالات المهام' : 'Statuses updated');
             }}
           />
+          </Suspense>
         );
       })()}
 

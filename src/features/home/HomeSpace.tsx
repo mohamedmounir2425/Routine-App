@@ -40,8 +40,8 @@ import { getLocalDateString } from '../../utils/dateUtils';
 import { inventoryFlags, type InventoryItem } from './inventory/inventoryModel';
 import { deriveShoppingState, type ShoppingItem } from './shopping/shoppingModel';
 import { HomeOverview } from './HomeOverview';
-import { HomeTasksView } from './tasks/HomeTasksView';
-import { HomeProjectsView } from './projects/HomeProjectsView';
+const HomeTasksView = lazy(() => import('./tasks/HomeTasksView').then((m) => ({ default: m.HomeTasksView })));
+const HomeProjectsView = lazy(() => import('./projects/HomeProjectsView').then((m) => ({ default: m.HomeProjectsView })));
 import { HomeUIProvider, useHomePalette } from './HomeUIProvider';
 import { HomeCommandPalette } from './HomeCommandPalette';
 import { HomeCustomizeSheet } from './components/HomeCustomizeSheet';
@@ -844,7 +844,14 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
             <SharedContextBar />
             <Routes>
               <Route index element={<HomeOverview />} />
-              <Route path="tasks" element={<HomeTasksView />} />
+              <Route
+                path="tasks"
+                element={
+                  <Suspense fallback={<ViewFallback label="جارٍ تحميل مهام المنزل…" />}>
+                    <HomeTasksView />
+                  </Suspense>
+                }
+              />
               <Route
                 path="shopping"
                 element={
@@ -853,7 +860,14 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
                   </Suspense>
                 }
               />
-              <Route path="projects" element={<HomeProjectsView />} />
+              <Route
+                path="projects"
+                element={
+                  <Suspense fallback={<ViewFallback label="جارٍ تحميل مشاريع المنزل…" />}>
+                    <HomeProjectsView />
+                  </Suspense>
+                }
+              />
               <Route path="routines" element={<Navigate to="/home/tasks?type=routine" replace />} />
               <Route path="maintenance" element={<Navigate to="/home/tasks?type=maintenance" replace />} />
               <Route
