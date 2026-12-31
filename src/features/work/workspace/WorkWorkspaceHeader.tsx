@@ -1132,8 +1132,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
         {/* Far end: Desktop controls + Mobile compact controls */}
         <div className="flex items-center gap-1 shrink-0">
-          {/* Live Daily Basket Pill (visible while browsing Spaces) */}
-          {!sharedBanner && scope.type !== 'daily_plan' && dailyPlanSummary && (
+          {/* Live Daily Basket Pill (visible while browsing Spaces, including Shared Spaces) */}
+          {scope.type !== 'daily_plan' && dailyPlanSummary && (
             <button
               type="button"
               onClick={() => onSelectScope({ type: 'daily_plan' })}

@@ -7,12 +7,15 @@ import {
   removeItemsFromDayPlan,
   reorderDayPlanSubset,
   saveDayPlan,
+  toggleItemEssentialInDayPlan,
 } from '../../../db/dayPlanQueries';
 import type { DayPlan, LifeProject, LifeTask, Workstream } from '../../../types';
 import {
   buildDailyPlanSnapshot,
+  classifyDailyItemContext,
   computeWorkdayCapacityMinutes,
   formatCompactDuration,
+  type WorkDailySharedBundleInput,
 } from './workDailyPlanEngine';
 
 function makeTask(partial: Partial<LifeTask> & { id: string; title: string }): LifeTask {
@@ -40,6 +43,15 @@ export async function runWorkDailyPlanEngineTests(): Promise<Array<{ name: strin
       engagementType: 'full_time',
       color: '#3b82f6',
       sortOrder: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'ws-personal',
+      name: 'شخصي',
+      engagementType: 'personal',
+      color: '#10b981',
+      sortOrder: 1,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     },
@@ -74,7 +86,8 @@ export async function runWorkDailyPlanEngineTests(): Promise<Array<{ name: strin
   // 2. Snapshot ordering, completion split, sums, rollover dedupe, dismissed & filtering
   const tasks: LifeTask[] = [
     makeTask({ id: 'w1', title: 'First planned', projectId: 'proj-api', estimatedMinutes: 45, actualMinutes: 15 }),
-    makeTask({ id: 'w2', title: 'Second planned', workstreamId: 'ws-main', estimatedMinutes: 60 }),
+    makeTask({ id: 'w2', title: 'Second planned', workstreamId: 'ws-personal', estimatedMinutes: 60 }),
+    makeTask({ id: 'w-wait', title: 'Waiting backend', status: 'WAITING', workstreamId: 'ws-main', estimatedMinutes: 90 }),
     makeTask({ id: 'w3', title: 'Done today', status: 'DONE', isCompleted: true, estimatedMinutes: 30, actualMinutes: 25 }),
     makeTask({ id: 'w-arch', title: 'Archived', isArchived: true, estimatedMinutes: 50 }),
     makeTask({ id: 'home-task', title: 'Buy milk', spaceId: 'home', estimatedMinutes: 20 }),
@@ -96,7 +109,8 @@ export async function runWorkDailyPlanEngineTests(): Promise<Array<{ name: strin
       { refKey: 'task:home-task', sourceType: 'task', taskId: 'home-task', position: 2, addedAt: '2026-12-31T07:02:00Z' },
       { refKey: 'task:w3', sourceType: 'task', taskId: 'w3', position: 3, addedAt: '2026-12-31T07:03:00Z' },
       { refKey: 'task:w1', sourceType: 'task', taskId: 'w1', position: 4, addedAt: '2026-12-31T07:04:00Z' },
-      { refKey: 'task:missing', sourceType: 'task', taskId: 'missing', position: 5, addedAt: '2026-12-31T07:05:00Z' },
+      { refKey: 'task:w-wait', sourceType: 'task', taskId: 'w-wait', position: 5, addedAt: '2026-12-31T07:04:30Z' },
+      { refKey: 'task:missing', sourceType: 'task', taskId: 'missing', position: 6, addedAt: '2026-12-31T07:05:00Z' },
     ],
     updatedAt: '2026-12-31T07:05:00Z',
   };
@@ -125,20 +139,25 @@ export async function runWorkDailyPlanEngineTests(): Promise<Array<{ name: strin
   });
 
   check(
-    'workDailyPlan: snapshot preserves manual order, separates completed, excludes archived/non-work/missing',
+    'workDailyPlan: snapshot preserves manual order, separates waiting & completed, excludes archived/non-work/missing',
     snapshot.activeItems.map((i) => i.task.id).join(',') === 'w2,w1' &&
+      snapshot.waitingItems.map((i) => i.task.id).join(',') === 'w-wait' &&
       snapshot.completedItems.map((i) => i.task.id).join(',') === 'w3' &&
-      snapshot.totalCount === 3 &&
+      snapshot.plannedTaskIds.has('w-wait') &&
+      snapshot.totalCount === 4 &&
       snapshot.activeCount === 2 &&
+      snapshot.waitingCount === 1 &&
       snapshot.completedCount === 1 &&
       snapshot.activeItems[1].project?.id === 'proj-api' &&
-      snapshot.activeItems[1].workstream?.id === 'ws-main'
+      snapshot.activeItems[1].workstream?.id === 'ws-main' &&
+      classifyDailyItemContext(snapshot.activeItems[0]) === 'personal' &&
+      classifyDailyItemContext(snapshot.activeItems[1]) === 'work'
   );
 
   check(
-    'workDailyPlan: snapshot computes estimated and tracked minutes accurately',
+    'workDailyPlan: snapshot computes estimated and tracked minutes excluding waiting from active estimate',
     snapshot.activeEstimatedMinutes === 105 &&
-      snapshot.totalEstimatedMinutes === 135 &&
+      snapshot.totalEstimatedMinutes === 225 &&
       snapshot.totalTrackedMinutes === 40
   );
 
@@ -234,6 +253,111 @@ export async function runWorkDailyPlanEngineTests(): Promise<Array<{ name: strin
   check(
     'workDailyPlan DB: getPreviousDayPlan skips empty plans and returns most recent populated plan',
     prev?.date === '2026-12-29'
+  );
+
+  // 5. toggleItemEssentialInDayPlan toggles isEssential and syncs essentialTaskIds
+  await db.dayPlans.clear();
+  await addItemsToDayPlan(todayStr, [
+    { refKey: buildTaskRefKey('home-keep'), sourceType: 'task', taskId: 'home-keep' },
+    { refKey: buildTaskRefKey('work-ess'), sourceType: 'task', taskId: 'work-ess' },
+  ]);
+  const toggledOn = await toggleItemEssentialInDayPlan(todayStr, buildTaskRefKey('work-ess'));
+  const toggledOff = await toggleItemEssentialInDayPlan(todayStr, buildTaskRefKey('work-ess'));
+  check(
+    'workDailyPlan DB: toggleItemEssentialInDayPlan toggles flag and preserves non-work items',
+    toggledOn.essentialTaskIds.includes('work-ess') &&
+      toggledOn.selectedItems?.find((i) => i.refKey === 'task:work-ess')?.isEssential === true &&
+      toggledOn.selectedItems?.some((i) => i.refKey === 'task:home-keep') === true &&
+      !toggledOff.essentialTaskIds.includes('work-ess') &&
+      toggledOff.selectedItems?.find((i) => i.refKey === 'task:work-ess')?.isEssential === false
+  );
+
+  // 6. Shared bundles resolve in snapshot (edit & view readOnly) with originScope and rollover
+  const sharedBundles: WorkDailySharedBundleInput[] = [
+    {
+      grantId: 'grant-edit',
+      ownerId: 'owner-ahmed',
+      ownerName: 'أحمد',
+      permission: 'edit',
+      workstreams: [
+        {
+          id: 'sws-1',
+          name: 'مشروع مشترك',
+          engagementType: 'freelance',
+          color: '#10b981',
+          sortOrder: 0,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      projects: [
+        {
+          id: 'sproj-1',
+          title: 'Sprint 4',
+          spaceId: 'work',
+          workstreamId: 'sws-1',
+          status: 'in_progress',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          steps: [],
+        },
+      ],
+      tasks: [
+        makeTask({ id: 'sh-edit', title: 'Shared edit task', projectId: 'sproj-1', estimatedMinutes: 30 }),
+        makeTask({ id: 'sh-roll', title: 'Shared rollover task', workstreamId: 'sws-1' }),
+      ],
+    },
+    {
+      grantId: 'grant-view',
+      ownerId: 'owner-mona',
+      ownerName: 'منى',
+      permission: 'view',
+      workstreams: [],
+      projects: [],
+      tasks: [
+        makeTask({ id: 'sh-view', title: 'Shared view-only task' }),
+      ],
+    },
+  ];
+  const sharedSnapshot = buildDailyPlanSnapshot({
+    todayStr,
+    todayPlan: {
+      date: todayStr,
+      availableMinutes: 360,
+      endTime: '17:00',
+      essentialTaskIds: ['sh-edit'],
+      selectedItems: [
+        { refKey: 'task:sh-edit', sourceType: 'task', taskId: 'sh-edit', position: 0, isEssential: true, addedAt: '2026-12-31T08:00:00Z' },
+        { refKey: 'task:sh-view', sourceType: 'task', taskId: 'sh-view', position: 1, addedAt: '2026-12-31T08:01:00Z' },
+      ],
+      updatedAt: '2026-12-31T08:01:00Z',
+    },
+    previousPlan: {
+      date: yesterdayStr,
+      availableMinutes: 360,
+      endTime: '17:00',
+      essentialTaskIds: [],
+      selectedItems: [
+        { refKey: 'task:sh-roll', sourceType: 'task', taskId: 'sh-roll', position: 0, addedAt: '2026-12-30T08:00:00Z' },
+      ],
+      updatedAt: '2026-12-30T08:00:00Z',
+    },
+    tasks: [],
+    projects: [],
+    workstreams: [],
+    sharedBundles,
+  });
+  check(
+    'workDailyPlan: shared bundles resolve with accurate sharedMeta, originScope, essentialCount, and rollover',
+    sharedSnapshot.activeItems.length === 2 &&
+      sharedSnapshot.essentialCount === 1 &&
+      sharedSnapshot.activeItems[0].sharedMeta?.ownerName === 'أحمد' &&
+      sharedSnapshot.activeItems[0].sharedMeta?.readOnly === false &&
+      sharedSnapshot.activeItems[0].sharedMeta?.originScope.type === 'shared_project' &&
+      sharedSnapshot.activeItems[1].sharedMeta?.ownerName === 'منى' &&
+      sharedSnapshot.activeItems[1].sharedMeta?.readOnly === true &&
+      sharedSnapshot.activeItems[1].sharedMeta?.originScope.type === 'shared_workspace' &&
+      classifyDailyItemContext(sharedSnapshot.activeItems[1]) === 'work' &&
+      sharedSnapshot.rolloverTasks.map((i) => i.task.id).join(',') === 'sh-roll'
   );
 
   await db.dayPlans.clear();

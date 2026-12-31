@@ -46,11 +46,13 @@ import {
   removeItemFromDayPlan,
   removeItemsFromDayPlan,
   reorderDayPlanSubset,
+  toggleItemEssentialInDayPlan,
 } from '../../../db/dayPlanQueries';
 import { workspaceStorage } from '../../../db/workspaceScope';
 import {
   buildDailyPlanSnapshot,
   computeWorkdayCapacityMinutes,
+  type WorkDailySharedBundleInput,
   type WorkdayCapacityResult,
 } from './workDailyPlanEngine';
 const WorkDailyPlanView = lazy(() =>
@@ -142,6 +144,7 @@ import {
   makeNodeKey,
   resolveStatusesForNode,
   resolveStatusesForScope,
+  resolveStatusesForTask,
   saveNodeStatusConfig,
   setTaskCustomStatus,
   type WorkCustomStatus,
@@ -191,6 +194,7 @@ import {
   subscribeWorkSharingRealtime,
   WORK_SHARING_LIMITS,
   type SaveSharedWorkTaskOptions,
+  type SharedWorkBundle,
   type WorkRealtimeEvent,
   type WorkSharingState,
   type WorkShareTarget,
@@ -1023,6 +1027,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   }, [activeFocus]);
 
   const handleChangeViewMode = (mode: WorkViewMode) => {
+    if (scope.type === 'daily_plan') return;
     setViewMode(mode);
     saveViewMode(mode);
     setMobileNavHidden(false);
@@ -1225,6 +1230,100 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const activeFolders = activeSharedBundle ? activeSharedBundle.folders : folders;
   const activeProjects = activeSharedBundle ? activeSharedBundle.projects : projects;
   const activeTasks = activeSharedBundle ? activeSharedBundle.tasks : tasks;
+
+  // Cross-bundle task lookup so Daily Focus List can open/edit shared tasks cleanly
+  // without ever writing partner tasks into local Dexie.
+  const sharedTaskById = useMemo(() => {
+    const map = new Map<string, { task: LifeTask; bundle: SharedWorkBundle }>();
+    for (const bundle of sharingState.sharedBundles) {
+      for (const t of bundle.tasks) {
+        if (!map.has(t.id)) {
+          map.set(t.id, { task: t, bundle });
+        }
+      }
+    }
+    return map;
+  }, [sharingState.sharedBundles]);
+
+  const resolveTaskContext = useCallback(
+    (
+      taskId: string
+    ): { task: LifeTask; bundle: SharedWorkBundle | null; readOnly: boolean } | null => {
+      if (activeSharedBundle) {
+        const found = activeSharedBundle.tasks.find((t) => t.id === taskId);
+        if (!found) return null;
+        return {
+          task: found,
+          bundle: activeSharedBundle,
+          readOnly: activeSharedBundle.grant.permission !== 'edit',
+        };
+      }
+      const local = tasks.find((t) => t.id === taskId);
+      if (local) {
+        return { task: local, bundle: null, readOnly: false };
+      }
+      const shared = sharedTaskById.get(taskId);
+      if (shared) {
+        return {
+          task: shared.task,
+          bundle: shared.bundle,
+          readOnly: shared.bundle.grant.permission !== 'edit',
+        };
+      }
+      return null;
+    },
+    [activeSharedBundle, tasks, sharedTaskById]
+  );
+
+  const getMoveTargetsForBundle = useCallback(
+    (bundle: SharedWorkBundle | null) => {
+      if (!bundle) {
+        return { workstreams, folders, projects };
+      }
+      if (bundle.grant.permission !== 'edit') {
+        return {
+          workstreams: bundle.workstreams,
+          folders: bundle.folders,
+          projects: bundle.projects,
+        };
+      }
+      const ownerId = bundle.grant.invitedByUserId;
+      const editableSameOwner = sharingState.sharedBundles.filter(
+        (b) => b.grant.invitedByUserId === ownerId && b.grant.permission === 'edit'
+      );
+      const wsMap = new Map<string, Workstream>();
+      const fldMap = new Map<string, WorkFolder>();
+      const projMap = new Map<string, LifeProject>();
+      for (const b of editableSameOwner) {
+        for (const ws of b.workstreams) wsMap.set(ws.id, ws);
+        for (const f of b.folders) fldMap.set(f.id, f);
+        for (const p of b.projects) projMap.set(p.id, p);
+      }
+      for (const ws of bundle.workstreams) wsMap.set(ws.id, ws);
+      for (const f of bundle.folders) fldMap.set(f.id, f);
+      for (const p of bundle.projects) projMap.set(p.id, p);
+      return {
+        workstreams: [...wsMap.values()],
+        folders: [...fldMap.values()],
+        projects: [...projMap.values()],
+      };
+    },
+    [workstreams, folders, projects, sharingState.sharedBundles]
+  );
+
+  const dailySharedBundleInputs = useMemo<WorkDailySharedBundleInput[]>(
+    () =>
+      sharingState.sharedBundles.map((b) => ({
+        grantId: b.grant.id,
+        ownerId: b.grant.invitedByUserId,
+        ownerName: b.ownerName,
+        permission: b.grant.permission === 'edit' ? 'edit' : 'view',
+        workstreams: b.workstreams,
+        projects: b.projects,
+        tasks: b.tasks,
+      })),
+    [sharingState.sharedBundles]
+  );
 
   // Move destinations: allow moving tasks between ALL editable shared spaces/folders/lists
   // that belong to the SAME owner (never crossing owners or mixing with local Dexie).
@@ -1746,7 +1845,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     [boardTasks]
   );
 
-  // Daily Focus / LineUp snapshot (always derived from local work tasks + DayPlan)
+  // Daily Focus / LineUp snapshot (local work tasks + accepted shared bundles in personal DayPlan)
   const dailyPlanSnapshot = useMemo(
     () =>
       buildDailyPlanSnapshot({
@@ -1756,9 +1855,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         tasks,
         projects,
         workstreams,
+        sharedBundles: dailySharedBundleInputs,
         dismissedRolloverIds,
       }),
-    [todayStr, todayDayPlan, previousDayPlan, tasks, projects, workstreams, dismissedRolloverIds]
+    [todayStr, todayDayPlan, previousDayPlan, tasks, projects, workstreams, dailySharedBundleInputs, dismissedRolloverIds]
   );
 
   const dailyPlanSummary = useMemo(
@@ -1801,9 +1901,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
 
   const handleToggleTaskDailyPlan = useCallback(
     async (taskId: string) => {
-      if (isSharedView) return;
-      const task = tasks.find((t) => t.id === taskId);
-      if (!task) return;
+      const ctx = resolveTaskContext(taskId);
+      if (!ctx) return;
+      const task = ctx.task;
       const isPlanned = dailyPlanSnapshot.plannedTaskIds.has(taskId);
       try {
         if (isPlanned) {
@@ -1829,14 +1929,30 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         );
       }
     },
-    [isSharedView, tasks, dailyPlanSnapshot.plannedTaskIds, todayStr, taskRefKeyFor, toDayPlanInputForTask, workdayCapacity, workspaceDir]
+    [resolveTaskContext, dailyPlanSnapshot.plannedTaskIds, todayStr, taskRefKeyFor, toDayPlanInputForTask, workdayCapacity, workspaceDir]
+  );
+
+  const handleToggleEssentialDailyPlan = useCallback(
+    async (taskId: string) => {
+      const ctx = resolveTaskContext(taskId);
+      const refKey = ctx ? taskRefKeyFor(ctx.task) : buildTaskRefKey(taskId);
+      try {
+        const nextPlan = await toggleItemEssentialInDayPlan(todayStr, refKey);
+        setTodayDayPlan(nextPlan);
+      } catch {
+        appFeedback.error(
+          workspaceDir === 'rtl' ? 'تعذر تحديث أولوية المهمة' : 'Could not update key focus flag'
+        );
+      }
+    },
+    [resolveTaskContext, taskRefKeyFor, todayStr, workspaceDir]
   );
 
   const handleAddTasksToDailyPlan = useCallback(
     async (taskIds: string[]) => {
-      if (isSharedView || taskIds.length === 0) return;
+      if (taskIds.length === 0) return;
       const inputs = taskIds
-        .map((id) => tasks.find((t) => t.id === id))
+        .map((id) => resolveTaskContext(id)?.task)
         .filter((t): t is LifeTask => Boolean(t))
         .map(toDayPlanInputForTask);
       if (inputs.length === 0) return;
@@ -1854,14 +1970,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         );
       }
     },
-    [isSharedView, tasks, todayStr, toDayPlanInputForTask, workdayCapacity, workspaceDir]
+    [resolveTaskContext, todayStr, toDayPlanInputForTask, workdayCapacity, workspaceDir]
   );
 
   const handleRemoveTaskFromDailyPlan = useCallback(
     async (taskId: string) => {
-      if (isSharedView) return;
-      const task = tasks.find((t) => t.id === taskId);
-      const refKey = task ? taskRefKeyFor(task) : buildTaskRefKey(taskId);
+      const ctx = resolveTaskContext(taskId);
+      const refKey = ctx ? taskRefKeyFor(ctx.task) : buildTaskRefKey(taskId);
       try {
         const nextPlan = await removeItemFromDayPlan(todayStr, refKey);
         setTodayDayPlan(nextPlan);
@@ -1874,14 +1989,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         );
       }
     },
-    [isSharedView, tasks, todayStr, taskRefKeyFor, workspaceDir]
+    [resolveTaskContext, todayStr, taskRefKeyFor, workspaceDir]
   );
 
   const handleReorderDailyPlan = useCallback(
     async (orderedTaskIds: string[]) => {
-      if (isSharedView || orderedTaskIds.length === 0) return;
+      if (orderedTaskIds.length === 0) return;
       const refKeys = orderedTaskIds.map((id) => {
-        const found = tasks.find((t) => t.id === id);
+        const found = resolveTaskContext(id)?.task;
         return found ? taskRefKeyFor(found) : buildTaskRefKey(id);
       });
       try {
@@ -1893,11 +2008,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         );
       }
     },
-    [isSharedView, tasks, todayStr, taskRefKeyFor, workspaceDir]
+    [resolveTaskContext, todayStr, taskRefKeyFor, workspaceDir]
   );
 
   const handleQuickCreateDailyTask = useCallback(
-    async (title: string) => {
+    async (title: string, workstreamId?: string) => {
       if (isSharedView) return;
       const trimmed = title.trim();
       if (!trimmed) return;
@@ -1906,6 +2021,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         id: `work_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         spaceId: 'work',
         title: trimmed,
+        ...(workstreamId ? { workstreamId } : {}),
         priority: 'medium',
         status: 'TODO',
         isCompleted: false,
@@ -2062,10 +2178,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     },
   });
 
-  const selectedTask = useMemo(
-    () => (selectedTaskId ? activeTasks.find((t) => t.id === selectedTaskId) ?? null : null),
-    [selectedTaskId, activeTasks]
+  const selectedTaskCtx = useMemo(
+    () => (selectedTaskId ? resolveTaskContext(selectedTaskId) : null),
+    [selectedTaskId, resolveTaskContext]
   );
+  const selectedTask = selectedTaskCtx?.task ?? null;
 
   const waitingPromptTask = useMemo(
     () =>
@@ -2127,16 +2244,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   // Helper to persist a task either to local Dexie or direct to partner's Supabase row (in-memory isolated)
   const persistWorkTask = async (
     updated: LifeTask,
-    options?: SaveSharedWorkTaskOptions
+    options?: SaveSharedWorkTaskOptions,
+    targetBundleOverride?: SharedWorkBundle | null
   ): Promise<boolean> => {
-    if (activeSharedBundle) {
-      if (isSharedReadOnly) return false;
-      const grantId = activeSharedBundle.grant.id;
-      const prevBundleTasks = activeSharedBundle.tasks;
+    const targetBundle =
+      targetBundleOverride !== undefined ? targetBundleOverride : activeSharedBundle;
+    if (targetBundle) {
+      if (targetBundle.grant.permission !== 'edit') return false;
+      const grantId = targetBundle.grant.id;
+      const prevBundleTasks = targetBundle.tasks;
       // Optimistic update so shared edits/moves render immediately without bouncing back
       upsertSharedTaskInState(grantId, updated);
       const res = await saveSharedWorkTask(
-        activeSharedBundle.grant.invitedByUserId,
+        targetBundle.grant.invitedByUserId,
         updated,
         options
       );
@@ -2193,11 +2313,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     patch: Partial<LifeTask>,
     promptWaiting = false
   ) => {
-    if (isSharedReadOnly) return;
-    const existing = activeTasks.find((t) => t.id === taskId);
-    if (!existing) return;
+    const ctx = resolveTaskContext(taskId);
+    if (!ctx || ctx.readOnly) return;
+    const existing = ctx.task;
 
-    if (!isSharedView && patch.status === 'DONE' && activeFocus.focusedTaskId === taskId) {
+    if (!ctx.bundle && patch.status === 'DONE' && activeFocus.focusedTaskId === taskId) {
       const done = await completeTaskWithFocus(taskId);
       if (done) {
         setTasks((prev) => prev.map((t) => (t.id === taskId ? done : t)));
@@ -2213,17 +2333,21 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       ...patch,
       updatedAt: new Date().toISOString(),
     };
-    const ok = await persistWorkTask(updated, {
-      patch,
-      expectedUpdatedAt: existing.updatedAt || undefined,
-    });
+    const ok = await persistWorkTask(
+      updated,
+      {
+        patch,
+        expectedUpdatedAt: existing.updatedAt || undefined,
+      },
+      ctx.bundle
+    );
     if (ok) {
       pushUndo({
         kind: 'patch_tasks',
         labelEn: `Update "${existing.title}"`,
         labelAr: `تعديل "${existing.title}"`,
-        isSharedScope: Boolean(activeSharedBundle),
-        ownerUserId: activeSharedBundle?.grant.invitedByUserId,
+        isSharedScope: Boolean(ctx.bundle),
+        ownerUserId: ctx.bundle?.grant.invitedByUserId,
         previousTasks: [existing],
       });
       if (patch.status !== undefined) {
@@ -2327,9 +2451,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   };
 
   const handleChangeTaskStatus = async (taskId: string, customStatus: WorkCustomStatus) => {
-    if (isSharedReadOnly) return;
-    const existing = activeTasks.find((t) => t.id === taskId);
-    if (!existing) return;
+    const ctx = resolveTaskContext(taskId);
+    if (!ctx || ctx.readOnly) return;
+    const existing = ctx.task;
     const prevStatusId = statusStore.taskOverrides[taskId];
     setTaskCustomStatus(taskId, customStatus.id);
     refreshStatusStore();
@@ -2364,9 +2488,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   };
 
   const handleDuplicateTask = async (taskId: string) => {
-    if (isSharedReadOnly) return;
-    const existing = activeTasks.find((t) => t.id === taskId);
-    if (!existing) return;
+    const ctx = resolveTaskContext(taskId);
+    if (!ctx || ctx.readOnly) return;
+    const existing = ctx.task;
     const now = new Date().toISOString();
     const cloned: LifeTask = {
       ...existing,
@@ -2380,7 +2504,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       createdAt: now,
       updatedAt: now,
     };
-    const saved = await persistWorkTask(cloned, { isCreate: true });
+    const saved = await persistWorkTask(cloned, { isCreate: true }, ctx.bundle);
     if (saved) {
       appFeedback.success(workspaceDir === 'rtl' ? 'تم تكرار المهمة' : 'Task duplicated');
     }
@@ -2727,12 +2851,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   };
 
   const handleDeleteTask = async (taskId: string) => {
-    if (isSharedReadOnly) return;
-    const target = activeTasks.find((t) => t.id === taskId);
-    if (activeSharedBundle) {
+    const ctx = resolveTaskContext(taskId);
+    if (!ctx || ctx.readOnly) return;
+    const target = ctx.task;
+    const targetBundle = ctx.bundle;
+    if (targetBundle) {
       // Defer Storage file deletion so Ctrl+Z Undo can cleanly restore attachment metadata
       const ok = await deleteSharedWorkTask(
-        activeSharedBundle.grant.invitedByUserId,
+        targetBundle.grant.invitedByUserId,
         taskId
       );
       if (!ok) {
@@ -2743,17 +2869,15 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         });
         return;
       }
-      if (target) {
-        pushUndo({
-          kind: 'delete_tasks',
-          labelEn: `Delete "${target.title}"`,
-          labelAr: `حذف "${target.title}"`,
-          isSharedScope: true,
-          ownerUserId: activeSharedBundle.grant.invitedByUserId,
-          deletedTasks: [target],
-        });
-      }
-      const grantId = activeSharedBundle.grant.id;
+      pushUndo({
+        kind: 'delete_tasks',
+        labelEn: `Delete "${target.title}"`,
+        labelAr: `حذف "${target.title}"`,
+        isSharedScope: true,
+        ownerUserId: targetBundle.grant.invitedByUserId,
+        deletedTasks: [target],
+      });
+      const grantId = targetBundle.grant.id;
       setSharingState((prev) => ({
         ...prev,
         sharedBundles: prev.sharedBundles.map((bundle) =>
@@ -2772,15 +2896,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       });
       return;
     }
-    if (target) {
-      pushUndo({
-        kind: 'delete_tasks',
-        labelEn: `Delete "${target.title}"`,
-        labelAr: `حذف "${target.title}"`,
-        isSharedScope: false,
-        deletedTasks: [target],
-      });
-    }
+    pushUndo({
+      kind: 'delete_tasks',
+      labelEn: `Delete "${target.title}"`,
+      labelAr: `حذف "${target.title}"`,
+      isSharedScope: false,
+      deletedTasks: [target],
+    });
     setTasks((prev) => prev.filter((t) => t.id !== taskId));
     await deleteTask(taskId, { skipAttachmentCleanup: true });
     bumpCalendarRefresh();
@@ -3369,6 +3491,15 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   };
 
   const handleToggleFocus = async (taskId: string) => {
+    const ctx = resolveTaskContext(taskId);
+    if (ctx?.bundle) {
+      appFeedback.info(
+        workspaceDir === 'rtl'
+          ? 'مؤقت التركيز المحلي متاح للمهام الشخصية فقط'
+          : 'Local focus timer is only available for your own tasks'
+      );
+      return;
+    }
     if (activeFocus.focusedTaskId === taskId) {
       await requestStopFocus();
       return;
@@ -3390,14 +3521,18 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     title: string,
     meta?: { priority?: TaskPriority; dueDate?: string }
   ) => {
-    if (isSharedReadOnly) return;
-    const task = activeTasks.find((t) => t.id === taskId);
-    if (!task) return;
+    const ctx = resolveTaskContext(taskId);
+    if (!ctx || ctx.readOnly) return;
+    const task = ctx.task;
     const next = addSubtask(task, title, new Date(), meta);
-    await persistWorkTask(next, {
-      patch: { subtasks: next.subtasks },
-      expectedUpdatedAt: task.updatedAt ?? task.createdAt,
-    });
+    await persistWorkTask(
+      next,
+      {
+        patch: { subtasks: next.subtasks },
+        expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+      },
+      ctx.bundle
+    );
   };
 
   const handleUpdateSubtask = async (
@@ -3405,36 +3540,48 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     subtaskId: string,
     patch: Partial<TaskSubtask>
   ) => {
-    if (isSharedReadOnly) return;
-    const task = activeTasks.find((t) => t.id === taskId);
-    if (!task) return;
+    const ctx = resolveTaskContext(taskId);
+    if (!ctx || ctx.readOnly) return;
+    const task = ctx.task;
     const next = updateSubtask(task, subtaskId, patch);
-    await persistWorkTask(next, {
-      patch: { subtasks: next.subtasks },
-      expectedUpdatedAt: task.updatedAt ?? task.createdAt,
-    });
+    await persistWorkTask(
+      next,
+      {
+        patch: { subtasks: next.subtasks },
+        expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+      },
+      ctx.bundle
+    );
   };
 
   const handleToggleSubtask = async (taskId: string, subtaskId: string) => {
-    if (isSharedReadOnly) return;
-    const task = activeTasks.find((t) => t.id === taskId);
-    if (!task) return;
+    const ctx = resolveTaskContext(taskId);
+    if (!ctx || ctx.readOnly) return;
+    const task = ctx.task;
     const next = toggleSubtask(task, subtaskId);
-    await persistWorkTask(next, {
-      patch: { subtasks: next.subtasks },
-      expectedUpdatedAt: task.updatedAt ?? task.createdAt,
-    });
+    await persistWorkTask(
+      next,
+      {
+        patch: { subtasks: next.subtasks },
+        expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+      },
+      ctx.bundle
+    );
   };
 
   const handleDeleteSubtask = async (taskId: string, subtaskId: string) => {
-    if (isSharedReadOnly) return;
-    const task = activeTasks.find((t) => t.id === taskId);
-    if (!task) return;
+    const ctx = resolveTaskContext(taskId);
+    if (!ctx || ctx.readOnly) return;
+    const task = ctx.task;
     const next = deleteSubtask(task, subtaskId);
-    await persistWorkTask(next, {
-      patch: { subtasks: next.subtasks },
-      expectedUpdatedAt: task.updatedAt ?? task.createdAt,
-    });
+    await persistWorkTask(
+      next,
+      {
+        patch: { subtasks: next.subtasks },
+        expectedUpdatedAt: task.updatedAt ?? task.createdAt,
+      },
+      ctx.bundle
+    );
   };
 
   // ============================================================================
@@ -3832,10 +3979,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         handleSelectScope({ type: 'all' });
         break;
       case 'scope_daily_plan':
-        if (!isSharedView) handleSelectScope({ type: 'daily_plan' });
+        handleSelectScope({ type: 'daily_plan' });
         break;
       case 'toggle_active_task_daily_plan':
-        if (desktopActiveWindow && !isSharedView) {
+        if (desktopActiveWindow) {
           void handleToggleTaskDailyPlan(desktopActiveWindow.taskId);
         }
         break;
@@ -4164,16 +4311,33 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   );
 
   const handleConvertTaskToSubtask = async (task: LifeTask, parentTaskId: string) => {
-    const parentTask = activeTasks.find((t) => t.id === parentTaskId);
-    if (!parentTask || parentTask.id === task.id) return;
+    const taskCtx = resolveTaskContext(task.id);
+    const parentCtx = resolveTaskContext(parentTaskId);
+    if (!taskCtx || !parentCtx || taskCtx.readOnly || parentCtx.readOnly) return;
+    if (taskCtx.bundle?.grant.invitedByUserId !== parentCtx.bundle?.grant.invitedByUserId) return;
+    const parentTask = parentCtx.task;
+    if (parentTask.id === task.id) return;
     const updatedParent = addSubtask(parentTask, task.title, new Date(), {
       priority: task.priority,
       dueDate: task.dueDate,
     });
-    await persistWorkTask(updatedParent);
-    await deleteTask(task.id);
+    await persistWorkTask(updatedParent, undefined, parentCtx.bundle);
+    if (taskCtx.bundle) {
+      await deleteSharedWorkTask(taskCtx.bundle.grant.invitedByUserId, task.id);
+      const grantId = taskCtx.bundle.grant.id;
+      setSharingState((prev) => ({
+        ...prev,
+        sharedBundles: prev.sharedBundles.map((bundle) =>
+          bundle.grant.id === grantId
+            ? { ...bundle, tasks: bundle.tasks.filter((t) => t.id !== task.id) }
+            : bundle
+        ),
+      }));
+    } else {
+      await deleteTask(task.id);
+      await loadData();
+    }
     closeTaskWindow(task.id);
-    await loadData();
     bumpCalendarRefresh();
     appFeedback.success(
       workspaceDir === 'rtl'
@@ -4272,10 +4436,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     []
   );
 
-  const activeTaskForMenu = useMemo(
-    () => (taskMenuState ? activeTasks.find((t) => t.id === taskMenuState.taskId) ?? null : null),
-    [taskMenuState, activeTasks]
+  const activeMenuTaskCtx = useMemo(
+    () => (taskMenuState ? resolveTaskContext(taskMenuState.taskId) : null),
+    [taskMenuState, resolveTaskContext]
   );
+  const activeTaskForMenu = activeMenuTaskCtx?.task ?? null;
 
   // Standalone full-page task view (opened via Context Menu -> New tab)
   if (standaloneTaskMode) {
@@ -4366,6 +4531,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     viewMode === 'calendar' ? calendarMeta.filterCount : activeWorkspaceFilterCount;
   const showFloatingPill =
     isMobile &&
+    scope.type !== 'daily_plan' &&
     !selectedTaskId &&
     !mobileSidebarOpen &&
     !mobileMoreViewsOpen &&
@@ -4624,7 +4790,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
 
         <div
           className={`flex-1 flex min-h-0 overflow-hidden ${
-            mobileNavHidden || isKeyboardOpen
+            scope.type === 'daily_plan' || mobileNavHidden || isKeyboardOpen
               ? 'max-md:pb-[env(safe-area-inset-bottom)]'
               : 'max-md:pb-[calc(58px+env(safe-area-inset-bottom))]'
           }`}
@@ -4641,6 +4807,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               projects={projects}
               folders={folders}
               workstreams={workstreams}
+              sharedBundles={dailySharedBundleInputs}
               statusStore={statusStore}
               focusedTaskId={activeFocus.focusedTaskId}
               elapsedSeconds={elapsedSeconds}
@@ -4651,6 +4818,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               onToggleFocus={handleToggleFocus}
               onOpenTaskMenu={handleOpenTaskMenu}
               onToggleTaskInDailyPlan={handleToggleTaskDailyPlan}
+              onToggleEssential={handleToggleEssentialDailyPlan}
               onAddTasksToDailyPlan={handleAddTasksToDailyPlan}
               onRemoveTaskFromDailyPlan={handleRemoveTaskFromDailyPlan}
               onReorderDailyPlan={handleReorderDailyPlan}
@@ -4692,8 +4860,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             renamingTaskId={renamingTaskId}
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
-            dailyPlanTaskIds={!isSharedView ? dailyPlanSnapshot.plannedTaskIds : undefined}
-            onToggleDailyPlan={!isSharedView ? (id) => void handleToggleTaskDailyPlan(id) : undefined}
+            dailyPlanTaskIds={dailyPlanSnapshot.plannedTaskIds}
+            onToggleDailyPlan={(id) => void handleToggleTaskDailyPlan(id)}
             readOnly={isSharedReadOnly}
             customFields={scopedCustomFields}
           />
@@ -4729,8 +4897,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             renamingTaskId={renamingTaskId}
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
-            dailyPlanTaskIds={!isSharedView ? dailyPlanSnapshot.plannedTaskIds : undefined}
-            onToggleDailyPlan={!isSharedView ? (id) => void handleToggleTaskDailyPlan(id) : undefined}
+            dailyPlanTaskIds={dailyPlanSnapshot.plannedTaskIds}
+            onToggleDailyPlan={(id) => void handleToggleTaskDailyPlan(id)}
             readOnly={isSharedReadOnly}
             customFields={scopedCustomFields}
             canManageCustomFields={canManageCustomFields}
@@ -4902,8 +5070,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onToggleSubtask={handleToggleSubtask}
             onToggleFocus={handleToggleFocus}
             onOpenTaskMenu={handleOpenTaskMenu}
-            dailyPlanTaskIds={!isSharedView ? dailyPlanSnapshot.plannedTaskIds : undefined}
-            onToggleDailyPlan={!isSharedView ? (id) => void handleToggleTaskDailyPlan(id) : undefined}
+            dailyPlanTaskIds={dailyPlanSnapshot.plannedTaskIds}
+            onToggleDailyPlan={(id) => void handleToggleTaskDailyPlan(id)}
             renamingTaskId={renamingTaskId}
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
@@ -5088,37 +5256,32 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           }
           onBulkDelete={handleBulkDelete}
           allSelectedInDailyPlan={
-            !isSharedView &&
             selectedTasksList.length > 0 &&
             selectedTasksList.every((t) => dailyPlanSnapshot.plannedTaskIds.has(t.id))
           }
-          onBulkToggleDailyPlan={
-            !isSharedView
-              ? async () => {
-                  const allIn =
-                    selectedTasksList.length > 0 &&
-                    selectedTasksList.every((t) => dailyPlanSnapshot.plannedTaskIds.has(t.id));
-                  if (allIn) {
-                    const nextPlan = await removeItemsFromDayPlan(
-                      todayStr,
-                      selectedTasksList.map(taskRefKeyFor)
-                    );
-                    setTodayDayPlan(nextPlan);
-                    appFeedback.success(
-                      workspaceDir === 'rtl'
-                        ? `أُزيلت ${selectedTasksList.length} مهام من قائمة اليوم`
-                        : `Removed ${selectedTasksList.length} tasks from Today's List`
-                    );
-                  } else {
-                    const toAdd = selectedTasksList.filter(
-                      (t) => !dailyPlanSnapshot.plannedTaskIds.has(t.id)
-                    );
-                    await handleAddTasksToDailyPlan(toAdd.map((t) => t.id));
-                  }
-                  setSelectedTaskIds(new Set());
-                }
-              : undefined
-          }
+          onBulkToggleDailyPlan={async () => {
+            const allIn =
+              selectedTasksList.length > 0 &&
+              selectedTasksList.every((t) => dailyPlanSnapshot.plannedTaskIds.has(t.id));
+            if (allIn) {
+              const nextPlan = await removeItemsFromDayPlan(
+                todayStr,
+                selectedTasksList.map(taskRefKeyFor)
+              );
+              setTodayDayPlan(nextPlan);
+              appFeedback.success(
+                workspaceDir === 'rtl'
+                  ? `أُزيلت ${selectedTasksList.length} مهام من قائمة اليوم`
+                  : `Removed ${selectedTasksList.length} tasks from Today's List`
+              );
+            } else {
+              const toAdd = selectedTasksList.filter(
+                (t) => !dailyPlanSnapshot.plannedTaskIds.has(t.id)
+              );
+              await handleAddTasksToDailyPlan(toAdd.map((t) => t.id));
+            }
+            setSelectedTaskIds(new Set());
+          }}
           selectedAttachmentCount={selectedAttachmentsList.length}
           onBulkCopyForAi={handleBulkCopyForAi}
           onBulkDownloadAttachments={handleBulkDownloadAttachments}
@@ -5129,46 +5292,62 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       {/* Task Detail: Floating multi-window manager on Desktop, single Drawer on Mobile */}
       <Suspense fallback={null}>
       {isMobile ? (
-        <TaskDetailDrawer
-          dir={workspaceDir}
-          task={selectedTask}
-          allTasks={activeTasks}
-          projects={moveTargets.projects}
-          folders={moveTargets.folders}
-          workstreams={moveTargets.workstreams}
-          focusedTaskId={activeFocus.focusedTaskId}
-          elapsedSeconds={elapsedSeconds}
-          orderedTaskIds={orderedTaskIds}
-          ownerUserId={
-            activeSharedBundle
-              ? activeSharedBundle.grant.invitedByUserId
-              : sharingState.currentUserId
-          }
-          collaboratorNames={Object.values(resolvedParticipantNames)}
-          assigneeOptions={assigneeOptions}
-          onCreateExternalAssignee={handleCreateExternalAssignee}
-          onRemoveExternalAssignee={handleRemoveExternalAssignee}
-          onSelectTask={setSelectedTaskId}
-          readOnly={isSharedReadOnly}
-          onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
-          liveViewers={selectedTaskViewers}
-          onClose={() => setSelectedTaskId(null)}
-          statusList={activeScopeStatuses}
-          taskStatusOverrides={statusStore.taskOverrides}
-          onChangeTaskStatus={handleChangeTaskStatus}
-          onPatchTask={handlePatchTask}
-          onDeleteTask={handleDeleteTask}
-          onToggleFocus={handleToggleFocus}
-          onAddSubtask={handleAddSubtask}
-          onToggleSubtask={handleToggleSubtask}
-          onUpdateSubtask={handleUpdateSubtask}
-          onDeleteSubtask={handleDeleteSubtask}
-        />
+        (() => {
+          const mobileBundle = selectedTaskCtx?.bundle ?? null;
+          const mobileTargets = getMoveTargetsForBundle(mobileBundle);
+          const mobileStatuses =
+            selectedTask && !mobileBundle
+              ? resolveStatusesForTask(selectedTask, projects, folders, workstreams, statusStore)
+              : activeScopeStatuses;
+          return (
+            <TaskDetailDrawer
+              dir={workspaceDir}
+              task={selectedTask}
+              allTasks={mobileBundle ? mobileBundle.tasks : activeTasks}
+              projects={mobileTargets.projects}
+              folders={mobileTargets.folders}
+              workstreams={mobileTargets.workstreams}
+              focusedTaskId={mobileBundle ? null : activeFocus.focusedTaskId}
+              elapsedSeconds={elapsedSeconds}
+              orderedTaskIds={orderedTaskIds}
+              ownerUserId={
+                mobileBundle
+                  ? mobileBundle.grant.invitedByUserId
+                  : sharingState.currentUserId
+              }
+              collaboratorNames={Object.values(resolvedParticipantNames)}
+              assigneeOptions={assigneeOptions}
+              onCreateExternalAssignee={handleCreateExternalAssignee}
+              onRemoveExternalAssignee={handleRemoveExternalAssignee}
+              onSelectTask={setSelectedTaskId}
+              readOnly={selectedTaskCtx ? selectedTaskCtx.readOnly : isSharedReadOnly}
+              onOpenShare={mobileBundle || isSharedView ? undefined : handleOpenShareForCurrentScope}
+              liveViewers={selectedTaskViewers}
+              onClose={() => setSelectedTaskId(null)}
+              statusList={mobileStatuses}
+              taskStatusOverrides={statusStore.taskOverrides}
+              onChangeTaskStatus={handleChangeTaskStatus}
+              onPatchTask={handlePatchTask}
+              onDeleteTask={handleDeleteTask}
+              onToggleFocus={handleToggleFocus}
+              onAddSubtask={handleAddSubtask}
+              onToggleSubtask={handleToggleSubtask}
+              onUpdateSubtask={handleUpdateSubtask}
+              onDeleteSubtask={handleDeleteSubtask}
+            />
+          );
+        })()
       ) : (
         <>
           {openTaskWindows.map((win) => {
-            const winTask = activeTasks.find((t) => t.id === win.taskId);
-            if (!winTask) return null;
+            const winCtx = resolveTaskContext(win.taskId);
+            if (!winCtx) return null;
+            const winTask = winCtx.task;
+            const winBundle = winCtx.bundle;
+            const winTargets = getMoveTargetsForBundle(winBundle);
+            const winStatuses = !winBundle
+              ? resolveStatusesForTask(winTask, projects, folders, workstreams, statusStore)
+              : activeScopeStatuses;
             const winViewers = onlinePeers.filter((p) => p.taskId === win.taskId);
             const isActiveWin = desktopActiveWindow?.taskId === win.taskId;
             return (
@@ -5187,16 +5366,16 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
                     dir={workspaceDir}
                     task={winTask}
                     floatingWindow={controls}
-                    allTasks={activeTasks}
-                    projects={moveTargets.projects}
-                    folders={moveTargets.folders}
-                    workstreams={moveTargets.workstreams}
-                    focusedTaskId={activeFocus.focusedTaskId}
+                    allTasks={winBundle ? winBundle.tasks : activeTasks}
+                    projects={winTargets.projects}
+                    folders={winTargets.folders}
+                    workstreams={winTargets.workstreams}
+                    focusedTaskId={winBundle ? null : activeFocus.focusedTaskId}
                     elapsedSeconds={elapsedSeconds}
                     orderedTaskIds={orderedTaskIds}
                     ownerUserId={
-                      activeSharedBundle
-                        ? activeSharedBundle.grant.invitedByUserId
+                      winBundle
+                        ? winBundle.grant.invitedByUserId
                         : sharingState.currentUserId
                     }
                     collaboratorNames={Object.values(resolvedParticipantNames)}
@@ -5204,11 +5383,11 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
                     onCreateExternalAssignee={handleCreateExternalAssignee}
                     onRemoveExternalAssignee={handleRemoveExternalAssignee}
                     onSelectTask={setSelectedTaskId}
-                    readOnly={isSharedReadOnly}
-                    onOpenShare={isSharedView ? undefined : handleOpenShareForCurrentScope}
+                    readOnly={winCtx.readOnly}
+                    onOpenShare={winBundle || isSharedView ? undefined : handleOpenShareForCurrentScope}
                     liveViewers={winViewers}
                     onClose={() => closeTaskWindow(win.taskId)}
-                    statusList={activeScopeStatuses}
+                    statusList={winStatuses}
                     taskStatusOverrides={statusStore.taskOverrides}
                     onChangeTaskStatus={handleChangeTaskStatus}
                     onPatchTask={handlePatchTask}
@@ -5228,8 +5407,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             dir={workspaceDir}
             windows={openTaskWindows
               .map((win) => {
-                const winTask = activeTasks.find((t) => t.id === win.taskId);
-                if (!winTask) return null;
+                const winCtx = resolveTaskContext(win.taskId);
+                if (!winCtx) return null;
+                const winTask = winCtx.task;
                 const statusKey = statusStore.taskOverrides[winTask.id] || winTask.status || 'TODO';
                 const statusMeta =
                   activeScopeStatuses.find((s) => s.id === statusKey || s.coreStatus === statusKey) ||
@@ -5502,16 +5682,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       })()}
 
       {/* Unified Task Context Menu (right-click & ⋯ across Board / List / Table) */}
-      {activeTaskForMenu && taskMenuState && (
+      {activeTaskForMenu && activeMenuTaskCtx && taskMenuState && (() => {
+        const menuBundle = activeMenuTaskCtx.bundle;
+        const menuTargets = getMoveTargetsForBundle(menuBundle);
+        return (
         <WorkTaskContextMenu
           dir={workspaceDir}
           task={activeTaskForMenu}
-          allTasks={activeTasks}
-          projects={moveTargets.projects}
-          workstreams={moveTargets.workstreams}
+          allTasks={menuBundle ? menuBundle.tasks : activeTasks}
+          projects={menuTargets.projects}
+          workstreams={menuTargets.workstreams}
           position={taskMenuState.position}
-          isFocused={activeFocus.focusedTaskId === activeTaskForMenu.id}
-          readOnly={isSharedReadOnly}
+          isFocused={!menuBundle && activeFocus.focusedTaskId === activeTaskForMenu.id}
+          readOnly={activeMenuTaskCtx.readOnly}
           onClose={() => setTaskMenuState(null)}
           onOpenDetails={() => setSelectedTaskId(activeTaskForMenu.id)}
           onCopyLink={() =>
@@ -5530,12 +5713,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           onToggleFavorite={() =>
             void handlePatchTask(activeTaskForMenu.id, { isFavorite: !activeTaskForMenu.isFavorite })
           }
-          isInDailyPlan={!isSharedView && dailyPlanSnapshot.plannedTaskIds.has(activeTaskForMenu.id)}
-          onToggleDailyPlan={
-            !isSharedView
-              ? () => void handleToggleTaskDailyPlan(activeTaskForMenu.id)
-              : undefined
-          }
+          isInDailyPlan={dailyPlanSnapshot.plannedTaskIds.has(activeTaskForMenu.id)}
+          onToggleDailyPlan={() => void handleToggleTaskDailyPlan(activeTaskForMenu.id)}
           onStartRename={() => setRenamingTaskId(activeTaskForMenu.id)}
           onSetReminder={(dueDate, scheduledTime) => {
             void handlePatchTask(activeTaskForMenu.id, {
@@ -5567,9 +5746,10 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             );
           }}
           onRequestDelete={() => setDeleteConfirmTask(activeTaskForMenu)}
-          onOpenShare={isSharedView ? undefined : () => handleOpenShareForTask(activeTaskForMenu)}
+          onOpenShare={menuBundle || isSharedView ? undefined : () => handleOpenShareForTask(activeTaskForMenu)}
         />
-      )}
+        );
+      })()}
 
       {/* Delete Task Confirm Overlay (replaces window.confirm) */}
       <ConfirmOverlay
@@ -5795,7 +5975,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Sleek Work Mobile Bottom Nav (5 balanced tabs, auto-hides on scroll down) */}
+      {/* Sleek Work Mobile Bottom Nav (5 balanced tabs, hidden inside Daily Plan cockpit) */}
+      {scope.type !== 'daily_plan' && (
       <nav
         aria-label={workspaceDir === 'rtl' ? 'التنقل داخل مساحة العمل' : 'Work views navigation'}
         dir={workspaceDir}
@@ -5878,6 +6059,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           })}
         </div>
       </nav>
+      )}
 
       {/* Mobile "More Views" Sheet (Gantt, Dashboard, All Spaces) */}
       <ResponsiveOverlay

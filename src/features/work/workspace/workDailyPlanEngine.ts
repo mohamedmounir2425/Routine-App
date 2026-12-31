@@ -12,7 +12,27 @@ import {
   buildWorkstreamMap,
   getTaskTrackedMinutes,
   resolveTaskWorkstreamId,
+  type WorkScope,
 } from './workWorkspaceEngine';
+
+export interface WorkDailySharedBundleInput {
+  grantId: string;
+  ownerId: string;
+  ownerName: string;
+  permission: 'view' | 'edit';
+  workstreams: Workstream[];
+  projects: LifeProject[];
+  tasks: LifeTask[];
+}
+
+export interface WorkDailyPlanSharedMeta {
+  grantId: string;
+  ownerId: string;
+  ownerName: string;
+  permission: 'view' | 'edit';
+  readOnly: boolean;
+  originScope: WorkScope;
+}
 
 export interface WorkDailyPlanItem {
   refKey: string;
@@ -23,22 +43,33 @@ export interface WorkDailyPlanItem {
   workstream?: Workstream;
   project?: LifeProject;
   isDone: boolean;
+  sharedMeta?: WorkDailyPlanSharedMeta;
 }
+
+export type WorkDailyContextFilter = 'all' | 'work' | 'personal';
 
 export interface WorkDailyPlanSnapshot {
   todayStr: string;
   activeItems: WorkDailyPlanItem[];
+  waitingItems: WorkDailyPlanItem[];
   completedItems: WorkDailyPlanItem[];
   plannedTaskIds: Set<string>;
   totalCount: number;
   activeCount: number;
+  waitingCount: number;
   completedCount: number;
+  essentialCount: number;
   activeEstimatedMinutes: number;
   totalEstimatedMinutes: number;
   totalTrackedMinutes: number;
   rolloverTasks: WorkDailyPlanItem[];
   previousPlanDate?: string;
   dueTodayOrOverdueTasks: WorkDailyPlanItem[];
+}
+
+export function classifyDailyItemContext(item: WorkDailyPlanItem): 'work' | 'personal' {
+  if (item.sharedMeta) return 'work';
+  return item.workstream?.engagementType === 'personal' ? 'personal' : 'work';
 }
 
 export interface WorkdayCapacityResult {
@@ -52,9 +83,9 @@ const PRIORITY_RANK: Record<TaskPriority, number> = {
   low: 2,
 };
 
-function isEligibleWorkTask(task: LifeTask): boolean {
+function isEligibleTaskForDaily(task: LifeTask, requireWorkSpaceId: boolean): boolean {
   return (
-    task.spaceId === 'work' &&
+    (!requireWorkSpaceId || task.spaceId === 'work') &&
     !task.isArchived &&
     task.calendarItemType !== 'event' &&
     task.calendarItemType !== 'reminder'
@@ -67,16 +98,56 @@ function safeEstimatedMinutes(task: LifeTask): number {
     : 0;
 }
 
+function buildSharedOriginScope(
+  bundle: WorkDailySharedBundleInput,
+  task: LifeTask,
+  resolvedWsId?: string
+): WorkScope {
+  if (task.projectId) {
+    return {
+      type: 'shared_project',
+      grantId: bundle.grantId,
+      ownerId: bundle.ownerId,
+      projectId: task.projectId,
+    };
+  }
+  if (resolvedWsId) {
+    return {
+      type: 'shared_workstream',
+      grantId: bundle.grantId,
+      ownerId: bundle.ownerId,
+      workstreamId: resolvedWsId,
+    };
+  }
+  return {
+    type: 'shared_workspace',
+    grantId: bundle.grantId,
+    ownerId: bundle.ownerId,
+  };
+}
+
 function toDailyPlanItem(
   task: LifeTask,
   meta: { refKey: string; position: number; isEssential: boolean; addedAt: string },
   projectMap: Map<string, LifeProject>,
-  workstreamMap: Map<string, Workstream>
+  workstreamMap: Map<string, Workstream>,
+  sharedBundle?: WorkDailySharedBundleInput
 ): WorkDailyPlanItem {
   const project = task.projectId ? projectMap.get(task.projectId) : undefined;
   const wsId = resolveTaskWorkstreamId(task, projectMap);
   const workstream = wsId ? workstreamMap.get(wsId) : undefined;
   const isDone = normalizeTaskStatus(task) === 'DONE';
+  const sharedMeta: WorkDailyPlanSharedMeta | undefined = sharedBundle
+    ? {
+        grantId: sharedBundle.grantId,
+        ownerId: sharedBundle.ownerId,
+        ownerName: sharedBundle.ownerName,
+        permission: sharedBundle.permission,
+        readOnly: sharedBundle.permission !== 'edit',
+        originScope: buildSharedOriginScope(sharedBundle, task, wsId),
+      }
+    : undefined;
+
   return {
     refKey: meta.refKey,
     task,
@@ -86,7 +157,15 @@ function toDailyPlanItem(
     workstream,
     project,
     isDone,
+    ...(sharedMeta ? { sharedMeta } : {}),
   };
+}
+
+interface ResolvedTaskSource {
+  task: LifeTask;
+  projectMap: Map<string, LifeProject>;
+  workstreamMap: Map<string, Workstream>;
+  sharedBundle?: WorkDailySharedBundleInput;
 }
 
 export function buildDailyPlanSnapshot(params: {
@@ -96,6 +175,7 @@ export function buildDailyPlanSnapshot(params: {
   tasks: LifeTask[];
   projects: LifeProject[];
   workstreams: Workstream[];
+  sharedBundles?: WorkDailySharedBundleInput[];
   dismissedRolloverIds?: Set<string>;
 }): WorkDailyPlanSnapshot {
   const {
@@ -105,6 +185,7 @@ export function buildDailyPlanSnapshot(params: {
     tasks,
     projects,
     workstreams,
+    sharedBundles = [],
     dismissedRolloverIds,
   } = params;
 
@@ -112,56 +193,86 @@ export function buildDailyPlanSnapshot(params: {
   const workstreamMap = buildWorkstreamMap(workstreams);
 
   const eligibleTasks: LifeTask[] = [];
-  const eligibleById = new Map<string, LifeTask>();
+  const eligibleById = new Map<string, ResolvedTaskSource>();
   for (const task of tasks) {
-    if (!isEligibleWorkTask(task)) continue;
+    if (!isEligibleTaskForDaily(task, true)) continue;
     eligibleTasks.push(task);
-    eligibleById.set(task.id, task);
+    eligibleById.set(task.id, { task, projectMap, workstreamMap });
   }
 
-  // 1. Today's planned work items (preserving DayPlan manual position order)
+  // Index eligible tasks from shared bundles (owned local tasks always win on ID collision)
+  const sharedById = new Map<string, ResolvedTaskSource>();
+  for (const bundle of sharedBundles) {
+    const bundleProjectMap = buildProjectMap(bundle.projects);
+    const bundleWorkstreamMap = buildWorkstreamMap(bundle.workstreams);
+    for (const task of bundle.tasks) {
+      if (!isEligibleTaskForDaily(task, false)) continue;
+      if (eligibleById.has(task.id) || sharedById.has(task.id)) continue;
+      sharedById.set(task.id, {
+        task,
+        projectMap: bundleProjectMap,
+        workstreamMap: bundleWorkstreamMap,
+        sharedBundle: bundle,
+      });
+    }
+  }
+
+  const resolveById = (taskId: string): ResolvedTaskSource | undefined =>
+    eligibleById.get(taskId) ?? sharedById.get(taskId);
+
+  const essentialSet = new Set(todayPlan?.essentialTaskIds ?? []);
+
+  // 1. Today's planned work & shared items (preserving DayPlan manual position order)
   const rawSelected = [...(todayPlan?.selectedItems ?? [])].sort(
     (a, b) => (Number.isFinite(a.position) ? a.position : 0) - (Number.isFinite(b.position) ? b.position : 0)
   );
   const activeItems: WorkDailyPlanItem[] = [];
+  const waitingItems: WorkDailyPlanItem[] = [];
   const completedItems: WorkDailyPlanItem[] = [];
   const plannedTaskIds = new Set<string>();
   let activeEstimatedMinutes = 0;
   let totalEstimatedMinutes = 0;
   let totalTrackedMinutes = 0;
+  let essentialCount = 0;
 
   for (const entry of rawSelected) {
     if (entry.sourceType !== 'task' && entry.sourceType !== 'routine_occurrence') continue;
-    const task = eligibleById.get(entry.taskId);
-    if (!task || plannedTaskIds.has(task.id)) continue;
+    const resolved = resolveById(entry.taskId);
+    if (!resolved || plannedTaskIds.has(resolved.task.id)) continue;
 
-    plannedTaskIds.add(task.id);
+    const isEssential = Boolean(entry.isEssential) || essentialSet.has(resolved.task.id);
+    plannedTaskIds.add(resolved.task.id);
     const item = toDailyPlanItem(
-      task,
+      resolved.task,
       {
         refKey: entry.refKey,
         position: entry.position,
-        isEssential: Boolean(entry.isEssential),
+        isEssential,
         addedAt: entry.addedAt,
       },
-      projectMap,
-      workstreamMap
+      resolved.projectMap,
+      resolved.workstreamMap,
+      resolved.sharedBundle
     );
 
-    const est = safeEstimatedMinutes(task);
-    const tracked = getTaskTrackedMinutes(task);
+    const status = normalizeTaskStatus(resolved.task);
+    const est = safeEstimatedMinutes(resolved.task);
+    const tracked = getTaskTrackedMinutes(resolved.task);
     totalEstimatedMinutes += est;
     totalTrackedMinutes += tracked;
 
     if (item.isDone) {
       completedItems.push(item);
+    } else if (status === 'WAITING') {
+      waitingItems.push(item);
     } else {
+      if (isEssential) essentialCount += 1;
       activeEstimatedMinutes += est;
       activeItems.push(item);
     }
   }
 
-  // 2. Rollover unfinished work tasks from the most recent previous DayPlan
+  // 2. Rollover unfinished work & shared tasks from the most recent previous DayPlan
   const rolloverTasks: WorkDailyPlanItem[] = [];
   const rolloverIds = new Set<string>();
   const rawPrevSelected = [...(previousPlan?.selectedItems ?? [])].sort(
@@ -170,29 +281,30 @@ export function buildDailyPlanSnapshot(params: {
 
   for (const entry of rawPrevSelected) {
     if (entry.sourceType !== 'task' && entry.sourceType !== 'routine_occurrence') continue;
-    const task = eligibleById.get(entry.taskId);
-    if (!task) continue;
-    if (plannedTaskIds.has(task.id) || rolloverIds.has(task.id)) continue;
-    if (dismissedRolloverIds?.has(task.id)) continue;
-    if (normalizeTaskStatus(task) === 'DONE') continue;
+    const resolved = resolveById(entry.taskId);
+    if (!resolved) continue;
+    if (plannedTaskIds.has(resolved.task.id) || rolloverIds.has(resolved.task.id)) continue;
+    if (dismissedRolloverIds?.has(resolved.task.id)) continue;
+    if (normalizeTaskStatus(resolved.task) === 'DONE') continue;
 
-    rolloverIds.add(task.id);
+    rolloverIds.add(resolved.task.id);
     rolloverTasks.push(
       toDailyPlanItem(
-        task,
+        resolved.task,
         {
           refKey: entry.refKey,
           position: entry.position,
           isEssential: Boolean(entry.isEssential),
           addedAt: entry.addedAt,
         },
-        projectMap,
-        workstreamMap
+        resolved.projectMap,
+        resolved.workstreamMap,
+        resolved.sharedBundle
       )
     );
   }
 
-  // 3. Due today or overdue work tasks not already planned or in rollover
+  // 3. Due today or overdue OWNED work tasks not already planned or in rollover
   const dueCandidates: LifeTask[] = [];
   for (const task of eligibleTasks) {
     if (plannedTaskIds.has(task.id) || rolloverIds.has(task.id)) continue;
@@ -229,11 +341,14 @@ export function buildDailyPlanSnapshot(params: {
   return {
     todayStr,
     activeItems,
+    waitingItems,
     completedItems,
     plannedTaskIds,
-    totalCount: activeItems.length + completedItems.length,
+    totalCount: activeItems.length + waitingItems.length + completedItems.length,
     activeCount: activeItems.length,
+    waitingCount: waitingItems.length,
     completedCount: completedItems.length,
+    essentialCount,
     activeEstimatedMinutes,
     totalEstimatedMinutes,
     totalTrackedMinutes,

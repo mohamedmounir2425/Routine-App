@@ -741,7 +741,7 @@ export const WorkTaskContextMenu: React.FC<WorkTaskContextMenuProps> = ({
         </button>
       </div>
 
-      {!readOnly && onToggleDailyPlan && (
+      {onToggleDailyPlan && (
         <RowButton
           icon={<Sun className={cn('w-3.5 h-3.5', isInDailyPlan && 'text-amber-500')} />}
           label={

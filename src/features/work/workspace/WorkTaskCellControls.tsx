@@ -84,6 +84,7 @@ interface WorkTaskStatusButtonProps {
   task: LifeTask;
   dir: 'ltr' | 'rtl';
   readOnly?: boolean;
+  variant?: 'icon' | 'pill';
   statusList?: WorkCustomStatus[];
   taskStatusOverrides?: Record<string, string>;
   onChangeTaskStatus?: (taskId: string, status: WorkCustomStatus) => Promise<void>;
@@ -94,6 +95,7 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
   task,
   dir,
   readOnly = false,
+  variant = 'icon',
   statusList,
   taskStatusOverrides,
   onChangeTaskStatus,
@@ -131,6 +133,7 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
   };
 
   const activeCategory = activeCustom?.category ?? inferStatusCategory(status);
+  const activeLabel = activeCustom?.label ?? (dir === 'rtl' ? meta.labelAr : meta.labelEn);
 
   const renderIcon = (extraClass = '') => (
     <span className={cn('inline-flex items-center justify-center shrink-0 transition-transform hover:scale-110', extraClass)}>
@@ -138,8 +141,20 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
     </span>
   );
 
+  const renderPill = () => (
+    <span
+      className={cn(
+        'min-h-6 h-[22px] px-1.5 rounded-sm border border-[var(--cu-border)] bg-[var(--cu-bg-app)] inline-flex items-center gap-1 text-[10.5px] font-semibold text-[var(--cu-text-secondary)] shrink-0 transition-colors',
+        !readOnly && 'hover:border-[var(--cu-accent)]/50 hover:text-[var(--cu-text-primary)] cursor-pointer'
+      )}
+    >
+      <WorkStatusIcon category={activeCategory} color={color} size="xs" />
+      <span className="truncate max-w-[110px]">{activeLabel}</span>
+    </span>
+  );
+
   if (readOnly) {
-    return renderIcon();
+    return variant === 'pill' ? renderPill() : renderIcon();
   }
 
   return (
@@ -152,8 +167,12 @@ export const WorkTaskStatusSquare: React.FC<WorkTaskStatusButtonProps> = ({
         searchable={false}
         menuWidth={184}
         ariaLabel={dir === 'rtl' ? 'الحالة' : 'Status'}
-        className="w-7 h-7 md:w-6 md:h-6 p-0 bg-transparent hover:bg-transparent border-0 flex items-center justify-center"
-        renderTrigger={() => renderIcon('mx-auto')}
+        className={
+          variant === 'pill'
+            ? 'w-auto h-auto min-h-0 p-0 bg-transparent hover:bg-transparent border-0 flex items-center justify-center'
+            : 'w-7 h-7 md:w-6 md:h-6 p-0 bg-transparent hover:bg-transparent border-0 flex items-center justify-center'
+        }
+        renderTrigger={() => (variant === 'pill' ? renderPill() : renderIcon('mx-auto'))}
       />
     </div>
   );

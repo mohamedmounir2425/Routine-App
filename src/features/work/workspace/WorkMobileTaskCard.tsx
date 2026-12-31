@@ -147,7 +147,7 @@ export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
               #{rowIndex}
             </span>
           )}
-          {!readOnly && onToggleDailyPlan && (
+          {onToggleDailyPlan && (
             <button
               type="button"
               onClick={(e) => {

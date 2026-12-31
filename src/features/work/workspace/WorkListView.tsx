@@ -537,7 +537,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
             />
           )}
 
-          {!readOnly && onToggleDailyPlan && (
+          {onToggleDailyPlan && (
             <button
               type="button"
               onClick={(e) => {

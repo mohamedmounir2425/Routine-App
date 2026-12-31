@@ -1416,7 +1416,7 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   </span>
                 </button>
               )}
-              {!readOnly && onToggleDailyPlan && (
+              {onToggleDailyPlan && (
                 <button
                   type="button"
                   onClick={(e) => {

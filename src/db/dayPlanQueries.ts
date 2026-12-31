@@ -370,6 +370,42 @@ export async function removeItemsFromDayPlan(date: string, refKeys: string[]): P
   });
 }
 
+export async function toggleItemEssentialInDayPlan(
+  date: string,
+  refKey: string
+): Promise<DayPlan> {
+  validateDayPlanDate(date);
+  const existingRaw = await db.dayPlans.get(date);
+  if (!existingRaw) {
+    return createEmptyDayPlan(date);
+  }
+  const basePlan = normalizeDayPlan(existingRaw);
+  const currentItems = [...(basePlan.selectedItems || [])];
+  const idx = currentItems.findIndex((entry) => entry.refKey === refKey);
+  if (idx < 0) {
+    return basePlan;
+  }
+  const target = currentItems[idx];
+  const nextEssential = !target.isEssential;
+  currentItems[idx] = { ...target, isEssential: nextEssential };
+
+  const essentialTaskIds = new Set(basePlan.essentialTaskIds || []);
+  if (target.sourceType === 'task' || target.sourceType === 'routine_occurrence') {
+    if (nextEssential) {
+      essentialTaskIds.add(target.taskId);
+    } else {
+      essentialTaskIds.delete(target.taskId);
+    }
+  }
+
+  return saveDayPlan({
+    ...basePlan,
+    essentialTaskIds: Array.from(essentialTaskIds),
+    selectedItems: currentItems,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
 export async function reorderDayPlanItems(date: string, orderedRefKeys: string[]): Promise<DayPlan> {
   validateDayPlanDate(date);
   const existingRaw = await db.dayPlans.get(date);
