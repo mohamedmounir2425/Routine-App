@@ -1,4 +1,4 @@
-import { LifeSpaceId, TaskPriority } from '../../types';
+import { GoalHealthStatus, LifeSpaceId, TaskPriority } from '../../types';
 
 export type TodayItemType =
   | 'prayer'
@@ -96,6 +96,67 @@ export interface ActivePlanSummary {
   progressPercent: number;
   nextMilestoneTitle?: string;
   todayActionCount: number;
+  healthStatus?: GoalHealthStatus | null;
+  weeklyLoggedMinutes?: number;
+  weeklyTargetMinutes?: number;
+  nextTargetLabel?: string;
+}
+
+export interface TodaySpaceSnapshots {
+  worship?: {
+    prayersDone: number;
+    prayersTotal: number;
+    prayerDots: Array<{ code: string; done: boolean }>;
+    nextPrayerNameAr?: string;
+    nextPrayerTime?: string;
+    nextPrayerCountdown?: string;
+    quranPagesToday: number;
+    quranDailyTarget: number;
+    azkarTitleAr?: string;
+    azkarKey?: string;
+    azkarDone: boolean;
+    activeCourse?: { id: string; title: string; completedUnits: number; totalUnits: number };
+  };
+  work?: {
+    openCount: number;
+    doneCount: number;
+    topTask?: { id: string; title: string; estimatedMinutes?: number };
+  };
+  health?: {
+    workoutsDone: number;
+    workoutsTotal: number;
+    nextWorkoutTitle?: string;
+    nutritionStatus?: 'yes' | 'partial' | 'no' | null;
+    nutritionPlanName?: string;
+  };
+  home?: {
+    openTasksCount: number;
+    urgentShoppingCount: number;
+    topItemTitle?: string;
+    topItemId?: string;
+  };
+  plans?: {
+    activeCount: number;
+    avgProgress: number;
+    idlePlan?: { id: string; title: string; idleDays: number };
+    topPlan?: { id: string; title: string; progressPercent: number };
+  };
+  finance?: {
+    nearestVault?: {
+      id: string;
+      title: string;
+      currentAmount: number;
+      targetAmount: number;
+      currency: string;
+    };
+    dueCommitment?: {
+      id: string;
+      title: string;
+      amount: number;
+      cycleKey: string;
+      isPaid: boolean;
+    };
+  };
 }
 
 /**
@@ -112,4 +173,5 @@ export interface TodayAggregationResult {
   completionRate: number; // 0 to 100
   spaceBreakdown: Record<LifeSpaceId, { total: number; completed: number }>;
   activePlansSummary: ActivePlanSummary[];
+  spaceSnapshots?: TodaySpaceSnapshots;
 }

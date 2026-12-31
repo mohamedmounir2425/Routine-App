@@ -20,5 +20,6 @@ export { getCycleInfo, getCommitmentDueDateInCycle } from './financeEngine';
 export {
   getDueFinanceCommitmentsForDate,
   toggleCommitmentPaid as toggleFinanceCommitmentPaidForCycle,
+  depositToVault,
 } from './financeRepository';
 export type { DueFinanceCommitment } from './financeRepository';

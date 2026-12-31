@@ -11,6 +11,7 @@ import {
   TodayItemTimeTag,
   TodayItemType,
   ActivePlanSummary,
+  TodaySpaceSnapshots,
 } from './todayTypes';
 import {
   LifeSpaceId,
@@ -22,6 +23,12 @@ import {
 } from '../../types';
 import { getLocalDateString, isPastDate, parseLocalDate } from '../../utils/dateUtils';
 import { calculatePlanProgress, getPlanMilestones } from '../../db/goalPlanQueries';
+import {
+  computePlanActivityStatus,
+  computePlanHealthStatus,
+  computePlanWeeklyRhythm,
+  resolveTargetLiveProgress,
+} from '../../db/goalCrossSpaceBridge';
 import { getActiveProjects } from '../../db/projectQueries';
 import { getWorkoutOccurrences, isWorkoutAvailable, healthRows, routineForSession } from '../health/public';
 import {
@@ -37,6 +44,7 @@ import {
   getSavedLocation,
   getNextPrayerInfo,
   getCoursesShownInToday,
+  getQuickAzkarShortcutForNow,
   PrayerTimesResult,
 } from '../worship/public';
 import {
@@ -806,8 +814,14 @@ export async function aggregateTodayFeed(
   const activePlansSummary: ActivePlanSummary[] = [];
 
   if (prefs.showPlans) {
-    const allPlans = await db.plans.toArray();
-    const activePlans = allPlans.filter((p) => p.status === 'active');
+    const [allPlans, allGoalTargets, allGoalCheckins, allLearningForPlans, allLearningLogsForPlans] = await Promise.all([
+      db.plans.toArray(),
+      db.goalTargets.toArray(),
+      db.goalCheckins.toArray(),
+      db.learningItems.toArray(),
+      db.learningLogs.toArray(),
+    ]);
+    const activePlans = allPlans.filter((p) => p.status === 'active' && !p.isArchived);
 
     for (const plan of activePlans) {
       // A. Generate Active Plans Progress Summaries
@@ -815,6 +829,38 @@ export async function aggregateTodayFeed(
       const milestones = await getPlanMilestones(plan.id);
       const nextMilestone = milestones.find((m) => !m.isCompleted);
       const planTasks = await db.tasks.where('planId').equals(plan.id).toArray();
+      const planTargets = allGoalTargets
+        .filter((t) => t.planId === plan.id)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const planCheckins = allGoalCheckins.filter((c) => c.planId === plan.id);
+      const linkedLearningIds = Array.from(
+        new Set([
+          ...allLearningForPlans.filter((l) => l.goalPlanId === plan.id).map((l) => l.id),
+          ...planTargets
+            .filter((t) => t.kind === 'linked_learning' && Boolean(t.linkedLearningId))
+            .map((t) => t.linkedLearningId as string),
+        ])
+      );
+      const healthStatus = computePlanHealthStatus(plan, progress, targetDateStr);
+      const rhythm = computePlanWeeklyRhythm({
+        plan,
+        tasks: planTasks,
+        checkins: planCheckins,
+        linkedLearningIds,
+        learningLogs: allLearningLogsForPlans,
+        todayStr: targetDateStr,
+      });
+
+      let nextTargetLabel: string | undefined;
+      if (planTargets.length > 0) {
+        const resolvedList = await Promise.all(
+          planTargets.map(async (t) => ({ target: t, res: await resolveTargetLiveProgress(t, targetDateStr) }))
+        );
+        const picked = resolvedList.find((item) => item.res.percent < 100) ?? resolvedList[0];
+        if (picked) {
+          nextTargetLabel = `${picked.target.title} (${picked.res.percent}%)`;
+        }
+      }
 
       if (prefs.plansOptions?.showActiveProgress !== false) {
         activePlansSummary.push({
@@ -824,6 +870,10 @@ export async function aggregateTodayFeed(
           progressPercent: progress,
           nextMilestoneTitle: nextMilestone?.title,
           todayActionCount: planTasks.filter((t) => !t.isCompleted).length,
+          healthStatus,
+          weeklyLoggedMinutes: rhythm.loggedMinutes,
+          weeklyTargetMinutes: rhythm.targetMinutes,
+          nextTargetLabel,
         });
       }
 
@@ -1293,6 +1343,248 @@ export async function aggregateTodayFeed(
     }
   }
 
+  // ==========================================
+  // 8. ADDITIVE LIVING BENTO SNAPSHOTS (guarded per visible space)
+  // ==========================================
+  const spaceSnapshots: TodaySpaceSnapshots = {};
+
+  if (visible.worship) {
+    try {
+      const prayerState = getDailyPrayersState(targetDateStr);
+      const prayerOrder = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as const;
+      const prayerDots = prayerOrder.map((code) => ({
+        code,
+        done: Boolean(prayerState[code]?.fard),
+      }));
+      const prayersDone = prayerDots.filter((p) => p.done).length;
+      const quranStatus = getQuranDailyStatus(targetDateStr);
+      const { city, coords } = getSavedLocation();
+      const nowDate = new Date();
+      const nextPrayer = getNextPrayerInfo(coords, city.method);
+      const todayPrayerTimes = calculatePrayerTimes(coords, nowDate, city.method);
+      const hh = String(nextPrayer.time.getHours()).padStart(2, '0');
+      const mm = String(nextPrayer.time.getMinutes()).padStart(2, '0');
+      const totalMins = Math.max(0, nextPrayer.diffMinutes);
+      const countdown =
+        totalMins >= 60
+          ? `${Math.floor(totalMins / 60)}س ${totalMins % 60}د`
+          : `${totalMins}د`;
+      const [isMorningDone, isEveningDone, isSleepingDone] = await Promise.all([
+        isAzkarCategoryCompletedToday('morning', targetDateStr),
+        isAzkarCategoryCompletedToday('evening', targetDateStr),
+        isAzkarCategoryCompletedToday('sleeping', targetDateStr),
+      ]);
+      const azkarShortcut = getQuickAzkarShortcutForNow({
+        prayerTimes: todayPrayerTimes,
+        now: nowDate,
+        isMorningDone,
+        isEveningDone,
+        isSleepingDone,
+      });
+      const allLearning = await db.learningItems.toArray();
+      const activeCourse =
+        allLearning.find((c) => c.spaceId === 'worship' && c.status === 'active') ??
+        allLearning.find((c) => c.status === 'active');
+
+      spaceSnapshots.worship = {
+        prayersDone,
+        prayersTotal: 5,
+        prayerDots,
+        nextPrayerNameAr: nextPrayer.name,
+        nextPrayerTime: `${hh}:${mm}`,
+        nextPrayerCountdown: countdown,
+        quranPagesToday: quranStatus.pagesRead || 0,
+        quranDailyTarget: quranStatus.targetPages || 2,
+        azkarTitleAr: azkarShortcut.titleAr,
+        azkarKey: azkarShortcut.categoryKey,
+        azkarDone: azkarShortcut.isDone,
+        activeCourse: activeCourse
+          ? {
+              id: activeCourse.id,
+              title: activeCourse.title,
+              completedUnits: activeCourse.completedUnits,
+              totalUnits: activeCourse.totalUnits,
+            }
+          : undefined,
+      };
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  if (visible.work) {
+    const workItems = sortedItems.filter((i) => i.space === 'work' && i.status !== 'skipped');
+    const openWork = workItems.filter((i) => !i.isCompleted);
+    const firstTask = openWork.find((i) => i.actionType === 'toggle_task');
+    spaceSnapshots.work = {
+      openCount: openWork.length,
+      doneCount: workItems.length - openWork.length,
+      topTask: firstTask
+        ? {
+            id: firstTask.sourceId,
+            title: firstTask.title,
+            estimatedMinutes: firstTask.estimatedMinutes,
+          }
+        : undefined,
+    };
+  }
+
+  if (visible.health) {
+    const workoutItems = sortedItems.filter((i) => i.type === 'workout' && i.status !== 'skipped');
+    const doneWorkouts = workoutItems.filter((i) => i.isCompleted).length;
+    const nextWorkout = workoutItems.find((i) => !i.isCompleted);
+    let nutritionStatus: 'yes' | 'partial' | 'no' | null = null;
+    let nutritionPlanName: string | undefined;
+    try {
+      const [hPrefs, hNutrition, hLogs] = await Promise.all([
+        healthRows('preferences'),
+        healthRows('nutrition'),
+        healthRows('nutritionLog'),
+      ]);
+      const activeId = hPrefs[0]?.activeNutritionId;
+      const activePlan =
+        (activeId ? hNutrition.find((n) => n.id === activeId) : undefined) ?? hNutrition[0];
+      if (activePlan) {
+        nutritionPlanName = activePlan.name;
+        const todayLog = hLogs.find(
+          (l) => l.planId === activePlan.id && l.date === targetDateStr
+        );
+        nutritionStatus = todayLog?.status ?? null;
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+    spaceSnapshots.health = {
+      workoutsDone: doneWorkouts,
+      workoutsTotal: workoutItems.length,
+      nextWorkoutTitle: nextWorkout?.title,
+      nutritionStatus,
+      nutritionPlanName,
+    };
+  }
+
+  if (visible.home) {
+    const homeOpen = sortedItems.filter(
+      (i) => i.space === 'home' && !i.isCompleted && i.status !== 'skipped'
+    );
+    let urgentShoppingCount = 0;
+    try {
+      const shopping = await db.shoppingItems.toArray();
+      urgentShoppingCount = shopping.filter(
+        (s) => !s.isBought && !s.archivedAt && s.priority === 'high'
+      ).length;
+    } catch {
+      // Non-fatal fallback
+    }
+    const topHomeTask = homeOpen.find((i) => i.actionType === 'toggle_task');
+    spaceSnapshots.home = {
+      openTasksCount: homeOpen.length,
+      urgentShoppingCount,
+      topItemTitle: topHomeTask?.title ?? homeOpen[0]?.title,
+      topItemId: topHomeTask?.sourceId,
+    };
+  }
+
+  if (visible.plans) {
+    try {
+      const [allPlans, allMs, allCheckins, allLearningLogs, allLearningItems] = await Promise.all([
+        db.plans.toArray(),
+        db.planMilestones.toArray(),
+        db.goalCheckins.toArray(),
+        db.learningLogs.toArray(),
+        db.learningItems.toArray(),
+      ]);
+      const activePlansList = allPlans.filter((p) => p.status === 'active' && !p.isArchived);
+      let idlePlan: { id: string; title: string; idleDays: number } | undefined;
+      for (const plan of activePlansList) {
+        const linkedCourseIds = allLearningItems
+          .filter((l) => l.goalPlanId === plan.id && l.status !== 'archived')
+          .map((l) => l.id);
+        const activity = computePlanActivityStatus({
+          plan,
+          milestones: allMs.filter((m) => m.planId === plan.id),
+          tasks: allTasks.filter((t) => t.planId === plan.id),
+          checkins: allCheckins.filter((c) => c.planId === plan.id),
+          linkedLearningIds: linkedCourseIds,
+          learningLogs: allLearningLogs,
+          todayStr: targetDateStr,
+        });
+        if (activity.isIdle && (!idlePlan || activity.idleDays > idlePlan.idleDays)) {
+          idlePlan = { id: plan.id, title: plan.title, idleDays: activity.idleDays };
+        }
+      }
+      const avgProgress =
+        activePlansSummary.length > 0
+          ? Math.round(
+              activePlansSummary.reduce((sum, p) => sum + p.progressPercent, 0) /
+                activePlansSummary.length
+            )
+          : 0;
+      const topSummary = activePlansSummary[0];
+      spaceSnapshots.plans = {
+        activeCount: activePlansList.length,
+        avgProgress,
+        idlePlan,
+        topPlan: topSummary
+          ? {
+              id: topSummary.id,
+              title: topSummary.title,
+              progressPercent: topSummary.progressPercent,
+            }
+          : undefined,
+      };
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  if (visible.finance) {
+    try {
+      const [vaults, profile] = await Promise.all([
+        db.financeVaults.toArray(),
+        db.financeProfile.toArray(),
+      ]);
+      const currency = profile[0]?.currency || 'ج.م';
+      const activeVaults = vaults
+        .filter((v) => !v.isArchived && v.targetAmount > 0)
+        .sort((a, b) => {
+          const aDone = a.currentAmount >= a.targetAmount ? 1 : 0;
+          const bDone = b.currentAmount >= b.targetAmount ? 1 : 0;
+          if (aDone !== bDone) return aDone - bDone;
+          const aRatio = a.currentAmount / Math.max(1, a.targetAmount);
+          const bRatio = b.currentAmount / Math.max(1, b.targetAmount);
+          return bRatio - aRatio;
+        });
+      const nearest = activeVaults[0];
+      const dueEntry = sortedItems.find(
+        (i) => i.type === 'finance_commitment' && !i.isCompleted
+      );
+      spaceSnapshots.finance = {
+        nearestVault: nearest
+          ? {
+              id: nearest.id,
+              title: nearest.title,
+              currentAmount: nearest.currentAmount,
+              targetAmount: nearest.targetAmount,
+              currency,
+            }
+          : undefined,
+        dueCommitment:
+          dueEntry && dueEntry.actionPayload?.commitmentId && dueEntry.actionPayload?.cycleKey
+            ? {
+                id: String(dueEntry.actionPayload.commitmentId),
+                title: dueEntry.title,
+                amount: 0,
+                cycleKey: String(dueEntry.actionPayload.cycleKey),
+                isPaid: dueEntry.isCompleted,
+              }
+            : undefined,
+      };
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
   return {
     dateStr: targetDateStr,
     items: sortedItems,
@@ -1304,5 +1596,6 @@ export async function aggregateTodayFeed(
     completionRate,
     spaceBreakdown,
     activePlansSummary,
+    spaceSnapshots,
   };
 }

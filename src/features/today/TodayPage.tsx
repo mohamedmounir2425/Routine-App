@@ -1,38 +1,70 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
-import { ArrowUpRight, CalendarPlus, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
 import { aggregateTodayFeed } from './todayAggregator';
-import { TodayAggregationResult, TodayItem } from './todayTypes';
-import { executeToggleTask, executeTogglePrayer, executeCompleteProjectAction, executeAddQuranPage } from './todayActions';
-import { getSavedTodayPreferences, saveTodayPreferences } from './todayPreferencesService';
+import type { TodayAggregationResult, TodayItem } from './todayTypes';
+import {
+  executeToggleTask,
+  executeTogglePrayer,
+  executeCompleteProjectAction,
+  executeAddQuranPage,
+} from './todayActions';
+import {
+  getLastPostureBreakAt,
+  getSavedTodayPreferences,
+  normalizeTodayPreferences,
+  recordPostureBreakNow,
+  saveTodayPreferences,
+} from './todayPreferencesService';
 import { NutritionCard } from '../health/ui';
+import { migrateHealth } from '../health/public';
 import { TodayHeader } from './components/TodayHeader';
-import { TodayAzkarShortcut } from './components/TodayAzkarShortcut';
-import { TodaySectionList } from './components/TodaySectionList';
-import { TodayDecisionPanel } from './components/TodayDecisionPanel';
+import { TodaySmartHero } from './components/TodaySmartHero';
+import { TodayRhythmTimeline } from './components/TodayRhythmTimeline';
+import { TodaySpaceBento } from './components/TodaySpaceBento';
+import { TodayRestBreakModal } from './components/TodayRestBreakModal';
 import { DayPlanningDialog } from './components/DayPlanningDialog';
 import { TodaySpacePickerModal } from './components/TodaySpacePickerModal';
-import { ExecutionQueuePanel } from '../../components/tasks/ExecutionQueuePanel';
-import { saveTask } from '../../db/taskQueries';
-import { loadTodayInsights, TodayInsights } from './todayInsights';
-import { decideToday } from './todayDecisionEngine';
-import {
-  deferTaskUntilTomorrow,
-  addItemToDayPlan,
-  removeItemFromDayPlan,
-  buildTaskRefKey,
-  buildProjectStepRefKey,
-} from './todayPlanningService';
-import { getLocalDateString } from '../../utils/dateUtils';
-import { startTaskFocus, pauseActiveFocus, completeTaskWithFocus, captureAndStartInterruption, getPersistedActiveFocusState } from '../work/public';
-import { logLearningProgress } from '../worship/public';
-import { toggleFinanceCommitmentPaidForCycle } from '../finance/public';
 import { TodayQuickAddModal } from './components/TodayQuickAddModal';
 import { TodayPreferencesModal } from './components/TodayPreferencesModal';
 import { TodayWorkoutModal } from './components/TodayWorkoutModal';
 import { SpaceManagementDialog } from '../spaces/ui';
-import { Routine, TodayPreferences, LifeSpaceId, LifeTask } from '../../types';
+import { ResponsiveOverlay } from '../../components/ui/ResponsiveOverlay';
+import { loadTodayInsights, type TodayInsights } from './todayInsights';
+import { decideToday } from './todayDecisionEngine';
+import {
+  buildHeroCandidates,
+  computePostureBreakStatus,
+  evaluatePacingGuard,
+  getCurrentDayWindow,
+  getResolvedRhythmOptions,
+  groupItemsIntoRhythmWindows,
+  isWeekendDate,
+} from './todayRhythmEngine';
+import {
+  deferTaskUntilTomorrow,
+  removeItemFromDayPlan,
+  buildTaskRefKey,
+  rollOverOverdueTasks,
+} from './todayPlanningService';
+import {
+  PLAN_META_CHANGED_EVENT,
+  isLowEnergyModeToday,
+  setLowEnergyModeToday,
+} from '../../db/planMetaStore';
+import { getLocalDateString } from '../../utils/dateUtils';
+import { celebrateCalmly } from '../../utils/celebrate';
+import {
+  startTaskFocus,
+  pauseActiveFocus,
+  completeTaskWithFocus,
+  captureAndStartInterruption,
+  getPersistedActiveFocusState,
+} from '../work/public';
+import { logLearningProgress } from '../worship/public';
+import { depositToVault, toggleFinanceCommitmentPaidForCycle } from '../finance/public';
+import type { Routine, TodayPreferences, LifeSpaceId, LifeTask } from '../../types';
 import { LIFE_SPACES_CONFIG } from '../../config/spacesConfig';
 import { db } from '../../db/database';
 import { useTranslation } from '../../i18n';
@@ -40,467 +72,728 @@ import './today.css';
 
 export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routine) => void }) {
   const navigate = useNavigate();
-  const { language, t } = useTranslation();
+  const { language } = useTranslation();
   const ar = language === 'ar';
+
   const [preferences, setPreferences] = useState<TodayPreferences>(getSavedTodayPreferences);
   const [data, setData] = useState<TodayAggregationResult | null>(null);
   const [insights, setInsights] = useState<TodayInsights | null>(null);
-  const [isDayPlanningOpen, setIsDayPlanningOpen] = useState(false);
-  const [isSpacePickerOpen, setIsSpacePickerOpen] = useState(false);
-  const [sessionMinutes, setSessionMinutes] = useState<number>();
+  const [now, setNow] = useState<Date>(() => new Date());
+  const todayStr = useMemo(() => getLocalDateString(now), [now]);
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Interactive rhythm states
+  const [lowEnergy, setLowEnergy] = useState<boolean>(() => isLowEnergyModeToday(getLocalDateString()));
+  const [free20Min, setFree20Min] = useState(false);
+  const [candidateIndex, setCandidateIndex] = useState(0);
+  const [pacingDismissedDate, setPacingDismissedDate] = useState<string | null>(null);
+  const [lastPostureBreakAt, setLastPostureBreakAt] = useState<number | null>(() =>
+    getLastPostureBreakAt()
+  );
+
+  // Search & filtering (progressive disclosure: hidden by default)
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [selectedSpace, setSelectedSpace] = useState<LifeSpaceId | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
+
+  // Modals / overlays
+  const [isDayPlanningOpen, setIsDayPlanningOpen] = useState(false);
+  const [isSpacePickerOpen, setIsSpacePickerOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<LifeTask | null>(null);
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [isWorkoutScheduleOpen, setIsWorkoutScheduleOpen] = useState(false);
   const [isSpaceManagementOpen, setIsSpaceManagementOpen] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [selectedSpace, setSelectedSpace] = useState<LifeSpaceId | 'all'>('all');
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('all');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [busy, setBusy] = useState(false);
+  const [isRestBreakOpen, setIsRestBreakOpen] = useState(false);
+  const [isNutritionOpen, setIsNutritionOpen] = useState(false);
+
   const actionLock = useRef(false);
   const requestId = useRef(0);
-  const agendaRef = useRef<HTMLElement>(null);
-  const invalidateRequests = useCallback(() => { requestId.current += 1; }, []);
+  const celebratedDateRef = useRef<string | null>(null);
+  const invalidateRequests = useCallback(() => {
+    requestId.current += 1;
+  }, []);
 
+  // Run one-time legacy health migration outside Dexie liveQuery
   useEffect(() => {
-    setCurrentPage(1);
-  }, [selectedSpace, query, status, pageSize]);
+    void migrateHealth().catch((err) => console.error('Health migration failed:', err));
+  }, []);
 
+  // Sync preferences from Dexie settings
   useEffect(() => {
     const subscription = liveQuery(() => db.settings.get('current_settings')).subscribe({
-      next: settings => {
-        const prefs = settings?.todayPreferences;
-        if (!prefs) return;
-        saveTodayPreferences(prefs);
-        setPreferences(current => JSON.stringify(current) === JSON.stringify(prefs) ? current : prefs);
+      next: (settings) => {
+        const rawPrefs = settings?.todayPreferences;
+        if (!rawPrefs) return;
+        const normalized = normalizeTodayPreferences(rawPrefs);
+        saveTodayPreferences(normalized);
+        setPreferences((current) =>
+          JSON.stringify(current) === JSON.stringify(normalized) ? current : normalized
+        );
       },
-      error: error => console.error('Today settings could not be refreshed:', error),
+      error: (err) => console.error('Today settings could not be refreshed:', err),
     });
     return () => subscription.unsubscribe();
+  }, []);
+
+  // Keep Low-Energy mode synced with /plans
+  useEffect(() => {
+    const onMeta = () => setLowEnergy(isLowEnergyModeToday(getLocalDateString()));
+    window.addEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+    return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
   }, []);
 
   const loadFeed = useCallback(async () => {
     const request = ++requestId.current;
     try {
-      const [result, details] = await Promise.all([aggregateTodayFeed({ preferences }), loadTodayInsights()]);
-      if (request === requestId.current) { setData(result); setInsights(details); setError(''); }
+      const [result, details] = await Promise.all([
+        aggregateTodayFeed({ preferences }),
+        loadTodayInsights(),
+      ]);
+      if (request === requestId.current) {
+        setData(result);
+        setInsights(details);
+        setError('');
+      }
     } catch (err) {
       console.error('Failed to load Today:', err);
-      if (request === requestId.current) setError(ar ? 'تعذر تحديث يومك. حاول مرة أخرى.' : 'Could not refresh your day. Please retry.');
+      if (request === requestId.current) {
+        setError(ar ? 'تعذر تحديث يومك. حاول مرة أخرى.' : 'Could not refresh your day. Please retry.');
+      }
     } finally {
       if (request === requestId.current) setIsLoading(false);
     }
   }, [preferences, ar]);
 
   useEffect(() => {
-    // Track Dexie reads made by the aggregator so mutations elsewhere refresh Today too.
-    const subscription = liveQuery(() => Promise.all([aggregateTodayFeed({ preferences }), loadTodayInsights()])).subscribe({
-      next: ([result, details]) => { ++requestId.current; setData(result); setInsights(details); setIsLoading(false); setError(''); },
-      error: err => { console.error(err); setError(ar ? 'تعذر تحميل اليوم.' : 'Could not load Today.'); setIsLoading(false); },
+    const subscription = liveQuery(() =>
+      Promise.all([aggregateTodayFeed({ preferences }), loadTodayInsights()])
+    ).subscribe({
+      next: ([result, details]) => {
+        ++requestId.current;
+        setData(result);
+        setInsights(details);
+        setIsLoading(false);
+        setError('');
+      },
+      error: (err) => {
+        console.error(err);
+        setError(ar ? 'تعذر تحميل اليوم.' : 'Could not load Today.');
+        setIsLoading(false);
+      },
     });
-    const refresh = () => { if (document.visibilityState === 'visible') void loadFeed(); };
-    const storage = () => { setPreferences(getSavedTodayPreferences()); void loadFeed(); };
-    const timer = window.setInterval(refresh, 60000);
+    const refresh = () => {
+      if (document.visibilityState === 'visible') {
+        setNow(new Date());
+        void loadFeed();
+      }
+    };
+    const storage = () => {
+      setPreferences(getSavedTodayPreferences());
+      setLowEnergy(isLowEnergyModeToday(getLocalDateString()));
+      void loadFeed();
+    };
+    const timer = window.setInterval(() => {
+      setNow(new Date());
+      if (document.visibilityState === 'visible') void loadFeed();
+    }, 60_000);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
     window.addEventListener('storage', storage);
     return () => {
       invalidateRequests();
-      subscription.unsubscribe(); window.clearInterval(timer);
+      subscription.unsubscribe();
+      window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('focus', refresh); window.removeEventListener('storage', storage);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('storage', storage);
     };
   }, [preferences, loadFeed, ar, invalidateRequests]);
 
-  const perform = async (action: () => Promise<void> | void) => {
-    if (actionLock.current) return;
-    actionLock.current = true; setBusy(true); setError('');
-    try { await action(); await loadFeed(); }
-    catch (err) { console.error(err); setError(ar ? 'لم يتم حفظ التغيير. حاول مرة أخرى.' : 'Your change could not be saved. Please retry.'); }
-    finally { actionLock.current = false; setBusy(false); }
-  };
-
-  const handleExecuteAction = (item: TodayItem) => perform(async () => {
-    switch (item.actionType) {
-      case 'start_workout':
-        if (item.actionPayload?.routine && onStartRoutine) onStartRoutine(item.actionPayload.routine);
-        else navigate('/health');
-        break;
-      case 'log_prayer': executeTogglePrayer(item.sourceId); break;
-      case 'open_azkar': {
-        const cat = item.actionPayload?.categoryKey;
-        navigate(cat ? `/worship/azkar?session=${cat}` : '/worship/azkar');
-        break;
-      }
-      case 'open_quran': navigate('/worship/quran'); break;
-      case 'log_learning':
-        if (item.actionPayload?.learningItemId) {
-          await logLearningProgress({
-            learningItemId: String(item.actionPayload.learningItemId),
-            unitsCompleted: Number(item.actionPayload.unitsCompleted) || 1,
-          });
-        } else {
-          navigate('/worship/learning');
-        }
-        break;
-      case 'start_focus': navigate('/work/focus'); break;
-      case 'complete_project_step':
-        if (!item.actionPayload?.projectId || !item.actionPayload?.stepId) throw new Error('Missing project action');
-        if (!await executeCompleteProjectAction(item.actionPayload.projectId, item.actionPayload.stepId)) throw new Error('Project action failed');
-        break;
-      case 'toggle_finance_commitment':
-        if (!item.actionPayload?.commitmentId || !item.actionPayload?.cycleKey) {
-          throw new Error('Missing finance commitment action');
-        }
-        await toggleFinanceCommitmentPaidForCycle(
-          String(item.actionPayload.commitmentId),
-          String(item.actionPayload.cycleKey)
-        );
-        break;
-      case 'toggle_task':
-        {
-          const task = await db.tasks.get(item.sourceId);
-          const result = task && !task.isCompleted && !task.isRecurring
-            ? await completeTaskWithFocus(task.id)
-            : await executeToggleTask(item.sourceId);
-          if (!result) throw new Error('Task update failed');
-        }
-        break;
-    }
-  });
-
-  const handleRemoveFromDay = (item: TodayItem) => perform(async () => {
-    const todayStr = getLocalDateString();
-    const refKey = item.refKey || buildTaskRefKey(item.sourceId);
-    await removeItemFromDayPlan(todayStr, refKey);
-  });
-
-  const handleSelectSuggestion = (item: TodayItem) => perform(async () => {
-    const todayStr = getLocalDateString();
-    if (item.actionType === 'complete_project_step' && item.actionPayload?.projectId && item.actionPayload?.stepId) {
-      await addItemToDayPlan(todayStr, {
-        refKey: item.refKey || buildProjectStepRefKey(item.actionPayload.projectId, item.actionPayload.stepId),
-        sourceType: 'project_step',
-        projectId: item.actionPayload.projectId,
-        stepId: item.actionPayload.stepId,
-      });
-    } else {
-      await addItemToDayPlan(todayStr, {
-        refKey: item.refKey || buildTaskRefKey(item.sourceId),
-        sourceType: 'task',
-        taskId: item.sourceId,
-      });
-    }
-  });
-
-  const editTask = async (item: TodayItem) => {
-    try {
-      const task = await db.tasks.get(item.sourceId);
-      if (!task) throw new Error('Task no longer exists');
-      setEditingTask(task); setIsQuickAddOpen(true);
-    } catch { setError(ar ? 'تعذر فتح المهمة للتعديل.' : 'Could not open this task.'); }
-  };
-  const addTask = () => {
-    setEditingTask(null); setIsQuickAddOpen(true);
-  };
-
+  // Quick-add listener (?new=1 or custom event)
   useEffect(() => {
     const openQuickAdd = () => {
       setEditingTask(null);
       setIsQuickAddOpen(true);
     };
-
     const params = new URLSearchParams(window.location.search);
     if (params.get('new') === '1') {
       openQuickAdd();
       params.delete('new');
       const nextSearch = params.toString();
-      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-      window.history.replaceState({}, '', nextUrl);
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+      );
     }
-
     window.addEventListener('today:open-quick-add', openQuickAdd);
-    return () => {
-      window.removeEventListener('today:open-quick-add', openQuickAdd);
-    };
+    return () => window.removeEventListener('today:open-quick-add', openQuickAdd);
   }, []);
-  const spaceConfig = LIFE_SPACES_CONFIG.find(space => space.id === selectedSpace);
-  const sections = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase();
-    const matching = (item: TodayItem) => (selectedSpace === 'all' || item.space === selectedSpace)
-      && (!q || `${item.title} ${item.subtitle || ''} ${item.categoryLabel || ''}`.toLocaleLowerCase().includes(q))
-      && (status === 'all' || (status === 'pending' && !item.isCompleted) || (status === 'completed' && item.isCompleted) || (status === 'priority' && item.priority === 'high' && !item.isCompleted));
-    return (data?.sections || [])
-      .map(section => {
-        const items = section.items.filter(matching);
-        return { ...section, items, badgeCount: items.length };
-      })
-      .filter(section => section.items.length);
-  }, [data?.sections, selectedSpace, query, status]);
 
-  const totalFilteredItems = useMemo(
-    () => sections.reduce((sum, section) => sum + section.items.length, 0),
-    [sections]
-  );
-  const totalPages = Math.max(1, Math.ceil(totalFilteredItems / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const startIndex = (safePage - 1) * pageSize;
-  const endIndex = startIndex + pageSize;
-
-  const paginatedSections = useMemo(() => {
-    const result: typeof sections = [];
-    let offset = 0;
-    for (const section of sections) {
-      const sectionEnd = offset + section.items.length;
-      if (sectionEnd > startIndex && offset < endIndex) {
-        const sliceStart = Math.max(0, startIndex - offset);
-        const sliceEnd = Math.min(section.items.length, endIndex - offset);
-        result.push({
-          ...section,
-          items: section.items.slice(sliceStart, sliceEnd),
-          badgeCount: section.items.length,
-        });
-      }
-      offset = sectionEnd;
-    }
-    return result;
-  }, [sections, startIndex, endIndex]);
-
-  const pageNumbers = useMemo(() => {
-    if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
-    const pages: Array<number | 'ellipsis'> = [1];
-    const start = Math.max(2, safePage - 1);
-    const end = Math.min(totalPages - 1, safePage + 1);
-    if (start > 2) pages.push('ellipsis');
-    for (let p = start; p <= end; p++) pages.push(p);
-    if (end < totalPages - 1) pages.push('ellipsis');
-    pages.push(totalPages);
-    return pages;
-  }, [safePage, totalPages]);
-
-  const goToPage = (page: number) => {
-    const next = Math.max(1, Math.min(totalPages, page));
-    if (next === safePage) return;
-    setCurrentPage(next);
-    agendaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-  const suggestions = (data?.suggestions || []).filter(item => selectedSpace === 'all' || item.space === selectedSpace);
-  const scopedQueueTasks = useMemo(
-    () =>
-      (insights?.tasks ?? []).filter(
-        (task) =>
-          (!insights || insights.enabledSpaces.includes(task.spaceId)) &&
-          (selectedSpace === 'all' || task.spaceId === selectedSpace)
-      ),
-    [insights, selectedSpace]
-  );
-  const decision = decideToday(data?.items || [], insights?.tasks || [], insights?.dayPlan, new Date(), sessionMinutes);
-  const remainingMinutes = (data?.items || []).filter(item => !item.isCompleted).reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0);
-  const spaceNames: Record<LifeSpaceId, string> = { worship: ar ? 'العبادة' : 'Worship', health: ar ? 'الصحة' : 'Health', work: ar ? 'العمل' : 'Work', home: ar ? 'المنزل' : 'Home', plans: ar ? 'الخطط' : 'Plans', finance: ar ? 'الماليات' : 'Finance', marsa: ar ? 'مِرسى' : 'Marsa' };
-
-  return <div className="today-dashboard">
-    <TodayHeader totalCount={decision.essentials.length} completedCount={decision.essentialCompleted} completionRate={decision.essentials.length ? Math.round(decision.essentialCompleted / decision.essentials.length * 100) : 0} spaceBreakdown={data?.spaceBreakdown || { worship: { total:0, completed:0 }, health: { total:0, completed:0 }, work: { total:0, completed:0 }, home: { total:0, completed:0 }, plans: { total:0, completed:0 }, finance: { total:0, completed:0 }, marsa: { total:0, completed:0 } }} onOpenQuickAdd={addTask} onOpenPreferences={() => setIsPreferencesOpen(true)} />
-    {preferences.showWorship && (!insights || insights.enabledSpaces.includes('worship')) && <TodayAzkarShortcut ar={ar} />}
-    {preferences.showHealth && <NutritionCard/>}
-    {error && <div role="alert" className="today-alert"><span>{error}</span><button onClick={() => void loadFeed()}>{ar ? 'إعادة المحاولة' : 'Retry'}</button></div>}
-    {notice && <div role="status" className="today-panel flex items-center justify-between gap-3 text-sm text-success-text font-bold"><span>{notice}</span><button onClick={() => setNotice('')} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl hover:bg-bg-subtle text-text-muted hover:text-text-primary transition-colors shrink-0" aria-label={ar ? 'إخفاء التنبيه' : 'Dismiss notification'}>×</button></div>}
-    {insights && <TodayDecisionPanel decision={decision} insights={insights} ar={ar} busy={busy} focus={getPersistedActiveFocusState()}
-      onExecute={handleExecuteAction} onEdit={editTask} onPlan={() => setIsDayPlanningOpen(true)}
-      onSessionChange={setSessionMinutes} sessionMinutes={sessionMinutes}
-      onFocus={id => void perform(async () => { if (!await startTaskFocus(id)) throw new Error('Focus could not start'); })}
-      onPause={() => void perform(async () => { await pauseActiveFocus(); })}
-      onDefer={id => void perform(() => deferTaskUntilTomorrow(id))}
-      onInterrupt={async title => {
-        if (actionLock.current) throw new Error('Another action is in progress');
-        actionLock.current = true; setBusy(true);
-        try {
-          await captureAndStartInterruption({ title, spaceId: 'work', priority: 'medium', isCompleted: false, dueDate: getLocalDateString() }, title);
-          await loadFeed();
-        } finally { actionLock.current = false; setBusy(false); }
-      }} />}
-    <ExecutionQueuePanel
-      tasks={scopedQueueTasks}
-      title={ar ? 'ترتيب التنفيذ (حسب الاعتماديات)' : 'Execution Queue (Dependencies)'}
-      collapsible
-      defaultCollapsed={false}
-      maxItemsPerTab={5}
-      hideWhenNoDependencies
-      showSpaceBadge
-      onStartTask={async (task) => {
-        if (actionLock.current) throw new Error(ar ? 'يتم حفظ إجراء آخر الآن' : 'Another action is in progress');
-        actionLock.current = true; setBusy(true); setError('');
-        try {
-          await saveTask({
-            ...task,
-            status: 'IN_PROGRESS',
-            isCompleted: false,
-            updatedAt: new Date().toISOString(),
-          });
-          await loadFeed();
-        } finally { actionLock.current = false; setBusy(false); }
-      }}
-      onCompleteTask={async (task) => {
-        if (actionLock.current) throw new Error(ar ? 'يتم حفظ إجراء آخر الآن' : 'Another action is in progress');
-        actionLock.current = true; setBusy(true); setError('');
-        try {
-          const result = await completeTaskWithFocus(task.id);
-          if (!result) throw new Error(ar ? 'المهمة لم تعد موجودة' : 'Task no longer exists');
-          await loadFeed();
-        } finally { actionLock.current = false; setBusy(false); }
-      }}
-      onOpenTask={(task) => {
-        setEditingTask(task);
-        setIsQuickAddOpen(true);
-      }}
-    />
-    <section aria-label={ar ? 'مساحات حياتك' : 'Your spaces'}>
-      <div className="today-section-heading"><h2>{ar ? 'مساحات حياتك' : 'Your life spaces'}</h2><div className="flex gap-2 flex-wrap"><button className="today-secondary" onClick={() => setIsSpacePickerOpen(true)}><CalendarPlus size={14} />{ar ? 'اختيار من المساحات' : 'Pick from spaces'}</button><button className="today-secondary" onClick={() => setIsSpaceManagementOpen(true)}>{ar ? 'إدارة المساحات' : 'Manage spaces'}</button><button className="today-secondary" onClick={() => setSelectedSpace('all')} aria-pressed={selectedSpace === 'all'}>{ar ? 'كل المساحات' : 'All spaces'}</button></div></div>
-      <div className="today-space-grid">{LIFE_SPACES_CONFIG.filter(space => !insights || insights.enabledSpaces.includes(space.id)).map(space => {
-        const count = data?.spaceBreakdown[space.id] || { total:0, completed:0 };
-        return <button key={space.id} className="today-space-card" aria-pressed={selectedSpace === space.id} onClick={() => setSelectedSpace(selectedSpace === space.id ? 'all' : space.id)}>
-          <span aria-hidden="true">{space.icon}</span><strong>{spaceNames[space.id]}</strong><p>{count.total ? (ar ? `${count.completed} من ${count.total} منجز` : `${count.completed} of ${count.total} done`) : (ar ? 'لا بنود ظاهرة اليوم' : 'No items shown today')}</p>
-          <div className="today-space-track"><span style={{width:`${count.total ? count.completed / count.total * 100 : 0}%`}} /></div>
-        </button>;
-      })}</div>
-    </section>
-    <div className="today-workspace">
-      <section ref={agendaRef} className="today-agenda" aria-busy={busy || isLoading}>
-        <div className="today-section-heading"><h2>{spaceConfig ? spaceNames[spaceConfig.id] : (ar ? 'جدول يومك' : 'Your daily agenda')}</h2><div className="flex items-center gap-2"><button className="today-secondary" onClick={() => setIsSpacePickerOpen(true)}><CalendarPlus size={14} />{ar ? 'اختيار من المساحات' : 'Pick from spaces'}</button><button className="today-secondary" onClick={() => void loadFeed()} aria-label={ar ? 'تحديث اليوم' : 'Refresh Today'}><RefreshCw size={14} /></button></div></div>
-        <div className="today-toolbar">
-          <label className="today-search"><Search size={16} /><input aria-label={ar ? 'البحث في اليوم' : 'Search your day'} placeholder={ar ? 'ابحث في مهامك وخططك...' : 'Search tasks and plans…'} value={query} onChange={e => setQuery(e.target.value)} /></label>
-          <select aria-label={ar ? 'حالة البنود' : 'Item status'} value={status} onChange={e => setStatus(e.target.value)}>
-            <option value="all">{ar ? 'الكل' : 'All items'}</option><option value="pending">{ar ? 'المتبقي' : 'Remaining'}</option><option value="priority">{ar ? 'الأولوية العالية' : 'High priority'}</option><option value="completed">{ar ? 'المكتمل' : 'Completed'}</option>
-          </select>
-        </div>
-        {isLoading && !data ? <div className="today-empty" role="status">{ar ? 'جاري تجهيز يومك...' : 'Preparing your day…'}</div> : paginatedSections.length ? <>
-          <fieldset disabled={busy} className="min-w-0"><TodaySectionList sections={paginatedSections} expandCompleted={status === 'completed'} onExecuteAction={handleExecuteAction} onAddQuranPage={amount => void perform(() => { executeAddQuranPage(amount); })} onEditTask={editTask} onRemoveFromDay={handleRemoveFromDay} /></fieldset>
-          {totalFilteredItems > 0 && (
-            <nav className="today-pagination" aria-label={ar ? 'ترقيم صفحات تكليفات اليوم' : 'Today items pagination'}>
-              <div className="today-pagination-meta">
-                <span>
-                  {ar
-                    ? `عرض ${startIndex + 1}–${Math.min(endIndex, totalFilteredItems)} من ${totalFilteredItems}`
-                    : `Showing ${startIndex + 1}–${Math.min(endIndex, totalFilteredItems)} of ${totalFilteredItems}`}
-                </span>
-                <label className="today-pagination-size">
-                  <span>{ar ? 'لكل صفحة:' : 'Per page:'}</span>
-                  <select
-                    aria-label={ar ? 'عدد البنود في الصفحة' : 'Items per page'}
-                    value={pageSize}
-                    onChange={e => setPageSize(Number(e.target.value))}
-                  >
-                    {[5, 10, 20, 50].map(size => (
-                      <option key={size} value={size}>{size}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {totalPages > 1 && (
-                <div className="today-pagination-controls">
-                  <button
-                    type="button"
-                    className="today-secondary today-page-btn"
-                    disabled={safePage <= 1}
-                    onClick={() => goToPage(safePage - 1)}
-                    aria-label={ar ? 'الصفحة السابقة' : 'Previous page'}
-                  >
-                    {ar ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
-                    <span>{ar ? 'السابق' : 'Prev'}</span>
-                  </button>
-                  <div className="today-page-numbers">
-                    {pageNumbers.map((entry, idx) =>
-                      entry === 'ellipsis' ? (
-                        <span key={`ellipsis-${idx}`} className="today-page-ellipsis" aria-hidden="true">…</span>
-                      ) : (
-                        <button
-                          key={entry}
-                          type="button"
-                          className={`today-page-num ${entry === safePage ? 'is-active' : ''}`}
-                          aria-current={entry === safePage ? 'page' : undefined}
-                          onClick={() => goToPage(entry)}
-                        >
-                          {entry}
-                        </button>
-                      )
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="today-secondary today-page-btn"
-                    disabled={safePage >= totalPages}
-                    onClick={() => goToPage(safePage + 1)}
-                    aria-label={ar ? 'الصفحة التالية' : 'Next page'}
-                  >
-                    <span>{ar ? 'التالي' : 'Next'}</span>
-                    {ar ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
-                  </button>
-                </div>
-              )}
-            </nav>
-          )}
-        </> : <div className="today-empty"><h3>{ar ? 'مساحة لخطوتك القادمة' : 'Room for your next step'}</h3><p>{ar ? 'لا توجد بنود تطابق هذا العرض. اختر مهمة جاهزة من المساحات أو أضف مهمة جديدة.' : 'No items match this view. Pick a ready task from your spaces or add a new task.'}</p><div className="flex items-center justify-center gap-2 mt-4 flex-wrap"><button className="today-secondary" onClick={() => setIsSpacePickerOpen(true)}><CalendarPlus size={16} />{ar ? 'اختيار من المساحات' : 'Pick from spaces'}</button><button className="today-primary" onClick={addTask}><Plus size={16} />{ar ? 'إضافة مهمة' : 'Add a task'}</button></div></div>}
-      </section>
-      <aside className="today-sidebar">
-        {suggestions.length > 0 && (
-          <div className="today-panel space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-warning-text">
-                <Sparkles size={15} />
-                <span>{ar ? 'مقترحات مناسبة لليوم' : 'Ready suggestions'}</span>
-              </h3>
-              <span className="text-[11px] text-text-muted">{suggestions.length}/3</span>
-            </div>
-            <p className="today-muted text-xs">
-              {ar ? 'مهام جاهزة في مساحاتك بدون موعد ثابت، اختر منها ما يناسب وقتك:' : 'Ready unscheduled items you can pull into today:'}
-            </p>
-            <div className="space-y-2">
-              {suggestions.map((sug) => (
-                <div key={sug.id} className="p-2.5 rounded-xl bg-bg-subtle border border-border-default flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-text-primary truncate">{sug.title}</div>
-                    <div className="text-[11px] text-text-muted truncate">
-                      {spaceNames[sug.space]} · {sug.suggestionReason || sug.subtitle}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleSelectSuggestion(sug)}
-                    className="min-h-11 px-3 py-1.5 rounded-xl bg-space-soft hover:opacity-90 border border-space-border text-space-text text-[11px] font-bold shrink-0 cursor-pointer"
-                  >
-                    {ar ? '+ أضف ليومي' : '+ Add'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="today-panel"><h3>{ar ? 'إدارة المساحة' : 'Manage your space'}</h3><p className="today-muted">{ar ? 'اختر مساحة لعرض أدواتها، أو انتقل مباشرة لما تحتاجه.' : 'Select a space for its tools, or jump directly to what you need.'}</p>
-          <div className="today-tool-list">{spaceConfig ? spaceConfig.navigation.map(item => <Link key={item.id} to={item.path}>{t(item.labelKey as Parameters<typeof t>[0])}<ArrowUpRight size={14} /></Link>) : LIFE_SPACES_CONFIG.map(space => <Link key={space.id} to={space.route}><span>{space.icon} {spaceNames[space.id]}</span><ArrowUpRight size={14} /></Link>)}</div>
-          <button className="today-secondary w-full mt-4" onClick={() => setIsSpacePickerOpen(true)}><CalendarPlus size={15} />{ar ? 'اختيار من المساحات' : 'Pick from spaces'}</button>
-          <button className="today-primary w-full mt-2" onClick={addTask}><Plus size={15} />{ar ? 'إضافة مهمة' : 'Add a task'}</button>
-          {selectedSpace === 'health' && <button className="today-secondary w-full mt-2" onClick={() => setIsWorkoutScheduleOpen(true)}>{ar ? 'جدولة تمرين' : 'Schedule a workout'}</button>}
-        </div>
-        <div className="today-panel"><h3>{ar ? 'نظرة على اليوم' : 'Day at a glance'}</h3><p className="today-muted">{ar ? `${(data?.totalCount || 0) - (data?.completedCount || 0)} بنود متبقية` : `${(data?.totalCount || 0) - (data?.completedCount || 0)} items remaining`}</p><p className="today-muted">{ar ? `${remainingMinutes} دقيقة مقدّرة للبنود ذات المدة` : `${remainingMinutes} estimated minutes for timed items`}</p><Link className="today-secondary mt-3" to="/progress">{ar ? 'عرض التقدم' : 'View progress'}<ArrowUpRight size={14} /></Link></div>
-      </aside>
-    </div>
-    <TodayQuickAddModal isOpen={isQuickAddOpen} onClose={() => setIsQuickAddOpen(false)} onTaskCreated={async task => {
-      const settings = await db.settings.get('current_settings');
-      if (settings?.todayPreferences) setPreferences(settings.todayPreferences);
-      setSelectedSpace(task.spaceId); setQuery(''); setStatus('all');
-      const isEnabled = !settings?.enabledSpaces || settings.enabledSpaces.includes(task.spaceId);
-      setNotice(!isEnabled ? (ar ? 'المهمة محفوظة. فعّل مساحتها من «إدارة المساحات» لعرضها هنا.' : 'Task saved. Enable its space to display it here.') : task.dueDate && task.dueDate > getLocalDateString() ? (ar ? `تم حفظ المهمة. هتظهر في Today يوم ${task.dueDate}.` : `Task saved. It will appear in Today on ${task.dueDate}.`) : (ar ? 'تم حفظ المهمة في مساحتها.' : 'Task saved in its space.'));
+  const perform = async (action: () => Promise<void> | void) => {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await action();
       await loadFeed();
-    }} initialTask={editingTask} initialSpace={selectedSpace === 'all' ? (insights?.enabledSpaces[0] || 'work') : selectedSpace} />
-    {isPreferencesOpen && <TodayPreferencesModal isOpen onClose={() => setIsPreferencesOpen(false)} currentPreferences={preferences} onSavePreferences={setPreferences} />}
-    {isWorkoutScheduleOpen && <TodayWorkoutModal onClose={() => setIsWorkoutScheduleOpen(false)} onSaved={() => void loadFeed()} />}
-    {isDayPlanningOpen && insights && <DayPlanningDialog plan={insights.dayPlan} tasks={insights.tasks} ar={ar} onClose={() => setIsDayPlanningOpen(false)} onSaved={() => void loadFeed()} />}
-    {isSpacePickerOpen && <TodaySpacePickerModal enabledSpaces={insights?.enabledSpaces || LIFE_SPACES_CONFIG.map(space => space.id)} ar={ar} onClose={() => setIsSpacePickerOpen(false)} onChanged={() => void loadFeed()} />}
-    {isSpaceManagementOpen && <SpaceManagementDialog enabledSpaces={insights?.enabledSpaces || LIFE_SPACES_CONFIG.map(space => space.id)} onClose={() => setIsSpaceManagementOpen(false)} onSaved={prefs => { setPreferences(prefs); setSelectedSpace('all'); }} />}
-  </div>;
+    } catch (err) {
+      console.error(err);
+      setError(
+        ar ? 'لم يتم حفظ التغيير. حاول مرة أخرى.' : 'Your change could not be saved. Please retry.'
+      );
+    } finally {
+      actionLock.current = false;
+      setBusy(false);
+    }
+  };
+
+  const handleExecuteAction = (item: TodayItem) =>
+    perform(async () => {
+      switch (item.actionType) {
+        case 'start_workout':
+          if (item.actionPayload?.routine && onStartRoutine) {
+            onStartRoutine(item.actionPayload.routine);
+          } else {
+            navigate('/health');
+          }
+          break;
+        case 'log_prayer':
+          executeTogglePrayer(item.sourceId);
+          break;
+        case 'open_azkar': {
+          const cat = item.actionPayload?.categoryKey;
+          navigate(cat ? `/worship/azkar?session=${cat}` : '/worship/azkar');
+          break;
+        }
+        case 'open_quran':
+          navigate('/worship/quran');
+          break;
+        case 'log_learning':
+          if (item.actionPayload?.learningItemId) {
+            await logLearningProgress({
+              learningItemId: String(item.actionPayload.learningItemId),
+              unitsCompleted: Number(item.actionPayload.unitsCompleted) || 1,
+            });
+            toast.success(ar ? 'تم تسجيل تقدم التعلم' : 'Learning progress saved');
+          } else {
+            navigate('/worship/learning');
+          }
+          break;
+        case 'start_focus':
+          navigate('/work/focus');
+          break;
+        case 'complete_project_step':
+          if (!item.actionPayload?.projectId || !item.actionPayload?.stepId) {
+            throw new Error('Missing project action');
+          }
+          if (!(await executeCompleteProjectAction(item.actionPayload.projectId, item.actionPayload.stepId))) {
+            throw new Error('Project action failed');
+          }
+          break;
+        case 'toggle_finance_commitment':
+          if (!item.actionPayload?.commitmentId || !item.actionPayload?.cycleKey) {
+            throw new Error('Missing finance commitment action');
+          }
+          await toggleFinanceCommitmentPaidForCycle(
+            String(item.actionPayload.commitmentId),
+            String(item.actionPayload.cycleKey)
+          );
+          break;
+        case 'toggle_task': {
+          const task = await db.tasks.get(item.sourceId);
+          const result =
+            task && !task.isCompleted && !task.isRecurring
+              ? await completeTaskWithFocus(task.id)
+              : await executeToggleTask(item.sourceId);
+          if (!result) throw new Error('Task update failed');
+          break;
+        }
+      }
+    });
+
+  const handleDeferTask = (taskId: string) =>
+    perform(async () => {
+      try {
+        await deferTaskUntilTomorrow(taskId, new Date());
+        toast.success(ar ? 'تم ترحيل المهمة لبكرة بهدوء' : 'Moved to tomorrow');
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : ar
+              ? 'لا يمكن ترحيل هذه المهمة'
+              : 'Cannot defer this task'
+        );
+      }
+    });
+
+  const handleRemoveFromDay = (item: TodayItem) =>
+    perform(async () => {
+      const refKey = item.refKey || buildTaskRefKey(item.sourceId);
+      await removeItemFromDayPlan(todayStr, refKey);
+    });
+
+  const handleEditTask = async (item: TodayItem) => {
+    try {
+      const task = await db.tasks.get(item.sourceId);
+      if (!task) throw new Error('Task not found');
+      setEditingTask(task);
+      setIsQuickAddOpen(true);
+    } catch {
+      setError(ar ? 'تعذر فتح المهمة للتعديل.' : 'Could not open this task.');
+    }
+  };
+
+  // Rhythm calculations (memoized)
+  const rhythmOpts = useMemo(() => getResolvedRhythmOptions(preferences), [preferences]);
+  const isWeekend = useMemo(
+    () => isWeekendDate(now, rhythmOpts.weekendDays),
+    [now, rhythmOpts.weekendDays]
+  );
+  const currentWindow = useMemo(
+    () => getCurrentDayWindow(now, rhythmOpts),
+    [now, rhythmOpts]
+  );
+  const postureBreak = useMemo(
+    () =>
+      computePostureBreakStatus({
+        now,
+        opts: rhythmOpts,
+        lastBreakAtMs: lastPostureBreakAt,
+        isWeekend,
+      }),
+    [now, rhythmOpts, lastPostureBreakAt, isWeekend]
+  );
+
+  const visibleItems = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase();
+    return (data?.items ?? []).filter((item) => {
+      if (selectedSpace !== 'all' && item.space !== selectedSpace) return false;
+      if (statusFilter === 'pending' && item.isCompleted) return false;
+      if (statusFilter === 'completed' && !item.isCompleted) return false;
+      if (q && !`${item.title} ${item.subtitle || ''} ${item.categoryLabel || ''}`.toLocaleLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [data?.items, selectedSpace, statusFilter, searchQuery]);
+
+  const { overdueItems, windows } = useMemo(
+    () => groupItemsIntoRhythmWindows(visibleItems, rhythmOpts, isWeekend),
+    [visibleItems, rhythmOpts, isWeekend]
+  );
+
+  const decision = useMemo(
+    () =>
+      decideToday(
+        data?.items || [],
+        insights?.tasks || [],
+        insights?.dayPlan,
+        now,
+        free20Min ? 25 : undefined
+      ),
+    [data?.items, insights?.tasks, insights?.dayPlan, now, free20Min]
+  );
+
+  const heroCandidates = useMemo(
+    () =>
+      buildHeroCandidates({
+        decision,
+        items: data?.items || [],
+        windowId: currentWindow.id,
+        isWeekend,
+        lowEnergy,
+        free20Min,
+        opts: rhythmOpts,
+      }),
+    [decision, data?.items, currentWindow.id, isWeekend, lowEnergy, free20Min, rhythmOpts]
+  );
+
+  const pacingGuard = useMemo(() => {
+    if (pacingDismissedDate === todayStr || !insights?.week) return null;
+    return evaluatePacingGuard(insights.week, todayStr);
+  }, [insights?.week, todayStr, pacingDismissedDate]);
+
+  const allItems = data?.items ?? [];
+  const totalCount = data?.totalCount ?? 0;
+  const completedCount = data?.completedCount ?? 0;
+  const isEmptyDay = !isLoading && allItems.length === 0;
+  const isAllDone = !isLoading && allItems.length > 0 && completedCount === totalCount;
+
+  // One calm celebration per day when all day items complete
+  useEffect(() => {
+    if (isAllDone && celebratedDateRef.current !== todayStr) {
+      celebratedDateRef.current = todayStr;
+      celebrateCalmly('milestone');
+    }
+  }, [isAllDone, todayStr]);
+
+  // Spaces visible in Bento (globally enabled AND toggled ON in TodayPreferences)
+  const visibleBentoSpaces = useMemo<LifeSpaceId[]>(() => {
+    const enabled = new Set(insights?.enabledSpaces ?? LIFE_SPACES_CONFIG.map((s) => s.id));
+    const prefVisible: Record<LifeSpaceId, boolean> = {
+      worship: preferences.showWorship && enabled.has('worship'),
+      work: preferences.showWork && enabled.has('work'),
+      health: preferences.showHealth && enabled.has('health'),
+      home: preferences.showHome && enabled.has('home'),
+      plans: preferences.showPlans && enabled.has('plans'),
+      finance: preferences.showFinance !== false && enabled.has('finance'),
+      marsa: false,
+    };
+    return (['worship', 'work', 'health', 'home', 'plans', 'finance'] as LifeSpaceId[]).filter(
+      (id) => prefVisible[id]
+    );
+  }, [insights?.enabledSpaces, preferences]);
+
+  const handleToggleLowEnergy = () => {
+    const next = !lowEnergy;
+    setLowEnergyModeToday(next, todayStr);
+    setLowEnergy(next);
+    setCandidateIndex(0);
+    toast(
+      next
+        ? ar
+          ? 'تم تفعيل اليوم الخفيف — الأولوية للأهم فقط'
+          : 'Light day enabled'
+        : ar
+          ? 'تمت العودة للإيقاع الطبيعي'
+          : 'Returned to normal pace'
+    );
+  };
+
+  const handleRollOverOverdue = (target: 'today' | 'tomorrow') =>
+    perform(async () => {
+      const taskIds = overdueItems
+        .filter((i) => i.actionType === 'toggle_task')
+        .map((i) => i.sourceId);
+      const count = await rollOverOverdueTasks(taskIds, target, new Date());
+      if (count > 0) {
+        toast.success(
+          target === 'today'
+            ? ar
+              ? `تم ضم ${count} مهام إلى اليوم`
+              : `Moved ${count} tasks to today`
+            : ar
+              ? `تم ترحيل ${count} مهام إلى بكرة بهدوء`
+              : `Deferred ${count} tasks to tomorrow`
+        );
+      } else {
+        toast(
+          ar
+            ? 'لا توجد مهام مرنة قابلة للترحيل (المواعيد الثابتة محفوظة)'
+            : 'No flexible tasks to move'
+        );
+      }
+    });
+
+  const handleQuickDepositVault = (vaultId: string, title: string, currency: string) =>
+    perform(async () => {
+      await depositToVault(vaultId, 100, todayStr);
+      toast.success(
+        ar ? `تم إيداع 100 ${currency} في «${title}»` : `Added 100 ${currency} to ${title}`
+      );
+    });
+
+  const handleQuickPayCommitment = (commitmentId: string, cycleKey: string, title: string) =>
+    perform(async () => {
+      await toggleFinanceCommitmentPaidForCycle(commitmentId, cycleKey);
+      toast.success(ar ? `تم تسجيل سداد «${title}»` : `Marked ${title} paid`);
+    });
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setSelectedSpace('all');
+    setStatusFilter('all');
+  };
+
+  return (
+    <div
+      dir={ar ? 'rtl' : 'ltr'}
+      className="max-w-[1160px] mx-auto px-3 sm:px-4 pb-24 space-y-5 sm:space-y-6 font-['Tajawal']"
+    >
+      {/* 1. Slim 1-Line Header (+ conditional work-hours posture break pill) */}
+      <TodayHeader
+        ar={ar}
+        totalCount={totalCount}
+        completedCount={completedCount}
+        nextPrayerLabel={data?.spaceSnapshots?.worship?.nextPrayerNameAr}
+        nextPrayerTime={data?.spaceSnapshots?.worship?.nextPrayerTime}
+        postureBreak={postureBreak}
+        onAckPostureBreak={() => {
+          const ts = recordPostureBreakNow();
+          setLastPostureBreakAt(ts);
+          toast.success(ar ? 'أحسنت — صحة ظهرك أولاً' : 'Nice movement break');
+        }}
+        searchOpen={searchOpen}
+        onToggleSearch={() => setSearchOpen((v) => !v)}
+        onOpenPlanDay={() => setIsDayPlanningOpen(true)}
+        onOpenQuickAdd={() => {
+          setEditingTask(null);
+          setIsQuickAddOpen(true);
+        }}
+        onOpenPreferences={() => setIsPreferencesOpen(true)}
+      />
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-danger-border bg-danger-soft px-4 py-3 text-xs sm:text-sm font-bold text-danger-text flex items-center justify-between gap-3"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadFeed()}
+            className="min-h-10 px-3 rounded-xl border border-danger-border cursor-pointer"
+          >
+            {ar ? 'إعادة المحاولة' : 'Retry'}
+          </button>
+        </div>
+      )}
+
+      {/* 2. Smart Conversational Hero ("بوصلة اللحظة") */}
+      <TodaySmartHero
+        ar={ar}
+        windowMeta={currentWindow}
+        isWeekend={isWeekend}
+        lowEnergy={lowEnergy}
+        free20Min={free20Min}
+        busy={busy}
+        isEmptyDay={isEmptyDay}
+        isAllDone={isAllDone}
+        completedCount={completedCount}
+        totalCount={totalCount}
+        candidates={heroCandidates}
+        candidateIndex={candidateIndex}
+        onCycleCandidate={() => setCandidateIndex((i) => i + 1)}
+        pacingGuard={pacingGuard}
+        onDismissPacing={() => setPacingDismissedDate(todayStr)}
+        focus={getPersistedActiveFocusState()}
+        tasks={insights?.tasks ?? []}
+        onStartFocus={(id) =>
+          void perform(async () => {
+            if (!(await startTaskFocus(id))) throw new Error('Focus could not start');
+          })
+        }
+        onPauseFocus={() =>
+          void perform(async () => {
+            await pauseActiveFocus();
+          })
+        }
+        onInterruptFocus={async (title) => {
+          if (actionLock.current) throw new Error('Another action is in progress');
+          actionLock.current = true;
+          setBusy(true);
+          try {
+            await captureAndStartInterruption(
+              {
+                title,
+                spaceId: 'work',
+                priority: 'medium',
+                isCompleted: false,
+                dueDate: todayStr,
+              },
+              title
+            );
+            await loadFeed();
+          } finally {
+            actionLock.current = false;
+            setBusy(false);
+          }
+        }}
+        onExecute={(item) => void handleExecuteAction(item)}
+        onToggleFree20={() => {
+          setFree20Min((v) => !v);
+          setCandidateIndex(0);
+        }}
+        onToggleLowEnergy={handleToggleLowEnergy}
+        onOpenRestBreak={() => setIsRestBreakOpen(true)}
+        onOpenQuickAdd={() => {
+          setEditingTask(null);
+          setIsQuickAddOpen(true);
+        }}
+        onOpenSpacePicker={() => setIsSpacePickerOpen(true)}
+        onOpenShutdown={() => navigate('/plans?action=shutdown')}
+      />
+
+      {/* 3 & 4. Two-Column Calm Workspace: Rhythm Timeline + Living Space Bento */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 min-w-0">
+          {isLoading && !data ? (
+            <div className="space-y-3">
+              <div className="h-14 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+              <div className="h-28 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+              <div className="h-14 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+            </div>
+          ) : (
+            <TodayRhythmTimeline
+              ar={ar}
+              currentWindowId={currentWindow.id}
+              windows={windows}
+              overdueItems={overdueItems}
+              searchOpen={searchOpen}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
+              statusFilter={statusFilter}
+              onStatusFilterChange={setStatusFilter}
+              selectedSpace={selectedSpace}
+              onClearFilters={handleClearFilters}
+              onCloseSearch={() => setSearchOpen(false)}
+              onExecuteAction={(item) => void handleExecuteAction(item)}
+              onAddQuranPage={(amount) =>
+                void perform(() => {
+                  executeAddQuranPage(amount);
+                })
+              }
+              onEditTask={(item) => void handleEditTask(item)}
+              onDeferTask={(id) => void handleDeferTask(id)}
+              onRemoveFromDay={(item) => void handleRemoveFromDay(item)}
+              onRollOverOverdue={(target) => void handleRollOverOverdue(target)}
+              onOpenSpacePicker={() => setIsSpacePickerOpen(true)}
+              onOpenShutdown={() => navigate('/plans?action=shutdown')}
+            />
+          )}
+        </div>
+
+        <div className="lg:col-span-5 lg:sticky lg:top-6 min-w-0">
+          <TodaySpaceBento
+            ar={ar}
+            enabledSpaces={visibleBentoSpaces}
+            snapshots={data?.spaceSnapshots}
+            selectedSpace={selectedSpace}
+            busy={busy}
+            onSelectSpace={setSelectedSpace}
+            onQuickStartAzkar={(cat) => navigate(cat ? `/worship/azkar?session=${cat}` : '/worship/azkar')}
+            onQuickAddQuranPage={() =>
+              void perform(() => {
+                executeAddQuranPage(1);
+                toast.success(ar ? '+١ صفحة للورد القرآني' : '+1 Quran page');
+              })
+            }
+            onQuickStartWorkFocus={(taskId) =>
+              void perform(async () => {
+                if (!(await startTaskFocus(taskId))) throw new Error('Focus could not start');
+              })
+            }
+            onOpenNutrition={() => setIsNutritionOpen(true)}
+            onQuickToggleHomeTask={(taskId) =>
+              void perform(async () => {
+                await executeToggleTask(taskId);
+                toast.success(ar ? 'تم إنجاز مهمة المنزل' : 'Home task done');
+              })
+            }
+            onQuickDepositVault={(id, title, currency) =>
+              void handleQuickDepositVault(id, title, currency)
+            }
+            onQuickPayCommitment={(id, cycleKey, title) =>
+              void handleQuickPayCommitment(id, cycleKey, title)
+            }
+            onOpenPreferences={() => setIsPreferencesOpen(true)}
+          />
+        </div>
+      </div>
+
+      {/* Overlays & Modals */}
+      <TodayRestBreakModal
+        open={isRestBreakOpen}
+        onOpenChange={setIsRestBreakOpen}
+        defaultMinutes={rhythmOpts.restBreakMinutes}
+        ar={ar}
+      />
+
+      <ResponsiveOverlay
+        open={isNutritionOpen}
+        onOpenChange={setIsNutritionOpen}
+        kind="details"
+        desktopVariant="modal"
+        title={ar ? 'نظامي الغذائي' : 'Nutrition'}
+        dir={ar ? 'rtl' : 'ltr'}
+      >
+        <NutritionCard />
+      </ResponsiveOverlay>
+
+      <TodayQuickAddModal
+        isOpen={isQuickAddOpen}
+        onClose={() => setIsQuickAddOpen(false)}
+        onTaskCreated={async (task) => {
+          const settings = await db.settings.get('current_settings');
+          if (settings?.todayPreferences) {
+            setPreferences(normalizeTodayPreferences(settings.todayPreferences));
+          }
+          setSelectedSpace('all');
+          const isEnabled = !settings?.enabledSpaces || settings.enabledSpaces.includes(task.spaceId);
+          toast.success(
+            !isEnabled
+              ? ar
+                ? 'تم حفظ المهمة — فعّل مساحتها لإظهارها هنا'
+                : 'Task saved'
+              : task.dueDate && task.dueDate > todayStr
+                ? ar
+                  ? `تم حفظ المهمة ليوم ${task.dueDate}`
+                  : `Saved for ${task.dueDate}`
+                : ar
+                  ? 'تم حفظ المهمة في مساحتها'
+                  : 'Task saved'
+          );
+          await loadFeed();
+        }}
+        initialTask={editingTask}
+        initialSpace={
+          selectedSpace === 'all' ? insights?.enabledSpaces[0] || 'work' : selectedSpace
+        }
+      />
+
+      {isPreferencesOpen && (
+        <TodayPreferencesModal
+          isOpen
+          onClose={() => setIsPreferencesOpen(false)}
+          currentPreferences={preferences}
+          onSavePreferences={setPreferences}
+        />
+      )}
+
+      {isWorkoutScheduleOpen && (
+        <TodayWorkoutModal
+          onClose={() => setIsWorkoutScheduleOpen(false)}
+          onSaved={() => void loadFeed()}
+        />
+      )}
+
+      {isDayPlanningOpen && insights && (
+        <DayPlanningDialog
+          plan={insights.dayPlan}
+          tasks={insights.tasks}
+          ar={ar}
+          onClose={() => setIsDayPlanningOpen(false)}
+          onSaved={() => void loadFeed()}
+        />
+      )}
+
+      {isSpacePickerOpen && (
+        <TodaySpacePickerModal
+          enabledSpaces={insights?.enabledSpaces || LIFE_SPACES_CONFIG.map((s) => s.id)}
+          ar={ar}
+          onClose={() => setIsSpacePickerOpen(false)}
+          onChanged={() => void loadFeed()}
+        />
+      )}
+
+      {isSpaceManagementOpen && (
+        <SpaceManagementDialog
+          enabledSpaces={insights?.enabledSpaces || LIFE_SPACES_CONFIG.map((s) => s.id)}
+          onClose={() => setIsSpaceManagementOpen(false)}
+          onSaved={(prefs) => {
+            setPreferences(normalizeTodayPreferences(prefs));
+            setSelectedSpace('all');
+          }}
+        />
+      )}
+    </div>
+  );
 }

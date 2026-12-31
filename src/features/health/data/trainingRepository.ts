@@ -41,32 +41,66 @@ export function sessionFromRoutine(r: Routine): TrainingSession {
 
 /** Stable IDs preserve references, late cloud imports and repeated backup restores. Legacy tables become read-only archives. */
 export async function migrateHealth(database = db, today = localToday()) {
-  await database.transaction('rw', [database.healthRecords, database.routines, database.weeklySchedule, database.workoutSchedules, database.settings, database.pendingSync, database.syncBaselines], async () => {
-    const routines = await database.routines.toArray();
-    const legacy = routines.filter(r => r.weekNumber && r.planSessionId);
-    const seeds: TrainingPlan[] = routines.filter(r => !legacy.includes(r)).map(r => ({ id: `training-${r.id}`, name: r.name, description: r.description,
-      sessions: [sessionFromRoutine(r)], needsReview: !r.exerciseIds.length, archived: false, painTracking: false, template: !r.isCustom, updatedAt: new Date().toISOString() }));
-    if (legacy.length) seeds.push({ id: 'training-four-week', name: 'برنامج الأربع أسابيع', description: 'قالب محفوظ؛ اختر أسابيعه أو عدله حسب نظامك.',
-      sessions: legacy.sort((a,b) => (a.weekNumber ?? 0)-(b.weekNumber ?? 0)).map(sessionFromRoutine), archived: false, painTracking: false, template: true, updatedAt: new Date().toISOString() });
-    const modern = await database.workoutSchedules.toArray();
-    const weekly = await database.weeklySchedule.toArray();
-    const find = (routineId: string) => seeds.find(p => p.sessions.some(s => s.legacyRoutineId === routineId));
-    for(const routineId of new Set([...modern.map(e=>e.routineId),...weekly.flatMap(e=>e.routineId?[e.routineId]:[])])) if(!find(routineId)) seeds.push({id:'training-'+routineId,name:'خطة تحتاج مراجعة',description:'تعريف الخطة القديمة لم يعد متاحًا. أصلح محتواها من تعديل الخطة؛ موعدها محفوظ.',sessions:[{id:routineId,name:'جلسة محفوظة',legacyRoutineId:routineId,items:[]}],needsReview:true,archived:false,painTracking:false,updatedAt:new Date().toISOString()});
-    for (const p of seeds) if (!await database.healthRecords.get(p.id)) await putHealth('plan', p, database);
-    const settings = await database.settings.get('current_settings');
-    for (const entry of [...modern.map(e => ({ id: `migrated-schedule-${e.id}`, routineId: e.routineId, day: e.dayOfWeek, time: e.scheduledTime, enabled: e.isEnabled, review: '' })),
-      ...weekly.filter(e => e.routineId).map(e => ({ id: `migrated-weekly-${e.dayOfWeek}`, routineId: e.routineId!, day: e.dayOfWeek, time: '', enabled: true,
-        review: modern.some(m => m.dayOfWeek === e.dayOfWeek && m.routineId === e.routineId) ? 'موعد من الجدول القديم يشبه موعدًا آخر. احتفظنا بالاثنين؛ راجعهما واختر الجدول المطلوب.' : '' }))]) {
-      if (await database.healthRecords.get(entry.id)) continue;
-      const plan = find(entry.routineId); if (!plan) continue;
-      const session = plan.sessions.find(s => s.legacyRoutineId === entry.routineId)!;
-      await putHealth('run', { id: entry.id, planId: plan.id, effectiveFrom: today,
-        // The old starting date is unknown; do not invent it or attach old logs to a new run.
-        weekOffset: (settings?.currentWeekNumber ?? 1)-1, pauses: entry.enabled ? [] : [{ from: today }],
-        restDays: weekly.filter(d => d.isRestDay === true).map(d => d.dayOfWeek), migrationReview: entry.review,
-        rules: [{ id: entry.id, sessionId: session.id, day: entry.day, time: entry.time || undefined }] }, database);
+  const [routines, modern, weekly, existingHealthRows, settings] = await Promise.all([
+    database.routines.toArray(),
+    database.workoutSchedules.toArray(),
+    database.weeklySchedule.toArray(),
+    database.healthRecords.toArray(),
+    database.settings.get('current_settings'),
+  ]);
+
+  const existingIds = new Set(existingHealthRows.map(r => r.id));
+  const legacy = routines.filter(r => r.weekNumber && r.planSessionId);
+  const seeds: TrainingPlan[] = routines.filter(r => !legacy.includes(r)).map(r => ({ id: `training-${r.id}`, name: r.name, description: r.description,
+    sessions: [sessionFromRoutine(r)], needsReview: !r.exerciseIds.length, archived: false, painTracking: false, template: !r.isCustom, updatedAt: new Date().toISOString() }));
+  if (legacy.length) seeds.push({ id: 'training-four-week', name: 'برنامج الأربع أسابيع', description: 'قالب محفوظ؛ اختر أسابيعه أو عدله حسب نظامك.',
+    sessions: legacy.sort((a,b) => (a.weekNumber ?? 0)-(b.weekNumber ?? 0)).map(sessionFromRoutine), archived: false, painTracking: false, template: true, updatedAt: new Date().toISOString() });
+  const find = (routineId: string) => seeds.find(p => p.sessions.some(s => s.legacyRoutineId === routineId));
+  for (const routineId of new Set([...modern.map(e => e.routineId), ...weekly.flatMap(e => e.routineId ? [e.routineId] : [])])) {
+    if (!find(routineId)) {
+      seeds.push({ id: 'training-' + routineId, name: 'خطة تحتاج مراجعة', description: 'تعريف الخطة القديمة لم يعد متاحًا. أصلح محتواها من تعديل الخطة؛ موعدها محفوظ.', sessions: [{ id: routineId, name: 'جلسة محفوظة', legacyRoutineId: routineId, items: [] }], needsReview: true, archived: false, painTracking: false, updatedAt: new Date().toISOString() });
     }
-  });
+  }
+
+  const missingPlans = seeds.filter(p => !existingIds.has(p.id));
+  const candidateRuns = [
+    ...modern.map(e => ({ id: `migrated-schedule-${e.id}`, routineId: e.routineId, day: e.dayOfWeek, time: e.scheduledTime, enabled: e.isEnabled, review: '' })),
+    ...weekly.filter(e => e.routineId).map(e => ({
+      id: `migrated-weekly-${e.dayOfWeek}`, routineId: e.routineId!, day: e.dayOfWeek, time: '', enabled: true,
+      review: modern.some(m => m.dayOfWeek === e.dayOfWeek && m.routineId === e.routineId) ? 'موعد من الجدول القديم يشبه موعدًا آخر. احتفظنا بالاثنين؛ راجعهما واختر الجدول المطلوب.' : '',
+    })),
+  ];
+  const missingRuns = candidateRuns.filter(entry => !existingIds.has(entry.id) && Boolean(find(entry.routineId)));
+
+  // Fast read-only exit when already migrated (safe inside Dexie liveQuery)
+  if (missingPlans.length === 0 && missingRuns.length === 0) return;
+
+  try {
+    await database.transaction('rw', [database.healthRecords, database.routines, database.weeklySchedule, database.workoutSchedules, database.settings, database.pendingSync, database.syncBaselines], async () => {
+      for (const p of missingPlans) {
+        if (!await database.healthRecords.get(p.id)) await putHealth('plan', p, database);
+      }
+      for (const entry of missingRuns) {
+        if (await database.healthRecords.get(entry.id)) continue;
+        const plan = find(entry.routineId); if (!plan) continue;
+        const session = plan.sessions.find(s => s.legacyRoutineId === entry.routineId)!;
+        await putHealth('run', { id: entry.id, planId: plan.id, effectiveFrom: today,
+          // The old starting date is unknown; do not invent it or attach old logs to a new run.
+          weekOffset: (settings?.currentWeekNumber ?? 1) - 1, pauses: entry.enabled ? [] : [{ from: today }],
+          restDays: weekly.filter(d => d.isRestDay === true).map(d => d.dayOfWeek), migrationReview: entry.review,
+          rules: [{ id: entry.id, sessionId: session.id, day: entry.day, time: entry.time || undefined }] }, database);
+      }
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'ReadOnlyError') {
+      // Called from inside Dexie liveQuery: defer migration outside the read-only context.
+      setTimeout(() => {
+        void migrateHealth(database, today).catch(e => console.error('Deferred health migration failed:', e));
+      }, 0);
+      return;
+    }
+    throw err;
+  }
 }
 
 export function occurrencesForDate(plan: TrainingPlan, run: TrainingRun, date: string): WorkoutOccurrence[] {
