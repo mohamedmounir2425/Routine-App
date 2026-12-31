@@ -1,6 +1,12 @@
-import React from 'react';
-import { Palette, Moon, Sun, Smartphone, Globe, Tv, Download, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Palette, Moon, Sun, Smartphone, Globe, Tv, Download, CheckCircle2, StickyNote } from 'lucide-react';
 import { LanguageToggle } from '../../../components/common/LanguageToggle';
+import {
+  QUICK_NOTES_BUBBLE_PREFS_EVENT,
+  loadQuickNotesBubblePrefs,
+  updateQuickNotesBubblePrefs,
+  type QuickNotesBubblePrefs,
+} from '../../../components/quickNotes/quickNotesBubblePrefs';
 import { PWA_SPACES, getSpaceLogoUrl, type PwaSpaceId } from '../../../config/pwaSpaces';
 
 interface AppearanceLanguageSettingsProps {
@@ -29,6 +35,15 @@ export const AppearanceLanguageSettings: React.FC<AppearanceLanguageSettingsProp
   activePwaSpace,
 }) => {
   const coreSpaces = PWA_SPACES.filter((space) => !space.optional);
+  const [bubblePrefs, setBubblePrefs] = useState<QuickNotesBubblePrefs>(() =>
+    loadQuickNotesBubblePrefs()
+  );
+
+  useEffect(() => {
+    const syncPrefs = () => setBubblePrefs(loadQuickNotesBubblePrefs());
+    window.addEventListener(QUICK_NOTES_BUBBLE_PREFS_EVENT, syncPrefs);
+    return () => window.removeEventListener(QUICK_NOTES_BUBBLE_PREFS_EVENT, syncPrefs);
+  }, []);
   const visibleCoreSpaces =
     Array.isArray(enabledSpaces) && enabledSpaces.length > 0
       ? coreSpaces.filter((space) => enabledSpaces.includes(space.id))
@@ -128,6 +143,54 @@ export const AppearanceLanguageSettings: React.FC<AppearanceLanguageSettingsProp
           </button>
         </div>
       )}
+
+      {/* Floating Quick Notes Bubble Visibility Row */}
+      <div className="space-y-2 py-2 border-b border-border-subtle">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <StickyNote className="w-4 h-4 text-amber-500 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-text-primary">أيقونة المفكرة السريعة العائمة</div>
+              <div className="text-[11px] text-text-muted">
+                إظهار أو إخفاء الزر العائم القابل للسحب على الشاشة (يمكنك سحبه للحافة لإخفائه مؤقتاً، أو فتح المفكرة دائماً بـ Alt+N)
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-pressed={bubblePrefs.visible}
+            aria-label="إظهار أو إخفاء أيقونة المفكرة السريعة العائمة"
+            onClick={() => {
+              const nextVisible = !bubblePrefs.visible;
+              updateQuickNotesBubblePrefs(
+                nextVisible
+                  ? { visible: true, isEdgeHidden: false }
+                  : { visible: false }
+              );
+            }}
+            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+              bubblePrefs.visible ? 'bg-amber-500' : 'bg-border-strong'
+            }`}
+          >
+            <span
+              className={`w-4 h-4 rounded-full bg-bg-surface shadow-sm absolute top-1 transition-transform ${
+                bubblePrefs.visible ? 'right-1' : 'right-6'
+              }`}
+            />
+          </button>
+        </div>
+        {bubblePrefs.visible && bubblePrefs.isEdgeHidden && (
+          <div className="flex justify-start ps-6">
+            <button
+              type="button"
+              onClick={() => updateQuickNotesBubblePrefs({ isEdgeHidden: false })}
+              className="px-2.5 py-1 rounded-full bg-amber-500/12 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-500/20 transition-colors cursor-pointer"
+            >
+              الأيقونة مخفية عند الحافة — إظهار الآن
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Per-Space PWA Apps Grid */}
       <div className="space-y-3 pt-3 border-t border-border-subtle">

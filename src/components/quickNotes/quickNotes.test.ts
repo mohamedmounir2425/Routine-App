@@ -40,6 +40,18 @@ import {
   textLinesToChecklist,
 } from './quickNotesEngine';
 import {
+  QUICK_NOTES_BUBBLE_SIZE,
+  bubbleRatioFromY,
+  bubbleRestX,
+  bubbleYFromRatio,
+  isOverBottomTuckZone,
+  loadQuickNotesBubblePrefs,
+  resolveBubbleDrop,
+  saveQuickNotesBubblePrefs,
+  shouldTuckAtEdge,
+  updateQuickNotesBubblePrefs,
+} from './quickNotesBubblePrefs';
+import {
   QUICK_NOTES_DOCK_MAX_W,
   QUICK_NOTES_DOCK_MIN_W,
   clampDockWidth,
@@ -473,6 +485,100 @@ export async function runQuickNotesTests(): Promise<Array<{ name: string; passed
   check(
     'quickNoteStorage: emptyArchivedQuickNotes deletes only archived Storage objects',
     !store.has(archPath) && store.has(activePath) && removedBatches.length >= 3
+  );
+
+  // 9. Messenger-style draggable bubble prefs & edge-tuck physics
+  globalThis.localStorage.removeItem('quick_notes_bubble_prefs_v1');
+  const defBubble = loadQuickNotesBubblePrefs();
+  const savedBubble = saveQuickNotesBubblePrefs({
+    visible: false,
+    edge: 'left',
+    yRatio: 0.42,
+    isEdgeHidden: true,
+  });
+  const loadedBubble = loadQuickNotesBubblePrefs();
+  const updatedBubble = updateQuickNotesBubblePrefs({ visible: true, isEdgeHidden: false });
+  const mobileYMid = bubbleYFromRatio(0.5, 844, true);
+  const mobileRatioRoundTrip = bubbleRatioFromY(mobileYMid, 844, true);
+  const desktopYTop = bubbleYFromRatio(0, 900, false);
+  const snapLeft = resolveBubbleDrop({
+    x: 120,
+    y: 400,
+    startX: bubbleRestX('right', 390),
+    startEdge: 'right',
+    vw: 390,
+    vh: 844,
+    isMobile: true,
+  });
+  const snapRight = resolveBubbleDrop({
+    x: 260,
+    y: 350,
+    startX: bubbleRestX('left', 390),
+    startEdge: 'left',
+    vw: 390,
+    vh: 844,
+    isMobile: true,
+  });
+  const tuckRightOvershoot = resolveBubbleDrop({
+    x: 390 - QUICK_NOTES_BUBBLE_SIZE + 25,
+    y: 400,
+    startX: bubbleRestX('right', 390),
+    startEdge: 'right',
+    vw: 390,
+    vh: 844,
+    isMobile: true,
+  });
+  const tuckLeftFlick = shouldTuckAtEdge({
+    x: 90,
+    startX: bubbleRestX('left', 390),
+    startEdge: 'left',
+    vw: 390,
+    velocityX: -0.65,
+  });
+  const bottomZoneDrop = resolveBubbleDrop({
+    x: 390 / 2 - QUICK_NOTES_BUBBLE_SIZE / 2,
+    y: 844 - 96 - QUICK_NOTES_BUBBLE_SIZE / 2,
+    startX: bubbleRestX('right', 390),
+    startY: 320,
+    startEdge: 'right',
+    vw: 390,
+    vh: 844,
+    isMobile: true,
+  });
+  check(
+    'quickNotesBubblePrefs: persists visibility/edge/hidden state and updates cleanly',
+    defBubble.visible === true &&
+      defBubble.edge === 'right' &&
+      defBubble.isEdgeHidden === false &&
+      savedBubble.visible === false &&
+      loadedBubble.edge === 'left' &&
+      loadedBubble.isEdgeHidden === true &&
+      Math.abs(loadedBubble.yRatio - 0.42) < 0.001 &&
+      updatedBubble.visible === true &&
+      updatedBubble.isEdgeHidden === false &&
+      updatedBubble.edge === 'left'
+  );
+  check(
+    'quickNotesBubblePrefs: snaps to nearest edge, tucks on overshoot/flick/bottom zone, and clamps Y ratio',
+    Math.abs(mobileRatioRoundTrip - 0.5) < 0.01 &&
+      desktopYTop === 68 &&
+      snapLeft.edge === 'left' &&
+      snapLeft.isEdgeHidden === false &&
+      snapRight.edge === 'right' &&
+      snapRight.isEdgeHidden === false &&
+      tuckRightOvershoot.edge === 'right' &&
+      tuckRightOvershoot.isEdgeHidden === true &&
+      tuckLeftFlick === 'left' &&
+      isOverBottomTuckZone(
+        390 / 2 - QUICK_NOTES_BUBBLE_SIZE / 2,
+        844 - 96 - QUICK_NOTES_BUBBLE_SIZE / 2,
+        390,
+        844,
+        true
+      ) &&
+      bottomZoneDrop.isEdgeHidden === true &&
+      bottomZoneDrop.edge === 'right' &&
+      Math.abs(bottomZoneDrop.yRatio - bubbleRatioFromY(320, 844, true)) < 0.001
   );
 
   await db.quickNotes.clear();

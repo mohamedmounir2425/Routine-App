@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Copy,
   Download,
+  EyeOff,
   FileCode2,
   Home,
   Image as ImageIcon,
@@ -17,6 +18,7 @@ import {
   Loader2,
   MoreHorizontal,
   Palette,
+  PanelRightClose,
   Pin,
   PinOff,
   Plus,
@@ -90,6 +92,7 @@ import {
   isQuickNoteEmpty,
   resolveFriendlySpaceFromPathname,
 } from './quickNotesEngine';
+import { updateQuickNotesBubblePrefs } from './quickNotesBubblePrefs';
 import {
   QUICK_NOTES_DOCK_DEFAULT_W,
   clampDockWidth,
@@ -1952,6 +1955,33 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
                   <DropdownMenuItem onClick={() => void handleCopyMarkdown()}>
                     <FileCode2 className="size-3.5 me-2" />
                     <span>{ar ? 'نسخ منسّق (Markdown / AI)' : 'Copy Markdown / AI'}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => {
+                      updateQuickNotesBubblePrefs({ visible: true, isEdgeHidden: true });
+                      appFeedback.success(
+                        ar
+                          ? 'تم إخفاء الأيقونة عند الحافة — اضغط اللسان الجانبي لإظهارها'
+                          : 'Button tucked to edge — tap the edge tab to show it again'
+                      );
+                    }}
+                  >
+                    <PanelRightClose className="size-3.5 me-2" />
+                    <span>{ar ? 'إخفاء الأيقونة عند الحافة' : 'Tuck button to edge'}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      updateQuickNotesBubblePrefs({ visible: false });
+                      appFeedback.success(
+                        ar
+                          ? 'تم إخفاء الأيقونة العائمة — يمكنك إظهارها من الإعدادات أو فتحها بـ Alt+N'
+                          : 'Floating button hidden — restore in Settings or press Alt+N'
+                      );
+                    }}
+                  >
+                    <EyeOff className="size-3.5 me-2" />
+                    <span>{ar ? 'إخفاء الأيقونة العائمة' : 'Hide floating button'}</span>
                   </DropdownMenuItem>
                   {draft.id && (
                     <>
