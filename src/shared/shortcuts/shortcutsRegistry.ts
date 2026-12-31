@@ -38,6 +38,7 @@ export interface SpaceShortcutsGroup {
 
 export const GLOBAL_COMMAND_SHORTCUTS: ShortcutCheatItem[] = [
   { keys: ['Ctrl', 'K'], labelAr: 'فتح لوحة الأوامر والبحث السريع', labelEn: 'Open Global Command Palette' },
+  { keys: ['Alt', 'N'], labelAr: 'فتح / إغلاق المفكرة السريعة', labelEn: 'Toggle Quick Notes' },
   { keys: ['?'], labelAr: 'عرض نافذة اختصارات لوحة المفاتيح', labelEn: 'Show Keyboard Shortcuts Cheat-Sheet' },
   { keys: ['Esc'], labelAr: 'إغلاق النافذة أو إلغاء الاختصار', labelEn: 'Close active overlay / cancel chord' },
 ];

@@ -17,6 +17,7 @@ import {
   Plus,
   Search,
   Settings,
+  StickyNote,
   Sun,
   Target,
   Wallet,
@@ -28,6 +29,7 @@ import { getLocalDateString } from '../../utils/dateUtils';
 import { useTranslation } from '../../i18n';
 import { ResponsiveOverlay } from '../ui/ResponsiveOverlay';
 import { scoreBilingualMatch } from '../../shared/shortcuts/bilingualSearch';
+import { TOGGLE_QUICK_NOTES_EVENT } from '../../hooks/useGlobalShortcuts';
 import { GLOBAL_GOTO_ROUTES, isRouteEnabled } from '../../shared/shortcuts/shortcutsRegistry';
 import { isMacPlatform } from '../../shared/shortcuts/shortcutGuards';
 
@@ -247,6 +249,18 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
         keywords: ['theme', 'dark', 'light', 'مظهر', 'ليلي', 'نهاري', 'ثيم'],
         icon: theme === 'dark' ? Sun : Moon,
         onSelect: () => closeAndRun(onToggleTheme),
+      },
+      {
+        id: 'action:quick-notes',
+        group: 'actions',
+        label: ar ? 'فتح / إغلاق المفكرة السريعة' : 'Toggle Quick Notes',
+        keywords: ['notes', 'notepad', 'quick', 'sticky', 'مفكرة', 'ملاحظة', 'ملاحظات', 'نوتة'],
+        kbd: ['Alt', 'N'],
+        icon: StickyNote,
+        onSelect: () =>
+          closeAndRun(() => {
+            window.dispatchEvent(new CustomEvent(TOGGLE_QUICK_NOTES_EVENT));
+          }),
       },
       {
         id: 'action:shortcuts',

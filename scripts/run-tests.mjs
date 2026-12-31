@@ -109,6 +109,8 @@ try {
   extraResults.push(...taskAttStorage.runTaskAttachmentStorageTests());
   const syncConflictDiff = await server.ssrLoadModule('/src/features/settings/components/syncConflictDiff.test.ts');
   extraResults.push(...syncConflictDiff.runSyncConflictDiffTests());
+  const quickNotes = await server.ssrLoadModule('/src/components/quickNotes/quickNotes.test.ts');
+  extraResults.push(...await quickNotes.runQuickNotesTests());
   for (const result of extraResults) console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.name}`);
   if ([...results, ...extraResults].some(result => !result.passed)) process.exitCode = 1;
   console.log(`Checked ${results.length + extraResults.length} scenarios.`);

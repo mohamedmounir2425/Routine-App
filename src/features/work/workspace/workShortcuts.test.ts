@@ -61,7 +61,7 @@ export function runWorkShortcutsTests(): Array<{ name: string; passed: boolean }
     'workShortcuts: Alt and Alt+Shift shortcuts trigger creation, sync, theme, dir, focus, and window snap',
     matchWorkShortcut({ ...baseEvent, altKey: true, code: 'KeyT' }, idleCtx) === 'new_task' &&
       matchWorkShortcut({ ...baseEvent, altKey: true, code: 'KeyL' }, idleCtx) === 'new_list' &&
-      matchWorkShortcut({ ...baseEvent, altKey: true, code: 'KeyN' }, idleCtx) === 'new_space' &&
+      matchWorkShortcut({ ...baseEvent, altKey: true, shiftKey: true, code: 'KeyN' }, idleCtx) === 'new_space' &&
       matchWorkShortcut({ ...baseEvent, altKey: true, code: 'KeyX' }, idleCtx) === 'clear_filters' &&
       matchWorkShortcut({ ...baseEvent, altKey: true, code: 'KeyS' }, idleCtx) === 'open_share' &&
       matchWorkShortcut({ ...baseEvent, altKey: true, code: 'KeyR' }, idleCtx) === 'trigger_sync' &&

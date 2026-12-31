@@ -6,6 +6,7 @@ import { matchGlobalShortcut } from '../shared/shortcuts/shortcutMatcher';
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'lifeos:open-command-palette';
 export const TOGGLE_SHORTCUTS_MODAL_EVENT = 'lifeos:toggle-shortcuts-modal';
+export const TOGGLE_QUICK_NOTES_EVENT = 'lifeos:toggle-quick-notes';
 
 interface UseGlobalShortcutsOptions {
   enabledSpaces?: string[];
@@ -21,6 +22,7 @@ export function useGlobalShortcuts({
   const navigate = useNavigate();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickNotesOpen, setQuickNotesOpen] = useState(false);
   const [armedChord, setArmedChord] = useState(false);
   const chordTimerRef = useRef<number | null>(null);
   const armedRef = useRef(false);
@@ -45,11 +47,19 @@ export function useGlobalShortcuts({
       setPaletteOpen(false);
       setShortcutsOpen((prev) => !prev);
     };
+    const onToggleQuickNotes = () => {
+      clearChord();
+      setPaletteOpen(false);
+      setShortcutsOpen(false);
+      setQuickNotesOpen((prev) => !prev);
+    };
     window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenPalette);
     window.addEventListener(TOGGLE_SHORTCUTS_MODAL_EVENT, onToggleShortcuts);
+    window.addEventListener(TOGGLE_QUICK_NOTES_EVENT, onToggleQuickNotes);
     return () => {
       window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenPalette);
       window.removeEventListener(TOGGLE_SHORTCUTS_MODAL_EVENT, onToggleShortcuts);
+      window.removeEventListener(TOGGLE_QUICK_NOTES_EVENT, onToggleQuickNotes);
     };
   }, []);
 
@@ -76,6 +86,17 @@ export function useGlobalShortcuts({
         clearChord();
         setShortcutsOpen(false);
         setPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (match.kind === 'toggle_quick_notes') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        clearChord();
+        setPaletteOpen(false);
+        setShortcutsOpen(false);
+        setQuickNotesOpen((prev) => !prev);
         return;
       }
 
@@ -131,6 +152,8 @@ export function useGlobalShortcuts({
     setPaletteOpen,
     shortcutsOpen,
     setShortcutsOpen,
+    quickNotesOpen,
+    setQuickNotesOpen,
     armedChord,
   };
 }

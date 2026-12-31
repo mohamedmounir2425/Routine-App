@@ -85,7 +85,7 @@ export const WORK_SHORTCUT_GROUPS: WorkShortcutGroup[] = [
       { keys: ['Shift', 'N'], descriptionAr: 'التقاط سريع (التفاصيل أولاً)', descriptionEn: 'Quick capture (details first)', keywords: 'quick capture details brain dump تفاصيل التقاط سريع n' },
       { keys: ['Alt', 'T'], descriptionAr: 'إنشاء مهمة جديدة (متاح دائماً)', descriptionEn: 'Quick create task (anywhere)', keywords: 'task مهمة t' },
       { keys: ['Alt', 'L'], descriptionAr: 'إنشاء قائمة / مشروع جديد', descriptionEn: 'Create new List / Project', keywords: 'list project قائمة مشروع l' },
-      { keys: ['Alt', 'N'], descriptionAr: 'إنشاء مساحة عمل جديدة', descriptionEn: 'Create new Space', keywords: 'space مساحة جديدة n' },
+      { keys: ['Alt', 'Shift', 'N'], descriptionAr: 'إنشاء مساحة عمل جديدة', descriptionEn: 'Create new Space', keywords: 'space مساحة جديدة n' },
       { keys: ['/'], descriptionAr: 'التركيز على البحث في المهام', descriptionEn: 'Focus workspace search', keywords: 'search بحث /' },
       { keys: ['S'], descriptionAr: 'البحث داخل المساحات الجانبية', descriptionEn: 'Search sidebar tree', keywords: 'sidebar search بحث مساحات s' },
       { keys: ['M'], descriptionAr: 'تبديل وضع «مهامي فقط» (Me)', descriptionEn: 'Toggle Me Mode filter', keywords: 'me مهامي m' },
@@ -183,6 +183,7 @@ export function matchWorkShortcut(
     if (ctx.isEditable) return null;
     if (code === 'KeyT') return 'toggle_theme';
     if (code === 'KeyD') return 'toggle_dir';
+    if (code === 'KeyN') return 'new_space';
     return null;
   }
 
@@ -195,7 +196,6 @@ export function matchWorkShortcut(
 
     if (code === 'KeyT') return 'new_task';
     if (code === 'KeyL') return 'new_list';
-    if (code === 'KeyN') return 'new_space';
     if (code === 'KeyX') return 'clear_filters';
     if (code === 'KeyS') return 'open_share';
     if (code === 'KeyR') return 'trigger_sync';

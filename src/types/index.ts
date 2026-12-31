@@ -153,3 +153,4 @@ export * from './spaces';
 export * from './tasks';
 export * from './lifeOs';
 export * from './learning';
+export * from './quickNotes';

@@ -37,6 +37,20 @@ export function runGlobalShortcutsTests(): ShortcutTestResult[] {
     }
   });
 
+  check('Alt+N toggles Quick Notes on English and Arabic layouts even inside inputs', () => {
+    const en = matchGlobalShortcut(
+      { key: 'n', code: 'KeyN', altKey: true },
+      { isEditable: true, hasBlockingOverlay: false, isWorkoutActive: false, chordArmed: false }
+    );
+    const ar = matchGlobalShortcut(
+      { key: 'ى', code: 'KeyN', altKey: true },
+      { isEditable: true, hasBlockingOverlay: true, isWorkoutActive: false, chordArmed: false }
+    );
+    if (en?.kind !== 'toggle_quick_notes' || ar?.kind !== 'toggle_quick_notes') {
+      throw new Error(`Expected toggle_quick_notes, got ${JSON.stringify({ en, ar })}`);
+    }
+  });
+
   check('G + key chord works with physical e.code on Arabic layout and blocks disabled spaces', () => {
     const armed = matchGlobalShortcut(
       { key: 'ل', code: 'KeyG' },

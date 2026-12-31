@@ -33,6 +33,7 @@ export interface WorkSmartTextareaProps {
   onChange: (value: string) => void;
   onBlur?: () => void;
   onFocus?: () => void;
+  onSelect?: (e: React.SyntheticEvent<HTMLTextAreaElement>) => void;
   onSubmit?: () => void;
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   placeholder?: string;
@@ -86,6 +87,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   onChange,
   onBlur,
   onFocus,
+  onSelect,
   onSubmit,
   onKeyDown,
   placeholder,
@@ -476,6 +478,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
         aria-label={ariaLabel}
         placeholder={placeholder}
         onFocus={onFocus}
+        onSelect={onSelect}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         onClick={(e) => {

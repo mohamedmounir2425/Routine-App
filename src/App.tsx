@@ -23,6 +23,7 @@ import { useContextualSwipeNavigation } from './hooks/useContextualSwipeNavigati
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { ChordIndicatorPill } from './components/shortcuts/ChordIndicatorPill';
 import { ConnectionSyncPill } from './components/sync/ConnectionSyncPill';
+import { QuickNotesGlobalWidget } from './components/quickNotes/QuickNotesGlobalWidget';
 
 const GlobalCommandPalette = lazy(() =>
   import('./components/shortcuts/GlobalCommandPalette').then((m) => ({
@@ -116,7 +117,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   };
   const { currentStreak, todayRoutine, startRoutinePlayback, isWorkoutActive } = useHealthIntegration();
   useContextualSwipeNavigation({ isWorkoutActive });
-  const { paletteOpen, setPaletteOpen, shortcutsOpen, setShortcutsOpen, armedChord } =
+  const { paletteOpen, setPaletteOpen, shortcutsOpen, setShortcutsOpen, quickNotesOpen, setQuickNotesOpen, armedChord } =
     useGlobalShortcuts({
       enabledSpaces: settings.enabledSpaces,
       isWorkoutActive,
@@ -382,6 +383,17 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
       {/* Global Offline / Pending Sync / Conflict Status Pill */}
       <ConnectionSyncPill />
+
+      {/* Global Floating Quick Notes (Alt+N) */}
+      <QuickNotesGlobalWidget
+        open={quickNotesOpen}
+        onOpenChange={setQuickNotesOpen}
+        currentPathname={location.pathname}
+        enabledSpaces={settings.enabledSpaces}
+        language={language}
+        userId={user?.id}
+        hidden={isBlockedOnAuthGate || isWorkoutActive || isTvMode}
+      />
 
       {/* DEV-only collapsible theme preview tool */}
       {import.meta.env.DEV && (

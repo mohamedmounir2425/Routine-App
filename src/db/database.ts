@@ -53,6 +53,7 @@ import type {
   LearningLog,
 } from '../features/worship/public';
 import type { DayPlan } from '../types/tasks';
+import type { QuickNote, QuickNoteImageRecord } from '../types/quickNotes';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { DEFAULT_USER_SETTINGS } from './seeds/tipsAndDefaults';
@@ -182,6 +183,8 @@ export class RoutineDatabase extends Dexie {
   marsaRestSessions!: Table<MarsaRestSession, string>;
   marsaGoodDayLetters!: Table<MarsaGoodDayLetter, string>;
   marsaPreferences!: Table<MarsaPreferences, string>;
+  quickNotes!: Table<QuickNote, string>;
+  quickNoteImages!: Table<QuickNoteImageRecord, string>;
 
   constructor(name = workspaceDatabaseName(CURRENT_WORKSPACE)) {
     super(name);
@@ -386,6 +389,10 @@ export class RoutineDatabase extends Dexie {
       plans: 'id, category, status, horizon, isFavorite, isArchived, createdAt',
       goalTargets: 'id, planId, kind, linkedProjectId, linkedLearningId, linkedVaultId, sortOrder, updatedAt',
       goalCheckins: 'id, planId, logDate, kind, createdAt',
+    });
+    this.version(22).stores({
+      quickNotes: 'id, isPinned, isArchived, spaceId, updatedAt, createdAt',
+      quickNoteImages: 'id, noteId, createdAt',
     });
   }
 }

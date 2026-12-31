@@ -14,6 +14,7 @@ export interface KeyLikeEvent {
 
 export type GlobalShortcutMatch =
   | { kind: 'toggle_palette' }
+  | { kind: 'toggle_quick_notes' }
   | { kind: 'toggle_help' }
   | { kind: 'arm_chord' }
   | { kind: 'cancel_chord' }
@@ -43,6 +44,11 @@ export function matchGlobalShortcut(
   // 1. Ctrl+K / ⌘K — works even while an input is focused (standard Spotlight UX)
   if (mod && !alt && !shift && (code === 'KeyK' || keyLower === 'k')) {
     return { kind: 'toggle_palette' };
+  }
+
+  // 1b. Alt+N — toggle Global Floating Quick Notes (works everywhere except active workout? Allow even in inputs)
+  if (alt && !mod && !shift && (code === 'KeyN' || keyLower === 'n')) {
+    return { kind: 'toggle_quick_notes' };
   }
 
   // 2. If `G` chord is currently armed, resolve the 2nd key (blocks collisions with Work/Gantt/Home single keys!)
