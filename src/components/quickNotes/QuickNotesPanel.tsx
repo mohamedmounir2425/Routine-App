@@ -26,6 +26,7 @@ import {
   Sun,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { Drawer, DrawerContent } from '../ui/drawer';
@@ -56,6 +57,8 @@ import {
 } from '../../db/quickNoteQueries';
 import { formatFileSize, isImageMimeType } from '../../db/taskAttachmentStorage';
 import { workspaceStorage } from '../../db/workspaceScope';
+import { isSupabaseConfigured } from '../../lib/supabase';
+import { fetchWorkSharingState, type SharedWorkBundle } from '../../features/work/public';
 import {
   WorkCompactSelect,
   WorkSmartTextarea,
@@ -70,6 +73,7 @@ import type {
   QuickNoteChecklistItem,
   QuickNoteColor,
   QuickNoteImageRecord,
+  WorkFolder,
   Workstream,
 } from '../../types';
 import {
@@ -90,7 +94,11 @@ import {
   clampDockWidth,
   clampFloatingRect,
   computeDefaultFloatingRect,
+  computeQuickNotesSnapRect,
+  resolveQuickNotesArrowShortcut,
   type QuickNotesFloatingRect,
+  type QuickNotesSnapDirection,
+  type QuickNotesSnapMode,
   type QuickNotesWindowMode,
   type QuickNotesWindowPrefs,
 } from './quickNotesWindowPrefs';
@@ -313,7 +321,14 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
 
   // Destination bar state (persisted locally)
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [folders, setFolders] = useState<WorkFolder[]>([]);
   const [projects, setProjects] = useState<HomeProject[]>([]);
+  const [sharedBundles, setSharedBundles] = useState<SharedWorkBundle[]>([]);
+  const [viewportSize, setViewportSize] = useState<{ vw: number; vh: number }>(() =>
+    typeof window === 'undefined'
+      ? { vw: 1280, vh: 800 }
+      : { vw: window.innerWidth || 1280, vh: window.innerHeight || 800 }
+  );
   const [destValue, setDestValue] = useState<string>(() => {
     const saved = readPref(PREF_LAST_DEST_KEY);
     if (saved) return saved;
@@ -395,6 +410,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     const onResize = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
+      setViewportSize({ vw, vh });
       const cur = windowPrefsRef.current;
       const nextDockW = clampDockWidth(cur.dockWidth, vw);
       const nextRect = clampFloatingRect(cur.floatingRect, vw, vh);
@@ -415,6 +431,27 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  // Desktop keyboard shortcut: Alt + Shift + Arrows to snap/move Quick Notes (no collision with Alt+Arrows task windows)
+  useEffect(() => {
+    if (!open || isMobile) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+      let direction: QuickNotesSnapDirection | null = null;
+      if (e.code === 'ArrowLeft') direction = 'left';
+      else if (e.code === 'ArrowRight') direction = 'right';
+      else if (e.code === 'ArrowUp') direction = 'up';
+      else if (e.code === 'ArrowDown') direction = 'down';
+      if (!direction) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onChangeWindowPrefsRef.current(
+        resolveQuickNotesArrowShortcut(windowPrefsRef.current, direction)
+      );
+    };
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
+  }, [open, isMobile]);
 
   // Smooth pointer drag & resize handlers (docked split width + floating drag & 8-edge resize)
   useEffect(() => {
@@ -455,6 +492,8 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
         );
         onChangeWindowPrefsRef.current({
           ...windowPrefsRef.current,
+          mode: 'floating',
+          snapMode: 'floating',
           floatingRect: nextRect,
         });
         return;
@@ -495,6 +534,8 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
         }
         onChangeWindowPrefsRef.current({
           ...windowPrefsRef.current,
+          mode: 'floating',
+          snapMode: 'floating',
           floatingRect: clamped,
         });
       }
@@ -534,7 +575,20 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     onChangeWindowPrefs({
       ...windowPrefs,
       mode,
+      ...(mode === 'floating' ? { snapMode: 'floating' as QuickNotesSnapMode } : {}),
       dockWidth: clampDockWidth(windowPrefs.dockWidth, vw),
+      floatingRect: clampFloatingRect(windowPrefs.floatingRect, vw, vh),
+    });
+    setLayoutPopoverOpen(false);
+  };
+
+  const handleSetFloatingSnap = (snapMode: QuickNotesSnapMode) => {
+    const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+    const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
+    onChangeWindowPrefs({
+      ...windowPrefs,
+      mode: 'floating',
+      snapMode,
       floatingRect: clampFloatingRect(windowPrefs.floatingRect, vw, vh),
     });
     setLayoutPopoverOpen(false);
@@ -546,6 +600,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     if (windowPrefs.mode === 'floating') {
       onChangeWindowPrefs({
         ...windowPrefs,
+        snapMode: 'floating',
         floatingRect: computeDefaultFloatingRect(vw, vh),
       });
     } else {
@@ -563,11 +618,32 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, input, a, [data-no-drag="true"]')) return;
     e.preventDefault();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let originRect = windowPrefs.floatingRect;
+    if (windowPrefs.snapMode !== 'floating') {
+      const restored = clampFloatingRect(windowPrefs.floatingRect, vw, vh);
+      originRect = clampFloatingRect(
+        {
+          ...restored,
+          x: Math.round(e.clientX - restored.width / 2),
+          y: Math.max(12, e.clientY - 20),
+        },
+        vw,
+        vh
+      );
+      onChangeWindowPrefs({
+        ...windowPrefs,
+        mode: 'floating',
+        snapMode: 'floating',
+        floatingRect: originRect,
+      });
+    }
     floatDragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      originRect: windowPrefs.floatingRect,
+      originRect,
     };
     document.body.style.userSelect = 'none';
   };
@@ -581,20 +657,36 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
 
   const loadDestinations = useCallback(async () => {
     try {
-      const [wsRows, projRows] = await Promise.all([
+      const [wsRows, folderRows, projRows] = await Promise.all([
         db.workstreams.toArray(),
+        db.workFolders.toArray(),
         db.projects.toArray(),
       ]);
       const activeWs = wsRows
         .filter((w) => !w.isArchived)
         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      const activeFolders = folderRows.filter((f) => !f.isArchived);
       const activeProj = projRows.filter((p) => !p.isArchived && p.spaceId === 'work');
       setWorkstreams(activeWs);
+      setFolders(activeFolders);
       setProjects(activeProj);
     } catch {
       // ignore read errors
     }
-  }, []);
+
+    if (userId && isSupabaseConfigured()) {
+      try {
+        const sharing = await fetchWorkSharingState();
+        setSharedBundles(
+          (sharing.sharedBundles ?? []).filter((b) => b.grant.permission === 'edit')
+        );
+      } catch {
+        // Non-fatal when offline or sharing unavailable
+      }
+    } else {
+      setSharedBundles([]);
+    }
+  }, [userId]);
 
   const refreshNotesFromDb = useCallback(async () => {
     const [all, imgCount] = await Promise.all([listQuickNotes(), countQuickNoteImages()]);
@@ -879,6 +971,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
         group: ar ? 'العمل' : 'Work',
       });
       const wsMap = new Map(workstreams.map((w) => [w.id, w]));
+      const folderMap = new Map(folders.map((f) => [f.id, f]));
       for (const ws of workstreams) {
         opts.push({
           value: encodeQuickNoteDest({ spaceId: 'work', workstreamId: ws.id }),
@@ -889,6 +982,8 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
       }
       for (const proj of projects) {
         const ws = proj.workstreamId ? wsMap.get(proj.workstreamId) : undefined;
+        const fld = proj.folderId ? folderMap.get(proj.folderId) : undefined;
+        const sublabel = [ws?.name, fld?.name].filter(Boolean).join(' › ') || undefined;
         opts.push({
           value: encodeQuickNoteDest({
             spaceId: 'work',
@@ -896,10 +991,60 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
             projectId: proj.id,
           }),
           label: proj.title,
-          sublabel: ws?.name,
+          sublabel,
           color: proj.color || ws?.color || '#5e6ad2',
           group: ar ? 'قوائم ومشاريع' : 'Lists & Projects',
         });
+      }
+
+      // Deduplicated editable shared Work Spaces & Lists
+      const seenShared = new Set<string>();
+      const sharedGroupLabel = ar ? 'مشتركة معي (تعديل)' : 'Shared with me (Edit)';
+      for (const bundle of sharedBundles) {
+        const ownerId = bundle.grant.invitedByUserId;
+        const ownerName = bundle.ownerName?.trim() || (ar ? 'شريك' : 'Partner');
+        const bWsMap = new Map(bundle.workstreams.map((w) => [w.id, w]));
+        const bFolderMap = new Map(bundle.folders.map((f) => [f.id, f]));
+
+        for (const ws of bundle.workstreams) {
+          if (ws.isArchived) continue;
+          const key = `ws:${ownerId}:${ws.id}`;
+          if (seenShared.has(key)) continue;
+          seenShared.add(key);
+          opts.push({
+            value: encodeQuickNoteDest({
+              spaceId: 'work',
+              sharedOwnerId: ownerId,
+              workstreamId: ws.id,
+            }),
+            label: `${ownerName} · ${ws.name}`,
+            sublabel: ar ? 'مساحة مشتركة' : 'Shared Space',
+            icon: <Users className="size-3.5 text-violet-500" />,
+            group: sharedGroupLabel,
+          });
+        }
+
+        for (const proj of bundle.projects) {
+          if (proj.isArchived) continue;
+          const key = `proj:${ownerId}:${proj.id}`;
+          if (seenShared.has(key)) continue;
+          seenShared.add(key);
+          const ws = proj.workstreamId ? bWsMap.get(proj.workstreamId) : undefined;
+          const fld = proj.folderId ? bFolderMap.get(proj.folderId) : undefined;
+          const loc = [ws?.name, fld?.name].filter(Boolean).join(' › ');
+          opts.push({
+            value: encodeQuickNoteDest({
+              spaceId: 'work',
+              sharedOwnerId: ownerId,
+              workstreamId: proj.workstreamId,
+              projectId: proj.id,
+            }),
+            label: `${ownerName} · ${proj.title}`,
+            sublabel: loc || (ar ? 'قائمة مشتركة' : 'Shared List'),
+            icon: <Users className="size-3.5 text-violet-500" />,
+            group: sharedGroupLabel,
+          });
+        }
       }
     }
     if (homeEnabled) {
@@ -911,7 +1056,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
       });
     }
     return opts;
-  }, [workEnabled, homeEnabled, workstreams, projects, ar]);
+  }, [workEnabled, homeEnabled, workstreams, folders, projects, sharedBundles, ar]);
 
   const effectiveDestValue = useMemo(() => {
     if (destinationOptions.some((o) => o.value === destValue)) return destValue;
@@ -1033,6 +1178,13 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     setSavingTask(true);
     try {
       const daily = effectiveDest.spaceId === 'work' && addToDailyPlan;
+      const sharedTarget = effectiveDest.sharedOwnerId
+        ? {
+            ownerId: effectiveDest.sharedOwnerId,
+            workstreamId: effectiveDest.workstreamId,
+            projectId: effectiveDest.projectId,
+          }
+        : undefined;
 
       if (hasSelection) {
         const res = await convertSelectionToTask({
@@ -1042,6 +1194,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
           spaceId: effectiveDest.spaceId,
           workstreamId: effectiveDest.workstreamId,
           projectId: effectiveDest.projectId,
+          sharedTarget,
           addToDailyPlan: daily,
           ownerUserId: userId,
         });
@@ -1078,6 +1231,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
         spaceId: effectiveDest.spaceId,
         workstreamId: effectiveDest.workstreamId,
         projectId: effectiveDest.projectId,
+        sharedTarget,
         addToDailyPlan: daily,
         afterConvert,
         ownerUserId: userId,
@@ -1144,6 +1298,13 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
         spaceId: effectiveDest.spaceId,
         workstreamId: effectiveDest.workstreamId,
         projectId: effectiveDest.projectId,
+        sharedTarget: effectiveDest.sharedOwnerId
+          ? {
+              ownerId: effectiveDest.sharedOwnerId,
+              workstreamId: effectiveDest.workstreamId,
+              projectId: effectiveDest.projectId,
+            }
+          : undefined,
         addToDailyPlan: daily,
         afterConvert: hasSelection ? 'keep' : afterConvert,
       });
@@ -1396,62 +1557,137 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
                 dir={dir}
                 onMouseEnter={openLayoutPopoverOnHover}
                 onMouseLeave={scheduleLayoutPopoverClose}
-                className="w-60 p-2 rounded-xl shadow-xl space-y-2 z-[140]"
+                className="w-64 p-2 rounded-xl shadow-xl space-y-2.5 z-[140]"
               >
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[11px] font-bold text-text-secondary">
-                    {ar ? 'وضع المفكرة' : 'Notepad layout'}
-                  </span>
+                {/* Section 1: Split / Docked */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[11px] font-bold text-text-secondary">
+                      {ar ? 'تقسيم الشاشة (Split)' : 'Split screen (Docked)'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5" dir="ltr">
+                    {(
+                      [
+                        {
+                          mode: 'dock-left' as QuickNotesWindowMode,
+                          label: ar ? 'تقسيم شمال' : 'Split Left',
+                          box: 'inset-y-0 left-0 w-2/5',
+                        },
+                        {
+                          mode: 'dock-right' as QuickNotesWindowMode,
+                          label: ar ? 'تقسيم يمين' : 'Split Right',
+                          box: 'inset-y-0 right-0 w-2/5',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = windowPrefs.mode === opt.mode;
+                      return (
+                        <button
+                          key={opt.mode}
+                          type="button"
+                          onClick={() => handleSetWindowMode(opt.mode)}
+                          className={cn(
+                            'p-1.5 rounded-lg border flex flex-col items-center gap-1 text-[10px] font-bold cursor-pointer transition-colors',
+                            active
+                              ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                              : 'border-border-default bg-bg-canvas hover:bg-bg-subtle text-text-secondary'
+                          )}
+                        >
+                          <span className="relative w-9 h-5 rounded-[3px] border border-current/45 overflow-hidden block">
+                            <span className={cn('absolute bg-current/70', opt.box)} />
+                          </span>
+                          <span className="leading-tight text-center">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5" dir="ltr">
-                  {(
-                    [
-                      {
-                        mode: 'dock-left' as QuickNotesWindowMode,
-                        label: ar ? 'تقسيم شمال' : 'Dock Left',
-                        box: 'inset-y-0 left-0 w-2/5',
-                      },
-                      {
-                        mode: 'dock-right' as QuickNotesWindowMode,
-                        label: ar ? 'تقسيم يمين' : 'Dock Right',
-                        box: 'inset-y-0 right-0 w-2/5',
-                      },
-                      {
-                        mode: 'floating' as QuickNotesWindowMode,
-                        label: ar ? 'نافذة حرة' : 'Floating',
-                        box: 'top-1 left-2 right-2 bottom-1 rounded-[2px]',
-                      },
-                    ] as const
-                  ).map((opt) => {
-                    const active = windowPrefs.mode === opt.mode;
-                    return (
-                      <button
-                        key={opt.mode}
-                        type="button"
-                        onClick={() => handleSetWindowMode(opt.mode)}
-                        className={cn(
-                          'p-1.5 rounded-lg border flex flex-col items-center gap-1 text-[10px] font-bold cursor-pointer transition-colors',
-                          active
-                            ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
-                            : 'border-border-default bg-bg-canvas hover:bg-bg-subtle text-text-secondary'
-                        )}
-                      >
-                        <span className="relative w-9 h-5 rounded-[3px] border border-current/45 overflow-hidden block">
-                          <span className={cn('absolute bg-current/70', opt.box)} />
-                        </span>
-                        <span className="leading-tight text-center">{opt.label}</span>
-                      </button>
-                    );
-                  })}
+
+                {/* Section 2: Floating Window Snap Grid */}
+                <div className="space-y-1.5 pt-2 border-t border-border-subtle">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[11px] font-bold text-text-secondary">
+                      {ar ? 'تثبيت النافذة الحرة' : 'Floating snap layouts'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleResetWindowSize}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--cu-accent)] hover:underline cursor-pointer"
+                    >
+                      <RotateCcw className="size-2.5" />
+                      <span>{ar ? 'استعادة' : 'Reset'}</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1" dir="ltr">
+                    {(
+                      [
+                        { mode: 'left' as QuickNotesSnapMode, label: ar ? 'شمال ½' : 'Left ½', box: 'inset-y-0 left-0 w-1/2' },
+                        { mode: 'maximized' as QuickNotesSnapMode, label: ar ? 'ملء الشاشة' : 'Full', box: 'inset-0' },
+                        { mode: 'right' as QuickNotesSnapMode, label: ar ? 'يمين ½' : 'Right ½', box: 'inset-y-0 right-0 w-1/2' },
+                        { mode: 'top-left' as QuickNotesSnapMode, label: ar ? 'فوق شمال' : 'Top L', box: 'top-0 left-0 w-1/2 h-1/2' },
+                        { mode: 'top-right' as QuickNotesSnapMode, label: ar ? 'فوق يمين' : 'Top R', box: 'top-0 right-0 w-1/2 h-1/2' },
+                        { mode: 'bottom-left' as QuickNotesSnapMode, label: ar ? 'تحت شمال' : 'Bot L', box: 'bottom-0 left-0 w-1/2 h-1/2' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = windowPrefs.mode === 'floating' && windowPrefs.snapMode === opt.mode;
+                      return (
+                        <button
+                          key={opt.mode}
+                          type="button"
+                          onClick={() => handleSetFloatingSnap(opt.mode)}
+                          className={cn(
+                            'p-1.5 rounded-md border flex flex-col items-center gap-1 text-[10px] font-semibold cursor-pointer transition-colors',
+                            active
+                              ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                              : 'border-border-default bg-bg-canvas hover:bg-bg-subtle text-text-secondary'
+                          )}
+                        >
+                          <span className="relative w-7 h-4 rounded-[3px] border border-current/40 overflow-hidden block">
+                            <span className={cn('absolute bg-current/70', opt.box)} />
+                          </span>
+                          <span className="leading-tight text-center">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1" dir="ltr">
+                    <button
+                      type="button"
+                      onClick={() => handleSetFloatingSnap('bottom-right')}
+                      className={cn(
+                        'py-1 px-2 rounded-md border flex items-center justify-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors',
+                        windowPrefs.mode === 'floating' && windowPrefs.snapMode === 'bottom-right'
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                          : 'border-border-default bg-bg-canvas hover:bg-bg-subtle text-text-secondary'
+                      )}
+                    >
+                      <span className="relative w-5 h-3.5 rounded-[2px] border border-current/40 overflow-hidden block shrink-0">
+                        <span className="absolute bg-current/70 bottom-0 right-0 w-1/2 h-1/2" />
+                      </span>
+                      <span>{ar ? 'تحت يمين' : 'Bot R'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetFloatingSnap('floating')}
+                      className={cn(
+                        'py-1 px-2 rounded-md border flex items-center justify-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors',
+                        windowPrefs.mode === 'floating' && windowPrefs.snapMode === 'floating'
+                          ? 'border-[var(--cu-accent)] bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                          : 'border-border-default bg-bg-canvas hover:bg-bg-subtle text-text-secondary'
+                      )}
+                    >
+                      <span className="relative w-5 h-3.5 rounded-[2px] border border-current/40 overflow-hidden block shrink-0">
+                        <span className="absolute bg-current/70 inset-1 rounded-[1px]" />
+                      </span>
+                      <span>{ar ? 'عائمة حرة' : 'Free'}</span>
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleResetWindowSize}
-                  className="w-full min-h-7 px-2 rounded-lg border border-border-default bg-bg-canvas hover:bg-bg-subtle text-[10.5px] font-semibold text-text-secondary flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="size-3" />
-                  <span>{ar ? 'استعادة الحجم الافتراضي' : 'Reset default size'}</span>
-                </button>
+
+                <div className="text-[10px] text-text-muted text-center pt-1.5 border-t border-border-subtle">
+                  {ar ? 'اختصار: Alt + Shift + الأسهم' : 'Shortcut: Alt + Shift + Arrows'}
+                </div>
               </PopoverContent>
             </Popover>
           )}
@@ -1864,8 +2100,8 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
                   variant="bordered"
                   dir={dir}
                   align="start"
-                  menuWidth={260}
-                  searchable={destinationOptions.length > 6}
+                  menuWidth={290}
+                  searchable
                   ariaLabel={ar ? 'وجهة حفظ المهمة' : 'Task destination'}
                   className="h-8 text-[11.5px]"
                 />
@@ -2135,7 +2371,13 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     );
   }
 
-  const fRect = windowPrefs.floatingRect;
+  const fRect = computeQuickNotesSnapRect(
+    windowPrefs.snapMode,
+    viewportSize.vw,
+    viewportSize.vh,
+    windowPrefs.floatingRect
+  );
+  const isSnapped = windowPrefs.snapMode !== 'floating';
   return (
     <aside
       role="complementary"
@@ -2146,7 +2388,10 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
         width: fRect.width,
         height: fRect.height,
       }}
-      className="fixed z-[95] rounded-2xl border border-border-strong bg-bg-surface shadow-2xl overflow-hidden flex flex-col"
+      className={cn(
+        'fixed z-[95] border border-border-strong bg-bg-surface shadow-2xl overflow-hidden flex flex-col',
+        isSnapped ? 'rounded-none' : 'rounded-2xl'
+      )}
     >
       {FLOAT_RESIZE_HANDLES.map((h) => (
         <div

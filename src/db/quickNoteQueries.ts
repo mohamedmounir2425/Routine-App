@@ -4,6 +4,7 @@ import { saveTask, saveTasksBatch } from './taskQueries';
 import { isImageMimeType, uploadTaskAttachment } from './taskAttachmentStorage';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { getLocalDateString } from '../utils/dateUtils';
+import { batchUpsertSharedWorkTasks, saveSharedWorkTask } from '../features/work/public';
 import {
   MAX_QUICK_NOTE_IMAGES,
   QUICK_NOTE_IMAGE_MAX_DIM,
@@ -365,12 +366,19 @@ export async function pruneEmptyQuickNotes(): Promise<number> {
   });
 }
 
+export interface QuickNoteSharedTarget {
+  ownerId: string;
+  workstreamId?: string;
+  projectId?: string;
+}
+
 export interface ConvertQuickNoteToTaskParams {
   note: QuickNote;
   titleOverride?: string;
   spaceId: 'work' | 'home';
   workstreamId?: string;
   projectId?: string;
+  sharedTarget?: QuickNoteSharedTarget;
   addToDailyPlan?: boolean;
   afterConvert: 'archive' | 'delete' | 'keep';
   ownerUserId?: string | null;
@@ -382,6 +390,38 @@ export interface ConvertQuickNoteToTaskResult {
   skippedAttachmentCount: number;
 }
 
+async function uploadNoteImagesForTask(params: {
+  images: QuickNoteImageRecord[];
+  ownerId: string;
+  taskId: string;
+  baseTitle: string;
+}): Promise<{ uploaded: TaskAttachment[]; skipped: number }> {
+  const { images, ownerId, taskId, baseTitle } = params;
+  if (images.length === 0) return { uploaded: [], skipped: 0 };
+  if (!ownerId || !isSupabaseConfigured()) {
+    return { uploaded: [], skipped: images.length };
+  }
+  const uploaded: TaskAttachment[] = [];
+  const existingNames: string[] = [];
+  let skipped = 0;
+  for (const img of images) {
+    const file = new File([img.blob], img.name, {
+      type: img.mimeType || img.blob.type || 'image/webp',
+    });
+    const res = await uploadTaskAttachment(ownerId, taskId, file, {
+      taskTitle: baseTitle,
+      existingNames,
+    });
+    if (res.attachment) {
+      uploaded.push(res.attachment);
+      existingNames.push(res.attachment.name);
+    } else {
+      skipped += 1;
+    }
+  }
+  return { uploaded, skipped };
+}
+
 export async function convertQuickNoteToTask(
   params: ConvertQuickNoteToTaskParams
 ): Promise<ConvertQuickNoteToTaskResult> {
@@ -391,6 +431,7 @@ export async function convertQuickNoteToTask(
     spaceId,
     workstreamId,
     projectId,
+    sharedTarget,
     addToDailyPlan = false,
     afterConvert,
     ownerUserId,
@@ -398,50 +439,70 @@ export async function convertQuickNoteToTask(
 
   const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const images = await getQuickNoteImagesForNote(note.id);
-  const uploadedAttachments: TaskAttachment[] = [];
+  const baseTitle = titleOverride?.trim() || note.title.trim() || 'ملاحظة سريعة';
+  let finalTask: LifeTask;
+  let uploadedAttachmentCount = 0;
   let skippedAttachmentCount = 0;
 
-  if (images.length > 0) {
-    if (ownerUserId && isSupabaseConfigured()) {
-      const existingNames: string[] = [];
-      const baseTitle = titleOverride?.trim() || note.title.trim() || 'ملاحظة سريعة';
-      for (const img of images) {
-        const file = new File([img.blob], img.name, {
-          type: img.mimeType || img.blob.type || 'image/webp',
-        });
-        const uploaded = await uploadTaskAttachment(ownerUserId, taskId, file, {
-          taskTitle: baseTitle,
-          existingNames,
-        });
-        if (uploaded.attachment) {
-          uploadedAttachments.push(uploaded.attachment);
-          existingNames.push(uploaded.attachment.name);
-        } else {
-          skippedAttachmentCount += 1;
-        }
-      }
-    } else {
-      skippedAttachmentCount = images.length;
+  if (sharedTarget) {
+    // RLS-safe order for shared tasks: create task row under owner first, then upload attachments under ownerId, then patch task
+    const baseSharedTask = deriveTaskFromQuickNote(note, {
+      id: taskId,
+      titleOverride,
+      spaceId: 'work',
+      workstreamId: sharedTarget.workstreamId,
+      projectId: sharedTarget.projectId,
+      attachments: [],
+    });
+    const created = await saveSharedWorkTask(sharedTarget.ownerId, baseSharedTask);
+    if (!created.success) {
+      throw new Error(created.error || 'تعذر حفظ المهمة في المساحة المشتركة.');
     }
+    finalTask = created.task ?? baseSharedTask;
+
+    if (images.length > 0) {
+      const attRes = await uploadNoteImagesForTask({
+        images,
+        ownerId: sharedTarget.ownerId,
+        taskId: finalTask.id,
+        baseTitle,
+      });
+      uploadedAttachmentCount = attRes.uploaded.length;
+      skippedAttachmentCount = attRes.skipped;
+      if (attRes.uploaded.length > 0) {
+        const patched = await saveSharedWorkTask(sharedTarget.ownerId, {
+          ...finalTask,
+          attachments: attRes.uploaded,
+        });
+        if (patched.task) finalTask = patched.task;
+      }
+    }
+  } else {
+    const attRes = await uploadNoteImagesForTask({
+      images,
+      ownerId: ownerUserId ?? '',
+      taskId,
+      baseTitle,
+    });
+    uploadedAttachmentCount = attRes.uploaded.length;
+    skippedAttachmentCount = attRes.skipped;
+    finalTask = deriveTaskFromQuickNote(note, {
+      id: taskId,
+      titleOverride,
+      spaceId,
+      workstreamId,
+      projectId,
+      attachments: attRes.uploaded,
+    });
+    await saveTask(finalTask);
   }
 
-  const task = deriveTaskFromQuickNote(note, {
-    id: taskId,
-    titleOverride,
-    spaceId,
-    workstreamId,
-    projectId,
-    attachments: uploadedAttachments,
-  });
-
-  await saveTask(task);
-
-  if (spaceId === 'work' && addToDailyPlan) {
+  if ((sharedTarget || spaceId === 'work') && addToDailyPlan) {
     await addItemsToDayPlan(getLocalDateString(), [
       {
-        refKey: buildTaskRefKey(task.id),
+        refKey: buildTaskRefKey(finalTask.id),
         sourceType: 'task',
-        taskId: task.id,
+        taskId: finalTask.id,
       },
     ]);
   }
@@ -449,7 +510,11 @@ export async function convertQuickNoteToTask(
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('lifeos:sync-pulled', {
-        detail: { source: 'quick-notes', taskId: task.id },
+        detail: {
+          source: sharedTarget ? 'quick-notes-shared' : 'quick-notes',
+          taskId: finalTask.id,
+          sharedChanged: Boolean(sharedTarget),
+        },
       })
     );
   }
@@ -461,8 +526,8 @@ export async function convertQuickNoteToTask(
   }
 
   return {
-    task,
-    uploadedAttachmentCount: uploadedAttachments.length,
+    task: finalTask,
+    uploadedAttachmentCount,
     skippedAttachmentCount,
   };
 }
@@ -474,6 +539,7 @@ export interface ConvertSelectionToTaskParams {
   spaceId: 'work' | 'home';
   workstreamId?: string;
   projectId?: string;
+  sharedTarget?: QuickNoteSharedTarget;
   addToDailyPlan?: boolean;
   ownerUserId?: string | null;
 }
@@ -488,6 +554,7 @@ export async function convertSelectionToTask(
     spaceId,
     workstreamId,
     projectId,
+    sharedTarget,
     addToDailyPlan = false,
     ownerUserId,
   } = params;
@@ -498,51 +565,67 @@ export async function convertSelectionToTask(
   }
 
   const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-  const uploadedAttachments: TaskAttachment[] = [];
+  const images = includeImages && note.imageIds.length > 0 ? await getQuickNoteImagesForNote(note.id) : [];
+  let finalTask: LifeTask;
+  let uploadedAttachmentCount = 0;
   let skippedAttachmentCount = 0;
 
-  if (includeImages && note.imageIds.length > 0) {
-    const images = await getQuickNoteImagesForNote(note.id);
+  if (sharedTarget) {
+    const baseSharedTask = deriveTaskFromSelection(trimmed, {
+      id: taskId,
+      spaceId: 'work',
+      workstreamId: sharedTarget.workstreamId,
+      projectId: sharedTarget.projectId,
+      attachments: [],
+    });
+    const created = await saveSharedWorkTask(sharedTarget.ownerId, baseSharedTask);
+    if (!created.success) {
+      throw new Error(created.error || 'تعذر حفظ المهمة في المساحة المشتركة.');
+    }
+    finalTask = created.task ?? baseSharedTask;
+
     if (images.length > 0) {
-      if (ownerUserId && isSupabaseConfigured()) {
-        const existingNames: string[] = [];
-        for (const img of images) {
-          const file = new File([img.blob], img.name, {
-            type: img.mimeType || img.blob.type || 'image/webp',
-          });
-          const uploaded = await uploadTaskAttachment(ownerUserId, taskId, file, {
-            taskTitle: trimmed.slice(0, 40),
-            existingNames,
-          });
-          if (uploaded.attachment) {
-            uploadedAttachments.push(uploaded.attachment);
-            existingNames.push(uploaded.attachment.name);
-          } else {
-            skippedAttachmentCount += 1;
-          }
-        }
-      } else {
-        skippedAttachmentCount = images.length;
+      const attRes = await uploadNoteImagesForTask({
+        images,
+        ownerId: sharedTarget.ownerId,
+        taskId: finalTask.id,
+        baseTitle: trimmed.slice(0, 40),
+      });
+      uploadedAttachmentCount = attRes.uploaded.length;
+      skippedAttachmentCount = attRes.skipped;
+      if (attRes.uploaded.length > 0) {
+        const patched = await saveSharedWorkTask(sharedTarget.ownerId, {
+          ...finalTask,
+          attachments: attRes.uploaded,
+        });
+        if (patched.task) finalTask = patched.task;
       }
     }
+  } else {
+    const attRes = await uploadNoteImagesForTask({
+      images,
+      ownerId: ownerUserId ?? '',
+      taskId,
+      baseTitle: trimmed.slice(0, 40),
+    });
+    uploadedAttachmentCount = attRes.uploaded.length;
+    skippedAttachmentCount = attRes.skipped;
+    finalTask = deriveTaskFromSelection(trimmed, {
+      id: taskId,
+      spaceId,
+      workstreamId,
+      projectId,
+      attachments: attRes.uploaded,
+    });
+    await saveTask(finalTask);
   }
 
-  const task = deriveTaskFromSelection(trimmed, {
-    id: taskId,
-    spaceId,
-    workstreamId,
-    projectId,
-    attachments: uploadedAttachments,
-  });
-
-  await saveTask(task);
-
-  if (spaceId === 'work' && addToDailyPlan) {
+  if ((sharedTarget || spaceId === 'work') && addToDailyPlan) {
     await addItemsToDayPlan(getLocalDateString(), [
       {
-        refKey: buildTaskRefKey(task.id),
+        refKey: buildTaskRefKey(finalTask.id),
         sourceType: 'task',
-        taskId: task.id,
+        taskId: finalTask.id,
       },
     ]);
   }
@@ -550,14 +633,18 @@ export async function convertSelectionToTask(
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('lifeos:sync-pulled', {
-        detail: { source: 'quick-notes', taskId: task.id },
+        detail: {
+          source: sharedTarget ? 'quick-notes-shared' : 'quick-notes',
+          taskId: finalTask.id,
+          sharedChanged: Boolean(sharedTarget),
+        },
       })
     );
   }
 
   return {
-    task,
-    uploadedAttachmentCount: uploadedAttachments.length,
+    task: finalTask,
+    uploadedAttachmentCount,
     skippedAttachmentCount,
   };
 }
@@ -568,6 +655,7 @@ export interface ConvertLinesToTasksBatchParams {
   spaceId: 'work' | 'home';
   workstreamId?: string;
   projectId?: string;
+  sharedTarget?: QuickNoteSharedTarget;
   addToDailyPlan?: boolean;
   afterConvert?: 'archive' | 'delete' | 'keep';
 }
@@ -581,6 +669,7 @@ export async function convertLinesToTasksBatch(
     spaceId,
     workstreamId,
     projectId,
+    sharedTarget,
     addToDailyPlan = false,
     afterConvert = 'keep',
   } = params;
@@ -594,23 +683,34 @@ export async function convertLinesToTasksBatch(
 
   const nowIso = new Date().toISOString();
   const baseStamp = Date.now();
+  const effectiveSpace: 'work' | 'home' = sharedTarget ? 'work' : spaceId;
+  const effectiveWs = sharedTarget ? sharedTarget.workstreamId : workstreamId;
+  const effectiveProj = sharedTarget ? sharedTarget.projectId : projectId;
+
   const tasks: LifeTask[] = lines.map((line, idx) => ({
     id: `task_${baseStamp + idx}_${Math.random().toString(36).substring(2, 7)}`,
-    spaceId,
+    spaceId: effectiveSpace,
     title: line.slice(0, 120),
     priority: 'medium',
     status: 'TODO',
     isCompleted: false,
-    sourceType: spaceId === 'work' && projectId ? 'project' : 'manual',
-    ...(spaceId === 'work' && workstreamId ? { workstreamId } : {}),
-    ...(spaceId === 'work' && projectId ? { projectId } : {}),
+    sourceType: effectiveSpace === 'work' && effectiveProj ? 'project' : 'manual',
+    ...(effectiveSpace === 'work' && effectiveWs ? { workstreamId: effectiveWs } : {}),
+    ...(effectiveSpace === 'work' && effectiveProj ? { projectId: effectiveProj } : {}),
     createdAt: nowIso,
     updatedAt: nowIso,
   }));
 
-  await saveTasksBatch(tasks);
+  if (sharedTarget) {
+    const batchRes = await batchUpsertSharedWorkTasks(sharedTarget.ownerId, tasks);
+    if (!batchRes.success) {
+      throw new Error(batchRes.error || 'تعذر حفظ المهام في المساحة المشتركة.');
+    }
+  } else {
+    await saveTasksBatch(tasks);
+  }
 
-  if (spaceId === 'work' && addToDailyPlan) {
+  if (effectiveSpace === 'work' && addToDailyPlan) {
     await addItemsToDayPlan(
       getLocalDateString(),
       tasks.map((t) => ({
@@ -624,7 +724,11 @@ export async function convertLinesToTasksBatch(
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('lifeos:sync-pulled', {
-        detail: { source: 'quick-notes-batch', count: tasks.length },
+        detail: {
+          source: sharedTarget ? 'quick-notes-shared-batch' : 'quick-notes-batch',
+          count: tasks.length,
+          sharedChanged: Boolean(sharedTarget),
+        },
       })
     );
   }

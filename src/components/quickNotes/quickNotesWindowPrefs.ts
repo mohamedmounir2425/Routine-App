@@ -2,6 +2,18 @@ import { workspaceStorage } from '../../db/workspaceScope';
 
 export type QuickNotesWindowMode = 'dock-right' | 'dock-left' | 'floating';
 
+export type QuickNotesSnapMode =
+  | 'floating'
+  | 'left'
+  | 'right'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right'
+  | 'maximized';
+
+export type QuickNotesSnapDirection = 'left' | 'right' | 'up' | 'down';
+
 export interface QuickNotesFloatingRect {
   x: number;
   y: number;
@@ -11,6 +23,7 @@ export interface QuickNotesFloatingRect {
 
 export interface QuickNotesWindowPrefs {
   mode: QuickNotesWindowMode;
+  snapMode: QuickNotesSnapMode;
   dockWidth: number;
   floatingRect: QuickNotesFloatingRect;
 }
@@ -29,6 +42,25 @@ export const QUICK_NOTES_FLOAT_MIN_H = 420;
 export const QUICK_NOTES_FLOAT_DEFAULT_W = 440;
 export const QUICK_NOTES_FLOAT_DEFAULT_H = 600;
 export const QUICK_NOTES_WINDOW_PREFS_KEY = 'quick_notes_window_prefs_v1';
+
+const VALID_SNAP_MODES = new Set<string>([
+  'floating',
+  'left',
+  'right',
+  'top-left',
+  'top-right',
+  'bottom-left',
+  'bottom-right',
+  'maximized',
+]);
+
+function isValidMode(value: unknown): value is QuickNotesWindowMode {
+  return value === 'dock-right' || value === 'dock-left' || value === 'floating';
+}
+
+function isValidSnapMode(value: unknown): value is QuickNotesSnapMode {
+  return typeof value === 'string' && VALID_SNAP_MODES.has(value);
+}
 
 export function clampDockWidth(width: number, viewportWidth?: number): number {
   const safeWidth = Number.isFinite(width) ? width : QUICK_NOTES_DOCK_DEFAULT_W;
@@ -91,15 +123,94 @@ export function computeDefaultFloatingRect(
   return clampFloatingRect({ x, y, width, height }, safeVw, safeVh);
 }
 
+export function computeQuickNotesSnapRect(
+  snapMode: QuickNotesSnapMode,
+  viewportWidth: number,
+  viewportHeight: number,
+  fallbackRect: QuickNotesFloatingRect
+): QuickNotesFloatingRect {
+  const vw = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1280;
+  const vh = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 800;
+  const halfW = Math.round(vw / 2);
+  const halfH = Math.round(vh / 2);
+
+  switch (snapMode) {
+    case 'left':
+      return { x: 0, y: 0, width: halfW, height: vh };
+    case 'right':
+      return { x: halfW, y: 0, width: vw - halfW, height: vh };
+    case 'top-left':
+      return { x: 0, y: 0, width: halfW, height: halfH };
+    case 'top-right':
+      return { x: halfW, y: 0, width: vw - halfW, height: halfH };
+    case 'bottom-left':
+      return { x: 0, y: halfH, width: halfW, height: vh - halfH };
+    case 'bottom-right':
+      return { x: halfW, y: halfH, width: vw - halfW, height: vh - halfH };
+    case 'maximized':
+      return { x: 0, y: 0, width: vw, height: vh };
+    case 'floating':
+    default:
+      return clampFloatingRect(fallbackRect, vw, vh);
+  }
+}
+
+export function nextQuickNotesSnapModeFromArrow(
+  current: QuickNotesSnapMode,
+  direction: QuickNotesSnapDirection
+): QuickNotesSnapMode {
+  if (direction === 'right') {
+    if (current === 'left') return 'floating';
+    if (current === 'top-left') return 'top-right';
+    if (current === 'bottom-left') return 'bottom-right';
+    return 'right';
+  }
+  if (direction === 'left') {
+    if (current === 'right') return 'floating';
+    if (current === 'top-right') return 'top-left';
+    if (current === 'bottom-right') return 'bottom-left';
+    return 'left';
+  }
+  if (direction === 'up') {
+    if (current === 'right') return 'top-right';
+    if (current === 'left') return 'top-left';
+    if (current === 'bottom-right') return 'right';
+    if (current === 'bottom-left') return 'left';
+    if (current === 'floating') return 'maximized';
+    return current;
+  }
+  // down
+  if (current === 'right') return 'bottom-right';
+  if (current === 'left') return 'bottom-left';
+  if (current === 'top-right') return 'right';
+  if (current === 'top-left') return 'left';
+  if (current === 'maximized') return 'floating';
+  return current;
+}
+
+export function resolveQuickNotesArrowShortcut(
+  prefs: QuickNotesWindowPrefs,
+  direction: QuickNotesSnapDirection
+): QuickNotesWindowPrefs {
+  const effectiveCurrent: QuickNotesSnapMode =
+    prefs.mode === 'dock-left'
+      ? 'left'
+      : prefs.mode === 'dock-right'
+      ? 'right'
+      : prefs.snapMode;
+  const nextSnap = nextQuickNotesSnapModeFromArrow(effectiveCurrent, direction);
+  return {
+    ...prefs,
+    mode: 'floating',
+    snapMode: nextSnap,
+  };
+}
+
 function getViewportSize(): { vw: number; vh: number } {
   if (typeof window === 'undefined') {
     return { vw: 1280, vh: 800 };
   }
   return { vw: window.innerWidth || 1280, vh: window.innerHeight || 800 };
-}
-
-function isValidMode(value: unknown): value is QuickNotesWindowMode {
-  return value === 'dock-right' || value === 'dock-left' || value === 'floating';
 }
 
 export function loadQuickNotesWindowPrefs(
@@ -108,6 +219,7 @@ export function loadQuickNotesWindowPrefs(
   const { vw, vh } = getViewportSize();
   const fallback: QuickNotesWindowPrefs = {
     mode: defaultMode,
+    snapMode: 'floating',
     dockWidth: clampDockWidth(QUICK_NOTES_DOCK_DEFAULT_W, vw),
     floatingRect: computeDefaultFloatingRect(vw, vh),
   };
@@ -120,6 +232,7 @@ export function loadQuickNotesWindowPrefs(
     const obj = parsed as Record<string, unknown>;
 
     const mode: QuickNotesWindowMode = isValidMode(obj.mode) ? obj.mode : defaultMode;
+    const snapMode: QuickNotesSnapMode = isValidSnapMode(obj.snapMode) ? obj.snapMode : 'floating';
     const dockWidth = clampDockWidth(
       typeof obj.dockWidth === 'number' ? obj.dockWidth : QUICK_NOTES_DOCK_DEFAULT_W,
       vw
@@ -140,7 +253,7 @@ export function loadQuickNotesWindowPrefs(
           )
         : fallback.floatingRect;
 
-    return { mode, dockWidth, floatingRect };
+    return { mode, snapMode, dockWidth, floatingRect };
   } catch {
     return fallback;
   }
@@ -151,6 +264,7 @@ export function saveQuickNotesWindowPrefs(prefs: QuickNotesWindowPrefs): void {
     const { vw, vh } = getViewportSize();
     const sanitized: QuickNotesWindowPrefs = {
       mode: isValidMode(prefs.mode) ? prefs.mode : 'dock-left',
+      snapMode: isValidSnapMode(prefs.snapMode) ? prefs.snapMode : 'floating',
       dockWidth: clampDockWidth(prefs.dockWidth, vw),
       floatingRect: clampFloatingRect(prefs.floatingRect, vw, vh),
     };

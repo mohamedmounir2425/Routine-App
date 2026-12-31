@@ -932,15 +932,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   }, [loadSharing]);
 
   useEffect(() => {
-    const handleSyncPulled = () => {
+    const handleSyncPulled = (e: Event) => {
       void loadData();
+      const detail = (e as CustomEvent<{ sharedChanged?: boolean }>)?.detail;
+      if (detail?.sharedChanged) {
+        void loadSharing(true);
+      }
       bumpCalendarRefresh();
     };
     window.addEventListener('lifeos:sync-pulled', handleSyncPulled);
     return () => {
       window.removeEventListener('lifeos:sync-pulled', handleSyncPulled);
     };
-  }, [loadData, bumpCalendarRefresh]);
+  }, [loadData, loadSharing, bumpCalendarRefresh]);
 
   const sharedOwnerIdsKey = useMemo(() => {
     const ids = [...new Set(sharingState.sharedBundles.map((b) => b.grant.invitedByUserId).filter(Boolean))].sort();

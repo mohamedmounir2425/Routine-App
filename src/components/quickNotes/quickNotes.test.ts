@@ -17,8 +17,10 @@ import {
 import { getLocalDateString } from '../../utils/dateUtils';
 import {
   MAX_QUICK_NOTE_IMAGES,
+  decodeQuickNoteDest,
   deriveTaskFromQuickNote,
   deriveTaskFromSelection,
+  encodeQuickNoteDest,
   extractActionableLinesFromText,
   extractSubtasksFromMarkdownContent,
   filterAndSortQuickNotes,
@@ -35,7 +37,10 @@ import {
   clampDockWidth,
   clampFloatingRect,
   computeDefaultFloatingRect,
+  computeQuickNotesSnapRect,
   loadQuickNotesWindowPrefs,
+  nextQuickNotesSnapModeFromArrow,
+  resolveQuickNotesArrowShortcut,
   saveQuickNotesWindowPrefs,
 } from './quickNotesWindowPrefs';
 
@@ -288,17 +293,32 @@ export async function runQuickNotesTests(): Promise<Array<{ name: string; passed
       (dayPlanAfterBatch?.selectedItems?.length ?? 0) === 4
   );
 
-  // 7. Window prefs geometry clamping & persistence
+  // 7. Window prefs geometry clamping, snap layouts, arrow shortcuts, shared destination encoding & persistence
   const clampedFloat = clampFloatingRect({ x: -500, y: 9999, width: 100, height: 100 }, 1280, 720);
   const defFloat = computeDefaultFloatingRect(1280, 720);
+  const topRightSnap = computeQuickNotesSnapRect('top-right', 1200, 800, defFloat);
+  const bottomLeftSnap = computeQuickNotesSnapRect('bottom-left', 1200, 800, defFloat);
+  const maxSnap = computeQuickNotesSnapRect('maximized', 1200, 800, defFloat);
+  const arrowFromDockLeft = resolveQuickNotesArrowShortcut(
+    { mode: 'dock-left', snapMode: 'floating', dockWidth: 420, floatingRect: defFloat },
+    'up'
+  );
+  const sharedEncoded = encodeQuickNoteDest({
+    spaceId: 'work',
+    sharedOwnerId: 'owner-1',
+    workstreamId: 'ws-9',
+    projectId: 'proj-3',
+  });
+  const sharedDecoded = decodeQuickNoteDest(sharedEncoded);
   saveQuickNotesWindowPrefs({
     mode: 'dock-right',
+    snapMode: 'bottom-right',
     dockWidth: 510,
     floatingRect: { x: 40, y: 50, width: 460, height: 560 },
   });
   const loadedPrefs = loadQuickNotesWindowPrefs('dock-left');
   check(
-    'quickNotesWindowPrefs: clamps dock width, keeps floating window in bounds, and persists prefs',
+    'quickNotesWindowPrefs: clamps dock width, snaps halves/quarters/max, handles Alt+Shift arrows, encodes shared dests, and persists prefs',
     clampDockWidth(100, 1400) === QUICK_NOTES_DOCK_MIN_W &&
       clampDockWidth(999, 1400) === QUICK_NOTES_DOCK_MAX_W &&
       clampDockWidth(600, 800) === 480 &&
@@ -306,7 +326,22 @@ export async function runQuickNotesTests(): Promise<Array<{ name: string; passed
       clampedFloat.width === 360 &&
       clampedFloat.height === 420 &&
       defFloat.x >= 12 &&
+      topRightSnap.x === 600 &&
+      topRightSnap.y === 0 &&
+      topRightSnap.width === 600 &&
+      topRightSnap.height === 400 &&
+      bottomLeftSnap.x === 0 &&
+      bottomLeftSnap.y === 400 &&
+      maxSnap.width === 1200 &&
+      maxSnap.height === 800 &&
+      nextQuickNotesSnapModeFromArrow('floating', 'up') === 'maximized' &&
+      arrowFromDockLeft.mode === 'floating' &&
+      arrowFromDockLeft.snapMode === 'top-left' &&
+      sharedDecoded.sharedOwnerId === 'owner-1' &&
+      sharedDecoded.workstreamId === 'ws-9' &&
+      sharedDecoded.projectId === 'proj-3' &&
       loadedPrefs.mode === 'dock-right' &&
+      loadedPrefs.snapMode === 'bottom-right' &&
       loadedPrefs.dockWidth === 510 &&
       loadedPrefs.floatingRect.x === 40
   );

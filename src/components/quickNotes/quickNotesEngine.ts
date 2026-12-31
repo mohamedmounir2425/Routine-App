@@ -245,18 +245,31 @@ export function extractActionableLinesFromText(text: string): string[] {
 
 export interface QuickNoteDestination {
   spaceId: 'work' | 'home';
+  sharedOwnerId?: string;
   workstreamId?: string;
   projectId?: string;
 }
 
 export function encodeQuickNoteDest(dest: QuickNoteDestination): string {
   if (dest.spaceId === 'home') return 'home::';
+  if (dest.sharedOwnerId) {
+    return `shared:${dest.sharedOwnerId}:${dest.workstreamId ?? ''}:${dest.projectId ?? ''}`;
+  }
   return `work:${dest.workstreamId ?? ''}:${dest.projectId ?? ''}`;
 }
 
 export function decodeQuickNoteDest(value: string): QuickNoteDestination {
   if (!value || value.startsWith('home:')) {
     return { spaceId: 'home' };
+  }
+  if (value.startsWith('shared:')) {
+    const parts = value.split(':');
+    return {
+      spaceId: 'work',
+      sharedOwnerId: parts[1] || undefined,
+      workstreamId: parts[2] || undefined,
+      projectId: parts[3] || undefined,
+    };
   }
   const parts = value.split(':');
   return {
