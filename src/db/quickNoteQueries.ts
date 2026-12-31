@@ -1,8 +1,18 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { db } from './database';
 import { addItemsToDayPlan, buildTaskRefKey } from './dayPlanQueries';
 import { saveTask, saveTasksBatch } from './taskQueries';
 import { isImageMimeType, uploadTaskAttachment } from './taskAttachmentStorage';
-import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  attachUploadedPathToLocalQuickNote,
+  collectQuickNoteImagePaths,
+  hydrateMissingQuickNoteImages,
+  removeQuickNoteImageFiles,
+  uploadQuickNoteImageBlob,
+} from './quickNoteStorage';
+import { CURRENT_WORKSPACE, isUserWorkspaceScope } from './workspaceScope';
+import { syncSingleQuickNote, syncSingleQuickNoteDelete } from './syncEngine';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getLocalDateString } from '../utils/dateUtils';
 import { batchUpsertSharedWorkTasks, saveSharedWorkTask } from '../features/work/public';
 import {
@@ -19,6 +29,7 @@ import type {
   QuickNote,
   QuickNoteChecklistItem,
   QuickNoteColor,
+  QuickNoteImageMeta,
   QuickNoteImageRecord,
   QuickNoteSpaceId,
   TaskAttachment,
@@ -188,6 +199,66 @@ export async function compressQuickNoteImage(
   }
 }
 
+function isMatchingUserWorkspace(userId: string): boolean {
+  return Boolean(userId && isUserWorkspaceScope(CURRENT_WORKSPACE) && CURRENT_WORKSPACE.slice(5) === userId);
+}
+
+function syncQuickNoteInBackground(note: QuickNote): void {
+  if (!isSupabaseConfigured()) return;
+  void supabase.auth
+    .getSession()
+    .then(async ({ data: { session } }) => {
+      const uid = session?.user?.id;
+      if (!uid || !isMatchingUserWorkspace(uid)) return;
+      await syncSingleQuickNote(uid, note);
+    })
+    .catch((err) => console.warn('Background quick note sync could not start:', err));
+}
+
+function syncQuickNoteDeleteInBackground(noteId: string): void {
+  if (!isSupabaseConfigured()) return;
+  void supabase.auth
+    .getSession()
+    .then(async ({ data: { session } }) => {
+      const uid = session?.user?.id;
+      if (!uid || !isMatchingUserWorkspace(uid)) return;
+      await syncSingleQuickNoteDelete(uid, noteId);
+    })
+    .catch((err) => console.warn('Background quick note delete sync could not start:', err));
+}
+
+function uploadQuickNoteImageInBackground(
+  noteId: string,
+  imageRecord: QuickNoteImageRecord
+): void {
+  if (!isSupabaseConfigured()) return;
+  void supabase.auth
+    .getSession()
+    .then(async ({ data: { session } }) => {
+      const uid = session?.user?.id;
+      if (!uid || !isMatchingUserWorkspace(uid)) return;
+      const uploadRes = await uploadQuickNoteImageBlob({
+        userId: uid,
+        noteId,
+        imageId: imageRecord.id,
+        blob: imageRecord.blob,
+        mimeType: imageRecord.mimeType || imageRecord.blob.type || 'image/webp',
+        name: imageRecord.name,
+      });
+      if (!uploadRes.storagePath) return;
+      const updatedNote = await attachUploadedPathToLocalQuickNote(
+        db,
+        noteId,
+        imageRecord.id,
+        uploadRes.storagePath
+      );
+      if (updatedNote) {
+        await syncSingleQuickNote(uid, updatedNote);
+      }
+    })
+    .catch((err) => console.warn('Background quick note image upload failed:', err));
+}
+
 export async function listQuickNotes(): Promise<QuickNote[]> {
   return db.quickNotes.toArray();
 }
@@ -196,8 +267,25 @@ export async function getQuickNoteById(id: string): Promise<QuickNote | undefine
   return db.quickNotes.get(id);
 }
 
+async function countUniqueQuickNoteImagesInTx(): Promise<number> {
+  const [localKeys, notes] = await Promise.all([
+    db.quickNoteImages.toCollection().primaryKeys(),
+    db.quickNotes.toArray(),
+  ]);
+  const ids = new Set<string>(localKeys.map(String));
+  for (const note of notes) {
+    for (const id of note.imageIds ?? []) {
+      if (id) ids.add(id);
+    }
+    for (const meta of note.images ?? []) {
+      if (meta.id) ids.add(meta.id);
+    }
+  }
+  return ids.size;
+}
+
 export async function countQuickNoteImages(): Promise<number> {
-  return db.quickNoteImages.count();
+  return countUniqueQuickNoteImagesInTx();
 }
 
 export async function getQuickNoteImagesForNote(noteId: string): Promise<QuickNoteImageRecord[]> {
@@ -236,6 +324,7 @@ export async function createQuickNote(input: CreateQuickNoteInput = {}): Promise
     updatedAt: nowIso,
   };
   await db.quickNotes.put(note);
+  syncQuickNoteInBackground(note);
   return note;
 }
 
@@ -253,6 +342,7 @@ export async function updateQuickNote(
     updatedAt: patch.updatedAt ?? new Date().toISOString(),
   };
   await db.quickNotes.put(updated);
+  syncQuickNoteInBackground(updated);
   return updated;
 }
 
@@ -261,7 +351,7 @@ export async function addQuickNoteImage(
   file: Blob | File,
   rawName?: string
 ): Promise<QuickNoteImageRecord> {
-  const currentTotal = await db.quickNoteImages.count();
+  const currentTotal = await countUniqueQuickNoteImagesInTx();
   if (currentTotal >= MAX_QUICK_NOTE_IMAGES) {
     throw new Error(
       `وصلت للحد الأقصى (${MAX_QUICK_NOTE_IMAGES}/${MAX_QUICK_NOTE_IMAGES} صور) في المفكرة. امسح صورة قديمة أو فرّغ الأرشيف.`
@@ -277,13 +367,15 @@ export async function addQuickNoteImage(
     name: compressed.name,
     mimeType: compressed.mimeType,
     sizeBytes: compressed.sizeBytes,
+    storagePath: '',
     width: compressed.width,
     height: compressed.height,
     createdAt: nowIso,
   };
 
+  let updatedNote: QuickNote | null = null;
   await db.transaction('rw', [db.quickNotes, db.quickNoteImages], async () => {
-    const total = await db.quickNoteImages.count();
+    const total = await countUniqueQuickNoteImagesInTx();
     if (total >= MAX_QUICK_NOTE_IMAGES) {
       throw new Error(
         `وصلت للحد الأقصى (${MAX_QUICK_NOTE_IMAGES}/${MAX_QUICK_NOTE_IMAGES} صور) في المفكرة. امسح صورة قديمة أو فرّغ الأرشيف.`
@@ -297,57 +389,155 @@ export async function addQuickNoteImage(
     const nextIds = note.imageIds.includes(imageRecord.id)
       ? note.imageIds
       : [...note.imageIds, imageRecord.id];
-    await db.quickNotes.put({
+    const imageMeta: QuickNoteImageMeta = {
+      id: imageRecord.id,
+      name: imageRecord.name,
+      storagePath: '',
+      mimeType: imageRecord.mimeType,
+      sizeBytes: imageRecord.sizeBytes,
+      ...(imageRecord.width ? { width: imageRecord.width } : {}),
+      ...(imageRecord.height ? { height: imageRecord.height } : {}),
+      createdAt: imageRecord.createdAt,
+    };
+    const nextImages = [...(note.images ?? []).filter((m) => m.id !== imageRecord.id), imageMeta];
+    updatedNote = {
       ...note,
       imageIds: nextIds,
+      images: nextImages,
       updatedAt: nowIso,
-    });
+    };
+    await db.quickNotes.put(updatedNote);
   });
+
+  if (updatedNote) {
+    syncQuickNoteInBackground(updatedNote);
+  }
+  uploadQuickNoteImageInBackground(noteId, imageRecord);
 
   return imageRecord;
 }
 
-export async function deleteQuickNoteImage(noteId: string, imageId: string): Promise<void> {
+export interface QuickNoteStorageOptions {
+  storageClient?: SupabaseClient;
+}
+
+export async function deleteQuickNoteImage(
+  noteId: string,
+  imageId: string,
+  options?: QuickNoteStorageOptions
+): Promise<void> {
   const nowIso = new Date().toISOString();
+  let pathsToRemove: string[] = [];
+  let updatedNote: QuickNote | null = null;
+
   await db.transaction('rw', [db.quickNotes, db.quickNoteImages], async () => {
+    const [existingImg, note] = await Promise.all([
+      db.quickNoteImages.get(imageId),
+      db.quickNotes.get(noteId),
+    ]);
+    const collected = new Set<string>();
+    if (existingImg?.storagePath?.trim()) collected.add(existingImg.storagePath.trim());
+    if (note?.images) {
+      for (const m of note.images) {
+        if (m.id === imageId && m.storagePath?.trim()) collected.add(m.storagePath.trim());
+      }
+    }
+    pathsToRemove = [...collected];
+
     await db.quickNoteImages.delete(imageId);
-    const note = await db.quickNotes.get(noteId);
     if (note) {
-      await db.quickNotes.put({
+      const nextImages = (note.images ?? []).filter((m) => m.id !== imageId);
+      const nextNote: QuickNote = {
         ...note,
         imageIds: note.imageIds.filter((id) => id !== imageId),
+        ...(nextImages.length > 0 ? { images: nextImages } : { images: undefined }),
         updatedAt: nowIso,
-      });
+      };
+      if (nextImages.length === 0) delete nextNote.images;
+      await db.quickNotes.put(nextNote);
+      updatedNote = nextNote;
     }
   });
+
+  if (pathsToRemove.length > 0) {
+    if (options?.storageClient) {
+      await removeQuickNoteImageFiles(pathsToRemove, options.storageClient);
+    } else {
+      void removeQuickNoteImageFiles(pathsToRemove);
+    }
+  }
+  if (updatedNote) {
+    syncQuickNoteInBackground(updatedNote);
+  }
 }
 
-export async function deleteQuickNote(noteId: string): Promise<number> {
-  return db.transaction('rw', [db.quickNotes, db.quickNoteImages], async () => {
-    const deletedImages = await db.quickNoteImages.where('noteId').equals(noteId).delete();
+export async function deleteQuickNote(
+  noteId: string,
+  options?: QuickNoteStorageOptions
+): Promise<number> {
+  let pathsToRemove: string[] = [];
+  const deletedImages = await db.transaction('rw', [db.quickNotes, db.quickNoteImages], async () => {
+    const [note, localImgs] = await Promise.all([
+      db.quickNotes.get(noteId),
+      db.quickNoteImages.where('noteId').equals(noteId).toArray(),
+    ]);
+    pathsToRemove = collectQuickNoteImagePaths(note ? [note] : [], localImgs);
+    const count = await db.quickNoteImages.where('noteId').equals(noteId).delete();
     await db.quickNotes.delete(noteId);
-    return deletedImages;
+    return count;
   });
+
+  if (pathsToRemove.length > 0) {
+    if (options?.storageClient) {
+      await removeQuickNoteImageFiles(pathsToRemove, options.storageClient);
+    } else {
+      void removeQuickNoteImageFiles(pathsToRemove);
+    }
+  }
+  syncQuickNoteDeleteInBackground(noteId);
+  return deletedImages;
 }
 
-export async function emptyArchivedQuickNotes(): Promise<{
+export async function emptyArchivedQuickNotes(
+  options?: QuickNoteStorageOptions
+): Promise<{
   deletedNotes: number;
   deletedImages: number;
 }> {
-  return db.transaction('rw', [db.quickNotes, db.quickNoteImages], async () => {
+  let pathsToRemove: string[] = [];
+  let deletedNoteIds: string[] = [];
+
+  const result = await db.transaction('rw', [db.quickNotes, db.quickNoteImages], async () => {
     const allNotes = await db.quickNotes.toArray();
-    const archivedIds = allNotes.filter((n) => n.isArchived).map((n) => n.id);
+    const archivedNotes = allNotes.filter((n) => n.isArchived);
+    const archivedIds = archivedNotes.map((n) => n.id);
     if (archivedIds.length === 0) {
       return { deletedNotes: 0, deletedImages: 0 };
     }
+    const archivedImgs = await db.quickNoteImages.where('noteId').anyOf(archivedIds).toArray();
+    pathsToRemove = collectQuickNoteImagePaths(archivedNotes, archivedImgs);
+    deletedNoteIds = archivedIds;
     const deletedImages = await db.quickNoteImages.where('noteId').anyOf(archivedIds).delete();
     await db.quickNotes.bulkDelete(archivedIds);
     return { deletedNotes: archivedIds.length, deletedImages };
   });
+
+  if (pathsToRemove.length > 0) {
+    if (options?.storageClient) {
+      await removeQuickNoteImageFiles(pathsToRemove, options.storageClient);
+    } else {
+      void removeQuickNoteImageFiles(pathsToRemove);
+    }
+  }
+  for (const id of deletedNoteIds) {
+    syncQuickNoteDeleteInBackground(id);
+  }
+  return result;
 }
 
 export async function pruneEmptyQuickNotes(): Promise<number> {
-  return db.transaction('rw', [db.quickNotes, db.quickNoteImages], async () => {
+  let deletedIds: string[] = [];
+  const count = await db.transaction('rw', [db.quickNotes, db.quickNoteImages], async () => {
     const allNotes = await db.quickNotes.toArray();
     const candidates = allNotes.filter((n) => isQuickNoteEmpty(n));
     if (candidates.length === 0) return 0;
@@ -361,9 +551,14 @@ export async function pruneEmptyQuickNotes(): Promise<number> {
     }
     if (toDelete.length > 0) {
       await db.quickNotes.bulkDelete(toDelete);
+      deletedIds = toDelete;
     }
     return toDelete.length;
   });
+  for (const id of deletedIds) {
+    syncQuickNoteDeleteInBackground(id);
+  }
+  return count;
 }
 
 export interface QuickNoteSharedTarget {
@@ -438,7 +633,14 @@ export async function convertQuickNoteToTask(
   } = params;
 
   const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-  const images = await getQuickNoteImagesForNote(note.id);
+  let images = await getQuickNoteImagesForNote(note.id);
+  if (
+    note.images?.some((img) => img.storagePath) &&
+    images.length < note.images.length
+  ) {
+    await hydrateMissingQuickNoteImages(db, [note.id]).catch(() => {});
+    images = await getQuickNoteImagesForNote(note.id);
+  }
   const baseTitle = titleOverride?.trim() || note.title.trim() || 'ملاحظة سريعة';
   let finalTask: LifeTask;
   let uploadedAttachmentCount = 0;
@@ -565,7 +767,17 @@ export async function convertSelectionToTask(
   }
 
   const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-  const images = includeImages && note.imageIds.length > 0 ? await getQuickNoteImagesForNote(note.id) : [];
+  let images: QuickNoteImageRecord[] = [];
+  if (includeImages && (note.imageIds.length > 0 || (note.images?.length ?? 0) > 0)) {
+    images = await getQuickNoteImagesForNote(note.id);
+    if (
+      note.images?.some((img) => img.storagePath) &&
+      images.length < note.images.length
+    ) {
+      await hydrateMissingQuickNoteImages(db, [note.id]).catch(() => {});
+      images = await getQuickNoteImagesForNote(note.id);
+    }
+  }
   let finalTask: LifeTask;
   let uploadedAttachmentCount = 0;
   let skippedAttachmentCount = 0;

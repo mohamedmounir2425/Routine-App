@@ -95,6 +95,7 @@ const ENTITY_META: Record<
   custom_routines: { label: 'روتين مخصص', category: 'health' },
   weekly_schedule: { label: 'الجدول الأسبوعي', category: 'health' },
   workout_schedules: { label: 'موعد تمرين', category: 'health' },
+  quick_notes: { label: 'ملاحظة سريعة', category: 'other' },
 };
 
 export const FIELD_LABELS: Record<string, string> = {
@@ -227,6 +228,12 @@ export const FIELD_LABELS: Record<string, string> = {
   payment_method: 'طريقة الدفع',
   custom_categories: 'التصنيفات المخصصة',
   is_impulse: 'شراء اندفاعي',
+
+  // Quick Notes
+  content: 'المحتوى',
+  checklist: 'قائمة المهام',
+  images: 'الصور',
+  is_pinned: 'مثبّتة',
 };
 
 const PREVIEW_KEY_PRIORITY = [
@@ -434,6 +441,28 @@ export function formatConflictValue(
       }
     }
     return `${value.length} قائمة تحقق (${doneItems}/${totalItems} بنود)`;
+  }
+
+  if (key === 'checklist' && Array.isArray(value)) {
+    const doneCount = value.filter(
+      (item) => item && typeof item === 'object' && (item as Record<string, unknown>).isDone === true
+    ).length;
+    return `${value.length} بنود (${doneCount} مكتملة)`;
+  }
+
+  if (key === 'images' && Array.isArray(value)) {
+    const sample = value
+      .slice(0, 2)
+      .map((item) => {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          if (typeof rec.name === 'string' && rec.name.trim()) return rec.name.trim();
+        }
+        return 'صورة';
+      })
+      .join('، ');
+    const more = value.length > 2 ? ` +${value.length - 2}` : '';
+    return `${value.length} صور${sample ? `: ${sample}${more}` : ''}`;
   }
 
   if (key === 'attachments' && Array.isArray(value)) {

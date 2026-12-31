@@ -10,12 +10,24 @@ export interface QuickNoteChecklistItem {
   isDone: boolean;
 }
 
+export interface QuickNoteImageMeta {
+  id: string;
+  name: string;
+  storagePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  createdAt: string;
+}
+
 export interface QuickNote {
   id: string;
   title: string;
   content: string;
   checklist: QuickNoteChecklistItem[];
   imageIds: string[];
+  images?: QuickNoteImageMeta[];
   color: QuickNoteColor;
   isPinned: boolean;
   isArchived: boolean;
@@ -31,6 +43,7 @@ export interface QuickNoteImageRecord {
   name: string;
   mimeType: string;
   sizeBytes: number;
+  storagePath?: string;
   width?: number;
   height?: number;
   createdAt: string;

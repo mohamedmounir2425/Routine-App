@@ -56,17 +56,22 @@ export const QuickNotesGlobalWidget: React.FC<QuickNotesGlobalWidgetProps> = ({
 
   useEffect(() => {
     let active = true;
-    void db.quickNotes
-      .toArray()
-      .then((rows) => {
-        if (!active) return;
-        setActiveCount(rows.filter((n) => !n.isArchived && !isQuickNoteEmpty(n)).length);
-      })
-      .catch(() => {
-        // Non-fatal on initial boot
-      });
+    const refreshBadge = () => {
+      void db.quickNotes
+        .toArray()
+        .then((rows) => {
+          if (!active) return;
+          setActiveCount(rows.filter((n) => !n.isArchived && !isQuickNoteEmpty(n)).length);
+        })
+        .catch(() => {
+          // Non-fatal on initial boot
+        });
+    };
+    refreshBadge();
+    window.addEventListener('lifeos:sync-pulled', refreshBadge);
     return () => {
       active = false;
+      window.removeEventListener('lifeos:sync-pulled', refreshBadge);
     };
   }, []);
 

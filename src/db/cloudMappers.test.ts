@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { db } from './database';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import type { DayPlan, HomeProject, LifeTask, Routine, WorkFolder, Workstream } from '../types';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, workFolderToCloud, workFolderFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud } from './cloudMappers';
+import type { DayPlan, HomeProject, LifeTask, QuickNote, Routine, WorkFolder, Workstream } from '../types';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, workFolderToCloud, workFolderFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, quickNoteToCloud, quickNoteFromCloud } from './cloudMappers';
 import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
 import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
 import { pullUserDataFromCloud, pushLocalDataToCloud, syncSingleTask, syncSingleProject, syncSingleDayPlan, syncSingleSettings } from './syncEngine';
@@ -308,6 +308,76 @@ export async function runCloudMapperTests() {
       legacyGantt.activeBaselineId === null &&
       legacyGantt.toggles.showSlackTime === false &&
       legacyGantt.toggles.showProgressOnBars === true
+  );
+
+  // Quick Notes Phase 2 cloud mapper tests
+  const qNoteWithImages: QuickNote = {
+    id: 'qnote_sync_1',
+    title: 'أفكار المنتج',
+    content: 'ملاحظة مهمة مع صورة',
+    checklist: [{ id: 'c1', text: 'إرسال العرض', isDone: true }],
+    imageIds: ['qimg_1'],
+    images: [
+      {
+        id: 'qimg_1',
+        name: 'wireframe.webp',
+        storagePath: 'account-a/qnote_sync_1/qimg_1.webp',
+        mimeType: 'image/webp',
+        sizeBytes: 42000,
+        width: 800,
+        height: 600,
+        createdAt: stamp,
+      },
+    ],
+    color: 'amber',
+    isPinned: true,
+    isArchived: false,
+    spaceId: 'work',
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  const qNoteRow = quickNoteToCloud('account-a', qNoteWithImages);
+  const qNoteRoundTrip = quickNoteFromCloud(qNoteRow);
+  const qNoteNoImg: QuickNote = {
+    ...qNoteWithImages,
+    id: 'qnote_no_img',
+    imageIds: ['pending_local'],
+    images: [
+      {
+        id: 'pending_local',
+        name: 'offline.webp',
+        storagePath: '',
+        mimeType: 'image/webp',
+        sizeBytes: 12000,
+        createdAt: stamp,
+      },
+    ],
+    spaceId: undefined,
+  };
+  const qNoteNoImgRow = quickNoteToCloud('account-a', qNoteNoImg);
+  const qNoteNoImgBack = quickNoteFromCloud(qNoteNoImgRow);
+  const qNoteInvalid = quickNoteFromCloud({
+    id: 'qnote_invalid',
+    color: 'unknown_color',
+    space_id: 'unknown_space',
+    created_at: stamp,
+  });
+  check(
+    'QuickNote round trip preserves text, checklist, color, pin, archive, spaceId, and uploaded images metadata',
+    canonical(qNoteRoundTrip) === canonical(qNoteWithImages) &&
+      qNoteRow.space_id === 'work' &&
+      qNoteRow.is_pinned === true &&
+      qNoteRoundTrip.imageIds.join(',') === 'qimg_1'
+  );
+  check(
+    'QuickNote mapper excludes un-uploaded images, clears null space_id, and sanitizes invalid enums',
+    qNoteNoImgRow.images.length === 0 &&
+      qNoteNoImgRow.space_id === null &&
+      qNoteNoImgBack.images === undefined &&
+      qNoteNoImgBack.imageIds.length === 0 &&
+      qNoteNoImgBack.spaceId === undefined &&
+      qNoteInvalid.color === 'default' &&
+      qNoteInvalid.spaceId === undefined
   );
   return results;
 }

@@ -20,6 +20,7 @@ export const BACKUP_TABLES = {
   marsaRestSessions: 'marsaRestSessions',
   marsaGoodDayLetters: 'marsaGoodDayLetters',
   marsaPreferences: 'marsaPreferences',
+  quickNotes: 'quickNotes',
 } as const;
 
 export const isPortableKey = (key: string) =>

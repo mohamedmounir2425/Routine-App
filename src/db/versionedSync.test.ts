@@ -945,5 +945,129 @@ export async function runVersionedSyncTests() {
 
     f.a.close(); f.b.close(); fLegacy.a.close(); fLegacy.b.close();
   }
+  {
+    const nowIso = '2026-12-31T14:00:00.000Z';
+    const f = await fixture();
+    const noteId = 'qnote_v2_sync_1';
+    const qNoteKey = entityKey('quick_notes', noteId);
+    await f.a.quickNotes.put({
+      id: noteId,
+      title: 'مسودة الفكرة',
+      content: 'تفاصيل الملاحظة الأولى',
+      checklist: [{ id: 'c1', text: 'خطوة 1', isDone: false }],
+      imageIds: ['img_1'],
+      images: [
+        {
+          id: 'img_1',
+          name: 'sketch.webp',
+          storagePath: 'owner/qnote_v2_sync_1/img_1.webp',
+          mimeType: 'image/webp',
+          sizeBytes: 31000,
+          createdAt: nowIso,
+        },
+      ],
+      color: 'sky',
+      isPinned: true,
+      isArchived: false,
+      spaceId: 'work',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    const up = await f.syncA();
+    const down = await f.syncB();
+    const pulled = await f.b.quickNotes.get(noteId);
+    check(
+      'QuickNotes sync losslessly across two devices with derived imageIds',
+      up.success &&
+        down.success &&
+        pulled?.title === 'مسودة الفكرة' &&
+        pulled?.color === 'sky' &&
+        pulled?.isPinned === true &&
+        pulled?.imageIds.join(',') === 'img_1' &&
+        pulled?.images?.[0]?.storagePath === 'owner/qnote_v2_sync_1/img_1.webp'
+    );
+
+    // Disjoint concurrent edits auto-merge cleanly via 3-way merge
+    await f.a.quickNotes.update(noteId, { title: 'عنوان جديد من A', updatedAt: '2026-12-31T14:05:00.000Z' });
+    await f.b.quickNotes.update(noteId, { color: 'emerald', updatedAt: '2026-12-31T14:06:00.000Z' });
+    await f.syncA();
+    const mergedSync = await f.syncB();
+    await f.syncA();
+    const mergedA = await f.a.quickNotes.get(noteId);
+    const mergedB = await f.b.quickNotes.get(noteId);
+    check(
+      'QuickNotes disjoint concurrent edits auto-merge cleanly without raising a conflict',
+      mergedSync.success &&
+        (await f.b.syncConflicts.count()) === 0 &&
+        mergedA?.title === 'عنوان جديد من A' &&
+        mergedA?.color === 'emerald' &&
+        mergedB?.title === 'عنوان جديد من A' &&
+        mergedB?.color === 'emerald'
+    );
+
+    // Overlapping same-field edits still raise conflict for explicit review
+    await f.a.quickNotes.update(noteId, { content: 'محتوى الجهاز A', updatedAt: '2026-12-31T14:10:00.000Z' });
+    await f.b.quickNotes.update(noteId, { content: 'محتوى الجهاز B', updatedAt: '2026-12-31T14:11:00.000Z' });
+    await f.syncA();
+    const conflictSync = await f.syncB();
+    check(
+      'QuickNotes overlapping same-field edits preserve both versions for conflict review',
+      !conflictSync.success &&
+        (await f.b.quickNotes.get(noteId))?.content === 'محتوى الجهاز B' &&
+        (await f.b.syncConflicts.get(qNoteKey))?.remote?.content === 'محتوى الجهاز A'
+    );
+    await resolveSyncConflict(f.b, 'owner', qNoteKey, 'remote');
+    check(
+      'QuickNotes conflict resolution applies remote copy cleanly',
+      (await f.b.quickNotes.get(noteId))?.content === 'محتوى الجهاز A'
+    );
+
+    // Delete propagates as tombstone and removes from second device
+    await f.a.quickNotes.delete(noteId);
+    const delA = await f.syncA();
+    const delB = await f.syncB();
+    check(
+      'QuickNotes deletion propagates as tombstone and never resurrects',
+      delA.success &&
+        delB.success &&
+        !(await f.b.quickNotes.get(noteId)) &&
+        f.cloud.records.get(qNoteKey)?.deleted === true
+    );
+
+    // Legacy cloud schema without quick_notes table does not break other spaces
+    const legacyTransport = {
+      ...f.cloud.transport,
+      snapshot: async () => {
+        const res = await f.cloud.transport.snapshot();
+        delete res.tables.quick_notes;
+        return res;
+      },
+    };
+    const fLegacy = await fixture();
+    await fLegacy.a.tasks.put({ ...task, id: 'task_without_qnotes_cloud' });
+    const okWithoutQNotes = await synchronizeVersioned(fLegacy.a, 'owner', legacyTransport);
+    await fLegacy.a.quickNotes.put({
+      id: 'qnote_local_only',
+      title: 'محلية فقط',
+      content: '',
+      checklist: [],
+      imageIds: [],
+      color: 'default',
+      isPinned: false,
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    const pendingQNotes = await synchronizeVersioned(fLegacy.a, 'owner', legacyTransport);
+    check(
+      'Older cloud schemas without quick_notes still sync other spaces and keep local notes safe',
+      okWithoutQNotes.success &&
+        !pendingQNotes.success &&
+        Boolean(pendingQNotes.error?.includes('quick_notes')) &&
+        (await fLegacy.a.quickNotes.count()) === 1
+    );
+
+    f.a.close(); f.b.close(); fLegacy.a.close(); fLegacy.b.close();
+  }
   return results;
 }

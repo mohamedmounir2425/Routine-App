@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { db } from '../../db/database';
 import {
   addQuickNoteImage,
@@ -14,6 +15,13 @@ import {
   pruneEmptyQuickNotes,
   updateQuickNote,
 } from '../../db/quickNoteQueries';
+import {
+  QUICK_NOTE_IMAGES_BUCKET,
+  buildQuickNoteImageStoragePath,
+  hydrateMissingQuickNoteImages,
+  pruneOrphanLocalQuickNoteImages,
+  uploadPendingQuickNoteImages,
+} from '../../db/quickNoteStorage';
 import { getLocalDateString } from '../../utils/dateUtils';
 import {
   MAX_QUICK_NOTE_IMAGES,
@@ -344,6 +352,127 @@ export async function runQuickNotesTests(): Promise<Array<{ name: string; passed
       loadedPrefs.snapMode === 'bottom-right' &&
       loadedPrefs.dockWidth === 510 &&
       loadedPrefs.floatingRect.x === 40
+  );
+
+  await db.quickNotes.clear();
+  await db.quickNoteImages.clear();
+  await db.tasks.clear();
+  await db.dayPlans.clear();
+
+  // 8. Phase 2 Storage & Sync helper tests (mocked in-memory Supabase Storage)
+  const store = new Map<string, Blob>();
+  const removedBatches: string[][] = [];
+  const mockStorageClient = {
+    storage: {
+      from(bucket: string) {
+        if (bucket !== QUICK_NOTE_IMAGES_BUCKET) {
+          throw new Error(`Unexpected bucket: ${bucket}`);
+        }
+        return {
+          async upload(path: string, blob: Blob) {
+            store.set(path, blob);
+            return { data: { path }, error: null };
+          },
+          async download(path: string) {
+            const found = store.get(path);
+            if (!found) return { data: null, error: { message: 'Not found' } };
+            return { data: found, error: null };
+          },
+          async remove(paths: string[]) {
+            removedBatches.push([...paths]);
+            for (const p of paths) store.delete(p);
+            return { data: paths, error: null };
+          },
+        };
+      },
+    },
+  } as unknown as SupabaseClient;
+
+  let badPathRejected = false;
+  try {
+    buildQuickNoteImageStoragePath('user-1', '../escape', 'img-1', 'image/webp');
+  } catch {
+    badPathRejected = true;
+  }
+  const builtPath = buildQuickNoteImageStoragePath('user-1', 'note-1', 'img-1', 'image/jpeg');
+  check(
+    'quickNoteStorage: builds owner/note/image path and blocks path traversal',
+    builtPath === 'user-1/note-1/img-1.jpg' && badPathRejected
+  );
+
+  // Upload pending offline images and stamp metadata
+  const nSync = await createQuickNote({ title: 'Synced with images' });
+  const imgSync1 = await addQuickNoteImage(nSync.id, makeDummyImageBlob('s1'), 's1.webp');
+  const imgSync2 = await addQuickNoteImage(nSync.id, makeDummyImageBlob('s2'), 's2.webp');
+  const uploadRes1 = await uploadPendingQuickNoteImages(db, 'user-1', mockStorageClient);
+  const uploadRes2 = await uploadPendingQuickNoteImages(db, 'user-1', mockStorageClient);
+  const noteAfterUpload = await db.quickNotes.get(nSync.id);
+  const expectedPath1 = `user-1/${nSync.id}/${imgSync1.id}.webp`;
+  const expectedPath2 = `user-1/${nSync.id}/${imgSync2.id}.webp`;
+  check(
+    'quickNoteStorage: uploadPendingQuickNoteImages uploads offline blobs once and stamps storagePath',
+    uploadRes1.uploadedCount === 2 &&
+      uploadRes1.failedCount === 0 &&
+      uploadRes2.uploadedCount === 0 &&
+      store.has(expectedPath1) &&
+      store.has(expectedPath2) &&
+      noteAfterUpload?.images?.length === 2 &&
+      (await db.quickNoteImages.get(imgSync1.id))?.storagePath === expectedPath1
+  );
+
+  // Hydrate missing local blobs after remote pull on a second device
+  await db.quickNoteImages.clear();
+  const hydrated = await hydrateMissingQuickNoteImages(db, undefined, mockStorageClient);
+  check(
+    'quickNoteStorage: hydrateMissingQuickNoteImages downloads remote blobs into local Dexie',
+    hydrated.downloadedCount === 2 &&
+      hydrated.failedCount === 0 &&
+      (await db.quickNoteImages.count()) === 2
+  );
+
+  // Prune orphan local blobs when remote sync removes a note or image
+  await db.quickNoteImages.put({
+    id: 'orphan_img',
+    noteId: 'deleted_note_id',
+    blob: makeDummyImageBlob('orphan'),
+    name: 'orphan.webp',
+    mimeType: 'image/webp',
+    sizeBytes: 10,
+    createdAt: '2026-12-31T10:00:00Z',
+  });
+  const prunedOrphans = await pruneOrphanLocalQuickNoteImages(db);
+  check(
+    'quickNoteStorage: pruneOrphanLocalQuickNoteImages removes unreferenced local blobs',
+    prunedOrphans === 1 && (await db.quickNoteImages.get('orphan_img')) === undefined
+  );
+
+  // Immediate Storage cleanup on single image delete
+  await deleteQuickNoteImage(nSync.id, imgSync1.id, { storageClient: mockStorageClient });
+  check(
+    'quickNoteStorage: deleteQuickNoteImage removes file from Storage immediately',
+    !store.has(expectedPath1) && store.has(expectedPath2)
+  );
+
+  // Immediate Storage cleanup on note delete
+  await deleteQuickNote(nSync.id, { storageClient: mockStorageClient });
+  check(
+    'quickNoteStorage: deleteQuickNote removes all attached files from Storage immediately',
+    !store.has(expectedPath2)
+  );
+
+  // Immediate Storage cleanup on emptyArchivedQuickNotes (preserves active notes)
+  const activeKeep = await createQuickNote({ title: 'Active keep' });
+  const activeImg = await addQuickNoteImage(activeKeep.id, makeDummyImageBlob('keep'), 'keep.webp');
+  const archDel = await createQuickNote({ title: 'Archive purge' });
+  const archImg = await addQuickNoteImage(archDel.id, makeDummyImageBlob('purge'), 'purge.webp');
+  await uploadPendingQuickNoteImages(db, 'user-1', mockStorageClient);
+  await updateQuickNote(archDel.id, { isArchived: true });
+  const activePath = `user-1/${activeKeep.id}/${activeImg.id}.webp`;
+  const archPath = `user-1/${archDel.id}/${archImg.id}.webp`;
+  await emptyArchivedQuickNotes({ storageClient: mockStorageClient });
+  check(
+    'quickNoteStorage: emptyArchivedQuickNotes deletes only archived Storage objects',
+    !store.has(archPath) && store.has(activePath) && removedBatches.length >= 3
   );
 
   await db.quickNotes.clear();

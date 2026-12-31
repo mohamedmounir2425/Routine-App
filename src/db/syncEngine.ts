@@ -13,7 +13,12 @@ import { workspaceGuard } from './workspaceScope';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { db } from './database';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workFolderToCloud, calendarViewConfigToCloud, ganttViewConfigToCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workFolderToCloud, calendarViewConfigToCloud, ganttViewConfigToCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, quickNoteToCloud } from './cloudMappers';
+import {
+  hydrateMissingQuickNoteImages,
+  pruneOrphanLocalQuickNoteImages,
+  uploadPendingQuickNoteImages,
+} from './quickNoteStorage';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { fetchCloudSnapshot, syncErrorMessage } from './cloudSyncChecks';
@@ -34,7 +39,8 @@ import {
   GoalTarget,
   GoalCheckin,
   PlanMilestone,
-  WorkoutScheduleEntry
+  WorkoutScheduleEntry,
+  QuickNote
 } from '../types';
 import type { AzkarLog } from '../features/worship/public';
 
@@ -449,7 +455,13 @@ export async function syncAllWithCloud(userId: string): Promise<SyncResult> {
   const work = async () => {
     try {
       await requireSyncIdentity(userId);
-      return await synchronizeVersioned(db, userId, versionedTransport(supabase, userId));
+      await uploadPendingQuickNoteImages(db, userId).catch((err) =>
+        console.warn('Quick note image upload pre-sync skipped:', err)
+      );
+      const res = await synchronizeVersioned(db, userId, versionedTransport(supabase, userId));
+      await pruneOrphanLocalQuickNoteImages(db).catch(() => {});
+      void hydrateMissingQuickNoteImages(db).catch(() => {});
+      return res;
     } catch (error) { return { success: false, error: syncErrorMessage(error) }; }
   };
   activeVersionedSync = work();
@@ -466,10 +478,16 @@ export async function pushPendingChangesToCloud(userId: string): Promise<SyncRes
   const work = async (): Promise<SyncResult> => {
     try {
       await requireSyncIdentity(userId);
+      await uploadPendingQuickNoteImages(db, userId).catch((err) =>
+        console.warn('Quick note image upload pre-push skipped:', err)
+      );
       const transport = versionedTransport(supabase, userId);
       const pushRes = await pushVersionedChanges(db, userId, transport);
       if (pushRes.needsFullSync) {
-        return await synchronizeVersioned(db, userId, transport);
+        const res = await synchronizeVersioned(db, userId, transport);
+        await pruneOrphanLocalQuickNoteImages(db).catch(() => {});
+        void hydrateMissingQuickNoteImages(db).catch(() => {});
+        return res;
       }
       return { success: pushRes.success, error: pushRes.error };
     } catch (error) {
@@ -834,4 +852,13 @@ export async function syncSingleDayPlan(userId: string, plan: import('../types')
 
 export async function syncSingleSettings(userId: string, settings: UserSettings) {
   await submitMutation(userId, 'profiles', userId, 'upsert', settingsToCloud(userId, settings));
+}
+
+export async function syncSingleQuickNote(userId: string, note: QuickNote): Promise<void> {
+  const payload = quickNoteToCloud(userId, note);
+  await submitMutation(userId, 'quick_notes', note.id, 'upsert', payload);
+}
+
+export async function syncSingleQuickNoteDelete(userId: string, noteId: string): Promise<void> {
+  await submitMutation(userId, 'quick_notes', noteId, 'delete', null);
 }

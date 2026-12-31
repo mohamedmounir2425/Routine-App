@@ -1,4 +1,17 @@
-import type { DayPlan, LifeTask, HomeProject, Workstream, WorkFolder, Routine, UserSettings } from '../types';
+import type {
+  DayPlan,
+  LifeTask,
+  HomeProject,
+  Workstream,
+  WorkFolder,
+  Routine,
+  UserSettings,
+  QuickNote,
+  QuickNoteChecklistItem,
+  QuickNoteColor,
+  QuickNoteImageMeta,
+  QuickNoteSpaceId,
+} from '../types';
 import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
@@ -460,5 +473,145 @@ export function settingsToCloud(userId: string, settings: UserSettings) {
         has_completed_onboarding: settings.hasCompletedOnboarding ?? true,
         updated_at: new Date().toISOString(),
 
+  };
+}
+
+const VALID_QUICK_NOTE_COLORS = new Set<QuickNoteColor>([
+  'default',
+  'amber',
+  'emerald',
+  'sky',
+  'violet',
+  'rose',
+]);
+
+const VALID_QUICK_NOTE_SPACES = new Set<QuickNoteSpaceId>([
+  'work',
+  'home',
+  'health',
+  'worship',
+  'plans',
+  'finance',
+  'marsa',
+  'today',
+  'calendar',
+  'progress',
+  'settings',
+]);
+
+const MAX_SYNCED_QUICK_NOTE_IMAGES = 10;
+
+function normalizeQuickNoteChecklist(raw: unknown): QuickNoteChecklistItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item, idx) => ({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `qci_${idx}`,
+      text: typeof item.text === 'string' ? item.text : '',
+      isDone: Boolean(item.isDone),
+    }));
+}
+
+function normalizeQuickNoteImages(raw: unknown): QuickNoteImageMeta[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuickNoteImageMeta[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    const storagePath = typeof rec.storagePath === 'string' ? rec.storagePath.trim() : '';
+    if (!id || !storagePath || seen.has(id)) continue;
+    seen.add(id);
+    const width =
+      typeof rec.width === 'number' && Number.isFinite(rec.width) && rec.width > 0
+        ? Math.round(rec.width)
+        : undefined;
+    const height =
+      typeof rec.height === 'number' && Number.isFinite(rec.height) && rec.height > 0
+        ? Math.round(rec.height)
+        : undefined;
+    out.push({
+      id,
+      name: typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : 'note-image.webp',
+      storagePath,
+      mimeType:
+        typeof rec.mimeType === 'string' && rec.mimeType.trim()
+          ? rec.mimeType.trim()
+          : 'image/webp',
+      sizeBytes:
+        typeof rec.sizeBytes === 'number' && Number.isFinite(rec.sizeBytes) && rec.sizeBytes >= 0
+          ? Math.round(rec.sizeBytes)
+          : 0,
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+      createdAt:
+        typeof rec.createdAt === 'string' && rec.createdAt.trim()
+          ? rec.createdAt
+          : new Date().toISOString(),
+    });
+    if (out.length >= MAX_SYNCED_QUICK_NOTE_IMAGES) break;
+  }
+  return out;
+}
+
+export function quickNoteToCloud(userId: string, note: QuickNote) {
+  const checklist = normalizeQuickNoteChecklist(note.checklist);
+  const images = normalizeQuickNoteImages(note.images);
+  const color: QuickNoteColor = VALID_QUICK_NOTE_COLORS.has(note.color) ? note.color : 'default';
+  const space_id: QuickNoteSpaceId | null =
+    note.spaceId && VALID_QUICK_NOTE_SPACES.has(note.spaceId) ? note.spaceId : null;
+  return {
+    id: note.id,
+    user_id: userId,
+    title: note.title ?? '',
+    content: note.content ?? '',
+    checklist,
+    images,
+    color,
+    is_pinned: Boolean(note.isPinned),
+    is_archived: Boolean(note.isArchived),
+    space_id,
+    created_at: note.createdAt,
+    updated_at: note.updatedAt ?? note.createdAt,
+  };
+}
+
+export type CloudQuickNote = {
+  id: string;
+  user_id?: string;
+  title?: string | null;
+  content?: string | null;
+  checklist?: QuickNoteChecklistItem[] | null;
+  images?: QuickNoteImageMeta[] | null;
+  color?: string | null;
+  is_pinned?: boolean | null;
+  is_archived?: boolean | null;
+  space_id?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+};
+
+export function quickNoteFromCloud(row: CloudQuickNote): QuickNote {
+  const checklist = normalizeQuickNoteChecklist(row.checklist);
+  const images = normalizeQuickNoteImages(row.images);
+  const rawColor = typeof row.color === 'string' ? (row.color as QuickNoteColor) : 'default';
+  const color: QuickNoteColor = VALID_QUICK_NOTE_COLORS.has(rawColor) ? rawColor : 'default';
+  const rawSpace = typeof row.space_id === 'string' ? (row.space_id as QuickNoteSpaceId) : null;
+  const spaceId: QuickNoteSpaceId | undefined =
+    rawSpace && VALID_QUICK_NOTE_SPACES.has(rawSpace) ? rawSpace : undefined;
+  return {
+    id: row.id,
+    title: typeof row.title === 'string' ? row.title : '',
+    content: typeof row.content === 'string' ? row.content : '',
+    checklist,
+    imageIds: images.map((img) => img.id),
+    ...(images.length > 0 ? { images } : {}),
+    color,
+    isPinned: Boolean(row.is_pinned),
+    isArchived: Boolean(row.is_archived),
+    ...(spaceId ? { spaceId } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at ?? row.created_at,
   };
 }

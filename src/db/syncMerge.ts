@@ -62,6 +62,21 @@ export function canonicalizeSyncValue(key: string, value: unknown): unknown {
       })
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   }
+  if (key === 'images' && Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (!item || typeof item !== 'object') return canonicalizeSyncValue('', item);
+        const rec = item as Record<string, unknown>;
+        return {
+          id: String(rec.id ?? rec.storagePath ?? ''),
+          name: String(rec.name ?? ''),
+          storagePath: String(rec.storagePath ?? rec.storage_path ?? ''),
+          mimeType: String(rec.mimeType ?? rec.mime_type ?? ''),
+          sizeBytes: Number(rec.sizeBytes ?? rec.size_bytes ?? 0),
+        };
+      })
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  }
   if (key === 'assignees' && Array.isArray(value)) {
     return value
       .map((item) => {

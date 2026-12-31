@@ -1,9 +1,9 @@
-import type { LifeTask, HomeProject, Workstream, WorkFolder, Routine, DayPlan, UserSettings } from '../types';
+import type { LifeTask, HomeProject, Workstream, WorkFolder, Routine, DayPlan, UserSettings, QuickNote } from '../types';
 import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { validateHealthRecord } from './healthValidation';
 import { DEFAULT_USER_SETTINGS } from './seedData';
-import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, workFolderToCloud, workFolderFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, type CloudTask, type CloudCalendarViewConfig, type CloudGanttViewConfig } from './cloudMappers';
+import { taskToCloud, taskFromCloud, projectToCloud, projectFromCloud, workstreamToCloud, workstreamFromCloud, workFolderToCloud, workFolderFromCloud, calendarViewConfigToCloud, calendarViewConfigFromCloud, ganttViewConfigToCloud, ganttViewConfigFromCloud, routineToCloud, routineFromCloud, dayPlanToCloud, dayPlanFromCloud, settingsToCloud, quickNoteToCloud, quickNoteFromCloud, type CloudTask, type CloudCalendarViewConfig, type CloudGanttViewConfig, type CloudQuickNote } from './cloudMappers';
 
 export type SyncRow = Record<string, unknown>;
 export interface SyncEntity {
@@ -634,6 +634,14 @@ export const SYNC_ENTITIES: SyncEntity[] = [
     cloud: 'day_plans', local: 'dayPlans', localKey: value => String(value.date),
     toCloud: (uid, value) => dayPlanToCloud(uid, value as unknown as DayPlan),
     fromCloud: row => object(dayPlanFromCloud(row as unknown as ReturnType<typeof dayPlanToCloud>)),
+  },
+  {
+    cloud: 'quick_notes',
+    local: 'quickNotes',
+    optional: true,
+    localKey: value => String(value.id),
+    toCloud: (uid, value) => quickNoteToCloud(uid, value as unknown as QuickNote),
+    fromCloud: row => object(quickNoteFromCloud(row as unknown as CloudQuickNote)),
   },
 ];
 

@@ -55,6 +55,7 @@ import {
   pruneEmptyQuickNotes,
   updateQuickNote,
 } from '../../db/quickNoteQueries';
+import { hydrateMissingQuickNoteImages } from '../../db/quickNoteStorage';
 import { formatFileSize, isImageMimeType } from '../../db/taskAttachmentStorage';
 import { workspaceStorage } from '../../db/workspaceScope';
 import { isSupabaseConfigured } from '../../lib/supabase';
@@ -318,6 +319,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
   const [imageRecordsById, setImageRecordsById] = useState<Record<string, QuickNoteImageRecord>>({});
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
   const [previewImageId, setPreviewImageId] = useState<string | null>(null);
+  const [hydrationVersion, setHydrationVersion] = useState(0);
 
   // Destination bar state (persisted locally)
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
@@ -769,7 +771,6 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
         title: d.title,
         content: d.content,
         checklist: d.checklist,
-        imageIds: d.imageIds,
         color: d.color,
         isPinned: d.isPinned,
         isArchived: d.isArchived,
@@ -837,6 +838,41 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     }
   }, [open, currentPathname, language, loadDestinations, refreshNotesFromDb, flushDraft]);
 
+  // Live refresh after cloud sync or background image hydration
+  useEffect(() => {
+    const handleSyncPulled = () => {
+      void refreshNotesFromDb().then((all) => {
+        const cur = draftRef.current;
+        if (!cur.id || saveTimerRef.current !== null) return;
+        const fresh = all.find((n) => n.id === cur.id);
+        if (!fresh) {
+          setDraft(makeBlankDraft(currentPathname));
+          return;
+        }
+        const changed =
+          fresh.title !== cur.title ||
+          fresh.content !== cur.content ||
+          fresh.color !== cur.color ||
+          fresh.isPinned !== cur.isPinned ||
+          fresh.isArchived !== cur.isArchived ||
+          fresh.imageIds.join(',') !== cur.imageIds.join(',');
+        if (changed) {
+          setDraft(noteToDraft(fresh));
+        }
+      });
+    };
+    const handleImagesHydrated = () => {
+      setHydrationVersion((v) => v + 1);
+      void refreshNotesFromDb();
+    };
+    window.addEventListener('lifeos:sync-pulled', handleSyncPulled);
+    window.addEventListener('lifeos:quick-notes-images-hydrated', handleImagesHydrated);
+    return () => {
+      window.removeEventListener('lifeos:sync-pulled', handleSyncPulled);
+      window.removeEventListener('lifeos:quick-notes-images-hydrated', handleImagesHydrated);
+    };
+  }, [currentPathname, refreshNotesFromDb]);
+
   // Flush pending draft on unmount
   useEffect(() => {
     return () => {
@@ -852,6 +888,9 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
     }
     return [...ids].sort().join(',');
   }, [notes, draft.imageIds]);
+
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
 
   useEffect(() => {
     if (!open) return;
@@ -880,12 +919,26 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
       activeUrlsRef.current = nextUrls;
       setImageRecordsById(nextRecords);
       setImageUrls(nextUrls);
+
+      if (isSupabaseConfigured()) {
+        const foundIds = new Set(records.map((r) => r.id));
+        const hasRemoteMissing = neededIds.some(
+          (id) =>
+            !foundIds.has(id) &&
+            notesRef.current.some((n) =>
+              n.images?.some((m) => m.id === id && Boolean(m.storagePath?.trim()))
+            )
+        );
+        if (hasRemoteMissing) {
+          void hydrateMissingQuickNoteImages(db);
+        }
+      }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [open, allReferencedImageIdsKey]);
+  }, [open, allReferencedImageIdsKey, hydrationVersion]);
 
   useEffect(() => {
     return () => {
@@ -1832,6 +1885,10 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({
                 ? ar
                   ? 'مسودة جديدة — تُحفظ تلقائياً عند الكتابة'
                   : 'Draft — auto-saves when you type'
+                : userId && isSupabaseConfigured()
+                ? ar
+                  ? 'محفوظة ومتزامنة تلقائياً'
+                  : 'Auto-saved & synced'
                 : ar
                 ? 'محفوظة محلياً تلقائياً'
                 : 'Auto-saved locally'}

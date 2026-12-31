@@ -98,7 +98,8 @@ export interface PendingSyncItem {
     | 'finance_commitments'
     | 'finance_vaults'
     | 'finance_wishlist'
-    | 'finance_transactions';
+    | 'finance_transactions'
+    | 'quick_notes';
   entityId: string;
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;
