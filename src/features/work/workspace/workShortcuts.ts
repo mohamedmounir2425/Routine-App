@@ -12,6 +12,8 @@ export type WorkShortcutAction =
   | 'view_gantt'
   | 'view_dashboard'
   | 'scope_all'
+  | 'scope_daily_plan'
+  | 'toggle_active_task_daily_plan'
   | 'toggle_queue'
   | 'focus_search'
   | 'focus_sidebar_search'
@@ -69,6 +71,7 @@ export const WORK_SHORTCUT_GROUPS: WorkShortcutGroup[] = [
       { keys: ['5'], descriptionAr: 'المخطط الزمني (Gantt)', descriptionEn: 'Switch to Gantt view', keywords: 'gantt timeline مخطط زمني 5' },
       { keys: ['6'], descriptionAr: 'لوحة التحكم (Dashboard)', descriptionEn: 'Switch to Dashboard view', keywords: 'dashboard لوحة تحكم 6' },
       { keys: ['0'], descriptionAr: 'الانتقال إلى «كل المهام»', descriptionEn: 'Jump to All Tasks', keywords: 'all tasks كل المهام 0' },
+      { keys: ['D'], descriptionAr: 'الانتقال إلى «قائمة اليوم»', descriptionEn: "Jump to Today's List", keywords: 'daily today lineup قائمة اليوم يومي d' },
       { keys: ['Q'], descriptionAr: 'إظهار / إخفاء ترتيب التنفيذ', descriptionEn: 'Toggle Execution Queue', keywords: 'queue ترتيب التنفيذ q' },
       { keys: ['Ctrl', '\\'], descriptionAr: 'إظهار / إخفاء الشريط الجانبي', descriptionEn: 'Toggle sidebar', keywords: 'sidebar شريط جانبي' },
     ],
@@ -105,6 +108,7 @@ export const WORK_SHORTCUT_GROUPS: WorkShortcutGroup[] = [
       { keys: ['Alt', '↑'], descriptionAr: 'ربع علوي أو تكبير ملء الشاشة', descriptionEn: 'Top quarter or maximize', keywords: 'snap up maximize تكبير' },
       { keys: ['Alt', '↓'], descriptionAr: 'ربع سفلي أو استعادة الحجم', descriptionEn: 'Bottom quarter or restore', keywords: 'snap down restore استعادة' },
       { keys: ['Alt', 'Enter'], descriptionAr: 'إكمال / إعادة فتح المهمة النشطة', descriptionEn: 'Toggle active task done', keywords: 'done complete اكمال enter' },
+      { keys: ['Alt', 'D'], descriptionAr: 'إضافة / إزالة المهمة النشطة من قائمة اليوم', descriptionEn: "Toggle active task in Today's List", keywords: 'daily today lineup قائمة اليوم d' },
       { keys: ['Alt', 'P'], descriptionAr: 'تشغيل / إيقاف مؤقت التركيز', descriptionEn: 'Toggle focus timer', keywords: 'timer focus مؤقت تركيز p' },
     ],
   },
@@ -199,6 +203,7 @@ export function matchWorkShortcut(
 
     if (ctx.hasActiveWindow) {
       if (code === 'KeyM') return 'minimize_window';
+      if (code === 'KeyD') return 'toggle_active_task_daily_plan';
       if (code === 'Enter') return 'toggle_active_task_done';
       if (code === 'ArrowLeft') return 'snap_left';
       if (code === 'ArrowRight') return 'snap_right';
@@ -236,6 +241,8 @@ export function matchWorkShortcut(
       return 'view_dashboard';
     case 'Digit0':
       return 'scope_all';
+    case 'KeyD':
+      return 'scope_daily_plan';
     case 'KeyC':
       return 'new_task';
     case 'KeyQ':

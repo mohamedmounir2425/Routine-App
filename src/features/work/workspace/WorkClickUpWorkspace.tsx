@@ -22,6 +22,7 @@ import { useBackClose } from '../../../hooks/useBackClose';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useVisualViewport } from '../../../hooks/useVisualViewport';
 import type {
+  DayPlan,
   LifeProject,
   LifeTask,
   TaskPriority,
@@ -35,6 +36,26 @@ import type {
 } from '../../../types';
 import { useAuth } from '../../../context/AuthContext';
 import { deleteTask, deleteTasksBatch, getTasksBySpace, saveTask, saveTasksBatch } from '../../../db/taskQueries';
+import {
+  addItemToDayPlan,
+  addItemsToDayPlan,
+  buildRoutineOccurrenceRefKey,
+  buildTaskRefKey,
+  getDayPlan,
+  getPreviousDayPlan,
+  removeItemFromDayPlan,
+  removeItemsFromDayPlan,
+  reorderDayPlanSubset,
+} from '../../../db/dayPlanQueries';
+import { workspaceStorage } from '../../../db/workspaceScope';
+import {
+  buildDailyPlanSnapshot,
+  computeWorkdayCapacityMinutes,
+  type WorkdayCapacityResult,
+} from './workDailyPlanEngine';
+const WorkDailyPlanView = lazy(() =>
+  import('./WorkDailyPlanView').then((m) => ({ default: m.WorkDailyPlanView }))
+);
 import { syncAllWithCloud, syncOwnerRealtimeWorkEvent } from '../../../db/syncEngine';
 import {
   archiveProject,
@@ -375,6 +396,27 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   } | null>(null);
   const [activeFocus, setActiveFocus] = useState<ActiveFocusState>(getPersistedActiveFocusState());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  // Daily Focus / LineUp state (backed by cloud-synced db.dayPlans)
+  const [todayStr, setTodayStr] = useState<string>(() => getLocalDateString());
+  const [todayDayPlan, setTodayDayPlan] = useState<DayPlan | undefined>(undefined);
+  const [previousDayPlan, setPreviousDayPlan] = useState<DayPlan | undefined>(undefined);
+  const [workdayCapacity, setWorkdayCapacity] = useState<WorkdayCapacityResult>({
+    availableMinutes: 360,
+    endTime: '17:00',
+  });
+  const [dismissedRolloverIds, setDismissedRolloverIds] = useState<Set<string>>(() => {
+    try {
+      const raw = workspaceStorage.getItem(`work_daily_rollover_dismissed_${getLocalDateString()}`);
+      if (!raw) return new Set();
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? new Set(parsed.filter((id): id is string => typeof id === 'string'))
+        : new Set();
+    } catch {
+      return new Set();
+    }
+  });
 
   const [scope, setScope] = useState<WorkScope>(() => loadWorkspaceScope());
   const [viewMode, setViewMode] = useState<WorkViewMode>(() => initialViewMode ?? loadViewMode());
@@ -779,12 +821,17 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   }, [initialViewMode]);
 
   const loadData = useCallback(async () => {
-    const [taskList, projectList, folderList, wsList] = await Promise.all([
-      getTasksBySpace('work'),
-      getWorkProjects(showArchived),
-      getWorkFolders(showArchived),
-      getWorkstreams(showArchived),
-    ]);
+    const currentDateStr = getLocalDateString();
+    const [taskList, projectList, folderList, wsList, dayPlanToday, dayPlanPrev, settingsRow] =
+      await Promise.all([
+        getTasksBySpace('work'),
+        getWorkProjects(showArchived),
+        getWorkFolders(showArchived),
+        getWorkstreams(showArchived),
+        getDayPlan(currentDateStr),
+        getPreviousDayPlan(currentDateStr, 7),
+        import('../../../db/database').then(({ db }) => db.settings.get('current_settings')),
+      ]);
     const savedOrder = loadProjectOrderIds();
     const orderIdx = new Map(savedOrder.map((id, i) => [id, i]));
     const sortedProjects =
@@ -795,6 +842,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             return ia - ib;
           })
         : projectList;
+    setTodayStr(currentDateStr);
+    setTodayDayPlan(dayPlanToday);
+    setPreviousDayPlan(dayPlanPrev);
+    setWorkdayCapacity(
+      computeWorkdayCapacityMinutes(settingsRow?.todayPreferences?.rhythmOptions)
+    );
     setTasks(taskList);
     setProjects(sortedProjects);
     setFolders(folderList);
@@ -802,6 +855,37 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     setActiveFocus(getPersistedActiveFocusState());
     setHasLoadedData(true);
   }, [showArchived]);
+
+  // Refresh date rollover when tab regains focus across midnight
+  useEffect(() => {
+    const checkDateRollover = () => {
+      const nowStr = getLocalDateString();
+      if (nowStr !== todayStr) {
+        setTodayStr(nowStr);
+        try {
+          const raw = workspaceStorage.getItem(`work_daily_rollover_dismissed_${nowStr}`);
+          const parsed: unknown = raw ? JSON.parse(raw) : [];
+          setDismissedRolloverIds(
+            Array.isArray(parsed)
+              ? new Set(parsed.filter((id): id is string => typeof id === 'string'))
+              : new Set()
+          );
+        } catch {
+          setDismissedRolloverIds(new Set());
+        }
+        void loadData();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkDateRollover();
+    };
+    window.addEventListener('focus', checkDateRollover);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', checkDateRollover);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [todayStr, loadData]);
 
   const loadSharing = useCallback(async (force = false, claimPending = false) => {
     try {
@@ -1660,6 +1744,208 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const executionQueueSummary = useMemo(
     () => computeExecutionQueue(boardTasks),
     [boardTasks]
+  );
+
+  // Daily Focus / LineUp snapshot (always derived from local work tasks + DayPlan)
+  const dailyPlanSnapshot = useMemo(
+    () =>
+      buildDailyPlanSnapshot({
+        todayStr,
+        todayPlan: todayDayPlan,
+        previousPlan: previousDayPlan,
+        tasks,
+        projects,
+        workstreams,
+        dismissedRolloverIds,
+      }),
+    [todayStr, todayDayPlan, previousDayPlan, tasks, projects, workstreams, dismissedRolloverIds]
+  );
+
+  const dailyPlanSummary = useMemo(
+    () => ({
+      activeCount: dailyPlanSnapshot.activeCount,
+      completedCount: dailyPlanSnapshot.completedCount,
+      totalCount: dailyPlanSnapshot.totalCount,
+      activeEstimatedMinutes: dailyPlanSnapshot.activeEstimatedMinutes,
+      isOverCapacity:
+        workdayCapacity.availableMinutes > 0 &&
+        dailyPlanSnapshot.activeEstimatedMinutes > workdayCapacity.availableMinutes,
+    }),
+    [dailyPlanSnapshot, workdayCapacity.availableMinutes]
+  );
+
+  const taskRefKeyFor = useCallback(
+    (task: LifeTask) =>
+      task.isRecurring
+        ? buildRoutineOccurrenceRefKey(task.id, todayStr)
+        : buildTaskRefKey(task.id),
+    [todayStr]
+  );
+
+  const toDayPlanInputForTask = useCallback(
+    (task: LifeTask) =>
+      task.isRecurring
+        ? {
+            refKey: buildRoutineOccurrenceRefKey(task.id, todayStr),
+            sourceType: 'routine_occurrence' as const,
+            taskId: task.id,
+            occurrenceDate: todayStr,
+          }
+        : {
+            refKey: buildTaskRefKey(task.id),
+            sourceType: 'task' as const,
+            taskId: task.id,
+          },
+    [todayStr]
+  );
+
+  const handleToggleTaskDailyPlan = useCallback(
+    async (taskId: string) => {
+      if (isSharedView) return;
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) return;
+      const isPlanned = dailyPlanSnapshot.plannedTaskIds.has(taskId);
+      try {
+        if (isPlanned) {
+          const nextPlan = await removeItemFromDayPlan(todayStr, taskRefKeyFor(task));
+          setTodayDayPlan(nextPlan);
+          appFeedback.success(
+            workspaceDir === 'rtl' ? 'أُزيلت من قائمة اليوم' : "Removed from Today's List"
+          );
+        } else {
+          const nextPlan = await addItemToDayPlan(
+            todayStr,
+            toDayPlanInputForTask(task),
+            workdayCapacity
+          );
+          setTodayDayPlan(nextPlan);
+          appFeedback.success(
+            workspaceDir === 'rtl' ? 'أُضيفت لقائمة اليوم' : "Added to Today's List"
+          );
+        }
+      } catch {
+        appFeedback.error(
+          workspaceDir === 'rtl' ? 'تعذر تحديث قائمة اليوم' : "Could not update Today's List"
+        );
+      }
+    },
+    [isSharedView, tasks, dailyPlanSnapshot.plannedTaskIds, todayStr, taskRefKeyFor, toDayPlanInputForTask, workdayCapacity, workspaceDir]
+  );
+
+  const handleAddTasksToDailyPlan = useCallback(
+    async (taskIds: string[]) => {
+      if (isSharedView || taskIds.length === 0) return;
+      const inputs = taskIds
+        .map((id) => tasks.find((t) => t.id === id))
+        .filter((t): t is LifeTask => Boolean(t))
+        .map(toDayPlanInputForTask);
+      if (inputs.length === 0) return;
+      try {
+        const nextPlan = await addItemsToDayPlan(todayStr, inputs, workdayCapacity);
+        setTodayDayPlan(nextPlan);
+        appFeedback.success(
+          workspaceDir === 'rtl'
+            ? `تمت إضافة ${inputs.length} ${inputs.length === 1 ? 'مهمة' : 'مهام'} لقائمة اليوم`
+            : `Added ${inputs.length} ${inputs.length === 1 ? 'task' : 'tasks'} to Today's List`
+        );
+      } catch {
+        appFeedback.error(
+          workspaceDir === 'rtl' ? 'تعذر إضافة المهام لقائمة اليوم' : "Could not add tasks to Today's List"
+        );
+      }
+    },
+    [isSharedView, tasks, todayStr, toDayPlanInputForTask, workdayCapacity, workspaceDir]
+  );
+
+  const handleRemoveTaskFromDailyPlan = useCallback(
+    async (taskId: string) => {
+      if (isSharedView) return;
+      const task = tasks.find((t) => t.id === taskId);
+      const refKey = task ? taskRefKeyFor(task) : buildTaskRefKey(taskId);
+      try {
+        const nextPlan = await removeItemFromDayPlan(todayStr, refKey);
+        setTodayDayPlan(nextPlan);
+        appFeedback.success(
+          workspaceDir === 'rtl' ? 'أُزيلت من قائمة اليوم' : "Removed from Today's List"
+        );
+      } catch {
+        appFeedback.error(
+          workspaceDir === 'rtl' ? 'تعذر إزالة المهمة' : 'Could not remove task'
+        );
+      }
+    },
+    [isSharedView, tasks, todayStr, taskRefKeyFor, workspaceDir]
+  );
+
+  const handleReorderDailyPlan = useCallback(
+    async (orderedTaskIds: string[]) => {
+      if (isSharedView || orderedTaskIds.length === 0) return;
+      const refKeys = orderedTaskIds.map((id) => {
+        const found = tasks.find((t) => t.id === id);
+        return found ? taskRefKeyFor(found) : buildTaskRefKey(id);
+      });
+      try {
+        const nextPlan = await reorderDayPlanSubset(todayStr, refKeys);
+        setTodayDayPlan(nextPlan);
+      } catch {
+        appFeedback.error(
+          workspaceDir === 'rtl' ? 'تعذر حفظ الترتيب الجديد' : 'Could not save new order'
+        );
+      }
+    },
+    [isSharedView, tasks, todayStr, taskRefKeyFor, workspaceDir]
+  );
+
+  const handleQuickCreateDailyTask = useCallback(
+    async (title: string) => {
+      if (isSharedView) return;
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      const nowIso = new Date().toISOString();
+      const newTask: LifeTask = {
+        id: `work_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        spaceId: 'work',
+        title: trimmed,
+        priority: 'medium',
+        status: 'TODO',
+        isCompleted: false,
+        sourceType: 'manual',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await saveTask(newTask);
+      const nextPlan = await addItemToDayPlan(
+        todayStr,
+        toDayPlanInputForTask(newTask),
+        workdayCapacity
+      );
+      setTodayDayPlan(nextPlan);
+      setTasks((prev) => [...prev, newTask]);
+      bumpCalendarRefresh();
+      appFeedback.success(
+        workspaceDir === 'rtl' ? 'أُضيفت المهمة لقائمة اليوم' : "Task added to Today's List"
+      );
+    },
+    [isSharedView, todayStr, toDayPlanInputForTask, workdayCapacity, workspaceDir, bumpCalendarRefresh]
+  );
+
+  const handleDismissRollover = useCallback(
+    (taskIds: string[]) => {
+      setDismissedRolloverIds((prev) => {
+        const next = new Set(prev);
+        for (const id of taskIds) next.add(id);
+        try {
+          workspaceStorage.setItem(
+            `work_daily_rollover_dismissed_${todayStr}`,
+            JSON.stringify([...next])
+          );
+        } catch {
+          // ignore quota errors
+        }
+        return next;
+      });
+    },
+    [todayStr]
   );
 
   const allowedListGroupBy = useMemo(() => getAllowedListGroupBy(scope), [scope]);
@@ -3545,6 +3831,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       case 'scope_all':
         handleSelectScope({ type: 'all' });
         break;
+      case 'scope_daily_plan':
+        if (!isSharedView) handleSelectScope({ type: 'daily_plan' });
+        break;
+      case 'toggle_active_task_daily_plan':
+        if (desktopActiveWindow && !isSharedView) {
+          void handleToggleTaskDailyPlan(desktopActiveWindow.taskId);
+        }
+        break;
       case 'toggle_queue':
         handleToggleExecutionQueue();
         break;
@@ -4110,6 +4404,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         participantNames={sharingState.participantNames}
         scope={scope}
         onSelectScope={handleSelectScope}
+        dailyPlanSummary={dailyPlanSummary}
         onCreateWorkstream={handleCreateWorkstream}
         onEditWorkstream={(ws) => {
           setEditingWorkstream(ws);
@@ -4304,6 +4599,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             blocked: executionQueueSummary.blocked.length,
             hasDeps: executionQueueSummary.hasAnyDependencies,
           }}
+          dailyPlanSummary={dailyPlanSummary}
         />
 
         {isActiveDescriptionPinned && activeScopedProject?.description && (
@@ -4335,7 +4631,35 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           onScrollCapture={handleWorkspaceScrollCapture}
         >
           <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-        {viewMode === 'list' ? (
+        {scope.type === 'daily_plan' && !isSharedView ? (
+          <Suspense fallback={null}>
+            <WorkDailyPlanView
+              dir={workspaceDir}
+              snapshot={dailyPlanSnapshot}
+              workdayCapacityMinutes={workdayCapacity.availableMinutes}
+              allWorkTasks={tasks}
+              projects={projects}
+              folders={folders}
+              workstreams={workstreams}
+              statusStore={statusStore}
+              focusedTaskId={activeFocus.focusedTaskId}
+              elapsedSeconds={elapsedSeconds}
+              searchQuery={filters.searchQuery}
+              onSelectTask={setSelectedTaskId}
+              onPatchTask={handlePatchTask}
+              onChangeTaskStatus={handleChangeTaskStatus}
+              onToggleFocus={handleToggleFocus}
+              onOpenTaskMenu={handleOpenTaskMenu}
+              onToggleTaskInDailyPlan={handleToggleTaskDailyPlan}
+              onAddTasksToDailyPlan={handleAddTasksToDailyPlan}
+              onRemoveTaskFromDailyPlan={handleRemoveTaskFromDailyPlan}
+              onReorderDailyPlan={handleReorderDailyPlan}
+              onDismissRollover={handleDismissRollover}
+              onQuickCreateDailyTask={handleQuickCreateDailyTask}
+              onNavigateToOrigin={handleSelectScope}
+            />
+          </Suspense>
+        ) : viewMode === 'list' ? (
           <WorkListView
             dir={workspaceDir}
             groups={listGroups}
@@ -4368,6 +4692,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             renamingTaskId={renamingTaskId}
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
+            dailyPlanTaskIds={!isSharedView ? dailyPlanSnapshot.plannedTaskIds : undefined}
+            onToggleDailyPlan={!isSharedView ? (id) => void handleToggleTaskDailyPlan(id) : undefined}
             readOnly={isSharedReadOnly}
             customFields={scopedCustomFields}
           />
@@ -4403,6 +4729,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             renamingTaskId={renamingTaskId}
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
+            dailyPlanTaskIds={!isSharedView ? dailyPlanSnapshot.plannedTaskIds : undefined}
+            onToggleDailyPlan={!isSharedView ? (id) => void handleToggleTaskDailyPlan(id) : undefined}
             readOnly={isSharedReadOnly}
             customFields={scopedCustomFields}
             canManageCustomFields={canManageCustomFields}
@@ -4574,6 +4902,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             onToggleSubtask={handleToggleSubtask}
             onToggleFocus={handleToggleFocus}
             onOpenTaskMenu={handleOpenTaskMenu}
+            dailyPlanTaskIds={!isSharedView ? dailyPlanSnapshot.plannedTaskIds : undefined}
+            onToggleDailyPlan={!isSharedView ? (id) => void handleToggleTaskDailyPlan(id) : undefined}
             renamingTaskId={renamingTaskId}
             onCommitRename={handleCommitTaskRename}
             onCancelRename={() => setRenamingTaskId(null)}
@@ -4706,8 +5036,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Floating Bulk Action Bar (Table & List views) */}
-      {(viewMode === 'table' || viewMode === 'list') && (
+      {/* Floating Bulk Action Bar (Table & List views, hidden inside Daily Plan cockpit) */}
+      {scope.type !== 'daily_plan' && (viewMode === 'table' || viewMode === 'list') && (
         <WorkBulkActionBar
           dir={workspaceDir}
           selectedCount={selectedTasksList.length}
@@ -4757,6 +5087,38 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
             )
           }
           onBulkDelete={handleBulkDelete}
+          allSelectedInDailyPlan={
+            !isSharedView &&
+            selectedTasksList.length > 0 &&
+            selectedTasksList.every((t) => dailyPlanSnapshot.plannedTaskIds.has(t.id))
+          }
+          onBulkToggleDailyPlan={
+            !isSharedView
+              ? async () => {
+                  const allIn =
+                    selectedTasksList.length > 0 &&
+                    selectedTasksList.every((t) => dailyPlanSnapshot.plannedTaskIds.has(t.id));
+                  if (allIn) {
+                    const nextPlan = await removeItemsFromDayPlan(
+                      todayStr,
+                      selectedTasksList.map(taskRefKeyFor)
+                    );
+                    setTodayDayPlan(nextPlan);
+                    appFeedback.success(
+                      workspaceDir === 'rtl'
+                        ? `أُزيلت ${selectedTasksList.length} مهام من قائمة اليوم`
+                        : `Removed ${selectedTasksList.length} tasks from Today's List`
+                    );
+                  } else {
+                    const toAdd = selectedTasksList.filter(
+                      (t) => !dailyPlanSnapshot.plannedTaskIds.has(t.id)
+                    );
+                    await handleAddTasksToDailyPlan(toAdd.map((t) => t.id));
+                  }
+                  setSelectedTaskIds(new Set());
+                }
+              : undefined
+          }
           selectedAttachmentCount={selectedAttachmentsList.length}
           onBulkCopyForAi={handleBulkCopyForAi}
           onBulkDownloadAttachments={handleBulkDownloadAttachments}
@@ -5051,6 +5413,17 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         onSaveOverride={
           activeSharedBundle
             ? (task) => persistWorkTask(task, { isCreate: true })
+            : scope.type === 'daily_plan'
+            ? async (task) => {
+                await saveTask(task);
+                const nextPlan = await addItemToDayPlan(
+                  todayStr,
+                  toDayPlanInputForTask(task),
+                  workdayCapacity
+                );
+                setTodayDayPlan(nextPlan);
+                return true;
+              }
             : undefined
         }
         workProjects={activeProjects}
@@ -5156,6 +5529,12 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           }
           onToggleFavorite={() =>
             void handlePatchTask(activeTaskForMenu.id, { isFavorite: !activeTaskForMenu.isFavorite })
+          }
+          isInDailyPlan={!isSharedView && dailyPlanSnapshot.plannedTaskIds.has(activeTaskForMenu.id)}
+          onToggleDailyPlan={
+            !isSharedView
+              ? () => void handleToggleTaskDailyPlan(activeTaskForMenu.id)
+              : undefined
           }
           onStartRename={() => setRenamingTaskId(activeTaskForMenu.id)}
           onSetReminder={(dueDate, scheduledTime) => {

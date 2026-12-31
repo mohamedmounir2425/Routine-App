@@ -42,6 +42,7 @@ import {
   Pause,
   Play,
   Plus,
+  Sun,
   Tag,
   UserRound,
 } from 'lucide-react';
@@ -149,6 +150,8 @@ interface WorkKanbanViewProps {
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onToggleFocus: (taskId: string) => Promise<void>;
   onOpenTaskMenu?: (task: LifeTask, position: { x: number; y: number }) => void;
+  dailyPlanTaskIds?: Set<string>;
+  onToggleDailyPlan?: (taskId: string) => void;
   renamingTaskId?: string | null;
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
@@ -187,6 +190,8 @@ interface CardContentProps {
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onToggleFocus: (taskId: string) => Promise<void>;
   onOpenTaskMenu?: (task: LifeTask, position: { x: number; y: number }) => void;
+  isInDailyPlan?: boolean;
+  onToggleDailyPlan?: (taskId: string) => void;
   isRenaming?: boolean;
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
@@ -214,6 +219,8 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
   onToggleSubtask,
   onToggleFocus,
   onOpenTaskMenu,
+  isInDailyPlan = false,
+  onToggleDailyPlan,
   isRenaming = false,
   onCommitRename,
   onCancelRename,
@@ -322,6 +329,30 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
+          {onToggleDailyPlan && (
+            <button
+              type="button"
+              onClick={() => onToggleDailyPlan(task.id)}
+              className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                isInDailyPlan
+                  ? 'bg-amber-500/20 text-amber-500'
+                  : 'text-[var(--cu-text-muted)] hover:bg-amber-500/12 hover:text-amber-500'
+              }`}
+              title={
+                isInDailyPlan
+                  ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+                  : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+              }
+              aria-label={
+                isInDailyPlan
+                  ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+                  : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+              }
+            >
+              <Sun className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() =>
@@ -359,17 +390,30 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
       )}
 
       {/* Subtle Context Breadcrumb */}
-      {cardFields.showContext && (workstream || project) && (
-        <div className="flex items-center gap-1 text-[10px] text-[var(--cu-text-muted)] truncate pe-12">
-          <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: project?.color || workstream?.color || '#7b68ee' }}
-          />
-          <span dir="auto" className="truncate">
-            {workstream && project
-              ? `${workstream.name} • ${project.title}`
-              : project?.title || workstream?.name}
-          </span>
+      {(isInDailyPlan || (cardFields.showContext && (workstream || project))) && (
+        <div className="flex items-center gap-1 text-[10px] text-[var(--cu-text-muted)] truncate pe-16">
+          {isInDailyPlan && (
+            <span
+              className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold shrink-0"
+              title={isRtl ? 'في قائمة اليوم' : "In Today's List"}
+            >
+              <Sun className="w-2.5 h-2.5" />
+              <span>{isRtl ? 'اليوم' : 'Today'}</span>
+            </span>
+          )}
+          {cardFields.showContext && (workstream || project) && (
+            <>
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: project?.color || workstream?.color || '#7b68ee' }}
+              />
+              <span dir="auto" className="truncate">
+                {workstream && project
+                  ? `${workstream.name} • ${project.title}`
+                  : project?.title || workstream?.name}
+              </span>
+            </>
+          )}
         </div>
       )}
 
@@ -885,6 +929,8 @@ interface KanbanColumnProps {
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onToggleFocus: (taskId: string) => Promise<void>;
   onOpenTaskMenu?: (task: LifeTask, position: { x: number; y: number }) => void;
+  dailyPlanTaskIds?: Set<string>;
+  onToggleDailyPlan?: (taskId: string) => void;
   renamingTaskId?: string | null;
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
@@ -917,6 +963,8 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
   onToggleSubtask,
   onToggleFocus,
   onOpenTaskMenu,
+  dailyPlanTaskIds,
+  onToggleDailyPlan,
   renamingTaskId = null,
   onCommitRename,
   onCancelRename,
@@ -1176,6 +1224,8 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 onToggleSubtask={onToggleSubtask}
                 onToggleFocus={onToggleFocus}
                 onOpenTaskMenu={onOpenTaskMenu}
+                isInDailyPlan={dailyPlanTaskIds?.has(task.id)}
+                onToggleDailyPlan={onToggleDailyPlan}
                 isRenaming={renamingTaskId === task.id}
                 onCommitRename={onCommitRename}
                 onCancelRename={onCancelRename}
@@ -1444,6 +1494,8 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
   onToggleSubtask,
   onToggleFocus,
   onOpenTaskMenu,
+  dailyPlanTaskIds,
+  onToggleDailyPlan,
   renamingTaskId = null,
   onCommitRename,
   onCancelRename,
@@ -1775,6 +1827,8 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
               onToggleSubtask={onToggleSubtask}
               onToggleFocus={onToggleFocus}
               onOpenTaskMenu={onOpenTaskMenu}
+              dailyPlanTaskIds={dailyPlanTaskIds}
+              onToggleDailyPlan={onToggleDailyPlan}
               renamingTaskId={renamingTaskId}
               onCommitRename={onCommitRename}
               onCancelRename={onCancelRename}

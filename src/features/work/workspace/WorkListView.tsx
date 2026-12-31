@@ -14,6 +14,7 @@ import {
   Play,
   Plus,
   Star,
+  Sun,
   Trash2,
 } from 'lucide-react';
 import { useIsMobile } from '../../../hooks/useIsMobile';
@@ -89,6 +90,8 @@ interface WorkListViewProps {
   renamingTaskId?: string | null;
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
+  dailyPlanTaskIds?: Set<string>;
+  onToggleDailyPlan?: (taskId: string) => void;
   readOnly?: boolean;
   customFields?: WorkCustomFieldDef[];
 }
@@ -131,6 +134,8 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
   renamingTaskId = null,
   onCommitRename,
   onCancelRename,
+  dailyPlanTaskIds,
+  onToggleDailyPlan,
   readOnly = false,
   customFields = [],
 }) => {
@@ -392,6 +397,8 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
             isFocused={isFocused}
             elapsedSeconds={elapsedSeconds}
             onToggleFocus={onToggleFocus}
+            isInDailyPlan={dailyPlanTaskIds?.has(task.id)}
+            onToggleDailyPlan={onToggleDailyPlan}
             customFields={taskCustomFields}
             renamingContent={renamingTaskId === task.id ? renderTitleInput(task) : undefined}
           />
@@ -528,6 +535,34 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
               compact
               className="hidden lg:flex shrink min-w-0"
             />
+          )}
+
+          {!readOnly && onToggleDailyPlan && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleDailyPlan(task.id);
+              }}
+              aria-label={
+                dailyPlanTaskIds?.has(task.id)
+                  ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+                  : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+              }
+              title={
+                dailyPlanTaskIds?.has(task.id)
+                  ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+                  : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+              }
+              className={cn(
+                'w-5 h-5 rounded flex items-center justify-center shrink-0 cursor-pointer transition-all',
+                dailyPlanTaskIds?.has(task.id)
+                  ? 'text-amber-500 bg-amber-500/15 opacity-100'
+                  : 'opacity-0 group-hover:opacity-80 focus-visible:opacity-100 text-[var(--cu-text-muted)] hover:text-amber-500 hover:bg-amber-500/10'
+              )}
+            >
+              <Sun className="w-3 h-3" />
+            </button>
           )}
 
           <button

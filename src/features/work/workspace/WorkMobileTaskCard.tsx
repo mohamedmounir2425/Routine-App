@@ -6,6 +6,7 @@ import {
   Pause,
   Play,
   Star,
+  Sun,
   Tag,
   UserRound,
 } from 'lucide-react';
@@ -46,6 +47,8 @@ interface WorkMobileTaskCardProps {
   isFocused?: boolean;
   elapsedSeconds?: number;
   onToggleFocus?: (taskId: string) => Promise<void>;
+  isInDailyPlan?: boolean;
+  onToggleDailyPlan?: (taskId: string) => void;
   renamingContent?: React.ReactNode;
   customFields?: WorkCustomFieldDef[];
 }
@@ -73,6 +76,8 @@ export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
   isFocused = false,
   elapsedSeconds = 0,
   onToggleFocus,
+  isInDailyPlan = false,
+  onToggleDailyPlan,
   renamingContent,
   customFields = [],
 }) => {
@@ -141,6 +146,33 @@ export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
             <span className="text-[10px] font-mono tabular-nums text-[var(--cu-text-muted)] px-1">
               #{rowIndex}
             </span>
+          )}
+          {!readOnly && onToggleDailyPlan && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleDailyPlan(task.id);
+              }}
+              aria-label={
+                isInDailyPlan
+                  ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+                  : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+              }
+              title={
+                isInDailyPlan
+                  ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+                  : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+              }
+              className={cn(
+                'w-7 h-7 rounded-md flex items-center justify-center shrink-0 cursor-pointer transition-colors',
+                isInDailyPlan
+                  ? 'text-amber-500 bg-amber-500/12'
+                  : 'text-[var(--cu-text-muted)] active:bg-[var(--cu-bg-surface-hover)]'
+              )}
+            >
+              <Sun className="w-3.5 h-3.5" />
+            </button>
           )}
           {task.isFavorite && (
             <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />

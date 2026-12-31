@@ -22,6 +22,7 @@ import {
   Search,
   Square,
   Star,
+  Sun,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -46,6 +47,8 @@ export interface WorkTaskContextMenuProps {
   onCopyId: () => void;
   onOpenNewTab: () => void;
   onToggleFavorite: () => void;
+  isInDailyPlan?: boolean;
+  onToggleDailyPlan?: () => void;
   onStartRename: () => void;
   onSetReminder: (dueDate: string, scheduledTime?: string) => void;
   onMoveToProject: (projectId: string | undefined, workstreamId?: string) => void;
@@ -422,6 +425,8 @@ export const WorkTaskContextMenu: React.FC<WorkTaskContextMenuProps> = ({
   onCopyId,
   onOpenNewTab,
   onToggleFavorite,
+  isInDailyPlan = false,
+  onToggleDailyPlan,
   onStartRename,
   onSetReminder,
   onMoveToProject,
@@ -735,6 +740,22 @@ export const WorkTaskContextMenu: React.FC<WorkTaskContextMenuProps> = ({
           <span className="truncate">{isRtl ? 'تبويب' : 'New tab'}</span>
         </button>
       </div>
+
+      {!readOnly && onToggleDailyPlan && (
+        <RowButton
+          icon={<Sun className={cn('w-3.5 h-3.5', isInDailyPlan && 'text-amber-500')} />}
+          label={
+            isInDailyPlan
+              ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+              : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+          }
+          onMouseEnter={closeSubmenu}
+          onClick={() => {
+            onToggleDailyPlan();
+            onClose();
+          }}
+        />
+      )}
 
       {!readOnly && (
         <RowButton

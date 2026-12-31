@@ -31,6 +31,7 @@ import {
   Search,
   Settings,
   Star,
+  Sun,
   Users,
   X,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ import {
   type WorkShareTarget,
 } from '../sharing/workSharingService';
 import { computeSidebarCounts, type WorkScope } from './workWorkspaceEngine';
+import { formatCompactDuration } from './workDailyPlanEngine';
 import {
   FolderContextMenu,
   GlobalQuickCreateMenu,
@@ -183,6 +185,13 @@ interface WorkHierarchySidebarProps {
   participantNames?: Record<string, string>;
   scope: WorkScope;
   onSelectScope: (scope: WorkScope) => void;
+  dailyPlanSummary?: {
+    activeCount: number;
+    completedCount: number;
+    totalCount: number;
+    activeEstimatedMinutes: number;
+    isOverCapacity?: boolean;
+  };
   onCreateWorkstream: (preset?: {
     name: string;
     engagementType: WorkstreamEngagementType;
@@ -279,6 +288,7 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   participantNames = {},
   scope,
   onSelectScope,
+  dailyPlanSummary,
   onCreateWorkstream,
   onEditWorkstream,
   onToggleFavoriteWorkstream,
@@ -1091,6 +1101,46 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
 
       {/* Tree Body */}
       <div className="relative z-10 flex-1 overflow-y-auto px-2 py-2 space-y-1">
+        {/* Daily Focus / LineUp row */}
+        {dailyPlanSummary && (
+          <button
+            type="button"
+            onClick={() => handleSelect({ type: 'daily_plan' })}
+            className={cn(
+              'w-full min-h-11 md:min-h-8 md:h-8 px-2 rounded-md flex items-center justify-between gap-2 text-xs font-bold cursor-pointer transition-colors border',
+              isScopeActive({ type: 'daily_plan' })
+                ? 'border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                : dailyPlanSummary.isOverCapacity
+                ? 'border-amber-500/35 bg-amber-500/[0.06] text-[var(--cu-text-primary)] hover:bg-amber-500/12'
+                : 'border-transparent text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
+            )}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Sun className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+              <span className="truncate">{isRtl ? 'قائمة اليوم' : "Today's List"}</span>
+            </span>
+            <span className="flex items-center gap-1 shrink-0 tabular-nums">
+              {dailyPlanSummary.activeEstimatedMinutes > 0 && (
+                <span className="text-[10px] font-mono px-1 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] text-[var(--cu-text-muted)]">
+                  {formatCompactDuration(dailyPlanSummary.activeEstimatedMinutes, dir)}
+                </span>
+              )}
+              <span
+                className={cn(
+                  'text-[10px] font-mono min-w-[18px] text-center',
+                  dailyPlanSummary.totalCount > 0 ? 'font-bold opacity-95' : 'opacity-65'
+                )}
+              >
+                {dailyPlanSummary.totalCount > 0
+                  ? dailyPlanSummary.completedCount > 0
+                    ? `${dailyPlanSummary.completedCount}/${dailyPlanSummary.totalCount}`
+                    : `${dailyPlanSummary.activeCount}`
+                  : '0'}
+              </span>
+            </span>
+          </button>
+        )}
+
         {/* Aggregate All Tasks row */}
         <button
           type="button"

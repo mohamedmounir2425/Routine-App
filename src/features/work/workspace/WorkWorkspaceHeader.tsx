@@ -66,6 +66,7 @@ import {
   formatElapsedTimer,
   formatMinutesCompact,
 } from '../design/clickupTokens';
+import { formatCompactDuration } from './workDailyPlanEngine';
 import { WorkEntityIcon } from '../design/workIconRegistry';
 import {
   WORK_ATMOSPHERES,
@@ -195,6 +196,13 @@ interface WorkWorkspaceHeaderProps {
   showExecutionQueue?: boolean;
   onToggleExecutionQueue?: () => void;
   executionQueueCount?: { ready: number; blocked: number; hasDeps: boolean };
+  dailyPlanSummary?: {
+    activeCount: number;
+    completedCount: number;
+    totalCount: number;
+    activeEstimatedMinutes: number;
+    isOverCapacity?: boolean;
+  };
 }
 
 const BOARD_GROUP_OPTIONS_AR = [
@@ -284,6 +292,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   showExecutionQueue = false,
   onToggleExecutionQueue,
   executionQueueCount,
+  dailyPlanSummary,
 }) => {
   const isRtl = dir === 'rtl';
   const isMobile = useIsMobile();
@@ -740,6 +749,10 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
   const mobileActiveTitle = sharedBanner
     ? sharedBanner.title
+    : scope.type === 'daily_plan'
+    ? isRtl
+      ? 'قائمة اليوم'
+      : "Today's List"
     : activeProject
     ? activeProject.title
     : activeFolder
@@ -922,6 +935,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
                   className="w-3 h-3"
                 />
               </span>
+            ) : scope.type === 'daily_plan' ? (
+              <Sun className="w-4 h-4 text-amber-500 shrink-0" />
             ) : (
               <Layers className="w-4 h-4 text-[var(--cu-accent)] shrink-0" />
             )}
@@ -933,6 +948,13 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
           {/* Desktop: Full Clickable Breadcrumbs */}
           <div className="hidden md:flex items-center gap-1.5 text-xs min-w-0">
+            {scope.type === 'daily_plan' && !sharedBanner && (
+              <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
+                <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+                <span>{isRtl ? 'قائمة اليوم' : "Today's List"}</span>
+              </span>
+            )}
+
             {scope.type === 'all' && !sharedBanner && (
               <span className="flex items-center gap-1.5 font-extrabold text-[var(--cu-text-primary)] truncate">
                 <Layers className="w-3.5 h-3.5 text-[var(--cu-accent)] shrink-0" />
@@ -1110,6 +1132,42 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
 
         {/* Far end: Desktop controls + Mobile compact controls */}
         <div className="flex items-center gap-1 shrink-0">
+          {/* Live Daily Basket Pill (visible while browsing Spaces) */}
+          {!sharedBanner && scope.type !== 'daily_plan' && dailyPlanSummary && (
+            <button
+              type="button"
+              onClick={() => onSelectScope({ type: 'daily_plan' })}
+              title={
+                isRtl
+                  ? 'فتح قائمة اليوم'
+                  : "Open Today's List"
+              }
+              aria-label={isRtl ? 'فتح قائمة اليوم' : "Open Today's List"}
+              className={cn(
+                'min-h-8 md:h-7 px-2 rounded-md border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 tabular-nums',
+                dailyPlanSummary.isOverCapacity
+                  ? 'border-amber-500/55 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  : dailyPlanSummary.totalCount > 0
+                  ? 'border-amber-500/35 bg-amber-500/[0.08] text-[var(--cu-text-primary)] hover:bg-amber-500/15'
+                  : 'border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)] hover:text-[var(--cu-text-primary)]'
+              )}
+            >
+              <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              {dailyPlanSummary.totalCount > 0 ? (
+                <span>
+                  {dailyPlanSummary.activeCount}
+                  {dailyPlanSummary.activeEstimatedMinutes > 0 && (
+                    <span className="hidden sm:inline opacity-80">
+                      {` · ${formatCompactDuration(dailyPlanSummary.activeEstimatedMinutes, dir)}`}
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <span className="hidden sm:inline">{isRtl ? 'اليوم' : 'Today'}</span>
+              )}
+            </button>
+          )}
+
           {onlinePeers.length > 0 && (
             <Popover>
               <PopoverTrigger asChild>
@@ -1618,7 +1676,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           </div>
         )}
 
-      {/* Row 2: View Switcher Bar (Desktop only — mobile uses dedicated Work BottomNavBar) */}
+      {/* Row 2: View Switcher Bar (Desktop only — hidden inside Daily Plan cockpit) */}
+      {scope.type !== 'daily_plan' && (
       <nav className="relative z-[6] hidden md:flex min-h-9 h-9 px-3 items-center gap-1 border-b border-[var(--cu-border)] overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const active = viewMode === tab.key;
@@ -1642,9 +1701,47 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
           );
         })}
       </nav>
+      )}
+
+      {/* Row 3: Search bar when inside Daily Plan cockpit */}
+      {scope.type === 'daily_plan' && (
+        <div className="relative z-[6] min-h-[40px] px-3 py-1.5 flex items-center justify-between gap-2 border-t border-[var(--cu-border)]/70">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              dir="auto"
+              value={filters.searchQuery}
+              onChange={(e) => onChangeFilters({ searchQuery: e.target.value })}
+              placeholder={isRtl ? 'بحث في قائمة اليوم...' : "Search Today's List..."}
+              className="w-full h-8 ps-8 pe-7 rounded-md border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-xs text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)]"
+            />
+            {filters.searchQuery && (
+              <button
+                type="button"
+                onClick={() => onChangeFilters({ searchQuery: '' })}
+                className="w-5 h-5 flex items-center justify-center text-[var(--cu-text-muted)] absolute end-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          {!sharedBanner && (
+            <button
+              type="button"
+              data-preserve-white
+              onClick={onOpenNewTask}
+              className="min-h-8 px-2.5 rounded-md bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] text-white text-on-accent text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isRtl ? 'مهمة لليوم' : 'New for Today'}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Row 3: Unified View Toolbar for List & Table */}
-      {(viewMode === 'list' || viewMode === 'table') && activeViewConfig && onChangeActiveViewConfig && onResetActiveViewConfig && (
+      {scope.type !== 'daily_plan' && (viewMode === 'list' || viewMode === 'table') && activeViewConfig && onChangeActiveViewConfig && onResetActiveViewConfig && (
         <div className="relative z-[6] min-h-[40px] px-3 py-1.5 flex items-center justify-between gap-2">
           <WorkViewToolbarControls
             dir={dir}
@@ -1675,7 +1772,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
       )}
 
       {/* Row 3: Board Toolbar (Sleek single-row on mobile, full controls on desktop) */}
-      {viewMode === 'board' && isMobile && (
+      {scope.type !== 'daily_plan' && viewMode === 'board' && isMobile && (
         <div className="relative z-[6] px-2.5 py-1.5 flex items-center gap-1.5">
           <div className="relative flex-1 min-w-0">
             <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1742,7 +1839,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
         </div>
       )}
 
-      {viewMode === 'board' && !isMobile && (
+      {scope.type !== 'daily_plan' && viewMode === 'board' && !isMobile && (
         <div className="relative z-[6] min-h-[40px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1 min-h-11 md:min-h-7 md:h-7 px-1.5 rounded-md bg-[var(--cu-accent-soft)]/70 border border-[var(--cu-accent-border)]/60 text-[11px] font-bold text-[var(--cu-accent)]">

@@ -39,6 +39,7 @@ export function runWorkShortcutsTests(): Array<{ name: string; passed: boolean }
       matchWorkShortcut({ ...baseEvent, code: 'Digit5' }, idleCtx) === 'view_gantt' &&
       matchWorkShortcut({ ...baseEvent, code: 'Digit6' }, idleCtx) === 'view_dashboard' &&
       matchWorkShortcut({ ...baseEvent, code: 'Digit0' }, idleCtx) === 'scope_all' &&
+      matchWorkShortcut({ ...baseEvent, code: 'KeyD' }, idleCtx) === 'scope_daily_plan' &&
       matchWorkShortcut({ ...baseEvent, code: 'KeyQ' }, idleCtx) === 'toggle_queue'
   );
 
@@ -69,6 +70,7 @@ export function runWorkShortcutsTests(): Array<{ name: string; passed: boolean }
       matchWorkShortcut({ ...baseEvent, altKey: true, shiftKey: true, code: 'KeyD' }, idleCtx) === 'toggle_dir' &&
       matchWorkShortcut({ ...baseEvent, altKey: true, code: 'KeyM' }, { ...idleCtx, hasActiveWindow: true }) === 'minimize_window' &&
       matchWorkShortcut({ ...baseEvent, altKey: true, code: 'Enter' }, { ...idleCtx, hasActiveWindow: true }) === 'toggle_active_task_done' &&
+      matchWorkShortcut({ ...baseEvent, altKey: true, code: 'KeyD' }, { ...idleCtx, hasActiveWindow: true }) === 'toggle_active_task_daily_plan' &&
       matchWorkShortcut({ ...baseEvent, altKey: true, code: 'ArrowRight' }, { ...idleCtx, hasActiveWindow: true }) === 'snap_right' &&
       matchWorkShortcut({ ...baseEvent, altKey: true, code: 'ArrowLeft' }, idleCtx) === null
   );

@@ -61,6 +61,8 @@ try {
   extraResults.push(...await plansCockpit.runPlanCockpitEngineTests());
   const workWorkspace = await server.ssrLoadModule('/src/features/work/workspace/workWorkspaceEngine.test.ts');
   extraResults.push(...workWorkspace.runWorkWorkspaceEngineTests());
+  const workDailyPlan = await server.ssrLoadModule('/src/features/work/workspace/workDailyPlanEngine.test.ts');
+  extraResults.push(...await workDailyPlan.runWorkDailyPlanEngineTests());
   const calendarMath = await server.ssrLoadModule('/src/shared/calendar/calendarMath.test.ts');
   extraResults.push(...calendarMath.runCalendarMathTests());
   const calendarAdapter = await server.ssrLoadModule('/src/components/calendar/calendarAdapter.test.ts');

@@ -33,6 +33,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Sun,
   Table2,
   X,
 } from 'lucide-react';
@@ -138,6 +139,8 @@ interface WorkTableViewProps {
   renamingTaskId?: string | null;
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
+  dailyPlanTaskIds?: Set<string>;
+  onToggleDailyPlan?: (taskId: string) => void;
   readOnly?: boolean;
   customFields?: ScopedCustomFieldDef[];
   canManageCustomFields?: boolean;
@@ -336,6 +339,8 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
   renamingTaskId = null,
   onCommitRename,
   onCancelRename,
+  dailyPlanTaskIds,
+  onToggleDailyPlan,
   readOnly = false,
   customFields = [],
   canManageCustomFields = false,
@@ -1117,6 +1122,8 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
               onSelectTask={onSelectTask}
               onPatchTask={onPatchTask}
               onOpenTaskMenu={onOpenTaskMenu}
+              isInDailyPlan={dailyPlanTaskIds?.has(task.id)}
+              onToggleDailyPlan={onToggleDailyPlan}
               customFields={visibleCustomFields}
             />
           );
@@ -1407,6 +1414,33 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
                   >
                     {task.title}
                   </span>
+                </button>
+              )}
+              {!readOnly && onToggleDailyPlan && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleDailyPlan(task.id);
+                  }}
+                  aria-label={
+                    dailyPlanTaskIds?.has(task.id)
+                      ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+                      : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+                  }
+                  title={
+                    dailyPlanTaskIds?.has(task.id)
+                      ? isRtl ? 'إزالة من قائمة اليوم' : "Remove from Today's List"
+                      : isRtl ? 'إضافة لقائمة اليوم' : "Add to Today's List"
+                  }
+                  className={cn(
+                    'hidden md:flex md:w-6 md:h-6 rounded items-center justify-center shrink-0 cursor-pointer transition-all',
+                    dailyPlanTaskIds?.has(task.id)
+                      ? 'text-amber-500 bg-amber-500/15 opacity-100'
+                      : 'md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--cu-text-muted)] hover:text-amber-500 hover:bg-amber-500/10'
+                  )}
+                >
+                  <Sun className="w-3 h-3" />
                 </button>
               )}
               <button

@@ -11,6 +11,7 @@ import {
   FolderInput,
   Loader2,
   MoreHorizontal,
+  Sun,
   Tag,
   Trash2,
   Users,
@@ -54,6 +55,8 @@ export interface WorkBulkActionBarProps {
   onBulkPriority: (priority: TaskPriority) => Promise<void>;
   onBulkArchive: () => Promise<void>;
   onBulkDelete: () => Promise<void>;
+  allSelectedInDailyPlan?: boolean;
+  onBulkToggleDailyPlan?: () => Promise<void>;
   selectedAttachmentCount?: number;
   onBulkCopyForAi?: () => Promise<void>;
   onBulkDownloadAttachments?: () => Promise<void>;
@@ -81,6 +84,8 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
   onBulkPriority,
   onBulkArchive,
   onBulkDelete,
+  allSelectedInDailyPlan = false,
+  onBulkToggleDailyPlan,
   selectedAttachmentCount = 0,
   onBulkCopyForAi,
   onBulkDownloadAttachments,
@@ -201,6 +206,27 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
           </button>
 
           <span aria-hidden="true" className="w-px h-5 bg-[var(--cu-border-strong)] mx-1 shrink-0" />
+
+          {/* Add/Remove Today's List */}
+          {onBulkToggleDailyPlan && (
+            <button
+              type="button"
+              onClick={() => void onBulkToggleDailyPlan()}
+              className={btnCls}
+              title={
+                allSelectedInDailyPlan
+                  ? isRtl ? 'إزالة المحدد من قائمة اليوم' : "Remove selected from Today's List"
+                  : isRtl ? 'إضافة المحدد لقائمة اليوم' : "Add selected to Today's List"
+              }
+            >
+              <Sun className="w-3.5 h-3.5 text-amber-500" />
+              <span>
+                {allSelectedInDailyPlan
+                  ? isRtl ? 'إزالة من اليوم' : 'Remove Today'
+                  : isRtl ? 'لليوم' : 'Add to Today'}
+              </span>
+            </button>
+          )}
 
           {/* Status */}
           <WorkCompactSelect
@@ -516,6 +542,24 @@ export const WorkBulkActionBar: React.FC<WorkBulkActionBarProps> = ({
               }}
               className="min-h-11"
             />
+
+            {onBulkToggleDailyPlan && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  void onBulkToggleDailyPlan();
+                }}
+                className="min-h-11 px-3 rounded-md border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center gap-2 cursor-pointer"
+              >
+                <Sun className="w-4 h-4 text-amber-500" />
+                <span>
+                  {allSelectedInDailyPlan
+                    ? isRtl ? 'إزالة المحدد من قائمة اليوم' : "Remove from Today's List"
+                    : isRtl ? 'إضافة المحدد لقائمة اليوم' : "Add to Today's List"}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

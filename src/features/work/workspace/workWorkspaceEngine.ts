@@ -31,6 +31,7 @@ import {
 
 export type WorkScope =
   | { type: 'all' }
+  | { type: 'daily_plan' }
   | { type: 'today' }
   | { type: 'overdue' }
   | { type: 'waiting' }
@@ -390,6 +391,7 @@ export function parseStoredWorkScope(raw: string | null): WorkScope {
     const candidate = parsed as Record<string, unknown>;
     switch (candidate.type) {
       case 'all':
+      case 'daily_plan':
       case 'today':
       case 'overdue':
       case 'waiting':
