@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -208,6 +208,10 @@ function formatActivityTime(iso: string): string {
   } catch {
     return '';
   }
+}
+
+function normalizeDescValue(raw: string): string | undefined {
+  return raw.trim() ? raw.trimEnd() : undefined;
 }
 
 interface TaskDetailDrawerProps {
@@ -641,6 +645,98 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const taskDesc = task?.description;
   const taskTitle = task?.title;
 
+  const isSideLayout = floatingWindow
+    ? floatingWindow.compactMode
+    : !standalone && layout === 'sidebar';
+
+  const bodySplitScrollRef = useRef<HTMLDivElement | null>(null);
+  const mainContentScrollRef = useRef<HTMLDivElement | null>(null);
+  const descTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingDescScrollTopRef = useRef<number | null>(null);
+  const descAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const descLastSavedRef = useRef<string | undefined>(taskDesc);
+  const descSessionChangedRef = useRef(false);
+  const descDraftRef = useRef(descDraft);
+  descDraftRef.current = descDraft;
+  const onPatchTaskRef = useRef(onPatchTask);
+  onPatchTaskRef.current = onPatchTask;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+
+  const clearDescAutosaveTimer = useCallback(() => {
+    if (descAutosaveTimerRef.current !== null) {
+      clearTimeout(descAutosaveTimerRef.current);
+      descAutosaveTimerRef.current = null;
+    }
+  }, []);
+
+  const persistDescDraft = useCallback(
+    (targetTaskId: string, rawDraft: string, options?: { logActivity?: boolean }) => {
+      if (readOnlyRef.current) return;
+      const next = normalizeDescValue(rawDraft);
+      if (next !== descLastSavedRef.current) {
+        descLastSavedRef.current = next;
+        descSessionChangedRef.current = true;
+        void onPatchTaskRef.current(targetTaskId, { description: next });
+      }
+      if (options?.logActivity && descSessionChangedRef.current) {
+        descSessionChangedRef.current = false;
+        const entry = logTaskEvent(targetTaskId, 'Updated description');
+        if (entry) setActivityEntries((prev) => [...prev, entry]);
+      }
+    },
+    []
+  );
+
+  const enterDescEditMode = useCallback(() => {
+    if (readOnly) return;
+    const scrollEl = isSideLayout ? bodySplitScrollRef.current : mainContentScrollRef.current;
+    pendingDescScrollTopRef.current = scrollEl ? scrollEl.scrollTop : null;
+    descSessionChangedRef.current = false;
+    isEditingDescRef.current = true;
+    setIsEditingDesc(true);
+  }, [isSideLayout, readOnly]);
+
+  const exitDescEditMode = useCallback(() => {
+    clearDescAutosaveTimer();
+    if (taskId) {
+      persistDescDraft(taskId, descDraftRef.current, { logActivity: true });
+    }
+    const ta = descTextareaRef.current;
+    const isLong =
+      (ta !== null && ta.scrollHeight > 220) ||
+      descDraftRef.current.length > 250 ||
+      descDraftRef.current.split('\n').length > 6;
+    if (isLong) {
+      setDescExpanded(true);
+    }
+    const scrollEl = isSideLayout ? bodySplitScrollRef.current : mainContentScrollRef.current;
+    pendingDescScrollTopRef.current = scrollEl ? scrollEl.scrollTop : null;
+    isEditingDescRef.current = false;
+    setIsEditingDesc(false);
+  }, [clearDescAutosaveTimer, isSideLayout, persistDescDraft, taskId]);
+
+  useLayoutEffect(() => {
+    if (pendingDescScrollTopRef.current === null) return;
+    const targetScrollTop = pendingDescScrollTopRef.current;
+    pendingDescScrollTopRef.current = null;
+    const scrollEl = isSideLayout ? bodySplitScrollRef.current : mainContentScrollRef.current;
+    if (scrollEl) {
+      scrollEl.scrollTop = targetScrollTop;
+    }
+  }, [isEditingDesc, isSideLayout]);
+
+  useEffect(() => {
+    clearDescAutosaveTimer();
+    if (!taskId || !isEditingDesc || readOnly) return;
+    if (normalizeDescValue(descDraft) === descLastSavedRef.current) return;
+    descAutosaveTimerRef.current = setTimeout(() => {
+      descAutosaveTimerRef.current = null;
+      persistDescDraft(taskId, descDraft, { logActivity: false });
+    }, 800);
+    return () => clearDescAutosaveTimer();
+  }, [descDraft, isEditingDesc, taskId, readOnly, clearDescAutosaveTimer, persistDescDraft]);
+
   // Checklists inline drafts
   const [checklistItemDrafts, setChecklistItemDrafts] = useState<Record<string, string>>({});
   const [editingChecklistTitleId, setEditingChecklistTitleId] = useState<string | null>(null);
@@ -657,8 +753,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   // Reset drawer transient state only when switching to a different task
   useEffect(() => {
     if (!taskId) return;
+    const activeTaskId = taskId;
     setTitleDraft(taskTitle ?? '');
     setDescDraft(taskDesc || '');
+    descLastSavedRef.current = taskDesc;
+    descSessionChangedRef.current = false;
+    isEditingDescRef.current = false;
     setIsEditingDesc(false);
     setDescExpanded(false);
     setTagDraft('');
@@ -669,7 +769,26 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     setSubtaskDraft('');
     setSubtaskPriority('medium');
     setSubtaskDue(undefined);
-    setActivityEntries(getTaskActivity(taskId));
+    setActivityEntries(getTaskActivity(activeTaskId));
+
+    return () => {
+      if (descAutosaveTimerRef.current !== null) {
+        clearTimeout(descAutosaveTimerRef.current);
+        descAutosaveTimerRef.current = null;
+      }
+      if (isEditingDescRef.current && !readOnlyRef.current) {
+        const next = normalizeDescValue(descDraftRef.current);
+        if (next !== descLastSavedRef.current) {
+          descLastSavedRef.current = next;
+          descSessionChangedRef.current = true;
+          void onPatchTaskRef.current(activeTaskId, { description: next });
+        }
+        if (descSessionChangedRef.current) {
+          descSessionChangedRef.current = false;
+          logTaskEvent(activeTaskId, 'Updated description');
+        }
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
 
@@ -692,6 +811,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   useEffect(() => {
     if (!taskId || isEditingDescRef.current) return;
     setDescDraft(taskDesc || '');
+    descLastSavedRef.current = taskDesc;
   }, [taskId, taskDesc]);
 
   // Drawer Escape listener — yields to floating window manager, open popovers, or active description edit
@@ -712,11 +832,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         return;
       }
       if (isEditingDescRef.current) {
-        const next = descDraft.trim() ? descDraft.trimEnd() : undefined;
-        if (next !== task.description && !readOnly) {
-          void patchAndLog({ description: next }, 'Updated description');
-        }
-        setIsEditingDesc(false);
+        exitDescEditMode();
         return;
       }
       onClose();
@@ -724,7 +840,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task, onClose, statusMenuOpen, layoutPopoverOpen, composerPopover, lightboxState, descDraft, readOnly]);
+  }, [task, onClose, statusMenuOpen, layoutPopoverOpen, composerPopover, lightboxState, exitDescEditMode]);
 
   const projectMap = useMemo(() => buildProjectMap(projects), [projects]);
   const workstreamMap = useMemo(() => buildWorkstreamMap(workstreams), [workstreams]);
@@ -1012,19 +1128,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     }
   };
 
-  const handleSaveDesc = () => {
-    if (readOnly) return;
-    const next = descDraft.trim() ? descDraft.trimEnd() : undefined;
-    if (next !== task.description) {
-      void patchAndLog({ description: next }, 'Updated description');
-    }
-  };
-
   const handleToggleDescriptionChecklist = (lineIndex: number) => {
     if (readOnly) return;
     const base = descDraft || task.description || '';
     const updated = toggleChecklistAtLine(base, lineIndex);
     if (updated === base) return;
+    descLastSavedRef.current = updated;
     setDescDraft(updated);
     void patchAndLog({ description: updated }, 'Updated description checklist');
   };
@@ -1248,10 +1357,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     );
     void removeTaskAttachmentFiles([att.storagePath]);
   };
-
-  const isSideLayout = floatingWindow
-    ? floatingWindow.compactMode
-    : !standalone && layout === 'sidebar';
 
   const layoutCardClass = standalone || floatingWindow
     ? 'w-full h-full rounded-none border-0'
@@ -2108,12 +2213,14 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
         {/* Body Split */}
         <div
+          ref={bodySplitScrollRef}
           className={`flex-1 min-h-0 flex ${
             isSideLayout ? 'flex-col overflow-y-auto' : 'flex-col md:flex-row overflow-hidden'
           }`}
         >
           {/* Main Content Column */}
           <div
+            ref={mainContentScrollRef}
             className={`${
               isSideLayout ? 'p-4' : 'flex-1 min-w-0 overflow-y-auto px-6 py-5 sm:px-8 sm:py-6'
             } space-y-5`}
@@ -2766,17 +2873,22 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 variant="borderless"
                 dir={dir}
                 autoFocus
+                textareaRef={descTextareaRef}
                 className="-mx-2"
                 value={descDraft}
                 onChange={setDescDraft}
                 onBlur={() => {
-                  handleSaveDesc();
-                  setIsEditingDesc(false);
+                  clearDescAutosaveTimer();
+                  if (!document.hasFocus() || document.hidden) {
+                    persistDescDraft(task.id, descDraftRef.current, { logActivity: false });
+                    return;
+                  }
+                  exitDescEditMode();
                 }}
                 showToolbar
+                stickyToolbar
                 enableSlashMenu
                 minRows={3}
-                maxHeight={420}
                 placeholder={
                   dir === 'rtl'
                     ? 'أضف وصفاً... اكتب - ثم مسافة لقائمة نقطية أو / للأوامر'
@@ -2789,12 +2901,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   role={readOnly ? undefined : 'button'}
                   tabIndex={readOnly ? undefined : 0}
                   onClick={() => {
-                    if (!readOnly) setIsEditingDesc(true);
+                    enterDescEditMode();
                   }}
                   onKeyDown={(e) => {
                     if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
-                      setIsEditingDesc(true);
+                      enterDescEditMode();
                     }
                   }}
                   className={`relative px-2 py-1.5 -mx-2 rounded-md border border-transparent transition-colors min-h-[60px] ${
@@ -2853,7 +2965,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 type="button"
                 disabled={readOnly}
                 onClick={() => {
-                  if (!readOnly) setIsEditingDesc(true);
+                  enterDescEditMode();
                 }}
                 className={`w-full px-2 py-2 -mx-2 rounded-md border border-transparent text-start text-[13px] text-[var(--cu-text-muted)] transition-colors flex flex-wrap items-center justify-between gap-2 ${
                   readOnly

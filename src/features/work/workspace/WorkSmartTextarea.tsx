@@ -42,6 +42,7 @@ export interface WorkSmartTextareaProps {
   disabled?: boolean;
   minRows?: number;
   maxHeight?: number;
+  stickyToolbar?: boolean;
   variant?: 'borderless' | 'bordered' | 'composer';
   showToolbar?: boolean;
   enableSlashMenu?: boolean;
@@ -64,6 +65,22 @@ const SLASH_COMMAND_ICONS: Record<RichSlashCommandId, React.ReactNode> = {
   divider: <Minus className="w-3.5 h-3.5" strokeWidth={1.75} />,
 };
 
+function findScrollParent(el: HTMLElement | null): HTMLElement | null {
+  let parent = el?.parentElement ?? null;
+  while (parent) {
+    const style = window.getComputedStyle(parent);
+    const overflowY = style.overflowY;
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+      (parent.scrollHeight > parent.clientHeight || parent.scrollTop > 0)
+    ) {
+      return parent;
+    }
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
 export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   value,
   onChange,
@@ -77,7 +94,8 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   autoFocus = false,
   disabled = false,
   minRows = 3,
-  maxHeight = 360,
+  maxHeight = Infinity,
+  stickyToolbar = false,
   variant = 'bordered',
   showToolbar,
   enableSlashMenu = true,
@@ -116,27 +134,44 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
       const el = internalRef.current;
       if (!el) return;
       didAutoFocusRef.current = true;
-      el.focus();
+      const scrollParent = findScrollParent(el);
+      const savedScrollTop = scrollParent ? scrollParent.scrollTop : null;
+      const savedWindowScrollY = !scrollParent ? window.scrollY : null;
+      el.focus({ preventScroll: true });
       const len = el.value.length;
       try {
         el.setSelectionRange(len, len);
       } catch {
         // ignore detached selection errors
       }
-      el.scrollTop = el.scrollHeight;
+      if (scrollParent && savedScrollTop !== null) {
+        scrollParent.scrollTop = savedScrollTop;
+      } else if (savedWindowScrollY !== null && window.scrollY !== savedWindowScrollY) {
+        window.scrollTo(window.scrollX, savedWindowScrollY);
+      }
     });
     return () => cancelAnimationFrame(raf);
   }, [autoFocus]);
 
-  // Auto-grow height up to maxHeight
+  // Auto-grow height up to maxHeight without jumping the scroll container
   useLayoutEffect(() => {
     const el = internalRef.current;
     if (!el) return;
+    const scrollParent = findScrollParent(el);
+    const savedScrollTop = scrollParent ? scrollParent.scrollTop : null;
+    const savedWindowScrollY = !scrollParent ? window.scrollY : null;
     el.style.height = 'auto';
-    if (el.scrollHeight === 0) return;
-    const nextHeight = Math.min(el.scrollHeight, maxHeight);
-    el.style.height = `${nextHeight}px`;
-    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    if (el.scrollHeight > 0) {
+      const hasMax = Number.isFinite(maxHeight);
+      const nextHeight = hasMax ? Math.min(el.scrollHeight, maxHeight) : el.scrollHeight;
+      el.style.height = `${nextHeight}px`;
+      el.style.overflowY = hasMax && el.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    }
+    if (scrollParent && savedScrollTop !== null) {
+      scrollParent.scrollTop = savedScrollTop;
+    } else if (savedWindowScrollY !== null && window.scrollY !== savedWindowScrollY) {
+      window.scrollTo(window.scrollX, savedWindowScrollY);
+    }
   }, [value, maxHeight, minRows]);
 
   const filteredCommands = useMemo(() => {
@@ -187,7 +222,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
       requestAnimationFrame(() => {
         const el = internalRef.current;
         if (!el) return;
-        el.focus();
+        el.focus({ preventScroll: true });
         try {
           el.setSelectionRange(result.selectionStart, result.selectionEnd);
         } catch {
@@ -273,7 +308,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
     onChange(nextValue);
     setSlashState({ startIndex: nextCaret - 1, query: '' });
     requestAnimationFrame(() => {
-      internalRef.current?.focus();
+      internalRef.current?.focus({ preventScroll: true });
       try {
         internalRef.current?.setSelectionRange(nextCaret, nextCaret);
       } catch {
@@ -438,7 +473,6 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
         value={value}
         readOnly={readOnly}
         disabled={disabled}
-        autoFocus={autoFocus}
         aria-label={ariaLabel}
         placeholder={placeholder}
         onFocus={onFocus}
@@ -449,7 +483,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
           updateSlashDetection(el.value, el.selectionStart ?? el.value.length);
         }}
         className={cn(
-          'w-full bg-transparent text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none resize-none leading-relaxed',
+          'block w-full bg-transparent text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none resize-none leading-relaxed',
           variant === 'composer'
             ? 'px-2.5 pt-2 pb-1 text-[13px] leading-snug'
             : variant === 'borderless'
@@ -463,7 +497,10 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
         <div
           role="toolbar"
           aria-label={isRtl ? 'أدوات التنسيق' : 'Formatting toolbar'}
-          className="flex items-center gap-0.5 px-1.5 py-1 border-t border-[var(--cu-border)] overflow-x-auto no-scrollbar"
+          className={cn(
+            'flex items-center gap-0.5 px-1.5 py-1 border-t border-[var(--cu-border)] overflow-x-auto no-scrollbar',
+            stickyToolbar && 'sticky bottom-0 z-10 bg-[var(--cu-bg-input)] rounded-b-md'
+          )}
         >
           <button
             type="button"
