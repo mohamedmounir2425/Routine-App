@@ -54,6 +54,12 @@ export interface TodayItem {
   title: string;
   subtitle?: string;
   categoryLabel?: string; // e.g. "مشروع ضلفة الدولاب", "تعلم .NET"
+  projectId?: string;
+  projectTitle?: string;
+  planId?: string;
+  planTitle?: string;
+  milestoneId?: string;
+  milestoneTitle?: string;
   scheduledTime?: string; // HH:mm
   estimatedMinutes?: number;
   priority?: TaskPriority; // 'high' | 'medium' | 'low'
@@ -103,6 +109,32 @@ export interface ActivePlanSummary {
   nextTargetLabel?: string;
 }
 
+export interface TodayPlanQuickCard {
+  id: string;
+  title: string;
+  progressPercent: number;
+  idleDays: number;
+  isIdle: boolean;
+  nextMilestone?: { id: string; title: string };
+  manualTarget?: {
+    id: string;
+    title: string;
+    kind: 'number' | 'currency';
+    currentValue: number;
+    targetValue: number;
+    unit?: string;
+    currency?: string;
+  };
+  linkedCourse?: {
+    id: string;
+    title: string;
+    completedUnits: number;
+    totalUnits: number;
+    unitLabel?: string;
+    targetDailyUnits?: number;
+  };
+}
+
 export interface TodaySpaceSnapshots {
   worship?: {
     prayersDone: number;
@@ -116,7 +148,16 @@ export interface TodaySpaceSnapshots {
     azkarTitleAr?: string;
     azkarKey?: string;
     azkarDone: boolean;
-    activeCourse?: { id: string; title: string; completedUnits: number; totalUnits: number };
+    morningAzkarDone?: boolean;
+    eveningAzkarDone?: boolean;
+    activeCourse?: {
+      id: string;
+      title: string;
+      completedUnits: number;
+      totalUnits: number;
+      unitLabel?: string;
+      targetDailyUnits?: number;
+    };
   };
   work?: {
     openCount: number;
@@ -127,6 +168,8 @@ export interface TodaySpaceSnapshots {
     workoutsDone: number;
     workoutsTotal: number;
     nextWorkoutTitle?: string;
+    nextWorkoutItemId?: string;
+    nextWorkoutCanStart?: boolean;
     nutritionStatus?: 'yes' | 'partial' | 'no' | null;
     nutritionPlanName?: string;
   };
@@ -140,7 +183,9 @@ export interface TodaySpaceSnapshots {
     activeCount: number;
     avgProgress: number;
     idlePlan?: { id: string; title: string; idleDays: number };
+    idlePlans?: Array<{ id: string; title: string; idleDays: number }>;
     topPlan?: { id: string; title: string; progressPercent: number };
+    activeCards?: TodayPlanQuickCard[];
   };
   finance?: {
     nearestVault?: {
@@ -150,6 +195,13 @@ export interface TodaySpaceSnapshots {
       targetAmount: number;
       currency: string;
     };
+    activeVaults?: Array<{
+      id: string;
+      title: string;
+      currentAmount: number;
+      targetAmount: number;
+      currency: string;
+    }>;
     dueCommitment?: {
       id: string;
       title: string;
@@ -157,6 +209,15 @@ export interface TodaySpaceSnapshots {
       cycleKey: string;
       isPaid: boolean;
     };
+    dueCommitments?: Array<{
+      id: string;
+      title: string;
+      amount: number;
+      cycleKey: string;
+      isPaid: boolean;
+      daysUntilDue?: number;
+      currency: string;
+    }>;
   };
 }
 

@@ -3,11 +3,13 @@ import { LifeTask, HomeProject, WorkoutLog } from '../../types';
 import { AzkarCategoryKey, AzkarLog, togglePrayerLog, recordQuranTilawah } from '../worship/public';
 import { toggleTaskCompletion } from '../../db/taskQueries';
 import { completeProjectStep } from '../../db/projectQueries';
-import { 
-  saveAzkarLog, 
-  toggleDailyPrayerFard, 
-  recordQuranPageRead, 
-  DailyPrayerRecord 
+import {
+  saveAzkarLog,
+  deleteAzkarLogsForCategory,
+  getDailyPrayersState,
+  updateDailyPrayerRecord,
+  recordQuranPageRead,
+  DailyPrayerRecord,
 } from '../../db/worshipQueries';
 import { syncSingleTask, syncSingleWorkoutLog } from '../../db/syncEngine';
 import { getLocalDateString } from '../../utils/dateUtils';
@@ -71,15 +73,32 @@ export async function executeToggleTask(
 
 /**
  * Toggles the Fard prayer completion state for today.
- * Updates both the legacy workspaceStorage cache and Worship v2 Dexie prayerDailyLogs
- * so /today, /worship, and /plans habit signals stay bidirectionally synced.
+ * Updates legacy workspaceStorage synchronously first (so legacy callers stay consistent)
+ * and awaits the Worship v2 Dexie prayerDailyLogs sync so /today, /worship, and /plans
+ * never race on refresh.
  */
-export function executeTogglePrayer(
+export async function executeTogglePrayer(
   prayerId: string,
-  targetDateStr?: string
-): DailyPrayerRecord {
+  targetDateStr?: string,
+  currentDoneOverride?: boolean
+): Promise<DailyPrayerRecord> {
   const dateStr = targetDateStr || getLocalDateString();
-  const next = toggleDailyPrayerFard(prayerId, dateStr);
+  const state = getDailyPrayersState(dateStr);
+  const current = state[prayerId] || { fard: false, jamaah: false, sunnah: false };
+  const currentlyDone =
+    typeof currentDoneOverride === 'boolean' ? currentDoneOverride : Boolean(current.fard);
+  const nextFard = !currentlyDone;
+
+  // Synchronous legacy cache update BEFORE any await
+  const next = updateDailyPrayerRecord(
+    prayerId,
+    {
+      fard: nextFard,
+      jamaah: nextFard ? current.jamaah : false,
+    },
+    dateStr
+  );
+
   if (
     prayerId === 'fajr' ||
     prayerId === 'dhuhr' ||
@@ -87,18 +106,16 @@ export function executeTogglePrayer(
     prayerId === 'maghrib' ||
     prayerId === 'isha'
   ) {
-    void (async () => {
-      try {
-        const logId = `prayer_${dateStr}_${prayerId}`;
-        const existing = await db.prayerDailyLogs.get(logId);
-        const existingDone = Boolean(existing && existing.status !== 'missed');
-        if (existingDone !== next.fard) {
-          await togglePrayerLog(prayerId, dateStr, 'on_time');
-        }
-      } catch (err) {
-        console.warn('Could not sync prayer toggle to Worship v2 table:', err);
+    try {
+      const logId = `prayer_${dateStr}_${prayerId}`;
+      const existing = await db.prayerDailyLogs.get(logId);
+      const existingDone = Boolean(existing && existing.status !== 'missed');
+      if (existingDone !== nextFard) {
+        await togglePrayerLog(prayerId, dateStr, 'on_time');
       }
-    })();
+    } catch (err) {
+      console.warn('Could not sync prayer toggle to Worship v2 table:', err);
+    }
   }
   return next;
 }
@@ -115,18 +132,21 @@ export async function executeCompleteProjectAction(
 
 /**
  * Records an incremental page read for today's Quran target.
- * Updates both legacy workspaceStorage and Worship v2 Dexie quranLogs.
+ * Updates legacy workspaceStorage synchronously first and awaits Worship v2 Dexie quranLogs.
  */
-export function executeAddQuranPage(
+export async function executeAddQuranPage(
   amount: number = 1,
   targetDateStr?: string
-): number {
+): Promise<number> {
   const dateStr = targetDateStr || getLocalDateString();
+  // Synchronous legacy cache update BEFORE any await
   const status = recordQuranPageRead(amount, dateStr);
   if (amount > 0) {
-    void recordQuranTilawah({ pagesCount: amount, logDate: dateStr }).catch((err) => {
+    try {
+      await recordQuranTilawah({ pagesCount: amount, logDate: dateStr });
+    } catch (err) {
       console.warn('Could not sync Quran log to Worship v2 table:', err);
-    });
+    }
   }
   return status.pagesRead;
 }
@@ -169,5 +189,16 @@ export async function executeCompleteAzkar(
     isFullyCompleted: true,
   };
   await saveAzkarLog(log);
+}
+
+/**
+ * Undoes an Azkar completion for a given category and date.
+ */
+export async function executeUndoAzkar(
+  categoryKey: AzkarCategoryKey,
+  targetDateStr?: string
+): Promise<void> {
+  const date = targetDateStr || getLocalDateString();
+  await deleteAzkarLogsForCategory(categoryKey, date);
 }
 

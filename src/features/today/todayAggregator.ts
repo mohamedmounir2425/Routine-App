@@ -11,6 +11,7 @@ import {
   TodayItemTimeTag,
   TodayItemType,
   ActivePlanSummary,
+  TodayPlanQuickCard,
   TodaySpaceSnapshots,
 } from './todayTypes';
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../types';
 import { getLocalDateString, isPastDate, parseLocalDate } from '../../utils/dateUtils';
 import { calculatePlanProgress, getPlanMilestones } from '../../db/goalPlanQueries';
+import { isPlanNudgeSnoozed } from '../../db/planMetaStore';
 import {
   computePlanActivityStatus,
   computePlanHealthStatus,
@@ -162,7 +164,11 @@ export async function aggregateTodayFeed(
   };
   const isTargetToday = targetDateStr === getLocalDateString();
 
-  const dayPlan = await getDayPlan(targetDateStr);
+  const [dayPlan, allProjects] = await Promise.all([
+    getDayPlan(targetDateStr),
+    db.projects.toArray(),
+  ]);
+  const projectsById = new Map(allProjects.map((p) => [p.id, p]));
   const selectedItems = dayPlan?.selectedItems || [];
   const selectedByRefKey = new Map<string, DayPlanSelectedItem>(selectedItems.map((item) => [item.refKey, item]));
   const selectedTaskMap = new Map<string, DayPlanSelectedItem>();
@@ -631,6 +637,11 @@ export async function aggregateTodayFeed(
             : t.calendarItemType === 'focus_time'
             ? `⚡ بلوك تركيز${t.description ? ` • ${t.description}` : ''}`
             : t.description || 'مهمة عمل يومية',
+        categoryLabel: t.projectId ? projectsById.get(t.projectId)?.title : undefined,
+        projectId: t.projectId,
+        projectTitle: t.projectId ? projectsById.get(t.projectId)?.title : undefined,
+        planId: t.planId,
+        milestoneId: t.milestoneId,
         scheduledTime: t.scheduledTime,
         estimatedMinutes: t.estimatedMinutes,
         priority: t.priority,
@@ -647,8 +658,7 @@ export async function aggregateTodayFeed(
     }
 
     // Work Projects: Surface explicitly selected steps or Next Action for in_progress projects only
-    const allWorkProjects = await db.projects.toArray();
-    const workProjects = allWorkProjects.filter((p) => !p.isArchived && (p.spaceId || 'home') === 'work');
+    const workProjects = allProjects.filter((p) => !p.isArchived && (p.spaceId || 'home') === 'work');
     for (const proj of workProjects) {
       const selectedForProj = selectedStepsByProject.get(proj.id);
       if (selectedForProj && selectedForProj.length > 0) {
@@ -668,6 +678,8 @@ export async function aggregateTodayFeed(
             title: step.title,
             subtitle: `مشروع عمل: ${proj.title}`,
             categoryLabel: proj.title,
+            projectId: proj.id,
+            projectTitle: proj.title,
             priority: 'high',
             timeTag,
             status,
@@ -693,6 +705,8 @@ export async function aggregateTodayFeed(
           title: proj.nextActionTitle,
           subtitle: `مشروع عمل: ${proj.title}`,
           categoryLabel: proj.title,
+          projectId: proj.id,
+          projectTitle: proj.title,
           priority: 'high',
           timeTag: 'flexible',
           status: 'pending',
@@ -710,8 +724,7 @@ export async function aggregateTodayFeed(
   // ==========================================
   if (prefs.showHome) {
     // A. Home Projects (Explicitly selected steps or Next Action for in_progress projects only)
-    const allHomeProjects = await db.projects.toArray();
-    const homeProjects = allHomeProjects.filter((p) => !p.isArchived && (p.spaceId || 'home') === 'home');
+    const homeProjects = allProjects.filter((p) => !p.isArchived && (p.spaceId || 'home') === 'home');
 
     for (const proj of homeProjects) {
       const selectedForProj = selectedStepsByProject.get(proj.id);
@@ -732,6 +745,8 @@ export async function aggregateTodayFeed(
             title: step.title,
             subtitle: `مشروع: ${proj.title}`,
             categoryLabel: proj.title,
+            projectId: proj.id,
+            projectTitle: proj.title,
             priority: 'medium',
             timeTag,
             status,
@@ -757,6 +772,8 @@ export async function aggregateTodayFeed(
           title: proj.nextActionTitle,
           subtitle: `مشروع: ${proj.title}`,
           categoryLabel: proj.title,
+          projectId: proj.id,
+          projectTitle: proj.title,
           priority: 'medium',
           timeTag: 'flexible',
           status: 'pending',
@@ -816,6 +833,11 @@ export async function aggregateTodayFeed(
             : t.calendarItemType === 'focus_time'
             ? `⚡ بلوك تركيز${t.description ? ` • ${t.description}` : ''}`
             : t.description || (t.isRecurring ? 'روتين منزلي متكرر' : 'مهمة منزلية'),
+        categoryLabel: t.projectId ? projectsById.get(t.projectId)?.title : undefined,
+        projectId: t.projectId,
+        projectTitle: t.projectId ? projectsById.get(t.projectId)?.title : undefined,
+        planId: t.planId,
+        milestoneId: t.milestoneId,
         scheduledTime: t.scheduledTime,
         estimatedMinutes: t.estimatedMinutes,
         priority: t.priority,
@@ -908,14 +930,17 @@ export async function aggregateTodayFeed(
         for (const t of relevantPlanTasks) {
           const alreadySurfacedIndex = rawItems.findIndex((item) => item.sourceId === t.id);
           if (alreadySurfacedIndex !== -1) {
+            const existingItem = rawItems[alreadySurfacedIndex];
             rawItems[alreadySurfacedIndex] = {
-              ...rawItems[alreadySurfacedIndex],
-              categoryLabel: plan.title,
-              subtitle: rawItems[alreadySurfacedIndex].subtitle
-                ? `${rawItems[alreadySurfacedIndex].subtitle} · خطة: ${plan.title}`
+              ...existingItem,
+              categoryLabel: existingItem.projectId ? existingItem.categoryLabel : plan.title,
+              planId: plan.id,
+              planTitle: plan.title,
+              subtitle: existingItem.subtitle
+                ? `${existingItem.subtitle} · خطة: ${plan.title}`
                 : `خطة: ${plan.title}`,
               actionPayload: {
-                ...rawItems[alreadySurfacedIndex].actionPayload,
+                ...existingItem.actionPayload,
                 planId: plan.id,
                 planTitle: plan.title,
               },
@@ -937,7 +962,12 @@ export async function aggregateTodayFeed(
             space: t.spaceId,
             title: t.title,
             subtitle: `خطة: ${plan.title}`,
-            categoryLabel: plan.title,
+            categoryLabel: t.projectId ? (projectsById.get(t.projectId)?.title || plan.title) : plan.title,
+            projectId: t.projectId,
+            projectTitle: t.projectId ? projectsById.get(t.projectId)?.title : undefined,
+            planId: plan.id,
+            planTitle: plan.title,
+            milestoneId: t.milestoneId,
             scheduledTime: t.scheduledTime,
             estimatedMinutes: t.estimatedMinutes,
             priority: t.priority || 'medium',
@@ -988,6 +1018,9 @@ export async function aggregateTodayFeed(
             ? course.spaceId
             : 'plans';
 
+        const linkedPlan = course.goalPlanId
+          ? activePlans.find((p) => p.id === course.goalPlanId)
+          : undefined;
         rawItems.push({
           id: `learning_course_${course.id}_${targetDateStr}`,
           sourceId: course.id,
@@ -998,6 +1031,8 @@ export async function aggregateTodayFeed(
             ? `أنجزت ورد اليوم (${course.completedUnits}/${course.totalUnits} ${unitLabelAr}) ✓`
             : `التقدم: ${course.completedUnits}/${course.totalUnits} ${unitLabelAr} — اضغط لتسجيل الإنجاز`,
           categoryLabel: course.itemType === 'course' ? 'دورة تعليمية' : 'كتاب',
+          planId: linkedPlan?.id,
+          planTitle: linkedPlan?.title,
           estimatedMinutes: 25,
           priority: 'medium',
           timeTag: courseTag,
@@ -1061,7 +1096,13 @@ export async function aggregateTodayFeed(
           status,
           isCompleted: isPaid,
           actionType: 'toggle_finance_commitment',
-          actionPayload: { commitmentId: commitment.id, cycleKey, amount: commitment.amount },
+          actionPayload: {
+            commitmentId: commitment.id,
+            cycleKey,
+            amount: commitment.amount,
+            daysUntilDue,
+            currency,
+          },
           sortKey: computeTodaySortKey(timeTag, isPaid, daysUntilDue <= 0 ? 'high' : 'medium', 'finance_commitment'),
         });
       }
@@ -1130,6 +1171,11 @@ export async function aggregateTodayFeed(
       space: task.spaceId,
       title: task.title,
       subtitle: task.description,
+      categoryLabel: task.projectId ? projectsById.get(task.projectId)?.title : undefined,
+      projectId: task.projectId,
+      projectTitle: task.projectId ? projectsById.get(task.projectId)?.title : undefined,
+      planId: task.planId,
+      milestoneId: task.milestoneId,
       scheduledTime: task.scheduledTime,
       estimatedMinutes: task.estimatedMinutes,
       priority: task.priority,
@@ -1431,12 +1477,16 @@ export async function aggregateTodayFeed(
         azkarTitleAr: azkarShortcut.titleAr,
         azkarKey: azkarShortcut.categoryKey,
         azkarDone: azkarShortcut.isDone,
+        morningAzkarDone: isMorningDone,
+        eveningAzkarDone: isEveningDone,
         activeCourse: activeCourse
           ? {
               id: activeCourse.id,
               title: activeCourse.title,
               completedUnits: activeCourse.completedUnits,
               totalUnits: activeCourse.totalUnits,
+              unitLabel: activeCourse.unitLabel,
+              targetDailyUnits: activeCourse.targetDailyUnits,
             }
           : undefined,
       };
@@ -1491,6 +1541,8 @@ export async function aggregateTodayFeed(
       workoutsDone: doneWorkouts,
       workoutsTotal: workoutItems.length,
       nextWorkoutTitle: nextWorkout?.title,
+      nextWorkoutItemId: nextWorkout?.id,
+      nextWorkoutCanStart: nextWorkout ? nextWorkout.actionPayload?.canStart !== false : false,
       nutritionStatus,
       nutritionPlanName,
     };
@@ -1529,31 +1581,92 @@ export async function aggregateTodayFeed(
         db.goalTargets.toArray(),
       ]);
       const activePlansList = allPlans.filter((p) => p.status === 'active' && !p.isArchived);
-      let idlePlan: { id: string; title: string; idleDays: number } | undefined;
+      const summaryById = new Map(activePlansSummary.map((s) => [s.id, s]));
+      const idlePlansList: Array<{ id: string; title: string; idleDays: number }> = [];
+      const activeCards: TodayPlanQuickCard[] = [];
+
       for (const plan of activePlansList) {
+        const planMs = allMs
+          .filter((m) => m.planId === plan.id)
+          .sort((a, b) => a.order - b.order);
+        const planTargets = allTargets
+          .filter((t) => t.planId === plan.id)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
         const linkedCourseIds = Array.from(
           new Set([
             ...allLearningItems
               .filter((l) => l.goalPlanId === plan.id && l.status !== 'archived')
               .map((l) => l.id),
-            ...allTargets
-              .filter((t) => t.planId === plan.id && t.kind === 'linked_learning' && t.linkedLearningId)
+            ...planTargets
+              .filter((t) => t.kind === 'linked_learning' && t.linkedLearningId)
               .map((t) => t.linkedLearningId as string),
           ])
         );
         const activity = computePlanActivityStatus({
           plan,
-          milestones: allMs.filter((m) => m.planId === plan.id),
+          milestones: planMs,
           tasks: allTasks.filter((t) => t.planId === plan.id),
           checkins: allCheckins.filter((c) => c.planId === plan.id),
           linkedLearningIds: linkedCourseIds,
           learningLogs: allLearningLogs,
           todayStr: targetDateStr,
         });
-        if (activity.isIdle && (!idlePlan || activity.idleDays > idlePlan.idleDays)) {
-          idlePlan = { id: plan.id, title: plan.title, idleDays: activity.idleDays };
+        const isSnoozed = isPlanNudgeSnoozed(plan.id);
+        if (activity.isIdle && !isSnoozed) {
+          idlePlansList.push({ id: plan.id, title: plan.title, idleDays: activity.idleDays });
         }
+
+        const nextMs = planMs.find((m) => !m.isCompleted);
+        const manualTargets = planTargets.filter(
+          (t) => t.kind === 'number' || t.kind === 'currency'
+        );
+        const pickedTarget =
+          manualTargets.find((t) => Number(t.currentValue || 0) < Number(t.targetValue || 0)) ??
+          manualTargets[0];
+        const linkedCourses = allLearningItems.filter(
+          (l) => linkedCourseIds.includes(l.id) && l.status !== 'archived'
+        );
+        const pickedCourse =
+          linkedCourses.find((l) => l.completedUnits < l.totalUnits) ?? linkedCourses[0];
+        const summary = summaryById.get(plan.id);
+
+        activeCards.push({
+          id: plan.id,
+          title: plan.title,
+          progressPercent: summary?.progressPercent ?? 0,
+          idleDays: activity.idleDays,
+          isIdle: activity.isIdle && !isSnoozed,
+          nextMilestone: nextMs ? { id: nextMs.id, title: nextMs.title } : undefined,
+          manualTarget: pickedTarget
+            ? {
+                id: pickedTarget.id,
+                title: pickedTarget.title,
+                kind: pickedTarget.kind as 'number' | 'currency',
+                currentValue: Number(pickedTarget.currentValue || 0),
+                targetValue: Number(pickedTarget.targetValue || 0),
+                unit: pickedTarget.unit,
+                currency: pickedTarget.currency,
+              }
+            : undefined,
+          linkedCourse: pickedCourse
+            ? {
+                id: pickedCourse.id,
+                title: pickedCourse.title,
+                completedUnits: pickedCourse.completedUnits,
+                totalUnits: pickedCourse.totalUnits,
+                unitLabel: pickedCourse.unitLabel,
+                targetDailyUnits: pickedCourse.targetDailyUnits,
+              }
+            : undefined,
+        });
       }
+
+      idlePlansList.sort((a, b) => b.idleDays - a.idleDays);
+      activeCards.sort((a, b) => {
+        if (a.isIdle !== b.isIdle) return a.isIdle ? -1 : 1;
+        return b.progressPercent - a.progressPercent;
+      });
+
       const avgProgress =
         activePlansSummary.length > 0
           ? Math.round(
@@ -1565,7 +1678,8 @@ export async function aggregateTodayFeed(
       spaceSnapshots.plans = {
         activeCount: activePlansList.length,
         avgProgress,
-        idlePlan,
+        idlePlan: idlePlansList[0],
+        idlePlans: idlePlansList,
         topPlan: topSummary
           ? {
               id: topSummary.id,
@@ -1573,6 +1687,7 @@ export async function aggregateTodayFeed(
               progressPercent: topSummary.progressPercent,
             }
           : undefined,
+        activeCards: activeCards.slice(0, 6),
       };
     } catch {
       // Non-fatal fallback
@@ -1597,9 +1712,8 @@ export async function aggregateTodayFeed(
           return bRatio - aRatio;
         });
       const nearest = activeVaults[0];
-      const dueEntry = sortedItems.find(
-        (i) => i.type === 'finance_commitment' && !i.isCompleted
-      );
+      const financeItems = sortedItems.filter((i) => i.type === 'finance_commitment');
+      const dueEntry = financeItems.find((i) => !i.isCompleted);
       spaceSnapshots.finance = {
         nearestVault: nearest
           ? {
@@ -1610,6 +1724,13 @@ export async function aggregateTodayFeed(
               currency,
             }
           : undefined,
+        activeVaults: activeVaults.slice(0, 5).map((v) => ({
+          id: v.id,
+          title: v.title,
+          currentAmount: v.currentAmount,
+          targetAmount: v.targetAmount,
+          currency,
+        })),
         dueCommitment:
           dueEntry && dueEntry.actionPayload?.commitmentId && dueEntry.actionPayload?.cycleKey
             ? {
@@ -1620,6 +1741,20 @@ export async function aggregateTodayFeed(
                 isPaid: dueEntry.isCompleted,
               }
             : undefined,
+        dueCommitments: financeItems
+          .filter((i) => i.actionPayload?.commitmentId && i.actionPayload?.cycleKey)
+          .map((i) => ({
+            id: String(i.actionPayload!.commitmentId),
+            title: i.title,
+            amount: Number(i.actionPayload!.amount ?? 0),
+            cycleKey: String(i.actionPayload!.cycleKey),
+            isPaid: i.isCompleted,
+            daysUntilDue:
+              typeof i.actionPayload!.daysUntilDue === 'number'
+                ? i.actionPayload!.daysUntilDue
+                : undefined,
+            currency: String(i.actionPayload!.currency || currency),
+          })),
       };
     } catch {
       // Non-fatal fallback

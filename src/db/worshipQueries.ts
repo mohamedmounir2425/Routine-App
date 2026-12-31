@@ -2,7 +2,7 @@ import { workspaceStorage } from './workspaceScope';
 import { db } from './database';
 import { AzkarCategoryKey, AzkarLog } from '../features/worship/public';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { syncSingleAzkarLog } from './syncEngine';
+import { syncSingleAzkarLog, syncSingleAzkarLogDelete } from './syncEngine';
 
 import { getLocalDateString, parseLocalDate } from '../utils/dateUtils';
 
@@ -50,6 +50,39 @@ export async function isAzkarCategoryCompletedToday(
   } catch (error) {
     console.error('Failed to check category completion:', error);
     return false;
+  }
+}
+
+export async function deleteAzkarLogsForCategory(
+  categoryKey: AzkarCategoryKey,
+  targetDate?: string
+): Promise<number> {
+  try {
+    const date = targetDate || getLocalDateString();
+    const logs = await db.azkarLogs
+      .where('date')
+      .equals(date)
+      .filter((log) => log.categoryKey === categoryKey)
+      .toArray();
+    if (logs.length === 0) return 0;
+
+    const ids = logs.map((l) => l.id);
+    await db.azkarLogs.bulkDelete(ids);
+
+    if (isSupabaseConfigured()) {
+      void supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session?.user) {
+          for (const id of ids) {
+            void syncSingleAzkarLogDelete(session.user.id, id);
+          }
+        }
+      });
+    }
+
+    return ids.length;
+  } catch (error) {
+    console.error('Failed to delete azkar logs:', error);
+    return 0;
   }
 }
 

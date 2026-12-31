@@ -598,6 +598,10 @@ export async function syncSingleAzkarLog(userId: string, log: AzkarLog): Promise
   await submitMutation(userId, 'azkar_logs', log.id, 'upsert', payload);
 }
 
+export async function syncSingleAzkarLogDelete(userId: string, logId: string): Promise<void> {
+  await submitMutation(userId, 'azkar_logs', logId, 'delete', null);
+}
+
 export async function syncSingleProject(userId: string, project: HomeProject): Promise<void> {
   const payload = projectToCloud(userId, project);
   await submitMutation(userId, 'projects', project.id, 'upsert', payload);

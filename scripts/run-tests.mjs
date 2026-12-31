@@ -30,6 +30,7 @@ try {
   const reliability = await server.ssrLoadModule('/src/db/reliability.test.ts');
   const decisions = await server.ssrLoadModule('/src/features/today/todayDecisionEngine.test.ts');
   const todayRhythm = await server.ssrLoadModule('/src/features/today/todayRhythmEngine.test.ts');
+  const todayGrouping = await server.ssrLoadModule('/src/features/today/todayGroupingEngine.test.ts');
   const globalShortcuts = await server.ssrLoadModule('/src/shared/shortcuts/globalShortcuts.test.ts');
   const spaces = await server.ssrLoadModule('/src/features/today/spaceTaskService.test.ts');
   const syncSafety = await server.ssrLoadModule('/src/db/syncSafety.test.ts');
@@ -40,7 +41,7 @@ try {
   const inventory = await server.ssrLoadModule('/src/features/home/inventory/inventory.test.ts');
   const shopping = await server.ssrLoadModule('/src/features/home/shopping/shopping.test.ts');
   const health = await server.ssrLoadModule('/src/features/health/data/healthRepository.test.ts');
-  const extraResults = [...workResults, ...await reliability.runReliabilityTests(), ...await decisions.runTodayDecisionTests(), ...await todayRhythm.runTodayRhythmEngineTests(), ...await spaces.runSpaceTaskTests(), ...await syncSafety.runSyncSafetyTests(), ...await cloudMappers.runCloudMapperTests(), ...await workspaceIsolation.runWorkspaceIsolationTests(), ...await versioned.runVersionedSyncTests()];
+  const extraResults = [...workResults, ...await reliability.runReliabilityTests(), ...await decisions.runTodayDecisionTests(), ...await todayRhythm.runTodayRhythmEngineTests(), ...await todayGrouping.runTodayGroupingEngineTests(), ...await spaces.runSpaceTaskTests(), ...await syncSafety.runSyncSafetyTests(), ...await cloudMappers.runCloudMapperTests(), ...await workspaceIsolation.runWorkspaceIsolationTests(), ...await versioned.runVersionedSyncTests()];
   extraResults.push(...await recipes.runRecipeTests());
   extraResults.push(...await inventory.runInventoryTests());
   extraResults.push(...await shopping.runShoppingTests());
