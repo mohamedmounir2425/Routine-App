@@ -138,8 +138,8 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
   return (
     <div className={`min-h-screen bg-[#070b14] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-['Tajawal'] relative overflow-x-hidden ${isHomeSpace ? 'home-app' : ''} ${isTvMode ? 'tv-mode text-lg' : ''}`}>
-      {/* Apple Liquid Glass Dynamic Ambient Fluid Mesh Background (isolated away from /marsa) */}
-      {!isMarsaSpace && (
+      {/* Apple Liquid Glass Dynamic Ambient Fluid Mesh Background (isolated away from /marsa and /plans) */}
+      {!isMarsaSpace && !isPlansSpace && (
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
         <div 
           className="liquid-orb-1 absolute -top-24 -right-24 w-[380px] sm:w-[520px] h-[380px] sm:h-[520px] rounded-full blur-[95px] sm:blur-[125px] transition-all duration-700 opacity-90"
@@ -186,12 +186,12 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       <main className={`flex-1 w-full mx-auto relative z-10 ${
         isMarsaSpace
           ? 'px-0 pt-0 pb-0'
-          : isWorkSpace
+          : isWorkSpace || isPlansSpace
             ? 'max-w-none px-0 pt-0 pb-16 md:pb-0'
             : isWorkClickUp
               ? 'max-w-[1800px] px-0 sm:px-3 pt-1 sm:pt-2 pb-24 md:pb-4'
               : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12'
-      } ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isPlansSpace || isFinanceSpace ? 'max-md:pt-0' : ''}`}>
+      } ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isFinanceSpace ? 'max-md:pt-0' : ''}`}>
         <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<WorkspaceBootSkeleton variant={isWorkSpace ? 'work' : 'app'} compact />}><Routes>
           {/* Canonical Today Route */}
           <Route path="/" element={<Navigate to="/today" replace />} />

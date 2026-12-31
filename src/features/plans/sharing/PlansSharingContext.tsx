@@ -108,7 +108,11 @@ export const PlansSharingProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (hydratedRef.current && !quietModeRef.current) {
         for (const n of notifs) {
           if (!n.read && !seenNotifIdsRef.current.has(n.id)) {
-            if (n.kind === 'plan_encouragement' || n.kind === 'plan_milestone_completed') {
+            if (
+              n.kind === 'plan_encouragement' ||
+              n.kind === 'plan_milestone_completed' ||
+              n.kind === 'plan_checkin_added'
+            ) {
               toast.success(n.detail || n.title);
             } else if (n.kind === 'plan_share_invited') {
               toast.info(n.detail || n.title);

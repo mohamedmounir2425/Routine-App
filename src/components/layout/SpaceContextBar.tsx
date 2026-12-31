@@ -129,12 +129,12 @@ export const SpaceContextBar: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [currentPath, activeSpace?.id]);
 
-  if (!activeSpace || activeSpace.id === 'home' || activeSpace.id === 'worship' || activeSpace.id === 'marsa' || activeSpace.id === 'work' || sessionActive || isAzkarSessionActive()) {
+  if (!activeSpace || activeSpace.id === 'home' || activeSpace.id === 'worship' || activeSpace.id === 'marsa' || activeSpace.id === 'work' || activeSpace.id === 'plans' || sessionActive || isAzkarSessionActive()) {
     return null;
   }
 
   return (
-    <div className={`w-full border-b border-border-default bg-bg-surface/85 backdrop-blur-md sticky top-14 sm:top-16 z-[var(--z-sticky)] transition-all ${activeSpace.id === 'plans' || activeSpace.id === 'finance' ? 'hidden md:block' : ''}`}>
+    <div className={`w-full border-b border-border-default bg-bg-surface/85 backdrop-blur-md sticky top-14 sm:top-16 z-[var(--z-sticky)] transition-all ${activeSpace.id === 'finance' ? 'hidden md:block' : ''}`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
         {/* Space Title & Return Button */}
         <div className="flex items-center gap-2 shrink-0">

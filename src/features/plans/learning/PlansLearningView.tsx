@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GraduationCap } from '@phosphor-icons/react';
 import { Search, X } from 'lucide-react';
-import { SpaceShell } from '../../../components/layout/SpaceShell';
 import { UnifiedLearningHub } from '../../../components/learning/UnifiedLearningHub';
 
 export const PlansLearningView: React.FC = () => {
@@ -51,17 +49,7 @@ export const PlansLearningView: React.FC = () => {
   );
 
   return (
-    <SpaceShell
-      backTo="/spaces"
-      icon={
-        <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center">
-          <GraduationCap className="size-5" weight="duotone" />
-        </div>
-      }
-      title="الدورات والكتب الموحدة"
-      subtitle="كل مسارات التعلم في حياتك (إيمانية، مهنية، وشخصية) مرتبطة تلقائياً بخططك ومساحاتك"
-    >
-      <div className="space-y-4 pb-32 md:pb-20">
+    <div className="space-y-4 pb-20">
         {urlQuery && (
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-space-border bg-space-soft/60 px-3.5 py-2 text-xs font-bold text-space-text font-['Tajawal']">
             <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -97,6 +85,5 @@ export const PlansLearningView: React.FC = () => {
           onSpaceFilterChange={handleSpaceFilterChange}
         />
       </div>
-    </SpaceShell>
   );
 };

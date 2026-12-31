@@ -10,6 +10,7 @@ import {
 } from '../../../db/goalPlanQueries';
 import { logLearningProgress } from '../../../db/learningQueries';
 import { addPlanProofLog } from '../../../db/planMetaStore';
+import { saveGoalCheckin } from '../../../db/goalTargetsQueries';
 import { saveTask, toggleTaskCompletion } from '../../../db/taskQueries';
 import type { GoalPlan, LearningItem, LifeTask, PlanMilestone, TaskFocusSession } from '../../../types';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
@@ -20,7 +21,7 @@ import { cn } from '../../../lib/utils';
 import { planCategoryToSpaceId } from '../planCategoryTheme';
 
 export interface ProofOfWorkTarget {
-  plan: GoalPlan;
+  plan?: GoalPlan;
   title: string;
   milestone?: PlanMilestone;
   task?: LifeTask;
@@ -33,7 +34,10 @@ interface ProofOfWorkSheetProps {
   target: ProofOfWorkTarget | null;
   lowEnergyMode: boolean;
   todayStr: string;
-  onCompleted?: () => void;
+  initialMode?: 'focus' | 'log';
+  initialMinutes?: number;
+  autoStart?: boolean;
+  onCompleted?: (options: { markStepDone: boolean; durationMinutes?: number }) => void | Promise<void>;
 }
 
 const DURATION_PRESETS = [10, 25, 45] as const;
@@ -44,9 +48,11 @@ async function appendFocusSessionToTask(
   startedAtIso: string,
   endedAtIso: string,
   todayStr: string
-): Promise<LifeTask> {
+): Promise<LifeTask | null> {
+  if (!target.plan && !target.task && !target.milestone) return null;
+
   let linkedTask: LifeTask | undefined = target.task;
-  if (!linkedTask && target.milestone) {
+  if (!linkedTask && target.milestone && target.plan) {
     const planTasks = await db.tasks.where('planId').equals(target.plan.id).toArray();
     linkedTask = planTasks.find((t) => t.milestoneId === target.milestone?.id);
   }
@@ -74,6 +80,8 @@ async function appendFocusSessionToTask(
     await saveTask(updated);
     return updated;
   }
+
+  if (!target.plan) return null;
 
   const newTaskId = `task_focus_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const created: LifeTask = {
@@ -103,11 +111,14 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
   target,
   lowEnergyMode,
   todayStr,
+  initialMode = 'focus',
+  initialMinutes,
+  autoStart = false,
   onCompleted,
 }) => {
-  const defaultMinutes = lowEnergyMode ? 10 : 25;
+  const defaultMinutes = initialMinutes && initialMinutes > 0 ? initialMinutes : lowEnergyMode ? 10 : 25;
 
-  const [mode, setMode] = useState<'focus' | 'log'>('focus');
+  const [mode, setMode] = useState<'focus' | 'log'>(initialMode);
   const [selectedMinutes, setSelectedMinutes] = useState<number>(defaultMinutes);
   const [remainingSeconds, setRemainingSeconds] = useState<number>(defaultMinutes * 60);
   const [isRunning, setIsRunning] = useState(false);
@@ -119,16 +130,16 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setMode('focus');
+    setMode(initialMode);
     setSelectedMinutes(defaultMinutes);
     setRemainingSeconds(defaultMinutes * 60);
-    setIsRunning(false);
-    setSessionStartIso(null);
+    setIsRunning(autoStart && initialMode === 'focus');
+    setSessionStartIso(autoStart && initialMode === 'focus' ? new Date().toISOString() : null);
     setMarkComplete(true);
     setProofNote('');
     setDiscardOpen(false);
     setSaving(false);
-  }, [open, target?.title, defaultMinutes]);
+  }, [open, target?.title, defaultMinutes, initialMode, autoStart]);
 
   useEffect(() => {
     if (!open || mode !== 'focus' || !isRunning || remainingSeconds <= 0) return;
@@ -196,7 +207,7 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
       await appendFocusSessionToTask(target, loggedMinutes, startedAtIso, endedAtIso, todayStr);
 
       addPlanProofLog({
-        planId: target.plan.id,
+        planId: target.plan?.id,
         stepTitle: target.title,
         note: `جلسة تركيز موثقة (${loggedMinutes} د)`,
         durationMinutes: loggedMinutes,
@@ -204,12 +215,26 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
         logDate: todayStr,
       });
 
+      if (target.plan?.id) {
+        const planProgressBefore = await calculatePlanProgress(target.plan.id);
+        await saveGoalCheckin({
+          planId: target.plan.id,
+          logDate: todayStr,
+          kind: 'focus',
+          progressPercent: planProgressBefore,
+          stepTitle: target.title,
+          note: `جلسة تركيز موثقة (${loggedMinutes} د)`,
+          durationMinutes: loggedMinutes,
+          pointsAwarded: points,
+        });
+      }
+
       if (markComplete) {
         await completeTargetEntity();
       }
 
-      const planProgress = await calculatePlanProgress(target.plan.id);
-      if (planProgress >= 100) {
+      const planProgress = target.plan?.id ? await calculatePlanProgress(target.plan.id) : 0;
+      if (target.plan && planProgress >= 100) {
         celebrateCalmly('goal');
         sounds.playVictoryFanfare();
         toast.success(`مبارك! اكتملت خطة «${target.plan.title}» (+${points} نقطة)`);
@@ -219,7 +244,7 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
         toast.success(`تم توثيق الجلسة (+${points} نقطة)`);
       }
 
-      onCompleted?.();
+      await onCompleted?.({ markStepDone: markComplete, durationMinutes: loggedMinutes });
       forceClose();
     } finally {
       setSaving(false);
@@ -239,17 +264,32 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
     try {
       const points = 20;
       addPlanProofLog({
-        planId: target.plan.id,
+        planId: target.plan?.id,
         stepTitle: target.title,
         note: trimmed,
         pointsAwarded: points,
         logDate: todayStr,
       });
 
-      await completeTargetEntity();
+      if (target.plan?.id) {
+        const planProgressBefore = await calculatePlanProgress(target.plan.id);
+        await saveGoalCheckin({
+          planId: target.plan.id,
+          logDate: todayStr,
+          kind: 'proof',
+          progressPercent: planProgressBefore,
+          stepTitle: target.title,
+          note: trimmed,
+          pointsAwarded: points,
+        });
+      }
 
-      const planProgress = await calculatePlanProgress(target.plan.id);
-      if (planProgress >= 100) {
+      if (markComplete) {
+        await completeTargetEntity();
+      }
+
+      const planProgress = target.plan?.id ? await calculatePlanProgress(target.plan.id) : 0;
+      if (target.plan && planProgress >= 100) {
         celebrateCalmly('goal');
         sounds.playVictoryFanfare();
         toast.success(`مبارك! اكتملت خطة «${target.plan.title}» (+${points} نقطة)`);
@@ -259,7 +299,7 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
         toast.success(`تم توثيق الإنجاز (+${points} نقطة)`);
       }
 
-      onCompleted?.();
+      await onCompleted?.({ markStepDone: markComplete });
       forceClose();
     } finally {
       setSaving(false);
@@ -275,7 +315,13 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
         }}
         kind="form"
         title="إثبات الإنجاز"
-        description={target ? `${target.plan.title} · ${target.title}` : undefined}
+        description={
+          target
+            ? target.plan
+              ? `${target.plan.title} · ${target.title}`
+              : target.title
+            : undefined
+        }
         icon={
           <div className="size-10 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
             <CheckCircle className="size-5" weight="duotone" />

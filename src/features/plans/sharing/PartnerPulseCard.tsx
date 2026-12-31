@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import NumberFlow from '@number-flow/react';
-import { HandsClapping, Users } from '@phosphor-icons/react';
-import { ArrowLeft, Check, Play, Send, Share2, X } from 'lucide-react';
+import { HandsClapping } from '@phosphor-icons/react';
+import { ArrowLeft, Check, Play, Send, X } from 'lucide-react';
 import type { GoalPlan } from '../../../types';
 import { cn } from '../../../lib/utils';
 import { usePlansSharing } from './PlansSharingContext';
@@ -90,33 +90,9 @@ export const PartnerPulseCard: React.FC<PartnerPulseCardProps> = ({
     }
   };
 
-  // Quiet solo invitation when no collaboration exists yet
+  // Keep Command Center clean when no collaboration exists yet
   if (!hasAnyCollaboration) {
-    return (
-      <section className="lg:col-span-12 rounded-2xl border border-dashed border-border-strong bg-bg-surface/80 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-space-soft text-space-text">
-            <Users className="size-5" weight="duotone" />
-          </span>
-          <div className="min-w-0">
-            <h3 className="text-xs sm:text-sm font-black text-text-primary">
-              الأهداف أسهل مع شريك التزام
-            </h3>
-            <p className="text-[11px] sm:text-xs text-text-muted leading-relaxed">
-              شارك خطة واحدة فقط مع صديق أو شريك ليظهر تشجيعه وتقدمه هنا دون كشف باقي مساحاتك.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setPartnersSheetOpen(true)}
-          className="min-h-10 px-4 rounded-xl border border-space-border bg-space-soft text-space-text text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
-        >
-          <Share2 className="size-3.5" strokeWidth={2} />
-          <span>شارك خطة الآن</span>
-        </button>
-      </section>
-    );
+    return null;
   }
 
   return (
@@ -325,7 +301,10 @@ export const PartnerPulseCard: React.FC<PartnerPulseCardProps> = ({
                   <span className="truncate">
                     {item.latestCompletedMilestone
                       ? `آخر إنجاز: «${item.latestCompletedMilestone.title}»`
-                      : 'في انتظار أول خطوة مكتملة'}
+                      : item.latestCheckin
+                        ? `آخر تحديث: «${item.latestCheckin.note || item.latestCheckin.stepTitle || 'تحديث حالة'}»`
+                        : 'في انتظار أول خطوة مكتملة'}
+                    {item.targets.length > 0 && ` · ${item.targets.length} مقاييس`}
                   </span>
                   <button
                     type="button"

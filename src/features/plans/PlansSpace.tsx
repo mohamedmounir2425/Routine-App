@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../../db/database';
+import { migrateLegacyPlanMetaToDexie } from '../../db/goalTargetsQueries';
 import {
   PLAN_META_CHANGED_EVENT,
   getLastWeeklyReviewDate,
@@ -36,8 +37,12 @@ import { ResponsiveOverlay } from '../../components/ui/ResponsiveOverlay';
 import { useBackClose } from '../../hooks/useBackClose';
 import { addDaysToLocalDate, getLocalDateString } from '../../utils/dateUtils';
 import { cn } from '../../lib/utils';
+import { PlansWorkspaceShell } from './PlansWorkspaceShell';
+import { usePlansPrefs } from './plansPrefs';
 import { PlansOverview } from './PlansOverview';
 import { PlansListView } from './list/PlansListView';
+import { PlansAmbitionsView } from './ambitions/PlansAmbitionsView';
+import { PlansRewardsView } from './rewards/PlansRewardsView';
 import { PlanModal } from './list/PlanModal';
 import { PlansLearningView } from './learning/PlansLearningView';
 import { PlansMasterTasksView } from './tasks/PlansMasterTasksView';
@@ -49,6 +54,16 @@ export interface PlansSpaceProps {
   theme?: 'dark' | 'light';
   onToggleTheme?: () => void;
 }
+
+const PLAN_LIST_SPACE_CHIPS = [
+  { value: 'all', label: 'الكل' },
+  { value: 'work', label: 'العمل' },
+  { value: 'home', label: 'المنزل' },
+  { value: 'worship', label: 'العبادات' },
+  { value: 'health', label: 'الصحة' },
+  { value: 'finance', label: 'الماليات' },
+  { value: 'plans', label: 'خطط خاصة' },
+] as const;
 
 const PLAN_CATEGORY_CHIPS = [
   { value: 'all', label: 'الكل' },
@@ -77,9 +92,16 @@ const TASK_SPACE_CHIPS = [
 
 function getActiveTabId(pathname: string): string {
   if (pathname === '/plans' || pathname === '/plans/') return '/plans';
-  if (pathname.startsWith('/plans/list') || pathname.startsWith('/plans/roadmap')) return '/plans/list';
-  if (pathname.startsWith('/plans/learning')) return '/plans/learning';
+  if (
+    pathname.startsWith('/plans/list') ||
+    pathname.startsWith('/plans/ambitions') ||
+    pathname.startsWith('/plans/roadmap')
+  ) {
+    return '/plans/list';
+  }
+  if (pathname.startsWith('/plans/rewards')) return '/plans/rewards';
   if (pathname.startsWith('/plans/tasks')) return '/plans/tasks';
+  if (pathname.startsWith('/plans/learning')) return '/plans/list';
   return '/plans';
 }
 
@@ -88,6 +110,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
+  const [prefs, updatePrefs] = usePlansPrefs();
   const {
     unreadCount,
     pendingIncomingInvites,
@@ -96,14 +119,26 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
   } = usePlansSharing();
   const todayStr = useMemo(() => getLocalDateString(), []);
 
-  const isOnList = pathname === '/plans/list';
+  // Run one-time idempotent migration from legacy localStorage planMetaStore to Dexie
+  useEffect(() => {
+    void migrateLegacyPlanMetaToDexie();
+  }, []);
+
+  const isOnList = pathname === '/plans/list' || pathname === '/plans/ambitions';
   const isOnLearning = pathname === '/plans/learning';
   const isOnTasks = pathname === '/plans/tasks';
   const isSearchableRoute = isOnList || isOnLearning || isOnTasks;
   const urlQuery = searchParams.get('q') ?? '';
 
   const activeStripConfig = useMemo(() => {
-    if (isOnList) {
+    if (pathname === '/plans/list') {
+      return {
+        paramKey: 'space',
+        activeValue: searchParams.get('space') ?? 'all',
+        chips: PLAN_LIST_SPACE_CHIPS,
+      };
+    }
+    if (pathname === '/plans/ambitions') {
       return {
         paramKey: 'cat',
         activeValue: searchParams.get('cat') ?? 'all',
@@ -125,7 +160,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
       };
     }
     return null;
-  }, [isOnList, isOnLearning, isOnTasks, searchParams]);
+  }, [pathname, isOnLearning, isOnTasks, searchParams]);
 
   const [navHidden, setNavHidden] = useState(false);
   const [searchPillExpanded, setSearchPillExpanded] = useState(false);
@@ -161,12 +196,15 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
     return () => window.removeEventListener('plans:filter-count', onFilterCount);
   }, [isSearchableRoute, pathname]);
 
-  // Live badge count for today's open tasks
+  // Live badge count for open goal-linked tasks (matches PlansWorkspaceShell sidebar count)
   useEffect(() => {
     const sub = liveQuery(async () => {
       const tasks = await db.tasks.toArray();
       return tasks.filter(
-        (t) => !t.isRecurring && !t.isCompleted && Boolean(t.dueDate && t.dueDate <= todayStr)
+        (t) =>
+          !t.isRecurring &&
+          !t.isCompleted &&
+          (Boolean(t.planId) || t.spaceId === 'plans')
       ).length;
     }).subscribe({
       next: setOpenTodayTasksCount,
@@ -200,7 +238,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
     lastScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
   }, [pathname]);
 
-  // Scroll-aware mobile bottom nav (matches HomeSpace.tsx)
+  // Scroll-aware mobile bottom nav
   useEffect(() => {
     const THRESHOLD = 12;
     const onScroll = () => {
@@ -274,7 +312,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
 
   const handleTabChange = (to: string) => {
     if (to === activeTabId) {
-      if (to === '/plans/list' && pathname.startsWith('/plans/roadmap')) {
+      if (to === '/plans/list' && (pathname.startsWith('/plans/roadmap') || pathname.startsWith('/plans/ambitions'))) {
         navigate('/plans/list');
       } else {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -285,9 +323,9 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
   };
 
   const navTabs: BottomNavTab[] = [
-    { id: '/plans', label: 'التركيز', icon: Compass },
+    { id: '/plans', label: 'الرئيسية', icon: Compass },
     { id: '/plans/list', label: 'الخطط', icon: Target },
-    { id: '/plans/learning', label: 'التعلم', icon: GraduationCap },
+    { id: '/plans/rewards', label: 'المكافآت', icon: Trophy },
     {
       id: '/plans/tasks',
       label: 'المهام',
@@ -299,10 +337,24 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
   const barHidden = (navHidden || searchPillExpanded) && !hubOpen && !quickPlanModalOpen;
 
   return (
-    <div className="w-full">
+    <PlansWorkspaceShell
+      theme={theme}
+      onToggleTheme={onToggleTheme}
+      prefs={prefs}
+      onUpdatePrefs={updatePrefs}
+      lowEnergy={lowEnergy}
+      onToggleLowEnergy={handleToggleLowEnergy}
+      onNewPlan={() => setQuickPlanModalOpen(true)}
+      onOpenReview={() => triggerOverviewAction('review')}
+      onOpenShutdown={() => triggerOverviewAction('shutdown')}
+      onOpenVault={() => navigate('/plans/rewards')}
+      onOpenPartners={() => setPartnersSheetOpen(true)}
+    >
       <Routes>
         <Route index element={<PlansOverview />} />
         <Route path="list" element={<PlansListView />} />
+        <Route path="ambitions" element={<PlansAmbitionsView />} />
+        <Route path="rewards" element={<PlansRewardsView />} />
         <Route path="roadmap/:planId" element={<PlanRoadmapView />} />
         <Route path="learning" element={<PlansLearningView />} />
         <Route path="tasks" element={<PlansMasterTasksView />} />
@@ -389,7 +441,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
         hidden={barHidden}
       />
 
-      {/* ================= FLOATING THUMB-ZONE SEARCH & FILTER PILL (No Backdrop Mask) ================= */}
+      {/* ================= FLOATING THUMB-ZONE SEARCH & FILTER PILL ================= */}
       <AnimatePresence>
         {(navHidden || searchPillExpanded) && !hubOpen && !quickPlanModalOpen && isSearchableRoute && (
           <motion.div
@@ -624,14 +676,19 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
                 <Users size={18} className="shrink-0 text-success-text" strokeWidth={2} />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-bold">شركاء الأهداف</span>
               </button>
-              <button
-                type="button"
-                onClick={() => triggerOverviewAction('vault')}
-                className="flex h-12 items-center gap-3 px-3.5 text-start text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
-              >
-                <Trophy size={18} className="shrink-0 text-warning-text" strokeWidth={2} />
-                <span className="min-w-0 flex-1 truncate text-[13px] font-bold">خزنة المكافآت</span>
-              </button>
+              {prefs.showRewardVault && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHubOpen(false);
+                    navigate('/plans/rewards');
+                  }}
+                  className="flex h-12 items-center gap-3 px-3.5 text-start text-text-primary transition-colors hover:bg-bg-subtle cursor-pointer"
+                >
+                  <Trophy size={18} className="shrink-0 text-warning-text" strokeWidth={2} />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-bold">خزنة المكافآت</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => triggerOverviewAction('review')}
@@ -654,7 +711,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
             </div>
           </div>
 
-          {/* 3. Utility Footer (Theme / Low-Energy / Sync) */}
+          {/* 3. Utility Footer */}
           <div className={cn('grid gap-2 pt-0.5', onToggleTheme ? 'grid-cols-3' : 'grid-cols-2')}>
             {onToggleTheme && (
               <button
@@ -715,16 +772,16 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
       {/* Partners & Accountability Management Sheet */}
       <PartnersManageSheet />
 
-      {/* Global Quick Plan Creation Modal from Hub + */}
+      {/* Global Quick Plan Creation Modal */}
       <PlanModal
         isOpen={quickPlanModalOpen}
         onClose={() => setQuickPlanModalOpen(false)}
         onPlanSaved={() => {
-          toast.success('تمت إضافة الخطة بنجاح');
-          if (pathname === '/plans/roadmap') navigate('/plans/list');
+          toast.success('تمت إضافة الهدف بنجاح');
+          if (pathname.startsWith('/plans/roadmap')) navigate('/plans/list');
         }}
       />
-    </div>
+    </PlansWorkspaceShell>
   );
 };
 

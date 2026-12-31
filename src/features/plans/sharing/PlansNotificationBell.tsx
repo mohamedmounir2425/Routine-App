@@ -35,6 +35,13 @@ function renderPlanNotifIcon(item: PlanCollabNotification) {
       </span>
     );
   }
+  if (item.kind === 'plan_checkin_added') {
+    return (
+      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+        <CheckCircle className="size-4" weight="duotone" />
+      </span>
+    );
+  }
   return (
     <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-space-soft text-space-text">
       <Users className="size-4" weight="duotone" />

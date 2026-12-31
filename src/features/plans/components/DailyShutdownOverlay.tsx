@@ -4,10 +4,11 @@ import NumberFlow from '@number-flow/react';
 import { CheckCircle, MoonStars } from '@phosphor-icons/react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { toast } from 'sonner';
+import { liveQuery } from 'dexie';
 import { db } from '../../../db/database';
 import { addItemToDayPlan, buildTaskRefKey } from '../../../db/dayPlanQueries';
 import { saveTask } from '../../../db/taskQueries';
-import { saveDailyShutdownLog } from '../../../db/planMetaStore';
+import { isLowEnergyModeToday, loadPlanProofLogs, saveDailyShutdownLog } from '../../../db/planMetaStore';
 import type { PlanNextStep } from '../../../db/goalPlanQueries';
 import type { GoalPlan, LifeTask } from '../../../types';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
@@ -16,7 +17,8 @@ import { addDaysToLocalDate, parseLocalDate } from '../../../utils/dateUtils';
 import { sounds } from '../../../utils/audio';
 import { cn } from '../../../lib/utils';
 import { planCategoryToSpaceId } from '../planCategoryTheme';
-import type { MomentumRingsSummary } from '../planCockpitEngine';
+import { computeMomentumRings, type HealthRecordSignal, type MomentumRingsSummary } from '../planCockpitEngine';
+import { mergeCheckinsIntoProofLogs } from '../planSpaceMeta';
 import { CompanionAvatar } from './CompanionAvatar';
 import { PlanCategoryIcon } from './PlanCategoryIcon';
 
@@ -25,8 +27,8 @@ interface DailyShutdownOverlayProps {
   onOpenChange: (open: boolean) => void;
   todayStr: string;
   whyAnchor: string;
-  rings: MomentumRingsSummary;
-  completedTodayCount: number;
+  rings?: MomentumRingsSummary;
+  completedTodayCount?: number;
   unfinishedTasks: LifeTask[];
   activePlans: Array<{ plan: GoalPlan; nextStep: PlanNextStep }>;
   onShutdownComplete?: () => void;
@@ -63,6 +65,12 @@ export const DailyShutdownOverlay: React.FC<DailyShutdownOverlayProps> = ({
   const [rolledOverCount, setRolledOverCount] = useState(0);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [liveRings, setLiveRings] = useState<MomentumRingsSummary>({
+    faithPct: 0,
+    careerPct: 0,
+    healthPct: 0,
+  });
+  const [liveCompletedToday, setLiveCompletedToday] = useState(0);
 
   const tomorrowStr = useMemo(() => addDaysToLocalDate(todayStr, 1), [todayStr]);
   const nextFridayStr = useMemo(() => getNextFridayStr(todayStr), [todayStr]);
@@ -80,6 +88,95 @@ export const DailyShutdownOverlay: React.FC<DailyShutdownOverlayProps> = ({
     setSelectedPlanId(pinCandidates[0]?.plan.id ?? null);
     setSubmitting(false);
   }, [open, pinCandidates]);
+
+  useEffect(() => {
+    if (!open || (rings !== undefined && completedTodayCount !== undefined)) return;
+    const sub = liveQuery(async () => {
+      const [
+        plans,
+        milestones,
+        tasks,
+        learningLogs,
+        prayerLogs,
+        azkarLogs,
+        wirdLogs,
+        quranLogs,
+        workoutLogs,
+        healthRecords,
+        checkins,
+      ] = await Promise.all([
+        db.plans.toArray(),
+        db.planMilestones.toArray(),
+        db.tasks.toArray(),
+        db.learningLogs.toArray(),
+        db.prayerDailyLogs.toArray(),
+        db.azkarLogs.toArray(),
+        db.wirdLogs.toArray(),
+        db.quranLogs.toArray(),
+        db.workoutLogs.toArray(),
+        db.healthRecords.toArray(),
+        db.goalCheckins.toArray(),
+      ]);
+
+      const proofLogsToday = mergeCheckinsIntoProofLogs(checkins, loadPlanProofLogs()).filter(
+        (p) => p.logDate === todayStr
+      );
+      const learningLogsToday = learningLogs.filter((l) => l.logDate === todayStr);
+      const plansById = new Map<string, GoalPlan>(plans.map((p) => [p.id, p]));
+
+      const healthRecordsToday: HealthRecordSignal[] = [];
+      for (const r of healthRecords) {
+        if (r.kind === 'occurrence' && r.data.date === todayStr) {
+          healthRecordsToday.push({
+            kind: 'session_instance',
+            data: { date: r.data.date, status: r.data.status },
+          });
+        } else if (r.kind === 'nutritionLog' && r.data.date === todayStr) {
+          healthRecordsToday.push({
+            kind: 'nutrition_log',
+            data: { date: r.data.date, status: r.data.status },
+          });
+        }
+      }
+
+      const computedRings = computeMomentumRings({
+        todayStr,
+        lowEnergyMode: isLowEnergyModeToday(todayStr),
+        prayerLogsToday: prayerLogs.filter((l) => l.logDate === todayStr),
+        azkarLogsToday: azkarLogs.filter((l) => l.date === todayStr),
+        wirdLogsToday: wirdLogs.filter((l) => l.logDate === todayStr),
+        quranLogsToday: quranLogs.filter((l) => l.logDate === todayStr),
+        milestones,
+        tasks,
+        learningLogsToday,
+        workoutLogsToday: workoutLogs.filter((w) => w.completedAt?.slice(0, 10) === todayStr),
+        healthRecordsToday,
+        proofLogsToday,
+        plansById,
+      });
+
+      const doneTasksToday = tasks.filter(
+        (t) => t.isCompleted && t.completedAt?.slice(0, 10) === todayStr
+      ).length;
+      const doneMsToday = milestones.filter(
+        (m) => m.isCompleted && m.completedAt?.slice(0, 10) === todayStr
+      ).length;
+
+      return {
+        rings: computedRings,
+        completedCount: doneTasksToday + doneMsToday + proofLogsToday.length + learningLogsToday.length,
+      };
+    }).subscribe({
+      next: ({ rings: nextRings, completedCount }) => {
+        setLiveRings(nextRings);
+        setLiveCompletedToday(completedCount);
+      },
+    });
+    return () => sub.unsubscribe();
+  }, [open, todayStr, rings, completedTodayCount]);
+
+  const effectiveRings = rings ?? liveRings;
+  const effectiveCompletedCount = completedTodayCount ?? liveCompletedToday;
 
   const visibleUnfinished = useMemo(
     () => unfinishedTasks.filter((t) => !handledTaskIds.has(t.id)),
@@ -296,8 +393,8 @@ export const DailyShutdownOverlay: React.FC<DailyShutdownOverlayProps> = ({
                 compact
                 mood="cozy"
                 message={
-                  completedTodayCount > 0
-                    ? `عاش — أنجزت ${completedTodayCount} خطوات النهاردة. خُد نفس وراجع يومك بامتنان.`
+                  effectiveCompletedCount > 0
+                    ? `عاش — أنجزت ${effectiveCompletedCount} خطوات النهاردة. خُد نفس وراجع يومك بامتنان.`
                     : 'مش مهم لو اليوم كان هادئ — بكرة فرصة جديدة نبدأ فيها بخطوة صغيرة.'
                 }
               />
@@ -313,7 +410,7 @@ export const DailyShutdownOverlay: React.FC<DailyShutdownOverlayProps> = ({
                 <div>
                   <span className="block text-[11px] font-medium text-text-muted">إيماني</span>
                   <NumberFlow
-                    value={rings.faithPct}
+                    value={effectiveRings.faithPct}
                     suffix="%"
                     locales="en-US"
                     className="font-mono tabular-nums text-lg font-black text-emerald-600 dark:text-emerald-400"
@@ -322,7 +419,7 @@ export const DailyShutdownOverlay: React.FC<DailyShutdownOverlayProps> = ({
                 <div>
                   <span className="block text-[11px] font-medium text-text-muted">مهني</span>
                   <NumberFlow
-                    value={rings.careerPct}
+                    value={effectiveRings.careerPct}
                     suffix="%"
                     locales="en-US"
                     className="font-mono tabular-nums text-lg font-black text-blue-600 dark:text-blue-400"
@@ -331,7 +428,7 @@ export const DailyShutdownOverlay: React.FC<DailyShutdownOverlayProps> = ({
                 <div>
                   <span className="block text-[11px] font-medium text-text-muted">صحي</span>
                   <NumberFlow
-                    value={rings.healthPct}
+                    value={effectiveRings.healthPct}
                     suffix="%"
                     locales="en-US"
                     className="font-mono tabular-nums text-lg font-black text-cyan-600 dark:text-cyan-400"

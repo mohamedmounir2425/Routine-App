@@ -1,0 +1,281 @@
+/* Plans OS v2 Design Tokens — CSS custom properties ONLY (enforced by check-boundaries.mjs).
+   Executive, calm, eye-friendly palettes for Light & Dark modes across 5 strategic themes. */
+
+:root,
+html.light {
+  --pl-bg-app: #f6f7f9;
+  --pl-bg-sidebar: #eef0f4;
+  --pl-bg-surface: #ffffff;
+  --pl-bg-surface-hover: #f1f3f7;
+  --pl-bg-subtle: #f3f4f7;
+  --pl-border: #e3e6ec;
+  --pl-border-strong: #cdd3dd;
+  --pl-text-primary: #151922;
+  --pl-text-secondary: #4a5365;
+  --pl-text-muted: #768096;
+  --pl-accent: #5e6ad2;
+  --pl-accent-hover: #4b56bd;
+  --pl-accent-fg: #ffffff;
+  --pl-accent-soft: rgba(94, 106, 210, 0.11);
+  --pl-accent-border: rgba(94, 106, 210, 0.28);
+  --pl-on-track: #0f9f6e;
+  --pl-on-track-soft: rgba(15, 159, 110, 0.11);
+  --pl-at-risk: #c27803;
+  --pl-at-risk-soft: rgba(194, 120, 3, 0.12);
+  --pl-off-track: #d93848;
+  --pl-off-track-soft: rgba(217, 56, 72, 0.11);
+  --pl-shadow-card: 0 1px 2px rgba(21, 25, 34, 0.04), 0 4px 14px -8px rgba(21, 25, 34, 0.06);
+  --pl-shadow-popover: 0 12px 32px -6px rgba(21, 25, 34, 0.14), 0 2px 6px rgba(21, 25, 34, 0.06);
+}
+
+html.dark,
+.dark {
+  --pl-bg-app: #0f1116;
+  --pl-bg-sidebar: #14171f;
+  --pl-bg-surface: #171a22;
+  --pl-bg-surface-hover: #202430;
+  --pl-bg-subtle: #1c202a;
+  --pl-border: rgba(255, 255, 255, 0.08);
+  --pl-border-strong: rgba(255, 255, 255, 0.15);
+  --pl-text-primary: #edf0f6;
+  --pl-text-secondary: #a5aec0;
+  --pl-text-muted: #727c92;
+  --pl-accent: #7f8af0;
+  --pl-accent-hover: #969ff5;
+  --pl-accent-fg: #0d1018;
+  --pl-accent-soft: rgba(127, 138, 240, 0.16);
+  --pl-accent-border: rgba(127, 138, 240, 0.36);
+  --pl-on-track: #34d399;
+  --pl-on-track-soft: rgba(52, 211, 153, 0.14);
+  --pl-at-risk: #fbbf24;
+  --pl-at-risk-soft: rgba(251, 191, 36, 0.14);
+  --pl-off-track: #f87171;
+  --pl-off-track-soft: rgba(248, 113, 113, 0.14);
+  --pl-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.34), 0 8px 24px -14px rgba(0, 0, 0, 0.5);
+  --pl-shadow-popover: 0 16px 40px -8px rgba(0, 0, 0, 0.62), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* Override semantic space accent variables inside /plans */
+:root[data-space="plans"][data-plans-theme="slate-indigo"],
+html.light[data-space="plans"][data-plans-theme="slate-indigo"] {
+  --pl-accent: #5e6ad2;
+  --pl-accent-hover: #4b56bd;
+  --pl-accent-fg: #ffffff;
+  --pl-accent-soft: rgba(94, 106, 210, 0.11);
+  --pl-accent-border: rgba(94, 106, 210, 0.28);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+html.dark[data-space="plans"][data-plans-theme="slate-indigo"] {
+  --pl-accent: #8b95f6;
+  --pl-accent-hover: #a2aaf8;
+  --pl-accent-fg: #0d1018;
+  --pl-accent-soft: rgba(139, 149, 246, 0.17);
+  --pl-accent-border: rgba(139, 149, 246, 0.36);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+
+/* ===== Warm Paper (ورق استراتيجي دافئ) ===== */
+:root[data-space="plans"][data-plans-theme="warm-paper"],
+html.light[data-space="plans"][data-plans-theme="warm-paper"] {
+  --pl-bg-app: #f6f2ea;
+  --pl-bg-sidebar: #eee8dc;
+  --pl-bg-surface: #fcfaf5;
+  --pl-bg-surface-hover: #f0e9dc;
+  --pl-bg-subtle: #f1ece1;
+  --pl-border: #e2d9c8;
+  --pl-border-strong: #cec2ad;
+  --pl-text-primary: #2a221c;
+  --pl-text-secondary: #5c4f44;
+  --pl-text-muted: #8a7b6d;
+  --pl-accent: #b45a3a;
+  --pl-accent-hover: #98492d;
+  --pl-accent-fg: #ffffff;
+  --pl-accent-soft: rgba(180, 90, 58, 0.11);
+  --pl-accent-border: rgba(180, 90, 58, 0.3);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+html.dark[data-space="plans"][data-plans-theme="warm-paper"] {
+  --pl-bg-app: #161310;
+  --pl-bg-sidebar: #1b1713;
+  --pl-bg-surface: #201c17;
+  --pl-bg-surface-hover: #2a241e;
+  --pl-bg-subtle: #24201a;
+  --pl-border: rgba(245, 232, 214, 0.09);
+  --pl-border-strong: rgba(245, 232, 214, 0.16);
+  --pl-text-primary: #f2ece3;
+  --pl-text-secondary: #bdb1a2;
+  --pl-text-muted: #8c7f70;
+  --pl-accent: #dc8660;
+  --pl-accent-hover: #e79d7c;
+  --pl-accent-fg: #18130f;
+  --pl-accent-soft: rgba(220, 134, 96, 0.18);
+  --pl-accent-border: rgba(220, 134, 96, 0.38);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+
+/* ===== Emerald Calm (زمردي هادئ) ===== */
+:root[data-space="plans"][data-plans-theme="emerald-calm"],
+html.light[data-space="plans"][data-plans-theme="emerald-calm"] {
+  --pl-bg-app: #f1f6f3;
+  --pl-bg-sidebar: #e7f0ea;
+  --pl-bg-surface: #fafdfb;
+  --pl-bg-surface-hover: #e6f0ea;
+  --pl-bg-subtle: #eaf2ed;
+  --pl-border: #d4e0d8;
+  --pl-border-strong: #b8c9be;
+  --pl-text-primary: #17261f;
+  --pl-text-secondary: #40564b;
+  --pl-text-muted: #6c8377;
+  --pl-accent: #1d7a5f;
+  --pl-accent-hover: #15624c;
+  --pl-accent-fg: #ffffff;
+  --pl-accent-soft: rgba(29, 122, 95, 0.11);
+  --pl-accent-border: rgba(29, 122, 95, 0.3);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+html.dark[data-space="plans"][data-plans-theme="emerald-calm"] {
+  --pl-bg-app: #0e1613;
+  --pl-bg-sidebar: #121c18;
+  --pl-bg-surface: #16211c;
+  --pl-bg-surface-hover: #1e2d26;
+  --pl-bg-subtle: #1a2721;
+  --pl-border: rgba(188, 224, 204, 0.09);
+  --pl-border-strong: rgba(188, 224, 204, 0.17);
+  --pl-text-primary: #e8f2ec;
+  --pl-text-secondary: #9bb5a8;
+  --pl-text-muted: #6c8578;
+  --pl-accent: #3fb287;
+  --pl-accent-hover: #58c79d;
+  --pl-accent-fg: #0b1511;
+  --pl-accent-soft: rgba(63, 178, 135, 0.18);
+  --pl-accent-border: rgba(63, 178, 135, 0.38);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+
+/* ===== Midnight Violet (بنفسجي ليلي هادئ) ===== */
+:root[data-space="plans"][data-plans-theme="midnight-violet"],
+html.light[data-space="plans"][data-plans-theme="midnight-violet"] {
+  --pl-bg-app: #f5f3fa;
+  --pl-bg-sidebar: #ede9f5;
+  --pl-bg-surface: #fdfcff;
+  --pl-bg-surface-hover: #ece7f6;
+  --pl-bg-subtle: #f0ecf8;
+  --pl-border: #ddd6ec;
+  --pl-border-strong: #c7bde0;
+  --pl-text-primary: #211c32;
+  --pl-text-secondary: #514a6a;
+  --pl-text-muted: #7f779a;
+  --pl-accent: #6d4cd6;
+  --pl-accent-hover: #5939bf;
+  --pl-accent-fg: #ffffff;
+  --pl-accent-soft: rgba(109, 76, 214, 0.11);
+  --pl-accent-border: rgba(109, 76, 214, 0.3);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+html.dark[data-space="plans"][data-plans-theme="midnight-violet"] {
+  --pl-bg-app: #12101a;
+  --pl-bg-sidebar: #161321;
+  --pl-bg-surface: #1b1727;
+  --pl-bg-surface-hover: #252036;
+  --pl-bg-subtle: #201b2e;
+  --pl-border: rgba(210, 198, 245, 0.09);
+  --pl-border-strong: rgba(210, 198, 245, 0.17);
+  --pl-text-primary: #efecf8;
+  --pl-text-secondary: #aea5c9;
+  --pl-text-muted: #7d749a;
+  --pl-accent: #a78bfa;
+  --pl-accent-hover: #c4b5fd;
+  --pl-accent-fg: #120e1e;
+  --pl-accent-soft: rgba(167, 139, 250, 0.18);
+  --pl-accent-border: rgba(167, 139, 250, 0.38);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+
+/* ===== Graphite Pro (جرافيت تنفيذي + كوبالت) ===== */
+:root[data-space="plans"][data-plans-theme="graphite-pro"],
+html.light[data-space="plans"][data-plans-theme="graphite-pro"] {
+  --pl-bg-app: #f4f5f7;
+  --pl-bg-sidebar: #ebedf0;
+  --pl-bg-surface: #ffffff;
+  --pl-bg-surface-hover: #eef0f3;
+  --pl-bg-subtle: #f1f2f5;
+  --pl-border: #dde1e7;
+  --pl-border-strong: #c5cbd4;
+  --pl-text-primary: #14171c;
+  --pl-text-secondary: #434b57;
+  --pl-text-muted: #6f7887;
+  --pl-accent: #2563eb;
+  --pl-accent-hover: #1d4ed8;
+  --pl-accent-fg: #ffffff;
+  --pl-accent-soft: rgba(37, 99, 235, 0.1);
+  --pl-accent-border: rgba(37, 99, 235, 0.28);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}
+html.dark[data-space="plans"][data-plans-theme="graphite-pro"] {
+  --pl-bg-app: #0c0d10;
+  --pl-bg-sidebar: #111317;
+  --pl-bg-surface: #15181e;
+  --pl-bg-surface-hover: #1e222b;
+  --pl-bg-subtle: #191c24;
+  --pl-border: rgba(255, 255, 255, 0.08);
+  --pl-border-strong: rgba(255, 255, 255, 0.15);
+  --pl-text-primary: #eef0f4;
+  --pl-text-secondary: #a1a9b8;
+  --pl-text-muted: #70798b;
+  --pl-accent: #60a5fa;
+  --pl-accent-hover: #93c5fd;
+  --pl-accent-fg: #0b1120;
+  --pl-accent-soft: rgba(96, 165, 250, 0.17);
+  --pl-accent-border: rgba(96, 165, 250, 0.36);
+  --space-primary: var(--pl-accent);
+  --space-primary-hover: var(--pl-accent-hover);
+  --space-primary-fg: var(--pl-accent-fg);
+  --space-soft: var(--pl-accent-soft);
+  --space-border: var(--pl-accent-border);
+  --space-text: var(--pl-accent);
+}

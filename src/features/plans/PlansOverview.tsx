@@ -3,38 +3,28 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { AnimatePresence, motion } from 'framer-motion';
 import NumberFlow from '@number-flow/react';
-import { ActivityCalendar } from 'react-activity-calendar';
-import { PolarAngleAxis, RadialBar, RadialBarChart } from 'recharts';
-import {
-  CheckCircle,
-  Compass,
-  GraduationCap,
-  Lock,
-  MoonStars,
-  Sparkle,
-} from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import {
   ArrowLeft,
-  ArrowRight,
-  BatteryLow,
+  BellOff,
   BookOpen,
+  Check,
   Database,
-  PauseCircle,
-  PenLine,
-  Play,
+  Gift,
   Plus,
-  Snowflake,
   Sparkles,
   Timer,
   Trash2,
+  Trophy,
   Wallet,
 } from 'lucide-react';
 import { db } from '../../db/database';
 import type {
+  GoalCheckin,
   GoalPlan,
+  GoalTarget,
   LearningItem,
-  LearningLog,
+  LifeProject,
   LifeTask,
   PlanMilestone,
 } from '../../types';
@@ -43,477 +33,270 @@ import {
   createPlan,
   getPlanNextStep,
   toggleMilestoneCompletion,
-  updatePlan,
   type PlanNextStep,
 } from '../../db/goalPlanQueries';
-import { toggleTaskCompletion } from '../../db/taskQueries';
+import {
+  computePlanActivityStatus,
+  resolvePlanSpaces,
+  type PlanActivityStatus,
+  type PlanSpaceKey,
+} from '../../db/goalCrossSpaceBridge';
+import {
+  incrementGoalTargetValue,
+  saveGoalCheckin,
+  upsertPlanCurrencyTarget,
+} from '../../db/goalTargetsQueries';
+import { listWishlistItemsForRewards } from '../../db/financeBridge';
 import { logLearningProgress, setLearningCompletedUnits } from '../../db/learningQueries';
 import { getUnitLabelAr } from '../../db/learningPacingStore';
+import { toggleTaskCompletion } from '../../db/taskQueries';
 import {
   PLAN_META_CHANGED_EVENT,
-  getLastWeeklyReviewDate,
   getTotalClaimedRewardPoints,
-  incrementPlanFinancialAmount,
   isLowEnergyModeToday,
-  isWipBannerSnoozed,
+  isPlanNudgeSnoozed,
   loadPlanProofLogs,
-  savePlanFinancialMeta,
-  setLowEnergyModeToday,
-  snoozeWipBanner,
-  type PlanProofLog,
+  loadPlanRewards,
+  snoozePlanNudge,
+  type PlanRewardItem,
 } from '../../db/planMetaStore';
 import {
   clearPlansDemoData,
   hasPlansDemoData,
   seedPlansDemoData,
 } from '../../db/plansDemoData';
-import { AmbientPattern } from '../../components/ui/AmbientPattern';
 import { ConfirmOverlay } from '../../components/ui/ResponsiveOverlay';
 import { getLocalDateString } from '../../utils/dateUtils';
 import { celebrateCalmly } from '../../utils/celebrate';
+import { sounds } from '../../utils/audio';
 import { cn } from '../../lib/utils';
 import { PlanModal } from './list/PlanModal';
 import { WeeklyReviewOverlay } from './components/WeeklyReviewOverlay';
 import { PlanCategoryIcon } from './components/PlanCategoryIcon';
-import { CompanionAvatar } from './components/CompanionAvatar';
-import { WarmStreakFlame, WarmTrophyBadge } from './components/LottieOrFallback';
-import { RewardVaultOverlay } from './components/RewardVaultOverlay';
 import { DailyShutdownOverlay } from './components/DailyShutdownOverlay';
-import {
-  HeroFocusTimerOverlay,
-  HeroProofLogOverlay,
-} from './components/HeroSessionOverlays';
-import { PlansNotificationBell } from './sharing/PlansNotificationBell';
+import { ProofOfWorkSheet, type ProofOfWorkTarget } from './roadmap/ProofOfWorkSheet';
 import { PartnerPulseCard } from './sharing/PartnerPulseCard';
+import { usePlansPrefs } from './plansPrefs';
 import { PLAN_CATEGORY_THEME } from './planCategoryTheme';
-import {
-  CATEGORY_LABELS_AR,
-  buildHeroMiniStepper,
-  computeHeatmapWindow,
-  computeMomentumRings,
-  computePredictiveEta,
-  computeRewardPoints,
-  getCompanionSpeech,
-  pickSmartContextHero,
-  type AzkarSignal,
-  type EnrichedPlanEntry,
-  type HealthRecordSignal,
-  type PrayerSignal,
-  type QuranSignal,
-  type SmartHeroRecommendation,
-  type WirdSignal,
-  type WorkoutSignal,
-} from './planCockpitEngine';
+import { PLAN_SPACE_META, mergeCheckinsIntoProofLogs } from './planSpaceMeta';
+import { computeRewardPoints, type RewardPointsBreakdown } from './planCockpitEngine';
 
-const SPACE_LABEL_MAP: Record<string, string> = {
-  worship: 'العبادات',
-  work: 'العمل والتعلم',
-  personal: 'شخصي',
-  plans: 'الخطط',
-  health: 'الصحة',
-  home: 'المنزل',
-};
-
-const ARABIC_MONTH_LABELS = [
-  'يناير',
-  'فبراير',
-  'مارس',
-  'أبريل',
-  'مايو',
-  'يونيو',
-  'يوليو',
-  'أغسطس',
-  'سبتمبر',
-  'أكتوبر',
-  'نوفمبر',
-  'ديسمبر',
-];
-
-interface ShareGrantSignal {
-  status: string;
-  invitedEmail?: string | null;
-  partnerDisplayName?: string | null;
-  goalPlanId?: string | null;
+interface HomePlanCardData {
+  plan: GoalPlan;
+  progress: number;
+  nextStep: PlanNextStep;
+  activity: PlanActivityStatus;
+  primarySpace: PlanSpaceKey;
+  linkedSpaces: PlanSpaceKey[];
+  nextStepLabel: string;
 }
 
-interface CockpitRawSnapshot {
-  plans: GoalPlan[];
-  milestones: PlanMilestone[];
-  tasks: LifeTask[];
-  learningItems: LearningItem[];
-  learningLogs: LearningLog[];
-  prayerLogs: PrayerSignal[];
-  azkarLogs: AzkarSignal[];
-  wirdLogs: WirdSignal[];
-  quranLogs: QuranSignal[];
-  workoutLogs: WorkoutSignal[];
-  healthRecords: HealthRecordSignal[];
-  streakFreezes: number;
-  shareGrants: ShareGrantSignal[];
-  progressMap: Record<string, number>;
-  nextStepMap: Record<string, PlanNextStep>;
+interface MotivationTargetPreview {
+  title: string;
+  isWishlist: boolean;
+  isUnlocked: boolean;
+  remainingPoints: number;
+  progressPct: number;
+  subtitle: string;
+}
+
+interface HomeSnapshot {
+  cards: HomePlanCardData[];
+  rewardPoints: RewardPointsBreakdown;
+  motivation: MotivationTargetPreview | null;
+  unfinishedPlanTasks: LifeTask[];
   demoExists: boolean;
 }
 
-function formatNextStepPreview(entry: EnrichedPlanEntry): string {
-  const { nextStep } = entry;
-  if (!nextStep) return 'لا توجد خطوات متبقية حالياً';
+function formatNextStepShort(nextStep: PlanNextStep): string {
+  if (!nextStep) return 'تحديث حالة الخطة أو إضافة خطوة جديدة';
   if (nextStep.kind === 'milestone') return nextStep.milestone.title;
   if (nextStep.kind === 'task') return nextStep.task.title;
   if (nextStep.kind === 'learning') {
     return `${nextStep.item.title} (${getUnitLabelAr(nextStep.item.unitLabel)} #${nextStep.item.completedUnits + 1})`;
   }
-  return `الرصيد الحالي: ${nextStep.meta.currentAmount.toLocaleString('en-US')} ${nextStep.meta.currency}`;
+  return `دعم مالي: ${Math.round(nextStep.meta.currentAmount).toLocaleString('en-US')} / ${Math.round(nextStep.meta.targetAmount).toLocaleString('en-US')} ${nextStep.meta.currency}`;
 }
 
 export const PlansOverview: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const todayStr = useMemo(() => getLocalDateString(), []);
+  const [prefs] = usePlansPrefs();
 
-  const [snapshot, setSnapshot] = useState<CockpitRawSnapshot | null>(null);
+  const [snap, setSnap] = useState<HomeSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [isDark, setIsDark] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true
-  );
   const [metaVersion, setMetaVersion] = useState(0);
   const [lowEnergyMode, setLowEnergyMode] = useState<boolean>(() => isLowEnergyModeToday(todayStr));
-  const [proofLogs, setProofLogs] = useState<PlanProofLog[]>(() => loadPlanProofLogs());
-  const [claimedPoints, setClaimedPoints] = useState<number>(() => getTotalClaimedRewardPoints());
-  const [wipSnoozed, setWipSnoozed] = useState<boolean>(() => isWipBannerSnoozed('plans'));
-  const [lastReviewDate, setLastReviewDate] = useState<string | null>(() => getLastWeeklyReviewDate());
 
   const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
-  const [isVaultOpen, setIsVaultOpen] = useState(false);
   const [isShutdownOpen, setIsShutdownOpen] = useState(false);
   const [clearDemoOpen, setClearDemoOpen] = useState(false);
-
-  const [focusOverlay, setFocusOverlay] = useState<{ open: boolean; minutes: number }>({
+  const [focusOverlay, setFocusOverlay] = useState<{
+    open: boolean;
+    target: ProofOfWorkTarget | null;
+    mode: 'focus' | 'log';
+    minutes: number;
+    autoStart: boolean;
+  }>({
     open: false,
-    minutes: 45,
+    target: null,
+    mode: 'focus',
+    minutes: 10,
+    autoStart: true,
   });
-  const [proofOverlayOpen, setProofOverlayOpen] = useState(false);
 
-  const [customAmountPlanId, setCustomAmountPlanId] = useState<string | null>(null);
-  const [customAmountText, setCustomAmountText] = useState('');
-  const [floatingDelta, setFloatingDelta] = useState<{
-    planId: string;
-    text: string;
-    key: number;
-  } | null>(null);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const syncTheme = () => {
-      setIsDark(document.documentElement.classList.contains('dark'));
-    };
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class'],
-    });
-    return () => observer.disconnect();
-  }, []);
-
-  const loadSnapshot = useCallback(async (): Promise<CockpitRawSnapshot> => {
+  const loadSnapshot = useCallback(async (): Promise<HomeSnapshot> => {
     const [
       plans,
+      goalTargets,
+      goalCheckins,
       milestones,
       tasks,
       learningItems,
       learningLogs,
-      prayerLogs,
-      azkarLogs,
-      wirdLogs,
-      quranLogs,
-      workoutLogs,
-      healthRecords,
-      worshipSettingsList,
-      rawShareGrants,
+      projects,
+      _vaults,
+      wishlist,
       demoExists,
     ] = await Promise.all([
       db.plans.toArray(),
+      db.goalTargets.toArray(),
+      db.goalCheckins.toArray(),
       db.planMilestones.toArray(),
       db.tasks.toArray(),
       db.learningItems.toArray(),
       db.learningLogs.toArray(),
-      db.prayerDailyLogs.toArray(),
-      db.azkarLogs.toArray(),
-      db.wirdLogs.toArray(),
-      db.quranLogs.toArray(),
-      db.workoutLogs.toArray(),
-      db.healthRecords.toArray(),
-      db.worshipSettings.toArray(),
-      db.shareGrants.toArray(),
+      db.projects.toArray(),
+      db.financeVaults.toArray(),
+      listWishlistItemsForRewards(),
       hasPlansDemoData(),
     ]);
+    void _vaults;
 
-    const activePlans = plans.filter((p) => p.status === 'active');
-    const progressMap: Record<string, number> = {};
-    const nextStepMap: Record<string, PlanNextStep> = {};
+    const projectsById = new Map<string, LifeProject>(projects.map((p) => [p.id, p]));
+    const activePlans = plans
+      .filter((p) => p.status === 'active' && !p.isArchived)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-    await Promise.all(
+    const cards: HomePlanCardData[] = await Promise.all(
       activePlans.map(async (plan) => {
-        const [prog, next] = await Promise.all([
+        const [progress, nextStep] = await Promise.all([
           calculatePlanProgress(plan.id),
           getPlanNextStep(plan.id),
         ]);
-        progressMap[plan.id] = prog;
-        nextStepMap[plan.id] = next;
+        const planTargets: GoalTarget[] = goalTargets.filter((t) => t.planId === plan.id);
+        const planTasks: LifeTask[] = tasks.filter((t) => t.planId === plan.id);
+        const planMilestones: PlanMilestone[] = milestones.filter((m) => m.planId === plan.id);
+        const planCheckins: GoalCheckin[] = goalCheckins.filter((c) => c.planId === plan.id);
+        const planCourses: LearningItem[] = learningItems.filter(
+          (l) => l.goalPlanId === plan.id && l.status !== 'archived'
+        );
+        const linkedLearningIds = Array.from(
+          new Set([
+            ...planCourses.map((l) => l.id),
+            ...planTargets
+              .filter((t) => t.kind === 'linked_learning' && Boolean(t.linkedLearningId))
+              .map((t) => t.linkedLearningId as string),
+          ])
+        );
+
+        const activity = computePlanActivityStatus({
+          plan,
+          milestones: planMilestones,
+          tasks: planTasks,
+          checkins: planCheckins,
+          linkedLearningIds,
+          learningLogs,
+          todayStr,
+        });
+
+        const { primarySpace, linkedSpaces } = resolvePlanSpaces({
+          plan,
+          targets: planTargets,
+          tasks: planTasks,
+          projectsById,
+        });
+
+        return {
+          plan,
+          progress,
+          nextStep,
+          activity,
+          primarySpace,
+          linkedSpaces,
+          nextStepLabel: formatNextStepShort(nextStep),
+        };
       })
     );
 
-    const shareGrants: ShareGrantSignal[] = rawShareGrants.map((grant) => {
-      const candidate = grant as ShareGrantSignal;
-      return {
-        status: candidate.status,
-        invitedEmail: candidate.invitedEmail,
-        partnerDisplayName: candidate.partnerDisplayName ?? null,
-        goalPlanId: candidate.goalPlanId ?? null,
-      };
-    });
-
-    const streakFreezes =
-      worshipSettingsList.length > 0 &&
-      typeof worshipSettingsList[0].streakFreezeCount === 'number'
-        ? worshipSettingsList[0].streakFreezeCount
-        : 2;
-
-    return {
-      plans,
+    const proofLogs = mergeCheckinsIntoProofLogs(goalCheckins, loadPlanProofLogs());
+    const rewardPoints = computeRewardPoints({
       milestones,
       tasks,
-      learningItems,
       learningLogs,
-      prayerLogs: prayerLogs.map((l) => ({ logDate: l.logDate })),
-      azkarLogs: azkarLogs.map((l) => ({
-        date: l.date,
-        isFullyCompleted: l.isFullyCompleted,
-      })),
-      wirdLogs: wirdLogs.map((l) => ({ logDate: l.logDate })),
-      quranLogs: quranLogs.map((l) => ({ logDate: l.logDate })),
-      workoutLogs: workoutLogs.map((l) => ({ completedAt: l.completedAt })),
-      healthRecords: healthRecords.map((r) => ({
-        kind: r.kind,
-        data: r.data as { date?: string; status?: string },
-      })),
-      streakFreezes,
-      shareGrants,
-      progressMap,
-      nextStepMap,
-      demoExists,
-    };
-  }, []);
-
-  useEffect(() => {
-    const sub = liveQuery(() => loadSnapshot()).subscribe({
-      next: (nextSnap) => {
-        setSnapshot(nextSnap);
-        setLoading(false);
-      },
-      error: (err) => {
-        console.error('Failed to load plans cockpit:', err);
-        setLoading(false);
-      },
-    });
-    return () => sub.unsubscribe();
-  }, [loadSnapshot]);
-
-  useEffect(() => {
-    const handleMeta = () => {
-      setWipSnoozed(isWipBannerSnoozed('plans'));
-      setLastReviewDate(getLastWeeklyReviewDate());
-      setLowEnergyMode(isLowEnergyModeToday(todayStr));
-      setProofLogs(loadPlanProofLogs());
-      setClaimedPoints(getTotalClaimedRewardPoints());
-      setMetaVersion((v) => v + 1);
-      void loadSnapshot().then((nextSnap) => setSnapshot(nextSnap));
-    };
-    window.addEventListener(PLAN_META_CHANGED_EVENT, handleMeta);
-    return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, handleMeta);
-  }, [loadSnapshot, todayStr]);
-
-  const plansById = useMemo(() => {
-    const map = new Map<string, GoalPlan>();
-    if (!snapshot) return map;
-    for (const p of snapshot.plans) map.set(p.id, p);
-    return map;
-  }, [snapshot]);
-
-  const activeCourses = useMemo(() => {
-    if (!snapshot) return [] as LearningItem[];
-    return snapshot.learningItems
-      .filter((c) => c.status === 'active' && c.completedUnits < c.totalUnits)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }, [snapshot]);
-
-  const enrichedPlans = useMemo<EnrichedPlanEntry[]>(() => {
-    if (!snapshot) return [];
-    const active = snapshot.plans
-      .filter((p) => p.status === 'active')
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-
-    return active.map((plan) => {
-      const progress = snapshot.progressMap[plan.id] ?? 0;
-      const nextStep = snapshot.nextStepMap[plan.id] ?? null;
-      const planMs = snapshot.milestones.filter((m) => m.planId === plan.id);
-      const planTasks = snapshot.tasks.filter((t) => t.planId === plan.id);
-      const planLearning = snapshot.learningItems.filter(
-        (item) => item.goalPlanId === plan.id && item.status !== 'archived'
-      );
-
-      const etaLabel = computePredictiveEta({
-        plan,
-        progress,
-        milestones: planMs,
-        tasks: planTasks,
-        linkedLearning: planLearning,
-        learningLogs: snapshot.learningLogs,
-        lowEnergyMode,
-        todayStr,
-      });
-
-      const partnerInitials = snapshot.shareGrants
-        .filter(
-          (g) =>
-            g.goalPlanId === plan.id &&
-            (g.status === 'accepted' || g.status === 'pending' || g.status === 'active')
-        )
-        .map((g) => {
-          const label = (g.partnerDisplayName || g.invitedEmail || '').trim();
-          return label ? label[0].toUpperCase() : 'ش';
-        });
-
-      const remainingStepsCount =
-        planMs.filter((m) => !m.isCompleted).length +
-        planTasks.filter((t) => !t.isCompleted && !t.isRecurring && !t.milestoneId).length;
-
-      return {
-        plan,
-        progress,
-        nextStep,
-        etaLabel,
-        partnerInitials,
-        remainingStepsCount,
-      };
-    });
-    // metaVersion ensures recomputation after localStorage financial updates
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, lowEnergyMode, todayStr, metaVersion]);
-
-  const heroRecommendation = useMemo(
-    () =>
-      pickSmartContextHero({
-        enrichedPlans,
-        activeCourses,
-        lowEnergyMode,
-      }),
-    [enrichedPlans, activeCourses, lowEnergyMode]
-  );
-
-  const heroMiniStepper = useMemo(() => {
-    if (!snapshot) return [];
-    return buildHeroMiniStepper({
-      recommendation: heroRecommendation,
-      milestones: snapshot.milestones,
-      tasks: snapshot.tasks,
-    });
-  }, [snapshot, heroRecommendation]);
-
-  const momentumRings = useMemo(() => {
-    if (!snapshot) return { faithPct: 0, careerPct: 0, healthPct: 0 };
-    return computeMomentumRings({
-      todayStr,
-      lowEnergyMode,
-      prayerLogsToday: snapshot.prayerLogs.filter((l) => l.logDate === todayStr),
-      azkarLogsToday: snapshot.azkarLogs.filter((l) => l.date === todayStr),
-      wirdLogsToday: snapshot.wirdLogs.filter((l) => l.logDate === todayStr),
-      quranLogsToday: snapshot.quranLogs.filter((l) => l.logDate === todayStr),
-      milestones: snapshot.milestones,
-      tasks: snapshot.tasks,
-      learningLogsToday: snapshot.learningLogs.filter((l) => l.logDate === todayStr),
-      workoutLogsToday: snapshot.workoutLogs.filter(
-        (l) => l.completedAt?.slice(0, 10) === todayStr
-      ),
-      healthRecordsToday: snapshot.healthRecords.filter((r) => r.data.date === todayStr),
-      proofLogsToday: proofLogs.filter((p) => p.logDate === todayStr),
-      plansById,
-    });
-  }, [snapshot, todayStr, lowEnergyMode, proofLogs, plansById]);
-
-  const heatmapBaseInput = useMemo(() => {
-    if (!snapshot) return null;
-    return {
-      todayStr,
-      milestones: snapshot.milestones,
-      tasks: snapshot.tasks,
-      learningLogs: snapshot.learningLogs,
       proofLogs,
-      prayerLogs: snapshot.prayerLogs,
-      azkarLogs: snapshot.azkarLogs,
-      wirdLogs: snapshot.wirdLogs,
-      quranLogs: snapshot.quranLogs,
-      workoutLogs: snapshot.workoutLogs,
-    };
-  }, [snapshot, todayStr, proofLogs]);
+      claimedPoints: getTotalClaimedRewardPoints(),
+    });
 
-  const heatmap30 = useMemo(
-    () =>
-      heatmapBaseInput
-        ? computeHeatmapWindow(heatmapBaseInput, 30)
-        : { days: [], streakDays: 0, activeDaysCount: 0 },
-    [heatmapBaseInput]
-  );
+    const rewards: PlanRewardItem[] = loadPlanRewards();
+    const rewardById = new Map(rewards.map((r) => [r.id, r]));
 
-  const heatmapStrip = useMemo(
-    () =>
-      heatmapBaseInput
-        ? computeHeatmapWindow(heatmapBaseInput, 196)
-        : { days: [], streakDays: 0, activeDaysCount: 0 },
-    [heatmapBaseInput]
-  );
-
-  const todayActivityCount = heatmap30.days[heatmap30.days.length - 1]?.count ?? 0;
-
-  const companion = useMemo(
-    () =>
-      getCompanionSpeech({
-        hour: new Date().getHours(),
-        todayActivityCount,
-        streakDays: heatmap30.streakDays,
-        lowEnergyMode,
-        hasPlans: enrichedPlans.length > 0 || activeCourses.length > 0,
-      }),
-    [todayActivityCount, heatmap30.streakDays, lowEnergyMode, enrichedPlans.length, activeCourses.length]
-  );
-
-  const rewardPoints = useMemo(() => {
-    if (!snapshot) {
-      return {
-        earnedTotal: 0,
-        claimedPoints: 0,
-        total: 0,
-        fromMilestones: 0,
-        fromTasks: 0,
-        fromLearning: 0,
-        fromFocusMinutes: 0,
-        fromProofLogs: 0,
+    // Pick nearest motivation target: prioritize active finance wishlist items linked to reward/plan, then unclaimed point rewards
+    let motivation: MotivationTargetPreview | null = null;
+    const activeWishlist = wishlist.filter((w) => w.status !== 'bought');
+    const unlockedWish = activeWishlist.find((w) => w.rewardUnlocked);
+    if (unlockedWish) {
+      motivation = {
+        title: unlockedWish.title,
+        isWishlist: true,
+        isUnlocked: true,
+        remainingPoints: 0,
+        progressPct: 100,
+        subtitle: 'مفتوحة ومستحقة من قائمة أمنيات الماليات!',
       };
+    } else {
+      const linkedWish = activeWishlist.find((w) => w.linkedRewardId && rewardById.has(w.linkedRewardId));
+      if (linkedWish && linkedWish.linkedRewardId) {
+        const linkedRw = rewardById.get(linkedWish.linkedRewardId)!;
+        const remaining = Math.max(0, linkedRw.costPoints - rewardPoints.total);
+        const pct = Math.min(100, Math.round((rewardPoints.total / Math.max(1, linkedRw.costPoints)) * 100));
+        motivation = {
+          title: linkedWish.title,
+          isWishlist: true,
+          isUnlocked: remaining === 0,
+          remainingPoints: remaining,
+          progressPct: pct,
+          subtitle:
+            remaining === 0
+              ? 'وصلت للنقاط — افتح الخزنة واستلم مكافأتك!'
+              : `فاضلك ${remaining.toLocaleString('en-US')} نقطة وتفتح أمنيتك`,
+        };
+      } else {
+        const unclaimedRewards = rewards
+          .filter((r) => !r.claimedAt)
+          .sort((a, b) => a.costPoints - b.costPoints);
+        const nearest = unclaimedRewards[0];
+        if (nearest) {
+          const remaining = Math.max(0, nearest.costPoints - rewardPoints.total);
+          const pct = Math.min(100, Math.round((rewardPoints.total / Math.max(1, nearest.costPoints)) * 100));
+          motivation = {
+            title: nearest.title,
+            isWishlist: false,
+            isUnlocked: remaining === 0,
+            remainingPoints: remaining,
+            progressPct: pct,
+            subtitle:
+              remaining === 0
+                ? 'جاهزة للاستلام الآن!'
+                : `فاضلك ${remaining.toLocaleString('en-US')} نقطة وتفتح المكافأة`,
+          };
+        }
+      }
     }
-    return computeRewardPoints({
-      milestones: snapshot.milestones,
-      tasks: snapshot.tasks,
-      learningLogs: snapshot.learningLogs,
-      proofLogs,
-      claimedPoints,
-    });
-  }, [snapshot, proofLogs, claimedPoints]);
 
-  const unfinishedPlanTasksToday = useMemo(() => {
-    if (!snapshot) return [] as LifeTask[];
-    return snapshot.tasks.filter(
+    const unfinishedPlanTasks = tasks.filter(
       (t) =>
         !t.isCompleted &&
         !t.isRecurring &&
@@ -521,155 +304,206 @@ export const PlansOverview: React.FC = () => {
         (Boolean(t.planId) || t.spaceId === 'plans') &&
         (!t.dueDate || t.dueDate <= todayStr)
     );
-  }, [snapshot, todayStr]);
 
-  const ringsChartData = useMemo(
-    () => [
-      { name: 'صحي', value: momentumRings.healthPct, fill: '#06b6d4' },
-      { name: 'مهني', value: momentumRings.careerPct, fill: '#3b82f6' },
-      { name: 'إيماني', value: momentumRings.faithPct, fill: '#10b981' },
-    ],
-    [momentumRings]
-  );
+    return {
+      cards,
+      rewardPoints,
+      motivation,
+      unfinishedPlanTasks,
+      demoExists,
+    };
+  }, [todayStr]);
 
-  const isAfterEightPm = new Date().getHours() >= 20;
-
-  const isReviewSuggested = useMemo(() => {
-    const dow = new Date().getDay();
-    if (dow === 4 || dow === 5) return lastReviewDate !== todayStr;
-    if (!lastReviewDate) return false;
-    const diffDays =
-      (Date.parse(`${todayStr}T00:00:00`) - Date.parse(`${lastReviewDate}T00:00:00`)) / 86_400_000;
-    return diffDays >= 7;
-  }, [lastReviewDate, todayStr]);
-
-  const showWipBanner = enrichedPlans.length > 3 && !wipSnoozed;
-
-  const handleToggleLowEnergy = () => {
-    const next = !lowEnergyMode;
-    setLowEnergyMode(next);
-    setLowEnergyModeToday(next, todayStr);
-    toast(
-      next
-        ? 'تم تفعيل وضع الحد الأدنى — أهداف اليوم مخففة لحماية طاقتك'
-        : 'تمت العودة للوضع المعتاد'
-    );
-  };
-
-  const completeRecommendationStep = useCallback(
-    async (options: { markStepDone: boolean; recommendation: SmartHeroRecommendation }) => {
-      if (!options.markStepDone) return;
-      const rec = options.recommendation;
-      if (rec.course) {
-        const course = rec.course;
-        const step =
-          course.itemType === 'book' || course.unitLabel === 'page'
-            ? Math.max(5, Math.min(10, course.targetDailyUnits || 10))
-            : 1;
-        await logLearningProgress({
-          learningItemId: course.id,
-          unitsCompleted: step,
-          logDate: todayStr,
-        });
-        return;
-      }
-
-      if (!rec.plan || !rec.nextStep) return;
-      if (rec.nextStep.kind === 'milestone') {
-        await toggleMilestoneCompletion(rec.nextStep.milestone.id);
-      } else if (rec.nextStep.kind === 'task') {
-        await toggleTaskCompletion(rec.nextStep.task.id, todayStr);
-      } else if (rec.nextStep.kind === 'learning') {
-        const course = rec.nextStep.item;
-        const step =
-          course.itemType === 'book' || course.unitLabel === 'page'
-            ? Math.max(5, Math.min(10, course.targetDailyUnits || 10))
-            : 1;
-        await logLearningProgress({
-          learningItemId: course.id,
-          unitsCompleted: step,
-          logDate: todayStr,
-        });
-      }
-    },
-    [todayStr]
-  );
-
-  const handleFinancialIncrement = async (plan: GoalPlan, delta: number) => {
-    if (!Number.isFinite(delta) || delta <= 0) return;
-    const updated = incrementPlanFinancialAmount(plan.id, delta);
-    if (!updated) return;
-
-    const stamp = Date.now();
-    setFloatingDelta({
-      planId: plan.id,
-      text: `+${delta.toLocaleString('en-US')} ${updated.currency}`,
-      key: stamp,
-    });
-    window.setTimeout(() => {
-      setFloatingDelta((curr) => (curr?.key === stamp ? null : curr));
-    }, 850);
-
-    if (updated.currentAmount >= updated.targetAmount) {
-      celebrateCalmly('goal');
-      toast.success(`مبارك — حققت هدف «${plan.title}» بالكامل`);
-    } else {
-      toast.success(
-        `تمت إضافة ${delta.toLocaleString('en-US')} ${updated.currency} لهدف «${plan.title}»`,
-        {
-          action: {
-            label: 'تراجع',
-            onClick: () => {
-              incrementPlanFinancialAmount(plan.id, -delta);
-            },
-          },
-        }
-      );
-    }
-    setCustomAmountPlanId(null);
-    setCustomAmountText('');
-  };
-
-  const handleParkPlan = async (plan: GoalPlan) => {
-    await updatePlan(plan.id, { status: 'paused' });
-    toast(`تم نقل «${plan.title}» لقائمة الانتظار لحماية تركيزك`, {
-      action: {
-        label: 'تراجع',
-        onClick: () => {
-          void updatePlan(plan.id, { status: 'active' });
-        },
+  useEffect(() => {
+    const sub = liveQuery(() => loadSnapshot()).subscribe({
+      next: (nextSnap) => {
+        setSnap(nextSnap);
+        setLoading(false);
+      },
+      error: (err) => {
+        console.error('Failed to load plans home:', err);
+        setLoading(false);
       },
     });
-  };
+    return () => sub.unsubscribe();
+  }, [loadSnapshot, metaVersion]);
 
-  const handleQuickLogCourse = async (course: LearningItem) => {
-    const prevUnits = course.completedUnits;
-    const isBook = course.itemType === 'book' || course.unitLabel === 'page';
-    const step = isBook ? Math.max(5, Math.min(10, course.targetDailyUnits || 10)) : 1;
-    const res = await logLearningProgress({
-      learningItemId: course.id,
-      unitsCompleted: step,
-      logDate: todayStr,
-    });
-    if (!res) return;
+  useEffect(() => {
+    const onMeta = () => {
+      setLowEnergyMode(isLowEnergyModeToday(todayStr));
+      setMetaVersion((v) => v + 1);
+    };
+    window.addEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+    return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+  }, [todayStr]);
 
-    if (res.item.completedUnits >= res.item.totalUnits) {
-      celebrateCalmly('goal');
-      toast.success(`مبارك — أتممت «${course.title}»`);
-    } else {
-      toast.success(`+${step} ${getUnitLabelAr(course.unitLabel)} في «${course.title}»`, {
+  useEffect(() => {
+    const action = searchParams.get('action');
+    if (!action) return;
+    if (action === 'vault') {
+      navigate('/plans/rewards', { replace: true });
+      return;
+    }
+    if (action === 'shutdown') setIsShutdownOpen(true);
+    else if (action === 'review') setIsReviewOpen(true);
+    setSearchParams(
+      (curr) => {
+        const next = new URLSearchParams(curr);
+        next.delete('action');
+        return next;
+      },
+      { replace: true }
+    );
+  }, [searchParams, setSearchParams, navigate]);
+
+  useEffect(() => {
+    const openVault = () => navigate('/plans/rewards');
+    const openShutdown = () => setIsShutdownOpen(true);
+    const openReview = () => setIsReviewOpen(true);
+    window.addEventListener('plans:open-vault', openVault);
+    window.addEventListener('plans:open-shutdown', openShutdown);
+    window.addEventListener('plans:open-review', openReview);
+    return () => {
+      window.removeEventListener('plans:open-vault', openVault);
+      window.removeEventListener('plans:open-shutdown', openShutdown);
+      window.removeEventListener('plans:open-review', openReview);
+    };
+  }, [navigate]);
+
+  // Smart Drift Prompt: pick the most-idle active plan that isn't snoozed
+  const driftCard = useMemo(() => {
+    if (!snap) return null;
+    const idle = snap.cards
+      .filter((c) => c.activity.isIdle && !isPlanNudgeSnoozed(c.plan.id))
+      .sort((a, b) => b.activity.idleDays - a.activity.idleDays);
+    return idle[0] ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap, metaVersion]);
+
+  const spotlightCard = useMemo(() => {
+    if (!snap || snap.cards.length === 0) return null;
+    return driftCard ?? snap.cards[0];
+  }, [snap, driftCard]);
+
+  const handleCompleteNextStep = async (card: HomePlanCardData, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const { plan, nextStep } = card;
+
+    if (nextStep?.kind === 'task') {
+      await toggleTaskCompletion(nextStep.task.id, todayStr);
+      celebrateCalmly('milestone');
+      sounds.playGoChime();
+      toast.success(`أنجزت «${nextStep.task.title}» (+15 نقطة)`, {
+        action: {
+          label: 'تراجع',
+          onClick: () => {
+            void toggleTaskCompletion(nextStep.task.id, todayStr).then(() =>
+              setMetaVersion((v) => v + 1)
+            );
+          },
+        },
+      });
+    } else if (nextStep?.kind === 'milestone') {
+      await toggleMilestoneCompletion(nextStep.milestone.id);
+      celebrateCalmly('milestone');
+      sounds.playGoChime();
+      toast.success(`أتممت محطة «${nextStep.milestone.title}» (+40 نقطة)`, {
+        action: {
+          label: 'تراجع',
+          onClick: () => {
+            void toggleMilestoneCompletion(nextStep.milestone.id).then(() =>
+              setMetaVersion((v) => v + 1)
+            );
+          },
+        },
+      });
+    } else if (nextStep?.kind === 'learning') {
+      const prevUnits = nextStep.item.completedUnits;
+      const step =
+        nextStep.item.itemType === 'book' || nextStep.item.unitLabel === 'page'
+          ? Math.max(5, Math.min(10, nextStep.item.targetDailyUnits || 10))
+          : 1;
+      await logLearningProgress({
+        learningItemId: nextStep.item.id,
+        unitsCompleted: step,
+        logDate: todayStr,
+      });
+      celebrateCalmly('milestone');
+      toast.success(`+${step} ${getUnitLabelAr(nextStep.item.unitLabel)} في «${nextStep.item.title}»`, {
         action: {
           label: 'تراجع',
           onClick: () => {
             void setLearningCompletedUnits({
-              learningItemId: course.id,
+              learningItemId: nextStep.item.id,
               completedUnits: prevUnits,
               logDate: todayStr,
-            });
+            }).then(() => setMetaVersion((v) => v + 1));
           },
         },
       });
+    } else if (nextStep?.kind === 'financial') {
+      const targets = await db.goalTargets.where('planId').equals(plan.id).toArray();
+      const currencyTarget = targets.find((t) => t.kind === 'currency');
+      if (currencyTarget) {
+        await incrementGoalTargetValue(currencyTarget.id, 100);
+      }
+      await saveGoalCheckin({
+        planId: plan.id,
+        logDate: todayStr,
+        kind: 'proof',
+        stepTitle: plan.title,
+        note: 'دفعة سريعة (+100) من الرئيسية',
+        pointsAwarded: 15,
+      });
+      celebrateCalmly('milestone');
+      toast.success(`تم تسجيل دفعة +100 في «${plan.title}»`, {
+        action: currencyTarget
+          ? {
+              label: 'تراجع',
+              onClick: () => {
+                void incrementGoalTargetValue(currencyTarget.id, -100).then(() =>
+                  setMetaVersion((v) => v + 1)
+                );
+              },
+            }
+          : undefined,
+      });
+    } else {
+      await saveGoalCheckin({
+        planId: plan.id,
+        logDate: todayStr,
+        kind: 'proof',
+        stepTitle: plan.title,
+        note: 'تقدم سريع مسجّل من الرئيسية',
+        pointsAwarded: 15,
+      });
+      toast.success(`تم تسجيل تقدمك اليوم في «${plan.title}» (+15 نقطة)`);
     }
+
+    setMetaVersion((v) => v + 1);
+  };
+
+  const handleOpenFocus = (card: HomePlanCardData, minutes: number, mode: 'focus' | 'log' = 'focus') => {
+    const ns = card.nextStep;
+    setFocusOverlay({
+      open: true,
+      mode,
+      minutes,
+      autoStart: mode === 'focus',
+      target: {
+        plan: card.plan,
+        title: ns ? formatNextStepShort(ns) : card.plan.title,
+        milestone: ns?.kind === 'milestone' ? ns.milestone : undefined,
+        task: ns?.kind === 'task' ? ns.task : undefined,
+        course: ns?.kind === 'learning' ? ns.item : undefined,
+      },
+    });
+  };
+
+  const handleSnoozeDrift = (plan: GoalPlan) => {
+    snoozePlanNudge(plan.id, 2);
+    toast('تمام — سنذكّرك بهذه الخطة بعد يومين');
+    setMetaVersion((v) => v + 1);
   };
 
   const handleQuickStartPreset = async (preset: 'baqarah' | 'dotnet' | 'bike') => {
@@ -678,13 +512,14 @@ export const PlansOverview: React.FC = () => {
         {
           title: 'حفظ وتدبر سورة البقرة',
           category: 'faith',
-          description: 'حفظ هادئ ومراجعة منتظمة لتسميع الخميس.',
+          horizon: 'quarter',
+          cycleLabel: 'الربع الحالي',
+          startDate: todayStr,
           status: 'active',
         },
         [
           { title: 'الجزء الأول (آية 1 إلى 141)', order: 1 },
           { title: 'الجزء الثاني (آية 142 إلى 252)', order: 2 },
-          { title: 'خواتيم السورة وتثبيت الحفظ كاملاً', order: 3 },
         ]
       );
     } else if (preset === 'dotnet') {
@@ -692,25 +527,33 @@ export const PlansOverview: React.FC = () => {
         {
           title: 'مسار .NET Full-Stack',
           category: 'career',
-          description: 'تعلم ASP.NET Core و EF Core ببناء الـ Backend الخاص بالتطبيق.',
+          horizon: 'quarter',
+          cycleLabel: 'الربع الحالي',
+          startDate: todayStr,
           status: 'active',
         },
         [
           { title: 'أساسيات Web API و Routing', order: 1 },
           { title: 'الربط مع Database عبر EF Core', order: 2 },
-          { title: 'Authentication وبناء API التطبيق', order: 3 },
         ]
       );
     } else {
       const created = await createPlan({
-        title: 'شراء عجلة',
+        title: 'ادخار لشراء عجلة',
         category: 'finance',
-        description: 'للذهاب للمسجد والحركة اليومية.',
+        horizon: 'quarter',
+        cycleLabel: 'الربع الحالي',
+        startDate: todayStr,
         status: 'active',
       });
-      savePlanFinancialMeta(created.id, { targetAmount: 5000, currentAmount: 0, currency: 'ج.م' });
+      await upsertPlanCurrencyTarget(created.id, {
+        title: 'رصيد الادخار',
+        targetAmount: 5000,
+        currentAmount: 0,
+        currency: 'ج.م',
+      });
     }
-    toast.success('تم تفعيل الهدف في لوحة التركيز');
+    toast.success('تم تفعيل الخطة في الرئيسية');
   };
 
   const handleLoadDemoData = async () => {
@@ -724,794 +567,333 @@ export const PlansOverview: React.FC = () => {
     toast('تم مسح البيانات التجريبية فقط بأمان');
   };
 
-  useEffect(() => {
-    const action = searchParams.get('action');
-    if (!action) return;
-    if (action === 'vault') setIsVaultOpen(true);
-    else if (action === 'shutdown') setIsShutdownOpen(true);
-    else if (action === 'review') setIsReviewOpen(true);
-    setSearchParams(
-      (curr) => {
-        const next = new URLSearchParams(curr);
-        next.delete('action');
-        return next;
-      },
-      { replace: true }
-    );
-  }, [searchParams, setSearchParams]);
-
-  useEffect(() => {
-    const openVault = () => setIsVaultOpen(true);
-    const openShutdown = () => setIsShutdownOpen(true);
-    const openReview = () => setIsReviewOpen(true);
-    window.addEventListener('plans:open-vault', openVault);
-    window.addEventListener('plans:open-shutdown', openShutdown);
-    window.addEventListener('plans:open-review', openReview);
-    return () => {
-      window.removeEventListener('plans:open-vault', openVault);
-      window.removeEventListener('plans:open-shutdown', openShutdown);
-      window.removeEventListener('plans:open-review', openReview);
-    };
-  }, []);
-
-  const activePlansGridCols =
-    enrichedPlans.length === 1
-      ? 'grid-cols-1'
-      : enrichedPlans.length === 2
-        ? 'grid-cols-1 md:grid-cols-2'
-        : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
-
   return (
-    <div dir="rtl" className="w-full pb-20 text-right font-['Tajawal']">
-      {/* Sticky Single-Row Topbar */}
-      <header className="sticky top-0 md:static z-[var(--z-sticky)] -mx-4 sm:-mx-6 lg:-mx-8 mb-5 flex items-center justify-between gap-2 border-b border-border-default bg-bg-surface/92 px-3.5 py-2.5 backdrop-blur-md sm:px-5 sm:py-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => navigate('/spaces')}
-            aria-label="العودة إلى المساحات"
-            className="md:hidden min-h-11 min-w-11 rounded-xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <ArrowRight className="size-4" strokeWidth={1.75} />
-          </button>
-
-          <div className="size-9 rounded-xl bg-space-soft text-space-text flex items-center justify-center shrink-0">
-            <Compass className="size-5" weight="duotone" />
-          </div>
-
-          <h1 className="text-lg sm:text-2xl font-black tracking-tight text-text-primary truncate">
-            الخطط والأهداف
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Plans Notification Bell */}
-          <PlansNotificationBell />
-
-          {/* Reward Vault Pill (Warm animated trophy) */}
-          <button
-            type="button"
-            onClick={() => setIsVaultOpen(true)}
-            aria-label="فتح خزنة المكافآت"
-            className="min-h-11 px-3 rounded-xl border border-border-default bg-bg-subtle hover:border-amber-500/40 text-text-primary inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <WarmTrophyBadge className="size-5 shrink-0" />
-            <NumberFlow
-              value={rewardPoints.total}
-              locales="en-US"
-              className="font-mono tabular-nums text-xs font-black"
-            />
-          </button>
-
-          {/* Daily Shutdown Pill (Wired to real DailyShutdownOverlay) */}
-          <button
-            type="button"
-            onClick={() => setIsShutdownOpen(true)}
-            aria-label="إغلاق اليوم"
-            className={cn(
-              'min-h-11 px-3 sm:px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
-              isAfterEightPm
-                ? 'border-space-border bg-space-soft text-space-text'
-                : 'border-border-default bg-bg-subtle text-text-secondary hover:border-space-border hover:text-text-primary'
-            )}
-          >
-            <MoonStars className="size-4.5 shrink-0" weight="duotone" />
-            <span className="hidden sm:inline">إغلاق اليوم</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main Content */}
+    <div dir="rtl" className="w-full space-y-6 pb-20 text-right font-['Tajawal']">
       {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-          <div className="lg:col-span-8 h-60 rounded-3xl border border-border-default bg-bg-surface animate-pulse" />
-          <div className="lg:col-span-4 h-60 rounded-3xl border border-border-default bg-bg-surface animate-pulse" />
-          <div className="lg:col-span-12 h-32 rounded-2xl border border-border-default bg-bg-surface animate-pulse" />
+        <div className="space-y-5">
+          <div className="h-44 rounded-3xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] animate-pulse" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="h-40 rounded-2xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] animate-pulse" />
+            <div className="h-40 rounded-2xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] animate-pulse" />
+          </div>
+          <div className="h-24 rounded-2xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] animate-pulse" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
-          {/* 1.1 Smart Context Hero Card (lg:col-span-8) with Companion & Mini Stepper */}
-          <section className="lg:col-span-8 rounded-3xl border border-border-default bg-bg-surface p-5 sm:p-6 relative overflow-hidden shrink-0 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4">
-            <AmbientPattern variant="dots" tone="primary" className="opacity-[0.04]" />
-
-            {heroRecommendation ? (
-              <div className="relative z-10 flex flex-col justify-between gap-4 h-full">
-                {/* Companion Row + Context Pill */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <CompanionAvatar
-                    message={companion.message}
-                    mood={companion.mood}
-                    compact
-                  />
-
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <span className="bg-bg-subtle text-text-muted text-[11px] font-bold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5">
-                      <Sparkle className="size-3.5 shrink-0 text-amber-500" weight="duotone" />
-                      <span>{heroRecommendation.contextLabel}</span>
-                    </span>
-                    {lowEnergyMode && (
-                      <span className="bg-amber-500/12 text-amber-700 dark:text-amber-300 text-[11px] font-bold px-2.5 py-1 rounded-full inline-flex items-center gap-1">
-                        <BatteryLow className="size-3.5 shrink-0" strokeWidth={1.75} />
-                        <span>حد أدنى</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Title & Why Anchor */}
-                <div className="space-y-1">
-                  <h2 className="text-lg sm:text-xl font-black leading-snug text-text-primary">
-                    {heroRecommendation.stepTitle}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-text-muted leading-relaxed max-w-2xl">
-                    {heroRecommendation.whyAnchor}
-                  </p>
-                </div>
-
-                {/* Mini 3-Step Roadmap Preview (Flat hairline stepper) */}
-                {heroMiniStepper.length > 0 && (
-                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar border-t border-border-subtle pt-3">
-                    {heroMiniStepper.map((stepNode, idx) => (
-                      <React.Fragment key={stepNode.id}>
-                        <div className="flex items-center gap-1.5 shrink-0 max-w-[200px]">
-                          {stepNode.state === 'completed' ? (
-                            <CheckCircle
-                              className="size-4 text-emerald-500 shrink-0"
-                              weight="duotone"
-                            />
-                          ) : stepNode.state === 'active' ? (
-                            <span className="relative flex size-2.5 shrink-0">
-                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-space-primary opacity-60" />
-                              <span className="relative inline-flex rounded-full size-2.5 bg-space-primary" />
-                            </span>
-                          ) : (
-                            <Lock className="size-3.5 text-text-muted shrink-0" weight="duotone" />
-                          )}
-                          <span
-                            className={cn(
-                              'text-[11px] truncate',
-                              stepNode.state === 'completed'
-                                ? 'text-text-muted line-through'
-                                : stepNode.state === 'active'
-                                  ? 'text-text-primary font-bold'
-                                  : 'text-text-muted'
-                            )}
-                          >
-                            {stepNode.title}
-                          </span>
-                        </div>
-                        {idx < heroMiniStepper.length - 1 && (
-                          <span
-                            aria-hidden="true"
-                            className="h-px w-4 bg-border-strong shrink-0"
-                          />
-                        )}
-                      </React.Fragment>
-                    ))}
-                  </div>
-                )}
-
-                {/* Action Row */}
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFocusOverlay({ open: true, minutes: heroRecommendation.primaryMinutes })
-                    }
-                    className="min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <Play className="size-4 shrink-0" strokeWidth={1.75} />
-                    <span>ابدأ جلسة ({heroRecommendation.primaryMinutes} د)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFocusOverlay({ open: true, minutes: heroRecommendation.warmupMinutes })
-                    }
-                    className="min-h-11 px-4 rounded-xl border border-border-default bg-bg-subtle hover:border-space-border text-text-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Timer className="size-4 shrink-0 text-text-secondary" strokeWidth={1.75} />
-                    <span>تسخين ({heroRecommendation.warmupMinutes} د)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setProofOverlayOpen(true)}
-                    className="min-h-11 px-3.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-subtle text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <PenLine className="size-3.5 shrink-0" strokeWidth={1.75} />
-                    <span>توثيق إنجاز</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* Serene Empty State inside Hero */
-              <div className="relative z-10 flex flex-col justify-between gap-4 h-full">
-                <CompanionAvatar message={companion.message} mood={companion.mood} />
-
-                <div className="space-y-1">
-                  <h2 className="text-lg sm:text-xl font-black leading-snug text-text-primary">
-                    صفحة بيضاء هادئة
-                  </h2>
-                  <p className="text-xs sm:text-sm text-text-muted leading-relaxed max-w-xl">
-                    ابدأ بخطة واحدة فقط تهمك هذا الشهر — أي فكرة أخرى يمكنك حفظها في قائمة الانتظار بأمان دون ضغط.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setIsPlanModalOpen(true)}
-                    className="min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Plus className="size-4 shrink-0" strokeWidth={1.75} />
-                    <span>إنشاء خطة جديدة</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleLoadDemoData()}
-                    className="min-h-11 px-4 rounded-xl border border-border-default bg-bg-subtle hover:border-space-border text-text-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Database className="size-4 shrink-0 text-text-secondary" strokeWidth={1.75} />
-                    <span>تجربة ببيانات جاهزة</span>
-                  </button>
-                </div>
-
-                <div className="border-t border-border-subtle pt-3 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleQuickStartPreset('baqarah')}
-                    className="min-h-10 px-3 rounded-xl border border-border-default bg-bg-subtle hover:border-emerald-500/40 text-xs font-bold text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <BookOpen className="size-3.5 text-emerald-500" strokeWidth={1.75} />
-                    <span>حفظ سورة البقرة</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleQuickStartPreset('dotnet')}
-                    className="min-h-10 px-3 rounded-xl border border-border-default bg-bg-subtle hover:border-blue-500/40 text-xs font-bold text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <PlanCategoryIcon category="career" className="size-4 text-blue-500" />
-                    <span>مسار .NET Full-Stack</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleQuickStartPreset('bike')}
-                    className="min-h-10 px-3 rounded-xl border border-border-default bg-bg-subtle hover:border-amber-500/40 text-xs font-bold text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Wallet className="size-3.5 text-amber-500" strokeWidth={1.75} />
-                    <span>ادخار لشراء عجلة</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* 1.2 Compact Momentum Card (lg:col-span-4, max ~260-280px height on desktop!) */}
-          <section className="lg:col-span-4 lg:max-h-[280px] rounded-3xl border border-border-default bg-bg-surface p-5 flex flex-col justify-between gap-3.5 shadow-[var(--shadow-card)] shrink-0">
-            {/* Compact Top Row: 3 Rings + Side Legend */}
-            <div className="flex items-center gap-4">
-              <div className="shrink-0 flex items-center justify-center" dir="ltr">
-                <RadialBarChart
-                  width={112}
-                  height={112}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius="36%"
-                  outerRadius="100%"
-                  barSize={8}
-                  data={ringsChartData}
-                  startAngle={90}
-                  endAngle={-270}
-                >
-                  <PolarAngleAxis type="number" domain={[0, 100]} angleAxisId={0} tick={false} />
-                  <RadialBar
-                    background={{ fill: isDark ? '#131c2e' : '#f1f5f9' }}
-                    dataKey="value"
-                    cornerRadius={999}
-                  />
-                </RadialBarChart>
-              </div>
-
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-text-secondary font-medium">
-                    <span className="size-2.5 rounded-full bg-emerald-500 shrink-0" />
-                    <span>إيماني</span>
-                  </span>
-                  <NumberFlow
-                    value={momentumRings.faithPct}
-                    suffix="%"
-                    locales="en-US"
-                    className="font-mono tabular-nums text-xs font-bold text-text-primary"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-text-secondary font-medium">
-                    <span className="size-2.5 rounded-full bg-blue-500 shrink-0" />
-                    <span>مهني</span>
-                  </span>
-                  <NumberFlow
-                    value={momentumRings.careerPct}
-                    suffix="%"
-                    locales="en-US"
-                    className="font-mono tabular-nums text-xs font-bold text-text-primary"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-text-secondary font-medium">
-                    <span className="size-2.5 rounded-full bg-cyan-500 shrink-0" />
-                    <span>صحي</span>
-                  </span>
-                  <NumberFlow
-                    value={momentumRings.healthPct}
-                    suffix="%"
-                    locales="en-US"
-                    className="font-mono tabular-nums text-xs font-bold text-text-primary"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Middle Row: Warm Streak Flame + Freeze */}
-            <div className="border-t border-border-subtle pt-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
-                <WarmStreakFlame active={heatmap30.streakDays > 0} className="size-5 shrink-0" />
-                <NumberFlow
-                  value={heatmap30.streakDays}
-                  locales="en-US"
-                  className="font-mono tabular-nums text-sm font-black"
-                />
-                <span className="text-text-muted font-medium">يوم متواصل</span>
-              </div>
-
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-text-muted font-mono tabular-nums">
-                <Snowflake className="size-3.5 text-cyan-500 shrink-0" strokeWidth={1.75} />
-                <span>{snapshot?.streakFreezes ?? 2} تجميد</span>
-              </span>
-            </div>
-
-            {/* Bottom Row: Low-Energy Toggle */}
-            <div className="border-t border-border-subtle pt-2 flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-text-secondary">
-                <BatteryLow className="size-3.5 text-amber-500 shrink-0" strokeWidth={1.75} />
-                <span>يوم حد أدنى (طاقة منخفضة)</span>
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={lowEnergyMode}
-                aria-label="تفعيل يوم الحد الأدنى للطاقة المنخفضة"
-                onClick={handleToggleLowEnergy}
-                className="min-h-11 flex items-center cursor-pointer"
-              >
-                <span
-                  className={cn(
-                    'relative inline-flex h-5.5 w-10 shrink-0 rounded-full border transition-colors',
-                    lowEnergyMode
-                      ? 'bg-space-primary border-space-primary'
-                      : 'bg-bg-subtle border-border-default'
-                  )}
-                >
+        <>
+          {/* ================= SECTION 1: SMART FOCUS & DRIFT PROMPT ================= */}
+          {spotlightCard ? (
+            <section
+              className={cn(
+                'rounded-3xl border p-5 sm:p-7 shadow-[var(--pl-shadow-card)] space-y-4 transition-colors',
+                driftCard
+                  ? 'border-amber-500/35 bg-amber-500/[0.04] dark:bg-amber-500/[0.06]'
+                  : 'border-[var(--pl-border)] bg-[var(--pl-bg-surface)]'
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={cn(
-                      'pointer-events-none inline-block size-4 rounded-full bg-bg-surface shadow-xs transition-transform my-auto',
-                      lowEnergyMode ? '-translate-x-4.5' : '-translate-x-0.5'
+                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-black',
+                      driftCard
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
                     )}
-                  />
-                </span>
-              </button>
-            </div>
-          </section>
-
-          {/* 1.25 Full-Width Compact Horizontal Consistency Heatmap Strip */}
-          <section className="lg:col-span-12 rounded-2xl border border-border-default bg-bg-surface px-4 py-3.5 sm:px-5 shadow-[var(--shadow-card)] flex flex-col lg:flex-row lg:items-center gap-4 shrink-0">
-            <div className="lg:w-52 shrink-0 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-text-primary">إيقاع الالتزام</span>
-                <span className="font-mono tabular-nums text-[11px] font-bold text-space-text">
-                  <NumberFlow value={heatmap30.activeDaysCount} locales="en-US" />
-                  /30
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full bg-bg-subtle overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-space-primary transition-all duration-500"
-                  style={{ width: `${Math.min(100, Math.round((heatmap30.activeDaysCount / 30) * 100))}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[10px] font-medium text-text-muted">
-                <span>أقل</span>
-                <div className="flex items-center gap-1" aria-hidden="true">
-                  <span className="size-2.5 rounded-[2px] bg-bg-subtle border border-border-subtle" />
+                  >
+                    <Sparkles className="size-3.5 shrink-0" />
+                    <span>
+                      {driftCard
+                        ? `متابعة ذكية · ${driftCard.activity.label}`
+                        : 'أهم خطوة دلوقتي'}
+                    </span>
+                  </span>
                   <span
-                    className="size-2.5 rounded-[2px]"
-                    style={{
-                      backgroundColor: isDark
-                        ? 'rgba(167, 139, 250, 0.42)'
-                        : 'rgba(124, 58, 237, 0.36)',
-                    }}
-                  />
-                  <span className="size-2.5 rounded-[2px] bg-space-primary" />
+                    className={cn(
+                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold',
+                      PLAN_SPACE_META[spotlightCard.primarySpace].badgeClass
+                    )}
+                  >
+                    {PLAN_SPACE_META[spotlightCard.primarySpace].label}
+                  </span>
                 </div>
-                <span>أكثر</span>
+
+                {lowEnergyMode && (
+                  <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                    وضع الحد الأدنى
+                  </span>
+                )}
               </div>
-            </div>
 
-            <div
-              dir="ltr"
-              className="flex-1 min-w-0 overflow-x-auto no-scrollbar flex items-center lg:justify-end py-0.5"
-            >
-              <ActivityCalendar
-                data={heatmapStrip.days}
-                maxLevel={2}
-                colorScheme={isDark ? 'dark' : 'light'}
-                theme={{
-                  light: ['#f1f5f9', 'rgba(124, 58, 237, 0.36)', '#7c3aed'],
-                  dark: ['#131c2e', 'rgba(167, 139, 250, 0.42)', '#a78bfa'],
-                }}
-                labels={{ months: ARABIC_MONTH_LABELS }}
-                blockSize={13}
-                blockMargin={4}
-                blockRadius={3}
-                showMonthLabels
-                showTotalCount={false}
-                showColorLegend={false}
-                renderBlock={(block, activity) =>
-                  React.cloneElement(
-                    block,
-                    {},
-                    <title>
-                      {`${activity.date} — ${
-                        activity.level === 2
-                          ? 'يوم كامل'
-                          : activity.level === 1
-                            ? 'يوم حد أدنى'
-                            : 'بدون نشاط'
-                      }`}
-                    </title>
-                  )
-                }
-              />
-            </div>
-          </section>
-
-          {/* 1.25 Partner Pulse Social Motivation Card */}
-          <PartnerPulseCard
-            activePlans={enrichedPlans.map((e) => e.plan)}
-            onStartQuickWarmup={() => setFocusOverlay({ open: true, minutes: 10 })}
-          />
-
-          {/* 1.3 Active Focus Plans (lg:col-span-12) with Warm Category Tints */}
-          <section className="lg:col-span-12 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-text-primary">
-                  تركيزي الآن
+              <div className="space-y-1.5">
+                <h2 className="text-lg sm:text-2xl font-black leading-snug text-[var(--pl-text-primary)] m-0">
+                  {driftCard
+                    ? `بقالك ${driftCard.activity.idleDays} أيام ما اشتغلتش على «${driftCard.plan.title}» — نعلّم خطوة سريعة دلوقتي؟`
+                    : spotlightCard.nextStepLabel}
                 </h2>
-                <span className="font-mono tabular-nums text-xs font-bold text-text-muted">
-                  ({enrichedPlans.length}/3)
-                </span>
+                <p className="text-xs sm:text-sm text-[var(--pl-text-muted)] m-0 leading-relaxed max-w-2xl">
+                  {driftCard
+                    ? `الخطوة الجاهزة: ${driftCard.nextStepLabel}`
+                    : spotlightCard.plan.whyStatement || `ضمن خطة «${spotlightCard.plan.title}»`}
+                </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {snapshot?.demoExists ? (
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleCompleteNextStep(spotlightCard)}
+                  className="min-h-11 px-5 rounded-xl bg-[var(--pl-accent)] hover:bg-[var(--pl-accent-hover)] text-[var(--pl-accent-fg)] text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Check className="size-4 stroke-[2.75]" />
+                  <span>أنجزت خطوة</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleOpenFocus(
+                      spotlightCard,
+                      driftCard ? 10 : lowEnergyMode ? 10 : 25,
+                      'focus'
+                    )
+                  }
+                  className="min-h-11 px-4 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] hover:border-[var(--pl-accent-border)] text-[var(--pl-text-primary)] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Timer className="size-4 shrink-0" />
+                  <span>ابدأ {driftCard ? '10 د' : lowEnergyMode ? '10 د' : '25 د'}</span>
+                </button>
+
+                {driftCard ? (
                   <button
                     type="button"
-                    onClick={() => setClearDemoOpen(true)}
-                    className="min-h-11 px-3 rounded-xl border border-border-default bg-bg-surface hover:border-border-strong text-xs font-bold text-text-muted hover:text-text-primary inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    onClick={() => handleSnoozeDrift(driftCard.plan)}
+                    className="min-h-11 px-3.5 rounded-xl text-xs font-bold text-[var(--pl-text-muted)] hover:text-[var(--pl-text-primary)] hover:bg-[var(--pl-bg-subtle)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Trash2 className="size-3.5 shrink-0" strokeWidth={1.75} />
-                    <span>مسح التجريبي</span>
+                    <BellOff className="size-3.5" />
+                    <span>تذكير بعد يومين</span>
                   </button>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => void handleLoadDemoData()}
-                    className="min-h-11 px-3 rounded-xl border border-border-default bg-bg-surface hover:border-space-border text-xs font-bold text-text-secondary hover:text-text-primary inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    onClick={() => navigate(`/plans/roadmap/${spotlightCard.plan.id}`)}
+                    className="min-h-11 px-3.5 rounded-xl text-xs font-bold text-[var(--pl-accent)] hover:bg-[var(--pl-accent-soft)] inline-flex items-center gap-1 cursor-pointer transition-colors"
                   >
-                    <Database className="size-3.5 shrink-0" strokeWidth={1.75} />
-                    <span>تجربة ببيانات جاهزة</span>
+                    <span>فتح الخطة</span>
+                    <ArrowLeft className="size-3.5" />
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => setIsReviewOpen(true)}
-                  className={cn(
-                    'min-h-11 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
-                    isReviewSuggested
-                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                      : 'border-border-default bg-bg-surface text-text-secondary hover:border-space-border'
-                  )}
-                >
-                  <Sparkles className="size-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>مراجعة الأسبوع</span>
-                </button>
-
+              </div>
+            </section>
+          ) : (
+            <section className="rounded-3xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] p-6 sm:p-8 shadow-[var(--pl-shadow-card)] space-y-4">
+              <div className="space-y-1">
+                <h2 className="text-xl font-black text-[var(--pl-text-primary)] m-0">
+                  ابدأ بخطة واحدة واضحة
+                </h2>
+                <p className="text-sm text-[var(--pl-text-muted)] m-0 max-w-xl">
+                  دي البوصلة اللي بتجمع أهداف العمل والمنزل والعبادات والصحة والماليات في مكان واحد هادئ.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => setIsPlanModalOpen(true)}
-                  className="min-h-11 px-3.5 rounded-xl border border-border-default bg-bg-surface hover:border-space-border text-xs font-bold text-text-primary inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-11 px-5 rounded-xl bg-[var(--pl-accent)] text-[var(--pl-accent-fg)] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Plus className="size-3.5 shrink-0" strokeWidth={1.75} />
+                  <Plus className="size-4" />
                   <span>خطة جديدة</span>
                 </button>
+                {prefs.showDemoTools && (
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadDemoData()}
+                    className="min-h-11 px-4 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Database className="size-4" />
+                    <span>بيانات تجريبية</span>
+                  </button>
+                )}
               </div>
-            </div>
-
-            {/* Quiet Anti-Burnout WIP Banner */}
-            <AnimatePresence>
-              {showWipBanner && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  className="rounded-2xl border border-border-default bg-bg-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              <div className="flex flex-wrap gap-2 border-t border-[var(--pl-border)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => void handleQuickStartPreset('baqarah')}
+                  className="min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <p className="text-xs leading-relaxed text-text-secondary">
-                    لديك حالياً{' '}
-                    <span className="font-mono tabular-nums font-bold text-text-primary">
-                      {enrichedPlans.length}
-                    </span>{' '}
-                    خطط نشطة. الأنسب للاستمرار بدون ضغط هو{' '}
-                    <span className="font-bold text-text-primary">3 خطط</span> فقط.
-                  </p>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => navigate('/plans/list')}
-                      className="min-h-11 px-3.5 rounded-xl border border-border-default bg-bg-subtle hover:border-space-border text-xs font-bold text-text-primary cursor-pointer"
-                    >
-                      ترتيب الانتظار
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        snoozeWipBanner('plans', 48);
-                        setWipSnoozed(true);
-                      }}
-                      className="min-h-11 px-3 rounded-xl text-xs font-bold text-text-muted hover:text-text-primary cursor-pointer"
-                    >
-                      تذكير لاحقاً
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                  <BookOpen className="size-3.5 text-emerald-500" />
+                  <span>حفظ سورة البقرة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleQuickStartPreset('dotnet')}
+                  className="min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <PlanCategoryIcon category="career" className="size-3.5 text-blue-500" />
+                  <span>مسار .NET Full-Stack</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleQuickStartPreset('bike')}
+                  className="min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Wallet className="size-3.5 text-amber-500" />
+                  <span>ادخار لشراء عجلة</span>
+                </button>
+              </div>
+            </section>
+          )}
 
-            {enrichedPlans.length > 0 && (
-              <div className={cn('grid gap-4', activePlansGridCols)}>
+          {/* ================= SECTION 2: CLEAN 5-ELEMENT ACTIVE PLANS ================= */}
+          {(snap?.cards.length ?? 0) > 0 && (
+            <section className="space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-black text-[var(--pl-text-primary)] m-0">
+                    خططي النشطة
+                  </h2>
+                  <span className="font-mono tabular-nums text-xs font-bold text-[var(--pl-text-muted)]">
+                    ({snap!.cards.length})
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {prefs.showDemoTools &&
+                    (snap?.demoExists ? (
+                      <button
+                        type="button"
+                        onClick={() => setClearDemoOpen(true)}
+                        className="min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] text-xs font-bold text-[var(--pl-text-muted)] hover:text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="size-3.5" />
+                        <span>مسح التجريبي</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadDemoData()}
+                        className="min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] text-xs font-bold text-[var(--pl-text-secondary)] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Database className="size-3.5" />
+                        <span>بيانات جاهزة</span>
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/plans/list')}
+                    className="min-h-9 px-2.5 text-xs font-bold text-[var(--pl-accent)] hover:opacity-80 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>كل الخطط</span>
+                    <ArrowLeft className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPlanModalOpen(true)}
+                    className="min-h-9 px-3.5 rounded-xl bg-[var(--pl-bg-surface)] border border-[var(--pl-border)] hover:border-[var(--pl-accent-border)] text-xs font-black text-[var(--pl-text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>جديدة</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <AnimatePresence initial={false}>
-                  {enrichedPlans.map((entry) => {
-                    const { plan, progress, nextStep, etaLabel, partnerInitials } = entry;
-                    const catTheme = PLAN_CATEGORY_THEME[plan.category];
-                    const isFinancial = nextStep?.kind === 'financial';
-                    const finMeta = isFinancial ? nextStep.meta : null;
+                  {snap!.cards.map((card) => {
+                    const catTheme = PLAN_CATEGORY_THEME[card.plan.category];
+                    const primaryMeta = PLAN_SPACE_META[card.primarySpace];
+                    const isYear = card.plan.horizon === 'year';
 
                     return (
                       <motion.article
-                        key={plan.id}
+                        key={card.plan.id}
                         layout="position"
-                        initial={{ opacity: 0, y: 8 }}
+                        initial={{ opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.98 }}
-                        onClick={() => navigate(`/plans/roadmap/${plan.id}`)}
-                        className="relative rounded-2xl border border-border-default bg-bg-surface overflow-hidden hover:border-space-border transition-colors cursor-pointer flex flex-col justify-between shadow-[var(--shadow-card)] shrink-0 min-w-0"
+                        onClick={() => navigate(`/plans/roadmap/${card.plan.id}`)}
+                        className="group rounded-2xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] overflow-hidden hover:border-[var(--pl-accent-border)] transition-colors cursor-pointer shadow-[var(--pl-shadow-card)] flex flex-col justify-between"
                       >
-                        {/* Warm Category Top Accent Strip (h-1) */}
                         <div className={cn('h-1 w-full', catTheme.topBar)} />
 
-                        <div className="p-4 sm:p-5 flex flex-col justify-between gap-4 flex-1">
-                          {/* Header */}
-                          <div className="flex items-center justify-between gap-2.5">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div
-                                className={cn(
-                                  'size-9 rounded-xl flex items-center justify-center shrink-0',
-                                  catTheme.iconBg
-                                )}
-                              >
-                                <PlanCategoryIcon
-                                  category={plan.category}
-                                  className="size-5"
-                                />
-                              </div>
-                              <div className="min-w-0">
-                                <h3 className="text-sm sm:text-[15px] font-bold text-text-primary truncate">
-                                  {plan.title}
-                                </h3>
-                                <span className={cn('text-[11px] font-semibold', catTheme.pillText)}>
-                                  {CATEGORY_LABELS_AR[plan.category]}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {partnerInitials.length > 0 && (
-                                <div className="flex -space-x-1.5 space-x-reverse">
-                                  {partnerInitials.slice(0, 2).map((initial, idx) => (
-                                    <span
-                                      key={`${plan.id}-p-${idx}`}
-                                      className="size-6 rounded-full ring-2 ring-bg-surface bg-bg-subtle text-text-secondary text-[10px] font-bold flex items-center justify-center"
-                                    >
-                                      {initial}
-                                    </span>
-                                  ))}
-                                  {partnerInitials.length > 2 && (
-                                    <span className="size-6 rounded-full ring-2 ring-bg-surface bg-bg-subtle text-text-muted text-[10px] font-mono tabular-nums font-bold flex items-center justify-center">
-                                      +{partnerInitials.length - 2}
-                                    </span>
+                        <div className="p-4 sm:p-5 space-y-4">
+                          {/* Element 1 & 2: Space Badge + Title + Activity Badge */}
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="min-w-0 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-bold',
+                                    primaryMeta.badgeClass
                                   )}
-                                </div>
-                              )}
-
-                              <button
-                                type="button"
-                                aria-label={`نقل ${plan.title} للانتظار`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleParkPlan(plan);
-                                }}
-                                className="size-8 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-subtle flex items-center justify-center cursor-pointer transition-colors"
-                              >
-                                <PauseCircle className="size-4" strokeWidth={1.75} />
-                              </button>
+                                >
+                                  <span className={cn('size-1.5 rounded-full', primaryMeta.dotClass)} />
+                                  {primaryMeta.label}
+                                </span>
+                                {isYear && (
+                                  <span className="rounded-md bg-[var(--pl-bg-subtle)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--pl-text-muted)]">
+                                    سنوية
+                                  </span>
+                                )}
+                              </div>
+                              <h3 className="text-sm sm:text-base font-black text-[var(--pl-text-primary)] leading-snug m-0 group-hover:text-[var(--pl-accent)] transition-colors">
+                                {card.plan.title}
+                              </h3>
                             </div>
+
+                            <span
+                              className={cn(
+                                'shrink-0 rounded-full px-2.5 py-1 text-[10.5px] font-bold whitespace-nowrap',
+                                card.activity.isIdle
+                                  ? 'bg-amber-500/14 text-amber-700 dark:text-amber-300'
+                                  : card.activity.idleDays === 0
+                                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-[var(--pl-bg-subtle)] text-[var(--pl-text-muted)]'
+                              )}
+                            >
+                              {card.activity.label}
+                            </span>
                           </div>
 
-                          {/* Progress + Predictive ETA OR Financial Variant */}
-                          <div className="space-y-2.5">
-                            <div className="flex items-center gap-2.5">
-                              <div className="flex-1 h-1.5 rounded-full bg-bg-subtle overflow-hidden">
-                                <motion.div
-                                  className={cn('h-full rounded-full', catTheme.progressFill)}
-                                  initial={false}
-                                  animate={{ width: `${progress}%` }}
-                                  transition={{ type: 'spring', stiffness: 180, damping: 24 }}
-                                />
-                              </div>
-                              <NumberFlow
-                                value={progress}
-                                suffix="%"
-                                locales="en-US"
-                                className="font-mono tabular-nums text-xs font-bold text-text-primary shrink-0"
+                          {/* Element 3: Smooth Progress Bar + % */}
+                          <div className="flex items-center gap-3">
+                            <div className="flex-1 h-2 rounded-full bg-[var(--pl-bg-subtle)] overflow-hidden">
+                              <motion.div
+                                className={cn('h-full rounded-full', catTheme.progressFill)}
+                                initial={false}
+                                animate={{ width: `${card.progress}%` }}
+                                transition={{ type: 'spring', stiffness: 180, damping: 24 }}
                               />
                             </div>
-
-                            {isFinancial && finMeta ? (
-                              <div
-                                className="relative space-y-2"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <div className="flex items-baseline gap-1.5">
-                                  <NumberFlow
-                                    value={finMeta.currentAmount}
-                                    locales="en-US"
-                                    className="font-mono tabular-nums text-sm font-black text-text-primary"
-                                  />
-                                  <span className="text-[11px] font-medium text-text-muted font-mono tabular-nums">
-                                    / {finMeta.targetAmount.toLocaleString('en-US')} {finMeta.currency}
-                                  </span>
-                                </div>
-
-                                <div className="relative">
-                                  <AnimatePresence>
-                                    {floatingDelta?.planId === plan.id && (
-                                      <motion.span
-                                        key={floatingDelta.key}
-                                        initial={{ opacity: 1, y: 0, scale: 0.95 }}
-                                        animate={{ opacity: 0, y: -28, scale: 1.08 }}
-                                        exit={{ opacity: 0 }}
-                                        transition={{ duration: 0.72, ease: 'easeOut' }}
-                                        className="pointer-events-none absolute -top-6 right-2 text-xs font-black font-mono tabular-nums text-amber-600 dark:text-amber-400"
-                                      >
-                                        {floatingDelta.text}
-                                      </motion.span>
-                                    )}
-                                  </AnimatePresence>
-
-                                  {customAmountPlanId === plan.id ? (
-                                    <div className="flex items-center gap-1.5">
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        value={customAmountText}
-                                        onChange={(e) => setCustomAmountText(e.target.value)}
-                                        placeholder={finMeta.currency}
-                                        autoFocus
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter') {
-                                            void handleFinancialIncrement(
-                                              plan,
-                                              Number(customAmountText)
-                                            );
-                                          }
-                                          if (e.key === 'Escape') setCustomAmountPlanId(null);
-                                        }}
-                                        className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-bg-subtle border border-border-default text-xs font-mono tabular-nums text-text-primary focus:outline-none focus:border-amber-500"
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          void handleFinancialIncrement(
-                                            plan,
-                                            Number(customAmountText)
-                                          )
-                                        }
-                                        className="h-8 px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-bold cursor-pointer transition-colors"
-                                      >
-                                        إضافة
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleFinancialIncrement(plan, 100)}
-                                        className="bg-bg-subtle hover:bg-amber-500/15 hover:text-amber-700 dark:hover:text-amber-300 text-text-primary text-xs font-bold font-mono tabular-nums rounded-lg h-8 px-3 cursor-pointer transition-colors"
-                                      >
-                                        +100
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleFinancialIncrement(plan, 500)}
-                                        className="bg-bg-subtle hover:bg-amber-500/15 hover:text-amber-700 dark:hover:text-amber-300 text-text-primary text-xs font-bold font-mono tabular-nums rounded-lg h-8 px-3 cursor-pointer transition-colors"
-                                      >
-                                        +500
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setCustomAmountPlanId(plan.id);
-                                          setCustomAmountText('');
-                                        }}
-                                        className="bg-bg-subtle hover:bg-amber-500/15 hover:text-amber-700 dark:hover:text-amber-300 text-text-secondary text-xs font-bold rounded-lg h-8 px-3 cursor-pointer transition-colors"
-                                      >
-                                        + مبلغ
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <p className="text-[11px] font-medium text-text-muted leading-relaxed">
-                                {etaLabel}
-                              </p>
-                            )}
+                            <NumberFlow
+                              value={card.progress}
+                              suffix="%"
+                              locales="en-US"
+                              className="font-mono tabular-nums text-xs font-black text-[var(--pl-text-primary)] shrink-0"
+                            />
                           </div>
 
-                          {/* Hairline Footer */}
-                          <div className="border-t border-border-subtle pt-3 flex items-center justify-between gap-2">
-                            <span className="text-xs text-text-muted truncate flex-1">
-                              {formatNextStepPreview(entry)}
-                            </span>
-                            <span className="text-xs font-bold text-space-text inline-flex items-center gap-1 shrink-0">
-                              <span>فتح الخريطة</span>
-                              <ArrowLeft className="size-3.5" strokeWidth={1.75} />
-                            </span>
+                          {/* Element 4: One-line Next Step with 1-tap Check */}
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center justify-between gap-2.5 border-t border-[var(--pl-border)] pt-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="block text-[10px] font-bold text-[var(--pl-text-muted)]">
+                                الخطوة القادمة
+                              </span>
+                              <span className="block text-xs font-bold text-[var(--pl-text-secondary)] truncate">
+                                {card.nextStepLabel}
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              aria-label={`تعليم خطوة «${card.nextStepLabel}» كمكتملة`}
+                              title="علّم الخطوة ✓"
+                              onClick={(e) => void handleCompleteNextStep(card, e)}
+                              className="min-h-9 min-w-9 px-2.5 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] hover:border-[var(--pl-on-track)] hover:bg-[var(--pl-on-track-soft)] hover:text-[var(--pl-on-track)] text-[var(--pl-text-secondary)] text-xs font-bold inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer transition-colors"
+                            >
+                              <Check className="size-4 stroke-[2.5]" />
+                            </button>
                           </div>
                         </div>
                       </motion.article>
@@ -1519,136 +901,111 @@ export const PlansOverview: React.FC = () => {
                   })}
                 </AnimatePresence>
               </div>
-            )}
-          </section>
-
-          {/* Quiet Active Courses Strip */}
-          {activeCourses.length > 0 && (
-            <section className="lg:col-span-12 space-y-3 pt-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <GraduationCap
-                    className="size-5 text-blue-500 shrink-0"
-                    weight="duotone"
-                  />
-                  <h2 className="text-sm sm:text-base font-black text-text-primary">
-                    دوراتي وكتبي الجارية
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/plans/learning')}
-                  className="min-h-11 text-xs font-bold text-space-text hover:opacity-80 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <span>عرض الكل ({activeCourses.length})</span>
-                  <ArrowLeft className="size-3.5" strokeWidth={1.75} />
-                </button>
-              </div>
-
-              <div
-                className={cn(
-                  'grid gap-4',
-                  activeCourses.length === 1 ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'
-                )}
-              >
-                {activeCourses.slice(0, 2).map((course) => {
-                  const pct = Math.min(
-                    100,
-                    Math.round((course.completedUnits / Math.max(1, course.totalUnits)) * 100)
-                  );
-                  const unitAr = getUnitLabelAr(course.unitLabel);
-                  const isBook = course.itemType === 'book' || course.unitLabel === 'page';
-
-                  return (
-                    <div
-                      key={course.id}
-                      className="rounded-2xl border border-border-default bg-bg-surface p-4 shadow-[var(--shadow-card)] flex flex-col gap-3 shrink-0"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="text-[11px] font-medium text-text-muted block">
-                            {SPACE_LABEL_MAP[course.spaceId] ?? course.spaceId} ·{' '}
-                            <span className="font-mono tabular-nums">
-                              {course.completedUnits}/{course.totalUnits}
-                            </span>{' '}
-                            {unitAr}
-                          </span>
-                          <h3 className="text-sm sm:text-[15px] font-bold text-text-primary truncate">
-                            {course.title}
-                          </h3>
-                        </div>
-                        <NumberFlow
-                          value={pct}
-                          suffix="%"
-                          locales="en-US"
-                          className="font-mono tabular-nums text-xs font-bold text-text-primary shrink-0"
-                        />
-                      </div>
-
-                      <div className="h-1.5 rounded-full bg-bg-subtle overflow-hidden">
-                        <motion.div
-                          className="h-full rounded-full bg-blue-500"
-                          initial={false}
-                          animate={{ width: `${pct}%` }}
-                          transition={{ type: 'spring', stiffness: 180, damping: 24 }}
-                        />
-                      </div>
-
-                      <div className="border-t border-border-subtle pt-3 flex items-center justify-between gap-2">
-                        <span className="text-xs text-text-muted truncate">
-                          {isBook
-                            ? `صفحة ${course.completedUnits} من ${course.totalUnits}`
-                            : `القادم: ${unitAr} #${course.completedUnits + 1}`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleQuickLogCourse(course)}
-                          className="min-h-11 px-3.5 rounded-xl border border-border-default bg-bg-subtle hover:bg-blue-500/12 hover:border-blue-500/30 text-text-primary text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                        >
-                          <Play className="size-3 shrink-0" strokeWidth={1.75} />
-                          <span>{isBook ? '+10 ص' : `+1 ${unitAr}`}</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
             </section>
           )}
-        </div>
+
+          {/* Partner Pulse (only renders when shared goals exist) */}
+          <PartnerPulseCard
+            activePlans={(snap?.cards ?? []).map((c) => c.plan)}
+            onStartQuickWarmup={() => {
+              if (spotlightCard) handleOpenFocus(spotlightCard, 10, 'focus');
+            }}
+          />
+
+          {/* ================= SECTION 3: REWARDS & FINANCE WISHLIST MOTIVATION STRIP ================= */}
+          {prefs.showRewardVault && snap && (
+            <section>
+              <button
+                type="button"
+                onClick={() => navigate('/plans/rewards')}
+                className="w-full text-right rounded-2xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] hover:border-amber-500/40 p-4 sm:p-5 shadow-[var(--pl-shadow-card)] transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center gap-4"
+              >
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="size-11 rounded-2xl bg-amber-500/12 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    {snap.motivation?.isUnlocked ? (
+                      <Gift className="size-5.5" />
+                    ) : (
+                      <Trophy className="size-5.5" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-baseline gap-1.5">
+                      <NumberFlow
+                        value={snap.rewardPoints.total}
+                        locales="en-US"
+                        className="font-mono tabular-nums text-xl font-black text-[var(--pl-text-primary)] leading-none"
+                      />
+                      <span className="text-xs font-bold text-[var(--pl-text-muted)]">نقطة متاحة</span>
+                    </div>
+                    <span className="text-[11px] font-medium text-[var(--pl-text-muted)]">
+                      خزنة المكافآت وأمنيات الماليات
+                    </span>
+                  </div>
+                </div>
+
+                {snap.motivation ? (
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[var(--pl-text-primary)] truncate">
+                        {snap.motivation.isWishlist ? 'أمنية: ' : 'مكافأة: '}
+                        {snap.motivation.title}
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[11px] font-bold shrink-0',
+                          snap.motivation.isUnlocked
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-[var(--pl-text-muted)]'
+                        )}
+                      >
+                        {snap.motivation.subtitle}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[var(--pl-bg-subtle)] overflow-hidden">
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all duration-500',
+                          snap.motivation.isUnlocked ? 'bg-emerald-500' : 'bg-amber-500'
+                        )}
+                        style={{ width: `${snap.motivation.progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex-1 text-xs text-[var(--pl-text-muted)]">
+                    اربط أمنياتك من الماليات بأهدافك لتفتح تلقائياً عند الإنجاز.
+                  </div>
+                )}
+
+                <span className="inline-flex items-center gap-1 text-xs font-black text-[var(--pl-accent)] shrink-0 self-end sm:self-center">
+                  <span>فتح الخزنة</span>
+                  <ArrowLeft className="size-4" />
+                </span>
+              </button>
+            </section>
+          )}
+        </>
       )}
 
-      {/* Modals & Phase 2 Overlays */}
+      {/* Modals & Overlays */}
       <PlanModal
         isOpen={isPlanModalOpen}
         onClose={() => setIsPlanModalOpen(false)}
-        onPlanSaved={() => void loadSnapshot().then((nextSnap) => setSnapshot(nextSnap))}
+        onPlanSaved={() => setMetaVersion((v) => v + 1)}
       />
 
       <WeeklyReviewOverlay open={isReviewOpen} onOpenChange={setIsReviewOpen} />
 
-      <HeroFocusTimerOverlay
+      <ProofOfWorkSheet
         open={focusOverlay.open}
         onOpenChange={(open) => setFocusOverlay((prev) => ({ ...prev, open }))}
-        recommendation={heroRecommendation}
-        durationMinutes={focusOverlay.minutes}
+        target={focusOverlay.target}
+        lowEnergyMode={lowEnergyMode}
         todayStr={todayStr}
-        onSessionCompleted={completeRecommendationStep}
-      />
-
-      <HeroProofLogOverlay
-        open={proofOverlayOpen}
-        onOpenChange={setProofOverlayOpen}
-        recommendation={heroRecommendation}
-        todayStr={todayStr}
-        onProofSaved={completeRecommendationStep}
-      />
-
-      <RewardVaultOverlay
-        open={isVaultOpen}
-        onOpenChange={setIsVaultOpen}
-        breakdown={rewardPoints}
-        onVaultChanged={() => setClaimedPoints(getTotalClaimedRewardPoints())}
+        initialMode={focusOverlay.mode}
+        initialMinutes={focusOverlay.minutes}
+        autoStart={focusOverlay.autoStart}
+        onCompleted={() => setMetaVersion((v) => v + 1)}
       />
 
       <DailyShutdownOverlay
@@ -1656,14 +1013,12 @@ export const PlansOverview: React.FC = () => {
         onOpenChange={setIsShutdownOpen}
         todayStr={todayStr}
         whyAnchor={
-          heroRecommendation?.whyAnchor ||
+          spotlightCard?.plan.whyStatement ||
           'ثبات هادئ كل يوم يقربك من أهدافك بدون ضغط.'
         }
-        rings={momentumRings}
-        completedTodayCount={todayActivityCount}
-        unfinishedTasks={unfinishedPlanTasksToday}
-        activePlans={enrichedPlans.map((e) => ({ plan: e.plan, nextStep: e.nextStep }))}
-        onShutdownComplete={() => void loadSnapshot().then((nextSnap) => setSnapshot(nextSnap))}
+        unfinishedTasks={snap?.unfinishedPlanTasks ?? []}
+        activePlans={(snap?.cards ?? []).map((c) => ({ plan: c.plan, nextStep: c.nextStep }))}
+        onShutdownComplete={() => setMetaVersion((v) => v + 1)}
       />
 
       <ConfirmOverlay
