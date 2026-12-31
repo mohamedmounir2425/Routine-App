@@ -511,10 +511,10 @@ export const DailyShutdownOverlay: React.FC<DailyShutdownOverlayProps> = ({
             >
               <div>
                 <h3 className="text-sm font-black text-text-primary">
-                  تثبيت أول خطوة لبكرة الصبح (06:20)
+                  تثبيت أول خطوة للغد
                 </h3>
                 <p className="text-xs text-text-muted">
-                  اختار محطة واحدة فقط تتثبت تلقائياً في خطة بكرة (`day_plans`).
+                  اختار محطة واحدة فقط تتثبت تلقائياً في خطة بكرة حتى تبدأ يومك بوضوح.
                 </p>
               </div>
 

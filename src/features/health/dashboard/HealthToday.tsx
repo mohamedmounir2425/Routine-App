@@ -97,7 +97,7 @@ export function HealthToday() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
               <h2 className="text-lg font-bold">
-                {isRest ? 'يوم راحة مخطط له 🌿' : 'لا توجد جلسات مجدولة اليوم'}
+                {isRest ? 'يوم راحة مخطط له' : 'لا توجد جلسات مجدولة اليوم'}
               </h2>
               <p className="text-sm opacity-75">
                 {isRest
@@ -105,8 +105,11 @@ export function HealthToday() {
                   : 'تقدر تبدأ أي جلسة محفوظة في خططك وقت ما تحب.'}
               </p>
             </div>
-            <Link className="inline-block font-medium underline" to="/health/plans">
-              افتح خططي أو ابدأ جلسة بدون جدول
+            <Link
+              className="min-h-11 px-4 rounded-xl bg-space-primary text-space-primary-fg hover:bg-space-primary-hover text-xs font-bold inline-flex items-center justify-center transition-colors"
+              to="/health/plans"
+            >
+              افتح خططي أو ابدأ جلسة
             </Link>
           </div>
         </Card>

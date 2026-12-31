@@ -354,18 +354,8 @@ export async function clearAllFinanceData(): Promise<void> {
   }
 }
 
-export async function ensureFinanceInitialized(todayStr: string = getLocalDateString()): Promise<void> {
+export async function ensureFinanceInitialized(): Promise<void> {
   const existing = await db.financeProfile.get('default');
   if (existing) return;
-  let optedOut = false;
-  try {
-    optedOut = workspaceStorage.getItem(FINANCE_DEMO_OPT_OUT_KEY) === '1';
-  } catch {
-    optedOut = false;
-  }
-  if (!optedOut) {
-    await seedFinanceDemoData(todayStr);
-  } else {
-    await db.financeProfile.put(createEmptyFinanceProfile());
-  }
+  await db.financeProfile.put(createEmptyFinanceProfile());
 }

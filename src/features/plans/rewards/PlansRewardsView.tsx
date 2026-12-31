@@ -772,7 +772,7 @@ export const PlansRewardsView: React.FC = () => {
               required
               value={wishTitle}
               onChange={(e) => setWishTitle(e.target.value)}
-              placeholder="مثال: سماعة عزل ضوضاء، عجلة…"
+              placeholder="مثال: كتاب مميز، أداة عمل، رحلة قصيرة…"
               className="w-full min-h-11 px-3.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary focus:outline-none focus:border-space-primary"
             />
           </div>

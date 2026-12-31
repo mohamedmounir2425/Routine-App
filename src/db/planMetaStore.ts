@@ -194,24 +194,10 @@ export function addPlanProofLog(
   return created;
 }
 
-const DEFAULT_REWARD_ITEMS: Array<Omit<PlanRewardItem, 'createdAt'>> = [
-  { id: 'rw_outing', title: 'خروجة ويك إند هادئة', costPoints: 300, iconKey: 'outing', claimedAt: null },
-  { id: 'rw_keyboard', title: 'كيبورد ميكانيكال', costPoints: 800, iconKey: 'keyboard', claimedAt: null },
-  { id: 'rw_bike', title: 'شراء العجلة', costPoints: 1500, iconKey: 'bike', claimedAt: null },
-];
-
 export function loadPlanRewards(): PlanRewardItem[] {
   try {
     const raw = workspaceStorage.getItem(REWARD_VAULT_KEY);
-    if (!raw) {
-      const now = new Date().toISOString();
-      const seeded: PlanRewardItem[] = DEFAULT_REWARD_ITEMS.map((item) => ({
-        ...item,
-        createdAt: now,
-      }));
-      writeJson(REWARD_VAULT_KEY, seeded);
-      return seeded;
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as PlanRewardItem[]) : [];
   } catch {

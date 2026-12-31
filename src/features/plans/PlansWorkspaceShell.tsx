@@ -536,7 +536,7 @@ export const PlansWorkspaceShell: React.FC<PlansWorkspaceShellProps> = ({
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="فتح قائمة الخطط والأهداف"
-              className="md:hidden grid size-9.5 shrink-0 place-items-center rounded-lg border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-[var(--pl-text-primary)] cursor-pointer"
+              className="md:hidden grid size-11 shrink-0 place-items-center rounded-lg border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-[var(--pl-text-primary)] cursor-pointer"
             >
               <Menu className="size-4.5" strokeWidth={1.9} />
             </button>

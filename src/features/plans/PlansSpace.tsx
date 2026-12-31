@@ -381,7 +381,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
             exit={{ y: 18, opacity: 0 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
             dir="rtl"
-            className="fixed inset-x-3 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[35] flex justify-center md:hidden pointer-events-none"
+            className="fixed inset-x-3 bottom-[calc(88px+env(safe-area-inset-bottom))] z-[35] flex justify-center md:hidden pointer-events-none"
           >
             <div className="pointer-events-auto flex max-w-full items-center gap-1 rounded-full border border-border-default bg-bg-surface/94 px-1.5 py-1 shadow-[var(--shadow-card)] backdrop-blur-xl">
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">

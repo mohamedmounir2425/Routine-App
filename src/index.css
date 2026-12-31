@@ -1063,19 +1063,19 @@ html.light .border-teal-500\/25 {
   border-color: rgba(13, 148, 136, 0.28) !important;
 }
 
-/* Edge-to-edge Top Header */
-header {
+/* Edge-to-edge Top Global Navbar only (never hijack space/modal semantic headers) */
+header.app-global-navbar {
   border-radius: 0 !important;
 }
 
-header::before,
-header::after {
+header.app-global-navbar::before,
+header.app-global-navbar::after {
   display: none !important;
   content: none !important;
 }
 
-/* Translucent Sticky Header and Floating Dock in Light Mode */
-html.light:not([data-space="work"]) header {
+/* Translucent Sticky Global Navbar in Light Mode */
+html.light:not([data-space="work"]) header.app-global-navbar {
   background-color: rgba(245, 247, 251, 0.86) !important;
   backdrop-filter: blur(20px) saturate(180%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(180%) !important;

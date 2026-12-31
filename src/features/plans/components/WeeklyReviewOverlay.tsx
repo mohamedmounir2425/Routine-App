@@ -66,9 +66,9 @@ type ReviewStep = 1 | 2 | 3 | 4;
 type TimeSlot = '06:20' | '17:35' | '19:30';
 
 const TIME_SLOTS: Array<{ value: TimeSlot; label: string }> = [
-  { value: '06:20', label: 'الصباح (06:20)' },
-  { value: '17:35', label: 'المغرب (17:35)' },
-  { value: '19:30', label: 'المساء (19:30)' },
+  { value: '06:20', label: 'الصباح الباكر' },
+  { value: '17:35', label: 'بعد العصر' },
+  { value: '19:30', label: 'المساء' },
 ];
 
 const HEALTH_OPTIONS: Array<{

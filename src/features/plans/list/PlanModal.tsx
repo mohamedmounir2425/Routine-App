@@ -440,7 +440,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
               autoFocus={!initialPlan}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="مثال: حفظ سورة البقرة، إتقان .NET، صندوق الطوارئ…"
+              placeholder="مثال: تعلّم مهارة جديدة، ختم كتاب، صندوق الطوارئ…"
               required
               className="w-full min-h-11 px-4 rounded-xl bg-bg-subtle border border-border-default text-text-primary placeholder:text-text-muted text-sm focus:outline-none focus:border-space-primary"
             />

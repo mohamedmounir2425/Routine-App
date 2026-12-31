@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Check, Sliders, LayoutGrid, Calendar, BarChart2, Palette, Bell, PlaySquare, ShieldCheck } from 'lucide-react';
+import { Check, Sliders, LayoutGrid, Calendar, BarChart2, Palette, Bell, PlaySquare, ShieldCheck, Settings } from 'lucide-react';
 import { UserSettings, TodayPreferences } from '../../types';
 import type { PwaSpaceId } from '../../config/pwaSpaces';
 import { DEFAULT_USER_SETTINGS } from '../../db/seeds/tipsAndDefaults';
@@ -150,8 +150,8 @@ export const SettingsView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl sm:text-3xl font-black text-text-primary font-['Tajawal'] tracking-tight flex items-center gap-2.5">
+            <Settings className="w-6 h-6 text-space-text shrink-0" />
             <span>الإعدادات والتخصيص</span>
-            <span className="text-xl">⚙️</span>
           </h2>
           <p className="text-xs sm:text-sm text-text-muted mt-1 font-['Tajawal']">
             مركز التحكم الرئيسي: المساحات، تفضيلات اليوم، المظهر، الإشعارات، وتخصيص الحياة.

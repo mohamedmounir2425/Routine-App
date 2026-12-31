@@ -110,7 +110,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <>
       <header
-        className={`${workArea || plansArea ? "hidden" : homeArea ? "home-navbar home-theme hidden md:block" : financeArea || marsaArea ? "hidden md:block" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-[var(--z-nav)] w-full rounded-none border-b border-border-default bg-bg-surface/90 text-text-primary backdrop-blur-xl transition-colors`}
+        className={`app-global-navbar ${workArea || plansArea ? "hidden" : homeArea ? "home-navbar home-theme hidden md:block" : financeArea || marsaArea ? "hidden md:block" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-[var(--z-nav)] w-full rounded-none border-b border-border-default bg-bg-surface/90 text-text-primary backdrop-blur-xl transition-colors`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between">
           {/* Brand */}
@@ -181,7 +181,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => navigate('/calendar')}
               aria-label={t('navCalendar')}
               title={t('navCalendar')}
-              className={`md:hidden min-w-10 min-h-10 p-2 rounded-xl border flex items-center justify-center transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-space-primary/40 cursor-pointer ${
+              className={`md:hidden min-w-11 min-h-11 p-2 rounded-xl border flex items-center justify-center transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-space-primary/40 cursor-pointer ${
                 activeTabPath === '/calendar'
                   ? 'border-space-primary bg-space-soft text-space-text'
                   : 'border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary'
@@ -197,7 +197,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => void onInstallSpacePwa(currentSpace)}
                 aria-label={language === 'ar' ? 'تثبيت هذه المساحة كتطبيق' : 'Install this space as app'}
                 title={language === 'ar' ? 'تثبيت هذه المساحة كتطبيق' : 'Install this space as app'}
-                className="min-w-10 min-h-10 sm:min-w-11 sm:min-h-11 p-2 rounded-xl border border-space-border bg-space-soft text-space-text hover:opacity-90 flex items-center justify-center transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-space-primary/40 cursor-pointer"
+                className="min-w-11 min-h-11 p-2 rounded-xl border border-space-border bg-space-soft text-space-text hover:opacity-90 flex items-center justify-center transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-space-primary/40 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
               </button>
@@ -213,7 +213,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onToggleTheme}
                 aria-label={theme === 'dark' ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
                 title={theme === 'dark' ? 'التبديل إلى الوضع النهاري (Light Mode)' : 'التبديل إلى الوضع الليلي (Dark Mode)'}
-                className="min-w-10 min-h-10 sm:min-w-11 sm:min-h-11 p-2 rounded-xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-all duration-300 active:scale-90 relative overflow-hidden focus:outline-none focus:ring-2 focus:ring-space-primary/40 cursor-pointer"
+                className="min-w-11 min-h-11 p-2 rounded-xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-all duration-300 active:scale-90 relative overflow-hidden focus:outline-none focus:ring-2 focus:ring-space-primary/40 cursor-pointer"
               >
                 {theme === 'dark' ? (
                   <Sun key="sun-icon" className="w-4 h-4 text-warning-text theme-icon-animate" />

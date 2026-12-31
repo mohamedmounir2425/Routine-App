@@ -156,8 +156,8 @@ const STARTER_SUGGESTIONS: Array<{
   {
     itemType: 'course',
     spaceId: 'worship',
-    title: 'تدبر سورة البقرة',
-    authorOrTeacher: 'دورة إيمانية',
+    title: 'دورة علمية أو تفسير',
+    authorOrTeacher: 'مسار معرفي',
     totalUnits: 20,
     unitLabel: 'lesson',
     preset: '1m',
@@ -165,8 +165,8 @@ const STARTER_SUGGESTIONS: Array<{
   {
     itemType: 'course',
     spaceId: 'work',
-    title: 'ASP.NET Core Web API',
-    authorOrTeacher: 'مسار Backend',
+    title: 'تطوير مهارة تقنية',
+    authorOrTeacher: 'مسار مهني',
     totalUnits: 16,
     unitLabel: 'lecture',
     preset: '1m',
@@ -174,8 +174,8 @@ const STARTER_SUGGESTIONS: Array<{
   {
     itemType: 'book',
     spaceId: 'worship',
-    title: 'الداء والدواء',
-    authorOrTeacher: 'ابن القيم',
+    title: 'كتاب تقرأه حالياً',
+    authorOrTeacher: 'قراءة يومية',
     totalUnits: 280,
     unitLabel: 'page',
     preset: '2m',
@@ -1295,7 +1295,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
               required
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
-              placeholder={formType === 'book' ? 'مثال: الداء والدواء…' : 'مثال: تدبر سورة البقرة / ASP.NET Core…'}
+              placeholder={formType === 'book' ? 'مثال: اسم الكتاب الذي تقرأه…' : 'مثال: اسم الدورة أو المسار التعليمي…'}
               className="w-full min-h-11 px-3.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary focus:outline-none focus:border-space-primary"
             />
           </div>

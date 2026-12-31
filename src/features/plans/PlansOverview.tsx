@@ -507,26 +507,26 @@ export const PlansOverview: React.FC = () => {
     setMetaVersion((v) => v + 1);
   };
 
-  const handleQuickStartPreset = async (preset: 'baqarah' | 'dotnet' | 'bike') => {
-    if (preset === 'baqarah') {
+  const handleQuickStartPreset = async (preset: 'learning' | 'savings' | 'habit') => {
+    if (preset === 'habit') {
       await createPlan(
         {
-          title: 'حفظ وتدبر سورة البقرة',
-          category: 'faith',
+          title: 'بناء عادة أو هدف شخصي',
+          category: 'personal',
           horizon: 'quarter',
           cycleLabel: 'الربع الحالي',
           startDate: todayStr,
           status: 'active',
         },
         [
-          { title: 'الجزء الأول (آية 1 إلى 141)', order: 1 },
-          { title: 'الجزء الثاني (آية 142 إلى 252)', order: 2 },
+          { title: 'تحديد الخطوة اليومية المصغرة', order: 1 },
+          { title: 'الالتزام لمدة 14 يوماً متواصلة', order: 2 },
         ]
       );
-    } else if (preset === 'dotnet') {
+    } else if (preset === 'learning') {
       await createPlan(
         {
-          title: 'مسار .NET Full-Stack',
+          title: 'خطة تعلّم وتطوير مهارة',
           category: 'career',
           horizon: 'quarter',
           cycleLabel: 'الربع الحالي',
@@ -534,13 +534,13 @@ export const PlansOverview: React.FC = () => {
           status: 'active',
         },
         [
-          { title: 'أساسيات Web API و Routing', order: 1 },
-          { title: 'الربط مع Database عبر EF Core', order: 2 },
+          { title: 'دراسة الأساسيات وبناء ملخص عملي', order: 1 },
+          { title: 'تطبيق مشروع مصغّر', order: 2 },
         ]
       );
     } else {
       const created = await createPlan({
-        title: 'ادخار لشراء عجلة',
+        title: 'هدف ادخاري أو مالي',
         category: 'finance',
         horizon: 'quarter',
         cycleLabel: 'الربع الحالي',
@@ -717,27 +717,27 @@ export const PlansOverview: React.FC = () => {
               <div className="flex flex-wrap gap-2 border-t border-[var(--pl-border)] pt-3">
                 <button
                   type="button"
-                  onClick={() => void handleQuickStartPreset('baqarah')}
-                  className="min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <BookOpen className="size-3.5 text-emerald-500" />
-                  <span>حفظ سورة البقرة</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleQuickStartPreset('dotnet')}
-                  className="min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => void handleQuickStartPreset('learning')}
+                  className="min-h-11 md:min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <PlanCategoryIcon category="career" className="size-3.5 text-blue-500" />
-                  <span>مسار .NET Full-Stack</span>
+                  <span>خطة تعلّم وتطوير مهارة</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleQuickStartPreset('bike')}
-                  className="min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => void handleQuickStartPreset('savings')}
+                  className="min-h-11 md:min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Wallet className="size-3.5 text-amber-500" />
-                  <span>ادخار لشراء عجلة</span>
+                  <span>هدف ادخاري أو مالي</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleQuickStartPreset('habit')}
+                  className="min-h-11 md:min-h-9 px-3 rounded-xl border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-xs font-bold text-[var(--pl-text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <BookOpen className="size-3.5 text-emerald-500" />
+                  <span>عادة أو هدف شخصي</span>
                 </button>
               </div>
             </section>

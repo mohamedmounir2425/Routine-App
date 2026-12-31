@@ -66,12 +66,22 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
   const [quickEstMinutes, setQuickEstMinutes] = useState<string>('');
   const [quickProjectId, setQuickProjectId] = useState<string>('');
 
+  const [workHours, setWorkHours] = useState<{ start: string; end: string }>({
+    start: '08:30',
+    end: '15:00',
+  });
+
   // Load Work Space Data
   const loadData = async () => {
-    const [taskList, projectList] = await Promise.all([
+    const [taskList, projectList, settings] = await Promise.all([
       getTasksBySpace('work'),
       getWorkProjects(),
+      import('../../db/database').then(({ db }) => db.settings.get('current_settings')),
     ]);
+    const r = settings?.todayPreferences?.rhythmOptions;
+    if (r?.workStart && r?.workEnd) {
+      setWorkHours({ start: r.workStart, end: r.workEnd });
+    }
     setTasks(taskList);
     setProjects(projectList);
     setActiveFocus(getPersistedActiveFocusState());
@@ -182,12 +192,11 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
   // Available Work Time Engine Calculation
   const workdayTimeStats = useMemo(() => {
     const calculation = calculateAvailableWorkMinutes({
-      workStart: '08:30',
-      workEnd: '15:00',
+      workStart: workHours.start,
+      workEnd: workHours.end,
       nonProductiveIntervals: [
-        { start: '08:30', end: '09:00', label: 'طابور الصباح / التنظيم', type: 'break' },
-        { start: '12:00', end: '12:30', label: 'استراحة الغداء', type: 'break' },
-        { start: '12:20', end: '12:40', label: 'صلاة الظهر والوضوء', type: 'prayer' },
+        { start: '12:00', end: '12:30', label: 'استراحة منتصف اليوم', type: 'break' },
+        { start: '12:20', end: '12:40', label: 'الصلاة والوضوء', type: 'prayer' },
       ],
     });
 
@@ -866,7 +875,9 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                   <Clock className="w-4 h-4 text-space-text shrink-0" />
                   <span>الوقت الإنتاجي لليوم</span>
                 </span>
-                <span className="text-[10px] text-text-muted font-mono dir-ltr shrink-0">08:30 → 15:00</span>
+                <span className="text-[10px] text-text-muted font-mono shrink-0" dir="ltr">
+                  {workHours.start} → {workHours.end}
+                </span>
               </div>
 
               {/* Primary: المتاح الآن */}
@@ -891,7 +902,8 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                 <div className="p-2.5 rounded-2xl bg-bg-subtle border border-border-subtle space-y-1">
                   <span className="text-[10px] text-text-muted block font-['Tajawal']">إجمالي الدوام</span>
                   <span className="text-sm font-bold text-text-secondary font-mono">
-                    6س 30د
+                    {Math.floor(workdayTimeStats.calculation.totalWorkdayMinutes / 60)}س{' '}
+                    {workdayTimeStats.calculation.totalWorkdayMinutes % 60}د
                   </span>
                 </div>
               </div>

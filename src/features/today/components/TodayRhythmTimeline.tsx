@@ -269,19 +269,13 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
         </div>
       )}
 
-      {/* 4 Rhythm Windows (Zero Pagination) */}
+      {/* 4 Rhythm Windows (Zero Pagination) — suppress duplicate empty card when Hero already shows the empty-day state */}
       {totalVisibleItems === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border-strong bg-bg-surface p-8 text-center space-y-3">
-          <p className="text-sm font-bold text-text-primary m-0">
-            {hasActiveFilter
-              ? ar
-                ? 'لا توجد بنود تطابق البحث الحالي'
-                : 'No items match your current filter'
-              : ar
-                ? 'لا توجد بنود مجدولة في نوافذ اليوم حالياً'
-                : 'No items scheduled in today’s windows'}
-          </p>
-          {hasActiveFilter && (
+        hasActiveFilter ? (
+          <div className="rounded-2xl border border-dashed border-border-strong bg-bg-surface p-8 text-center space-y-3">
+            <p className="text-sm font-bold text-text-primary m-0">
+              {ar ? 'لا توجد بنود تطابق البحث الحالي' : 'No items match your current filter'}
+            </p>
             <button
               type="button"
               onClick={onClearFilters}
@@ -289,8 +283,8 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
             >
               {ar ? 'مسح التصفية' : 'Clear filters'}
             </button>
-          )}
-        </div>
+          </div>
+        ) : null
       ) : (
         <div className="space-y-2.5">
           {visibleWindows.map(({ meta, items, pendingCount, completedCount }) => {

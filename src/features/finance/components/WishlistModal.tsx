@@ -272,7 +272,7 @@ export function WishlistModal({ open, onOpenChange, editing, currency }: Wishlis
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="مثال: كيبورد ميكانيكال، ترابيزة مكتب، عجلة"
+              placeholder="مثال: أداة عمل، سماعة، رحلة قصيرة"
               className="w-full min-h-11 rounded-xl border border-border-default bg-bg-surface px-3.5 text-base sm:text-sm text-text-primary focus:border-space-primary focus:outline-none"
             />
           </div>

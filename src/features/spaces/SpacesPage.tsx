@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpLeft, CheckCircle2, Download, Sparkles } from 'lucide-react';
+import { ArrowUpLeft, CheckCircle2, Download, LayoutGrid, Sparkles } from 'lucide-react';
 import { getEnabledSpaceConfigs } from '../../config/spacesConfig';
 import { getSpaceLogoUrl, isPwaSpaceId, type PwaSpaceId } from '../../config/pwaSpaces';
 import { useTranslation } from '../../i18n';
@@ -32,7 +32,7 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-2xl shrink-0">🧩</span>
+            <LayoutGrid className="w-6 h-6 text-space-text shrink-0" />
             <h1 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] tracking-tight">
               مساحات الحياة | Life Spaces
             </h1>

@@ -210,9 +210,9 @@ export const TodayQuickAddModal: React.FC<TodayQuickAddModalProps> = ({
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
                 className="w-full min-h-11 px-3 py-2 rounded-xl bg-bg-subtle border border-border-default text-xs font-bold text-text-primary focus:outline-none focus:border-space-primary"
               >
-                <option value="high">🔥 عالية</option>
-                <option value="medium">⚡ متوسطة</option>
-                <option value="low">🌱 منخفضة</option>
+                <option value="high">عالية</option>
+                <option value="medium">متوسطة</option>
+                <option value="low">منخفضة</option>
               </select>
             </div>
             <label className="planning-field">

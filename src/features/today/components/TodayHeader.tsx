@@ -128,7 +128,7 @@ export const TodayHeader: React.FC<TodayHeaderProps> = ({
             aria-label={ar ? 'ترتيب اليوم' : 'Plan my day'}
             title={ar ? 'ترتيب اليوم' : 'Plan my day'}
             onClick={onOpenPlanDay}
-            className="hidden sm:grid min-w-11 min-h-11 place-items-center rounded-xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+            className="grid min-w-11 min-h-11 place-items-center rounded-xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
           >
             <CalendarCheck2 className="size-4" strokeWidth={1.9} />
           </button>
@@ -177,7 +177,7 @@ export const TodayHeader: React.FC<TodayHeaderProps> = ({
           <button
             type="button"
             onClick={onAckPostureBreak}
-            className="min-h-9 px-3 rounded-xl bg-bg-surface border border-border-default text-text-primary text-xs font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            className="min-h-11 px-3.5 rounded-xl bg-bg-surface border border-border-default text-text-primary text-xs font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
           >
             <Check className="size-3.5 stroke-[2.5]" />
             <span>{ar ? 'قمت' : 'Done'}</span>
