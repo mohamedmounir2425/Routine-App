@@ -60,6 +60,8 @@ export interface PlansSpacePrefs {
   showCompanion: boolean;
   showRewardVault: boolean;
   showDemoTools: boolean;
+  maxActivePlans: number;
+  maxActiveLearning: number;
 }
 
 export const PLANS_PREFS_CHANGED_EVENT = 'plans:prefs-changed';
@@ -72,6 +74,8 @@ const DEFAULT_PLANS_PREFS: PlansSpacePrefs = {
   showCompanion: false,
   showRewardVault: true,
   showDemoTools: false,
+  maxActivePlans: 3,
+  maxActiveLearning: 2,
 };
 
 const VALID_THEME_IDS = new Set<string>(PLANS_THEMES.map((t) => t.id));
@@ -93,6 +97,8 @@ export function loadPlansPrefs(): PlansSpacePrefs {
         showCompanion: Boolean(legacy.showCompanion),
         showRewardVault: true,
         showDemoTools: Boolean(legacy.showDemoTools),
+        maxActivePlans: DEFAULT_PLANS_PREFS.maxActivePlans,
+        maxActiveLearning: DEFAULT_PLANS_PREFS.maxActiveLearning,
       };
     }
     const parsed = JSON.parse(raw) as Partial<PlansSpacePrefs>;
@@ -109,6 +115,14 @@ export function loadPlansPrefs(): PlansSpacePrefs {
           ? parsed.showRewardVault
           : DEFAULT_PLANS_PREFS.showRewardVault,
       showDemoTools: Boolean(parsed.showDemoTools),
+      maxActivePlans:
+        typeof parsed.maxActivePlans === 'number' && parsed.maxActivePlans >= 1 && parsed.maxActivePlans <= 10
+          ? Math.round(parsed.maxActivePlans)
+          : DEFAULT_PLANS_PREFS.maxActivePlans,
+      maxActiveLearning:
+        typeof parsed.maxActiveLearning === 'number' && parsed.maxActiveLearning >= 1 && parsed.maxActiveLearning <= 10
+          ? Math.round(parsed.maxActiveLearning)
+          : DEFAULT_PLANS_PREFS.maxActiveLearning,
     };
   } catch {
     return { ...DEFAULT_PLANS_PREFS };

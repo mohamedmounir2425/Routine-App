@@ -20,6 +20,7 @@ export interface TodayHeaderProps {
   nextPrayerTime?: string;
   postureBreak: PostureBreakStatus;
   onAckPostureBreak: () => void;
+  onOpenDeskBreak?: () => void;
   searchOpen: boolean;
   onToggleSearch: () => void;
   onOpenPlanDay: () => void;
@@ -35,6 +36,7 @@ export const TodayHeader: React.FC<TodayHeaderProps> = ({
   nextPrayerTime,
   postureBreak,
   onAckPostureBreak,
+  onOpenDeskBreak,
   searchOpen,
   onToggleSearch,
   onOpenPlanDay,
@@ -92,11 +94,24 @@ export const TodayHeader: React.FC<TodayHeaderProps> = ({
             >
               <Activity className="size-3.5 shrink-0" strokeWidth={2} />
               <span>
-                {ar ? 'بريك الحركة' : 'Move break'} ·{' '}
+                {ar ? 'حركة' : 'Move'}{' '}
+                <span dir="ltr" className="font-mono tabular-nums">
+                  {postureBreak.todayCount}/{postureBreak.dailyTarget}
+                </span>
+                {' · '}
                 <span dir="ltr" className="font-mono tabular-nums">
                   {postureBreak.minutesSince}m
                 </span>
               </span>
+              {onOpenDeskBreak && (
+                <button
+                  type="button"
+                  onClick={onOpenDeskBreak}
+                  className="min-h-8 px-2.5 rounded-full bg-bg-surface border border-border-default hover:border-space-border hover:text-space-text text-[11px] font-bold cursor-pointer transition-colors"
+                >
+                  {ar ? 'تمدد 60 ث' : '60s stretch'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onAckPostureBreak}
@@ -168,20 +183,35 @@ export const TodayHeader: React.FC<TodayHeaderProps> = ({
           <span className="inline-flex items-center gap-2 min-w-0 truncate">
             <Activity className="size-4 shrink-0" strokeWidth={2} />
             <span className="truncate">
-              {ar ? 'بريك الحركة' : 'Move break'} ·{' '}
+              {ar ? 'حركة' : 'Move'}{' '}
+              <span dir="ltr" className="font-mono tabular-nums">
+                {postureBreak.todayCount}/{postureBreak.dailyTarget}
+              </span>
+              {' · '}
               <span dir="ltr" className="font-mono tabular-nums">
                 {postureBreak.minutesSince} {ar ? 'د' : 'min'}
               </span>
             </span>
           </span>
-          <button
-            type="button"
-            onClick={onAckPostureBreak}
-            className="min-h-11 px-3.5 rounded-xl bg-bg-surface border border-border-default text-text-primary text-xs font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
-          >
-            <Check className="size-3.5 stroke-[2.5]" />
-            <span>{ar ? 'قمت' : 'Done'}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenDeskBreak && (
+              <button
+                type="button"
+                onClick={onOpenDeskBreak}
+                className="min-h-11 px-3 rounded-xl bg-bg-surface border border-border-default text-text-secondary text-xs font-bold shrink-0 cursor-pointer"
+              >
+                {ar ? 'تمدد' : 'Stretch'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onAckPostureBreak}
+              className="min-h-11 px-3.5 rounded-xl bg-bg-surface border border-border-default text-text-primary text-xs font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Check className="size-3.5 stroke-[2.5]" />
+              <span>{ar ? 'قمت' : 'Done'}</span>
+            </button>
+          </div>
         </div>
       )}
     </header>

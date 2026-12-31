@@ -232,6 +232,8 @@ export interface WorkoutScheduleEntry {
   isEnabled: boolean;
 }
 
+export type TodayFocusAnchor = 'balanced' | 'worship_first' | 'deep_work_first' | 'health_first';
+
 export interface TodayRhythmOptions {
   workStart?: string; // HH:mm, default '08:30'
   workEnd?: string; // HH:mm, default '15:00'
@@ -239,6 +241,7 @@ export interface TodayRhythmOptions {
   postureBreakEnabled?: boolean; // default true
   postureBreakIntervalMinutes?: number; // default 50
   restBreakMinutes?: number; // default 15
+  focusAnchor?: TodayFocusAnchor; // default 'balanced'
 }
 
 export interface TodayPreferences {
@@ -299,5 +302,6 @@ export const DEFAULT_TODAY_PREFERENCES: TodayPreferences = {
     postureBreakEnabled: true,
     postureBreakIntervalMinutes: 50,
     restBreakMinutes: 15,
+    focusAnchor: 'balanced',
   },
 };

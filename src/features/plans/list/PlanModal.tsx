@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, Clock, Hash, StickyNote, Target } from 'lucide-react';
+import { Calendar, Clock, Hash, ShieldAlert, StickyNote, Target } from 'lucide-react';
+import { loadPlansPrefs } from '../plansPrefs';
 import type { GoalPlan, PlanCategory, PlanHorizon } from '../../../types';
 import { db } from '../../../db/database';
 import { createPlan, updatePlan } from '../../../db/goalPlanQueries';
@@ -93,6 +94,33 @@ export const PlanModal: React.FC<PlanModalProps> = ({
   const [currentValue, setCurrentValue] = useState('0');
   const [targetUnit, setTargetUnit] = useState('صفحة');
   const [currency, setCurrency] = useState('ج.م');
+  const [activePlansList, setActivePlansList] = useState<GoalPlan[]>([]);
+  const maxActivePlans = loadPlansPrefs().maxActivePlans;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void db.plans.toArray().then((all) => {
+      if (!active) return;
+      setActivePlansList(
+        all.filter(
+          (p) =>
+            p.status === 'active' &&
+            !p.isArchived &&
+            p.horizon !== 'ambition' &&
+            p.id !== initialPlan?.id
+        )
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, initialPlan?.id]);
+
+  const showFocusShield =
+    horizon !== 'ambition' &&
+    status === 'active' &&
+    activePlansList.length >= maxActivePlans;
 
   const [initialSnapshot, setInitialSnapshot] = useState<PlanSnapshot | null>(null);
 
@@ -429,6 +457,44 @@ export const PlanModal: React.FC<PlanModalProps> = ({
         }
       >
         <form id="plan-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
+          {/* Proactive Focus Shield WIP Gate */}
+          {showFocusShield && (
+            <div className="rounded-2xl border border-warning-border bg-warning-soft/75 p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-start gap-2 text-warning-text font-bold">
+                <ShieldAlert className="size-4 shrink-0 mt-0.5" />
+                <span>
+                  درع التركيز: لديك حالياً {activePlansList.length} من {maxActivePlans} أهداف نشطة. إضافة هدف جديد قد يشتت تركيزك.
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHorizon('ambition');
+                    setStatus('paused');
+                  }}
+                  className="min-h-10 px-3 rounded-xl bg-space-primary text-space-primary-fg font-black text-[11px] cursor-pointer"
+                >
+                  اركنها في بنك الطموحات
+                </button>
+                {activePlansList[0] && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetToPause = activePlansList[activePlansList.length - 1];
+                      void updatePlan(targetToPause.id, { status: 'paused' }).then(() => {
+                        setActivePlansList((prev) => prev.filter((p) => p.id !== targetToPause.id));
+                      });
+                    }}
+                    className="min-h-10 px-3 rounded-xl border border-border-default bg-bg-surface text-text-primary font-bold text-[11px] cursor-pointer"
+                  >
+                    إيقاف «{activePlansList[activePlansList.length - 1].title.slice(0, 20)}» وتفعيل هذا
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 1. Title (Fast 10-second capture) */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5">

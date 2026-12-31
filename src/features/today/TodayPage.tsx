@@ -12,12 +12,14 @@ import {
 } from './todayActions';
 import {
   getLastPostureBreakAt,
+  getPostureBreakStreakDays,
   getSavedTodayPreferences,
+  getTodayPostureBreakCount,
   normalizeTodayPreferences,
   recordPostureBreakNow,
   saveTodayPreferences,
 } from './todayPreferencesService';
-import { NutritionCard } from '../health/ui';
+import { DeskBreakModal, NutritionCard } from '../health/ui';
 import { migrateHealth } from '../health/public';
 import { TodayHeader } from './components/TodayHeader';
 import { TodaySmartHero } from './components/TodaySmartHero';
@@ -109,6 +111,7 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   const [isWorkoutScheduleOpen, setIsWorkoutScheduleOpen] = useState(false);
   const [isSpaceManagementOpen, setIsSpaceManagementOpen] = useState(false);
   const [isRestBreakOpen, setIsRestBreakOpen] = useState(false);
+  const [isDeskBreakOpen, setIsDeskBreakOpen] = useState(false);
   const [isNutritionOpen, setIsNutritionOpen] = useState(false);
 
   const actionLock = useRef(false);
@@ -403,8 +406,10 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
         opts: rhythmOpts,
         lastBreakAtMs: lastPostureBreakAt,
         isWeekend,
+        todayCount: getTodayPostureBreakCount(todayStr),
+        streakDays: getPostureBreakStreakDays(todayStr),
       }),
-    [now, rhythmOpts, lastPostureBreakAt, isWeekend]
+    [now, rhythmOpts, lastPostureBreakAt, isWeekend, todayStr]
   );
 
   const visibleItems = useMemo(() => {
@@ -566,6 +571,7 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
           setLastPostureBreakAt(ts);
           toast.success(ar ? 'أحسنت — صحة ظهرك أولاً' : 'Nice movement break');
         }}
+        onOpenDeskBreak={() => setIsDeskBreakOpen(true)}
         searchOpen={searchOpen}
         onToggleSearch={() => setSearchOpen((v) => !v)}
         onOpenPlanDay={() => setIsDayPlanningOpen(true)}
@@ -740,6 +746,16 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
         onOpenChange={setIsRestBreakOpen}
         defaultMinutes={rhythmOpts.restBreakMinutes}
         ar={ar}
+      />
+
+      <DeskBreakModal
+        isOpen={isDeskBreakOpen}
+        onClose={() => setIsDeskBreakOpen(false)}
+        onComplete={() => {
+          const ts = recordPostureBreakNow();
+          setLastPostureBreakAt(ts);
+          toast.success(ar ? 'ممتاز — تم تسجيل فاصل التمدد' : 'Stretch break logged');
+        }}
       />
 
       <ResponsiveOverlay

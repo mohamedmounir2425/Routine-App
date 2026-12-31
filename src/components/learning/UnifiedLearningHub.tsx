@@ -1268,6 +1268,22 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
         }
       >
         <form id="unified-learning-form" onSubmit={handleSaveForm} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
+          {/* Proactive Focus Shield WIP Gate for Learning Tracks */}
+          {!editingItem && formStatus === 'active' && activeItemsCount >= 2 && (
+            <div className="rounded-2xl border border-warning-border bg-warning-soft/75 p-3 space-y-2 text-xs">
+              <p className="font-bold text-warning-text m-0">
+                درع التركيز ({activeItemsCount}/2 نشط): لديك مساران نشطان بالفعل. الأفضل حفظ الجديد في قائمة الانتظار لمنع التشتت.
+              </p>
+              <button
+                type="button"
+                onClick={() => setFormStatus('later')}
+                className="min-h-10 px-3 rounded-xl bg-space-primary text-space-primary-fg font-black text-[11px] cursor-pointer"
+              >
+                حفظ في قائمة الانتظار
+              </button>
+            </div>
+          )}
+
           {/* Type */}
           <FormSegmentedControl
             columns={2}

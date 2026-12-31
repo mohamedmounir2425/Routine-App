@@ -13,11 +13,27 @@
     { "source": "/today", "destination": "/shells/today.html" },
     { "source": "/today/:path*", "destination": "/shells/today.html" },
     {
-      "source": "/((?!assets/|icons/|manifests/|shells/|exercises/|sw\\.js|registerSW\\.js|sw-space-routing\\.js|workbox-|icon-|favicon\\.ico).*)",
+      "source": "/((?!assets/|icons/|manifests/|shells/|animations/|sw\\.js|registerSW\\.js|sw-space-routing\\.js|workbox-|icon-|icon\\.svg|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(self)" },
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
     {
       "source": "/manifests/(.*)",
       "headers": [

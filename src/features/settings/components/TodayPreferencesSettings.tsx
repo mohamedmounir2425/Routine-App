@@ -1,5 +1,6 @@
 import React from 'react';
 import { Calendar } from 'lucide-react';
+import { RhythmPreferencesFields } from '../../../components/rhythm/RhythmPreferencesFields';
 import { TodayPreferences, DEFAULT_TODAY_PREFERENCES, UserSettings } from '../../../types';
 
 interface TodayPreferencesSettingsProps {
@@ -313,6 +314,17 @@ export const TodayPreferencesSettings: React.FC<TodayPreferencesSettingsProps> =
             />
           </button>
         </div>
+      </div>
+      {/* Day Rhythm & Work Schedule (Synced with Today preferences modal) */}
+      <div className="p-4 rounded-2xl bg-bg-subtle border border-border-default space-y-3">
+        <div>
+          <h4 className="text-xs sm:text-sm font-bold text-text-primary">إيقاع اليوم وساعات العمل</h4>
+          <p className="text-[11px] text-text-muted">نفس الإعدادات المستخدمة في صفحة اليوم وتذكيرات الحركة</p>
+        </div>
+        <RhythmPreferencesFields
+          value={prefs.rhythmOptions || DEFAULT_TODAY_PREFERENCES.rhythmOptions!}
+          onChange={(nextRhythm) => onUpdatePreferences({ ...prefs, rhythmOptions: nextRhythm })}
+        />
       </div>
     </div>
   );

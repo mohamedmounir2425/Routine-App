@@ -18,9 +18,11 @@ import { normalizeSpaceId, type CanonicalSpaceId } from './shared/theme/themeTok
 import { useTranslation } from './i18n';
 import type { NutritionRecipeAdapter } from './types/health';
 import type { LifeSpaceId } from './types/spaces';
+import type { TodayRhythmOptions } from './types/lifeOs';
 import { useContextualSwipeNavigation } from './hooks/useContextualSwipeNavigation';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { ChordIndicatorPill } from './components/shortcuts/ChordIndicatorPill';
+import { ConnectionSyncPill } from './components/sync/ConnectionSyncPill';
 
 const GlobalCommandPalette = lazy(() =>
   import('./components/shortcuts/GlobalCommandPalette').then((m) => ({
@@ -153,8 +155,23 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       document.title = language === 'ar' ? spaceConfig.nameAr : spaceConfig.nameEn;
     }
   }, [routeSpace, language]);
-  const handleCompleteOnboarding = (enabledSpaces: LifeSpaceId[]) => {
-    void handleUpdateSettings({ ...settings, enabledSpaces, hasCompletedOnboarding: true });
+  const handleCompleteOnboarding = (enabledSpaces: LifeSpaceId[], rhythmOptions?: TodayRhythmOptions) => {
+    void handleUpdateSettings({
+      ...settings,
+      enabledSpaces,
+      hasCompletedOnboarding: true,
+      ...(rhythmOptions
+        ? {
+            todayPreferences: {
+              ...settings.todayPreferences,
+              rhythmOptions: {
+                ...settings.todayPreferences?.rhythmOptions,
+                ...rhythmOptions,
+              },
+            },
+          }
+        : {}),
+    });
   };
 
   return (
@@ -213,7 +230,19 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
               ? 'max-w-[1800px] px-0 sm:px-3 pt-1 sm:pt-2 pb-24 md:pb-4'
               : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12'
       } ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isFinanceSpace ? 'max-md:pt-0' : ''}`}>
-        <SpaceBoundary key={location.pathname.split('/')[1]}><Suspense fallback={<WorkspaceBootSkeleton variant={isWorkSpace ? 'work' : 'app'} compact />}><Routes>
+        <SpaceBoundary
+          key={location.pathname.split('/')[1]}
+          onEmergencyBackup={async () => {
+            const { exportCompleteBackup } = await import('./db/backup');
+            const json = await exportCompleteBackup();
+            const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `ofoq-emergency-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }}
+        ><Suspense fallback={<WorkspaceBootSkeleton variant={isWorkSpace ? 'work' : 'app'} compact />}><Routes>
           {/* Canonical Today Route */}
           <Route path="/" element={<Navigate to="/today" replace />} />
           <Route
@@ -348,6 +377,9 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
         </Suspense>
       )}
       <ChordIndicatorPill active={armedChord} enabledSpaces={settings.enabledSpaces} />
+
+      {/* Global Offline / Pending Sync / Conflict Status Pill */}
+      <ConnectionSyncPill />
 
       {/* DEV-only collapsible theme preview tool */}
       {import.meta.env.DEV && (

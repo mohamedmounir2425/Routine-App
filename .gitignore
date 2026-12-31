@@ -35,3 +35,8 @@ tmp/
 
 # Local design reference screenshots (kept outside git)
 docs/references/
+
+# Local tunnel binary & config
+cloudflared.exe
+config.yml
+

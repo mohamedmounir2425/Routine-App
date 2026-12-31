@@ -1,26 +1,28 @@
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, Check, Sparkles } from 'lucide-react';
 import { LIFE_SPACES_CONFIG } from '../../../config/spacesConfig';
 import { LifeSpaceId } from '../../../types/spaces';
-import { Check, Sparkles } from 'lucide-react';
+import { DEFAULT_TODAY_PREFERENCES, type TodayRhythmOptions } from '../../../types';
 import { useTranslation } from '../../../i18n';
+import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { RhythmPreferencesFields } from '../../../components/rhythm/RhythmPreferencesFields';
 
 interface Props {
   isOpen: boolean;
-  onSave: (enabledSpaces: LifeSpaceId[]) => void;
+  onSave: (enabledSpaces: LifeSpaceId[], rhythmOptions?: TodayRhythmOptions) => void;
 }
 
 export const SpacesOnboardingModal: React.FC<Props> = ({ isOpen, onSave }) => {
   const { t } = useTranslation();
-  const [selectedSpaces, setSelectedSpaces] = useState<LifeSpaceId[]>([
-    'worship',
-    'health',
-    'work',
-    'home',
-    'plans',
-  ]);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [selectedSpaces, setSelectedSpaces] = useState<LifeSpaceId[]>(
+    LIFE_SPACES_CONFIG.map((s) => s.id)
+  );
+  const [rhythm, setRhythm] = useState<TodayRhythmOptions>(
+    () => ({ ...DEFAULT_TODAY_PREFERENCES.rhythmOptions })
+  );
 
-  if (!isOpen || typeof document === 'undefined') return null;
+  if (!isOpen) return null;
 
   const toggleSpace = (id: LifeSpaceId) => {
     setSelectedSpaces((prev) =>
@@ -29,86 +31,108 @@ export const SpacesOnboardingModal: React.FC<Props> = ({ isOpen, onSave }) => {
   };
 
   const handleFinish = () => {
-    // Ensure at least one space is selected
     const fallback: LifeSpaceId[] = ['worship', 'health'];
     const finalSelection: LifeSpaceId[] = selectedSpaces.length > 0 ? selectedSpaces : fallback;
-    onSave(finalSelection);
+    onSave(finalSelection, rhythm);
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[var(--z-overlay)] flex items-end md:items-center justify-center p-0 md:p-4 bg-[var(--bg-overlay)] backdrop-blur-md animate-in fade-in duration-200">
-      <div
-        dir="rtl"
-        className="relative z-[var(--z-modal)] w-full max-w-lg bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right font-['Tajawal'] max-h-[90dvh] flex flex-col overflow-hidden"
-      >
-        <div className="flex-1 overflow-y-auto p-6 sm:p-8">
-          {/* Header Icon */}
-          <div className="w-14 h-14 rounded-2xl bg-space-soft border border-space-border mx-auto mb-5 shadow-sm flex items-center justify-center text-2xl">
-            🌟
-          </div>
+  return (
+    <ResponsiveOverlay
+      open={isOpen}
+      onOpenChange={() => {}}
+      kind="form"
+      dir="rtl"
+      title={step === 1 ? 'مرحباً بك في أفق' : 'اضبط إيقاع يومك (30 ثانية)'}
+      description={
+        step === 1
+          ? 'اختر مساحات الحياة التي تريد إدارتها يومياً. يمكنك تعديلها في أي وقت.'
+          : 'تساعدنا هذه الإعدادات في تخصيص صفحة اليوم وتذكيرات الحركة بهدوء.'
+      }
+      desktopClassName="max-w-lg"
+    >
+      <div className="space-y-4 font-['Tajawal']">
+        <div className="flex items-center justify-center gap-2">
+          <span className={`h-1.5 w-10 rounded-full transition-colors ${step === 1 ? 'bg-space-primary' : 'bg-space-border'}`} />
+          <span className={`h-1.5 w-10 rounded-full transition-colors ${step === 2 ? 'bg-space-primary' : 'bg-border-default'}`} />
+        </div>
 
-          <h2 className="text-2xl font-black text-text-primary text-center">
-            مرحباً بك في روتين لايف OS
-          </h2>
-          <p className="text-sm text-text-secondary text-center mt-2 mb-6 leading-relaxed">
-            جهّز مساحاتك اليومية. اختر المجالات التي ترغب بإدارتها ويمكنك تعديلها في أي وقت من الإعدادات.
-          </p>
-
-          {/* Spaces Selection List */}
-          <div className="space-y-3">
+        {step === 1 ? (
+          <div className="space-y-2.5">
             {LIFE_SPACES_CONFIG.map((space) => {
               const isSelected = selectedSpaces.includes(space.id);
               return (
-                <div
+                <button
+                  type="button"
                   key={space.id}
                   onClick={() => toggleSpace(space.id)}
-                  className={`flex items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer select-none ${
+                  className={`w-full min-h-11 flex items-center justify-between gap-3 p-3 rounded-2xl border text-start transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-space-soft border-space-border shadow-sm'
+                      ? 'bg-space-soft border-space-border shadow-xs'
                       : 'bg-bg-subtle border-border-default hover:border-border-strong opacity-80'
                   }`}
                 >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="text-2xl sm:text-3xl shrink-0 p-1.5 rounded-xl bg-bg-surface border border-border-subtle">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="text-xl shrink-0 size-10 grid place-items-center rounded-xl bg-bg-surface border border-border-subtle">
                       {space.icon}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-text-primary truncate">
+                      <h3 className="text-sm font-bold text-text-primary truncate m-0">
                         {t(space.titleKey)}
                       </h3>
-                      <p className="text-xs text-text-muted line-clamp-1 mt-0.5">
+                      <p className="text-xs text-text-muted line-clamp-1 mt-0.5 m-0">
                         {t(space.descriptionKey)}
                       </p>
                     </div>
                   </div>
-
                   <div
-                    className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition-all ${
+                    className={`size-6 rounded-lg border flex items-center justify-center shrink-0 transition-all ${
                       isSelected
                         ? 'bg-space-primary border-space-primary text-space-primary-fg'
                         : 'border-border-strong bg-bg-surface'
                     }`}
                   >
-                    {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
+                    {isSelected && <Check className="size-4 stroke-[3]" />}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
-        </div>
+        ) : (
+          <RhythmPreferencesFields value={rhythm} onChange={setRhythm} />
+        )}
 
-        {/* Sticky Footer Submit Button */}
-        <div className="p-4 sm:p-6 border-t border-border-default bg-bg-surface shrink-0">
-          <button
-            onClick={handleFinish}
-            className="w-full min-h-11 py-3.5 px-6 rounded-2xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-base shadow-lg active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Sparkles className="w-5 h-5" />
-            <span>ابدأ يومك الآن</span>
-          </button>
+        <div className="flex items-center gap-2.5 pt-2 border-t border-border-default">
+          {step === 2 && (
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="min-h-11 px-4 rounded-xl border border-border-default bg-bg-subtle text-text-secondary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowRight className="size-4" />
+              <span>السابق</span>
+            </button>
+          )}
+          {step === 1 ? (
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="flex-1 min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>التالي: إيقاع اليوم</span>
+              <ArrowLeft className="size-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleFinish}
+              className="flex-1 min-h-11 px-5 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg font-black text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Sparkles className="size-4" />
+              <span>ابدأ يومك الآن</span>
+            </button>
+          )}
         </div>
       </div>
-    </div>,
-    document.body
+    </ResponsiveOverlay>
   );
 };

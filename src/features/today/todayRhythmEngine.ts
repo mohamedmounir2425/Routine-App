@@ -33,6 +33,9 @@ export interface PostureBreakStatus {
   isDue: boolean;
   minutesSince: number;
   intervalMinutes: number;
+  todayCount: number;
+  dailyTarget: number;
+  streakDays: number;
 }
 
 const DEFAULT_RHYTHM_OPTS: Required<TodayRhythmOptions> = {
@@ -42,6 +45,7 @@ const DEFAULT_RHYTHM_OPTS: Required<TodayRhythmOptions> = {
   postureBreakEnabled: true,
   postureBreakIntervalMinutes: 50,
   restBreakMinutes: 15,
+  focusAnchor: 'balanced',
 };
 
 const AFTERNOON_END_MINUTES = 19 * 60; // 19:00
@@ -77,6 +81,11 @@ export function getResolvedRhythmOptions(prefs?: TodayPreferences): Required<Tod
     ? Math.max(5, Math.min(45, Math.round(raw.restBreakMinutes)))
     : DEFAULT_RHYTHM_OPTS.restBreakMinutes;
 
+  const validAnchors = new Set(['balanced', 'worship_first', 'deep_work_first', 'health_first']);
+  const focusAnchor = raw?.focusAnchor && validAnchors.has(raw.focusAnchor)
+    ? raw.focusAnchor
+    : DEFAULT_RHYTHM_OPTS.focusAnchor;
+
   return {
     workStart: safeWorkStart,
     workEnd: safeWorkEnd,
@@ -86,6 +95,7 @@ export function getResolvedRhythmOptions(prefs?: TodayPreferences): Required<Tod
       : DEFAULT_RHYTHM_OPTS.postureBreakEnabled,
     postureBreakIntervalMinutes: interval,
     restBreakMinutes: restMinutes,
+    focusAnchor,
   };
 }
 
@@ -333,6 +343,18 @@ export function buildHeroCandidates(input: {
       const aWin = inCurrentWindow(a) ? 0 : 1;
       const bWin = inCurrentWindow(b) ? 0 : 1;
       if (Math.abs(a.score - b.score) <= 1500 && aWin !== bWin) return aWin - bWin;
+      const anchor = opts.focusAnchor;
+      if (anchor && anchor !== 'balanced' && Math.abs(a.score - b.score) <= 1500) {
+        const matchSpace = (d: DayDecision) =>
+          anchor === 'worship_first'
+            ? d.item.space === 'worship'
+            : anchor === 'deep_work_first'
+              ? d.item.space === 'work'
+              : d.item.space === 'health';
+        const aHit = matchSpace(a) ? 0 : 1;
+        const bHit = matchSpace(b) ? 0 : 1;
+        if (aHit !== bHit) return aHit - bHit;
+      }
       return b.score - a.score || a.item.sortKey - b.item.sortKey;
     });
     pool = [...critical, ...sorted];
@@ -360,19 +382,23 @@ export function computePostureBreakStatus(input: {
   opts: Required<TodayRhythmOptions>;
   lastBreakAtMs: number | null;
   isWeekend: boolean;
+  todayCount?: number;
+  streakDays?: number;
 }): PostureBreakStatus {
-  const { now, opts, lastBreakAtMs, isWeekend } = input;
+  const { now, opts, lastBreakAtMs, isWeekend, todayCount = 0, streakDays = 0 } = input;
   const intervalMinutes = opts.postureBreakIntervalMinutes;
-  if (!opts.postureBreakEnabled || isWeekend) {
-    return { visible: false, isDue: false, minutesSince: 0, intervalMinutes };
-  }
-
   const workStartMin = parseHHmm(opts.workStart, 8 * 60 + 30);
   const workEndMin = parseHHmm(opts.workEnd, 15 * 60);
+  const dailyTarget = Math.max(1, Math.floor(Math.max(intervalMinutes, workEndMin - workStartMin) / intervalMinutes));
+
+  if (!opts.postureBreakEnabled || isWeekend) {
+    return { visible: false, isDue: false, minutesSince: 0, intervalMinutes, todayCount, dailyTarget, streakDays };
+  }
+
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
   if (nowMinutes < workStartMin || nowMinutes >= workEndMin) {
-    return { visible: false, isDue: false, minutesSince: 0, intervalMinutes };
+    return { visible: false, isDue: false, minutesSince: 0, intervalMinutes, todayCount, dailyTarget, streakDays };
   }
 
   const workStartToday = new Date(now);
@@ -388,5 +414,8 @@ export function computePostureBreakStatus(input: {
     isDue: minutesSince >= intervalMinutes,
     minutesSince,
     intervalMinutes,
+    todayCount,
+    dailyTarget,
+    streakDays,
   };
 }

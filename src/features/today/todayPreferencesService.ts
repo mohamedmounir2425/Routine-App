@@ -1,8 +1,10 @@
 import { workspaceStorage } from '../../db/workspaceScope';
 import { TodayPreferences, DEFAULT_TODAY_PREFERENCES } from '../../types';
+import { addDaysToLocalDate, getLocalDateString } from '../../utils/dateUtils';
 
 const STORAGE_KEY = 'routine_today_preferences';
 const LAST_POSTURE_BREAK_KEY = 'routine_today_last_posture_break_v1';
+const POSTURE_BREAKS_LOG_KEY = 'lifeos_posture_breaks_v1';
 const REST_IDEAS_KEY = 'routine_today_rest_ideas_v1';
 
 export const DEFAULT_REST_IDEAS: readonly string[] = [
@@ -69,9 +71,51 @@ export function getLastPostureBreakAt(): number | null {
   }
 }
 
+export function getPostureBreaksMap(): Record<string, number[]> {
+  try {
+    const raw = workspaceStorage.getItem(POSTURE_BREAKS_LOG_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, number[]>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getTodayPostureBreakCount(dateStr: string = getLocalDateString()): number {
+  const list = getPostureBreaksMap()[dateStr];
+  return Array.isArray(list) ? list.length : 0;
+}
+
+export function getPostureBreakStreakDays(todayStr: string = getLocalDateString()): number {
+  const map = getPostureBreaksMap();
+  let streak = 0;
+  let cursor = todayStr;
+  if (!Array.isArray(map[cursor]) || map[cursor].length === 0) {
+    cursor = addDaysToLocalDate(cursor, -1);
+  }
+  while (streak < 60 && Array.isArray(map[cursor]) && map[cursor].length > 0) {
+    streak += 1;
+    cursor = addDaysToLocalDate(cursor, -1);
+  }
+  return streak;
+}
+
 export function recordPostureBreakNow(nowMs: number = Date.now()): number {
   try {
     workspaceStorage.setItem(LAST_POSTURE_BREAK_KEY, String(nowMs));
+    const dateKey = getLocalDateString(new Date(nowMs));
+    const map = getPostureBreaksMap();
+    const prev = Array.isArray(map[dateKey]) ? map[dateKey] : [];
+    const nextMap: Record<string, number[]> = { ...map, [dateKey]: [...prev, nowMs].slice(-24) };
+    // Prune logs older than 60 days
+    const cutoff = addDaysToLocalDate(dateKey, -60);
+    for (const k of Object.keys(nextMap)) {
+      if (k < cutoff) delete nextMap[k];
+    }
+    workspaceStorage.setItem(POSTURE_BREAKS_LOG_KEY, JSON.stringify(nextMap));
   } catch {
     // ignore storage errors
   }

@@ -1,0 +1,7 @@
+routine app v1/
+tmp/
+*.log
+cloudflared.exe
+config.yml
+docs/references/
+.env.local
