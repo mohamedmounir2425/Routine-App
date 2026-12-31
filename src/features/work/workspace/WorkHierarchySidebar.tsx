@@ -15,6 +15,7 @@ import {
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeftRight,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -48,6 +49,11 @@ import {
   type SharedWorkBundle,
   type WorkShareTarget,
 } from '../sharing/workSharingService';
+import {
+  buildTransferDestinations,
+  type WorkTransferDestination,
+  type WorkTransferRequest,
+} from '../sharing/workTransferService';
 import { computeSidebarCounts, type WorkScope } from './workWorkspaceEngine';
 import { formatCompactDuration } from './workDailyPlanEngine';
 import {
@@ -237,6 +243,8 @@ interface WorkHierarchySidebarProps {
   onOpenShare?: (target: WorkShareTarget) => void;
   onShareWorkspace?: () => void;
   onRespondShareGrant?: (grantId: string, accept: boolean) => void;
+  currentUserId?: string | null;
+  onRequestCrossSpaceTransfer?: (request: WorkTransferRequest) => void;
 }
 
 type ActiveMenuState =
@@ -324,6 +332,8 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   onOpenShare,
   onShareWorkspace,
   onRespondShareGrant,
+  currentUserId = null,
+  onRequestCrossSpaceTransfer,
 }) => {
   const isRtl = dir === 'rtl';
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => loadCollapsedIds());
@@ -1571,30 +1581,60 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                     ownerId,
                     projectId: proj.id,
                   };
-                  const pCount = bundle.tasks.filter((t) => t.projectId === proj.id && !t.isCompleted).length;
+                  const projTasks = bundle.tasks.filter((t) => t.projectId === proj.id);
+                  const pCount = projTasks.filter((t) => !t.isCompleted).length;
+                  const pAttCount = projTasks.reduce((s, t) => s + (t.attachments?.length ?? 0), 0);
                   return (
-                    <button
+                    <div
                       key={`sp:${grantId}:${proj.id}`}
-                      type="button"
-                      onClick={() => handleSelect(pScope)}
                       className={cn(
-                        'w-full min-h-9 md:min-h-7 py-1 pe-2 rounded-md flex items-center justify-between gap-1.5 text-start cursor-pointer transition-colors',
+                        'group/sp flex items-center gap-0.5 rounded-md transition-colors pe-1',
                         indentClass,
                         isScopeActive(pScope)
                           ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
                           : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
                       )}
                     >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <List className="w-3 h-3 shrink-0" style={{ color: proj.color || bundle.color }} />
-                        <span dir="auto" className="text-[11px] truncate">{proj.title}</span>
-                      </span>
-                      {bundle.includeChildren !== false && pCount > 0 && (
-                        <span className="text-[9.5px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
-                          {pCount}
+                      <button
+                        type="button"
+                        onClick={() => handleSelect(pScope)}
+                        className="flex-1 min-w-0 min-h-9 md:min-h-7 py-1 flex items-center justify-between gap-1.5 text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <List className="w-3 h-3 shrink-0" style={{ color: proj.color || bundle.color }} />
+                          <span dir="auto" className="text-[11px] truncate">{proj.title}</span>
                         </span>
+                        {bundle.includeChildren !== false && pCount > 0 && (
+                          <span className="text-[9.5px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
+                            {pCount}
+                          </span>
+                        )}
+                      </button>
+                      {onRequestCrossSpaceTransfer && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRequestCrossSpaceTransfer({
+                              entityKind: 'project',
+                              sourceId: proj.id,
+                              sourceTitle: proj.title,
+                              sourceOwnerId: ownerId,
+                              sourceOwnerName: bundle.ownerName,
+                              sourceIsShared: true,
+                              canMoveSource: bundle.grant.permission === 'edit',
+                              taskCount: projTasks.length,
+                              attachmentCount: pAttCount,
+                            });
+                          }}
+                          title={isRtl ? 'نقل أو نسخ إلى مساحة...' : 'Move or copy to Space...'}
+                          aria-label={isRtl ? 'نقل أو نسخ إلى مساحة' : 'Move or copy to Space'}
+                          className="w-6 h-6 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] md:opacity-0 md:group-hover/sp:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                        >
+                          <ArrowLeftRight className="w-3 h-3" />
+                        </button>
                       )}
-                    </button>
+                    </div>
                   );
                 };
 
@@ -1629,19 +1669,54 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                         ) : (
                           <span className="w-5 shrink-0" />
                         )}
-                        <button
-                          type="button"
-                          onClick={() => handleSelect(fScope)}
+                        <div
                           className={cn(
-                            'flex-1 min-h-9 md:min-h-7 px-1.5 py-1 rounded-md flex items-center gap-1.5 text-start cursor-pointer transition-colors min-w-0',
+                            'group/sf flex-1 min-w-0 flex items-center gap-1 rounded-md pe-1 transition-colors',
                             isScopeActive(fScope)
                               ? 'bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
                               : 'text-[var(--cu-text-secondary)] hover:bg-[var(--cu-bg-surface-hover)]'
                           )}
                         >
-                          <Folder className="w-3 h-3 shrink-0" style={{ color: fld.color || bundle.color }} />
-                          <span dir="auto" className="text-[11px] font-medium truncate">{fld.name}</span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSelect(fScope)}
+                            className="flex-1 min-h-9 md:min-h-7 px-1.5 py-1 flex items-center gap-1.5 text-start cursor-pointer min-w-0"
+                          >
+                            <Folder className="w-3 h-3 shrink-0" style={{ color: fld.color || bundle.color }} />
+                            <span dir="auto" className="text-[11px] font-medium truncate">{fld.name}</span>
+                          </button>
+                          {onRequestCrossSpaceTransfer && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const fldProjIds = new Set(fProjects.map((p) => p.id));
+                                const fldTasks = bundle.tasks.filter(
+                                  (t) => t.projectId && fldProjIds.has(t.projectId)
+                                );
+                                onRequestCrossSpaceTransfer({
+                                  entityKind: 'folder',
+                                  sourceId: fld.id,
+                                  sourceTitle: fld.name,
+                                  sourceOwnerId: ownerId,
+                                  sourceOwnerName: bundle.ownerName,
+                                  sourceIsShared: true,
+                                  canMoveSource: bundle.grant.permission === 'edit',
+                                  taskCount: fldTasks.length,
+                                  attachmentCount: fldTasks.reduce(
+                                    (s, t) => s + (t.attachments?.length ?? 0),
+                                    0
+                                  ),
+                                });
+                              }}
+                              title={isRtl ? 'نقل أو نسخ المجلد...' : 'Move or copy folder...'}
+                              aria-label={isRtl ? 'نقل أو نسخ المجلد' : 'Move or copy folder'}
+                              className="w-6 h-6 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] md:opacity-0 md:group-hover/sf:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                            >
+                              <ArrowLeftRight className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       {fldExpanded && fProjects.map((p) => renderSharedProjectRow(p, childIndent))}
                     </div>
@@ -1968,6 +2043,45 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
               : undefined
           }
           onMoveToWorkstream={(wsId) => onMoveFolderToWorkstream?.(activeFolderForMenu.id, wsId)}
+          sharedDestinations={
+            onRequestCrossSpaceTransfer && currentUserId
+              ? buildTransferDestinations({
+                  currentUserId,
+                  ownWorkstreams: [],
+                  ownFolders: [],
+                  sharedBundles,
+                  entityKind: 'folder',
+                  dir,
+                })
+              : []
+          }
+          onCrossSpaceTransfer={
+            onRequestCrossSpaceTransfer && currentUserId
+              ? (target: WorkTransferDestination) => {
+                  const fldProjIds = new Set(
+                    projects.filter((p) => p.folderId === activeFolderForMenu.id).map((p) => p.id)
+                  );
+                  const fldTasks = tasks.filter(
+                    (t) => t.projectId && fldProjIds.has(t.projectId)
+                  );
+                  onRequestCrossSpaceTransfer({
+                    entityKind: 'folder',
+                    sourceId: activeFolderForMenu.id,
+                    sourceTitle: activeFolderForMenu.name,
+                    sourceOwnerId: currentUserId,
+                    sourceOwnerName: dir === 'rtl' ? 'مساحاتي' : 'My Spaces',
+                    sourceIsShared: false,
+                    canMoveSource: true,
+                    taskCount: fldTasks.length,
+                    attachmentCount: fldTasks.reduce(
+                      (s, t) => s + (t.attachments?.length ?? 0),
+                      0
+                    ),
+                    initialTarget: target,
+                  });
+                }
+              : undefined
+          }
           onEdit={() => onEditFolder?.(activeFolderForMenu)}
           onDuplicate={() => onDuplicateFolder?.(activeFolderForMenu.id)}
           onToggleArchive={() =>
@@ -2041,6 +2155,40 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
           }
           onMoveToLocation={(wsId, fldId) =>
             onMoveProjectToLocation(activeProjectForMenu.id, wsId, fldId)
+          }
+          sharedDestinations={
+            onRequestCrossSpaceTransfer && currentUserId
+              ? buildTransferDestinations({
+                  currentUserId,
+                  ownWorkstreams: [],
+                  ownFolders: [],
+                  sharedBundles,
+                  entityKind: 'project',
+                  dir,
+                })
+              : []
+          }
+          onCrossSpaceTransfer={
+            onRequestCrossSpaceTransfer && currentUserId
+              ? (target: WorkTransferDestination) => {
+                  const projTasks = tasks.filter((t) => t.projectId === activeProjectForMenu.id);
+                  onRequestCrossSpaceTransfer({
+                    entityKind: 'project',
+                    sourceId: activeProjectForMenu.id,
+                    sourceTitle: activeProjectForMenu.title,
+                    sourceOwnerId: currentUserId,
+                    sourceOwnerName: dir === 'rtl' ? 'مساحاتي' : 'My Spaces',
+                    sourceIsShared: false,
+                    canMoveSource: true,
+                    taskCount: projTasks.length,
+                    attachmentCount: projTasks.reduce(
+                      (s, t) => s + (t.attachments?.length ?? 0),
+                      0
+                    ),
+                    initialTarget: target,
+                  });
+                }
+              : undefined
           }
           onEdit={() => onEditProject(activeProjectForMenu)}
           onDuplicate={(includeTasks) => onDuplicateProject(activeProjectForMenu.id, includeTasks)}

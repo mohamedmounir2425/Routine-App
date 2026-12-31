@@ -344,6 +344,80 @@ export function collectTaskAttachmentPaths(
   return [...unique];
 }
 
+export async function copyTaskAttachmentFiles(params: {
+  targetOwnerId: string;
+  targetTaskId: string;
+  sourceAttachments: TaskAttachment[];
+}): Promise<{ copiedAttachments: TaskAttachment[]; failedCount: number; error?: string }> {
+  const { targetOwnerId, targetTaskId, sourceAttachments } = params;
+  if (sourceAttachments.length === 0) {
+    return { copiedAttachments: [], failedCount: 0 };
+  }
+  if (!isSupabaseConfigured()) {
+    return {
+      copiedAttachments: [],
+      failedCount: sourceAttachments.length,
+      error: 'Cloud storage is not configured.',
+    };
+  }
+  if (!targetOwnerId || !targetTaskId) {
+    return {
+      copiedAttachments: [],
+      failedCount: sourceAttachments.length,
+      error: 'Missing target owner or task ID.',
+    };
+  }
+
+  const copiedAttachments: TaskAttachment[] = [];
+  let failedCount = 0;
+  let firstError: string | undefined;
+
+  for (const att of sourceAttachments) {
+    const dl = await supabase.storage
+      .from(TASK_ATTACHMENTS_BUCKET)
+      .download(att.storagePath);
+
+    if (dl.error || !dl.data) {
+      failedCount += 1;
+      if (!firstError) {
+        firstError = dl.error?.message || `Failed to download attachment ${att.name}`;
+      }
+      continue;
+    }
+
+    const ext = getFileExtension(att.storagePath, getFileExtension(att.name, 'bin'));
+    const attId = `att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const newPath = `${targetOwnerId}/${targetTaskId}/${attId}.${ext}`;
+
+    const up = await supabase.storage
+      .from(TASK_ATTACHMENTS_BUCKET)
+      .upload(newPath, dl.data, {
+        contentType: att.mimeType || dl.data.type || 'application/octet-stream',
+        upsert: false,
+      });
+
+    if (up.error) {
+      failedCount += 1;
+      if (!firstError) {
+        firstError = up.error.message || `Failed to upload attachment ${att.name}`;
+      }
+      continue;
+    }
+
+    copiedAttachments.push({
+      ...att,
+      id: attId,
+      storagePath: newPath,
+    });
+  }
+
+  return {
+    copiedAttachments,
+    failedCount,
+    ...(firstError ? { error: firstError } : {}),
+  };
+}
+
 export async function removeTaskAttachmentFiles(
   storagePaths: string[]
 ): Promise<{ ok: boolean; error?: string }> {

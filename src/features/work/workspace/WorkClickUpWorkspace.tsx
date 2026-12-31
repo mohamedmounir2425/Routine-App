@@ -199,6 +199,12 @@ import {
   type WorkSharingState,
   type WorkShareTarget,
 } from '../sharing/workSharingService';
+import {
+  buildTransferDestinations,
+  executeWorkContainerTransfer,
+  type WorkTransferRequest,
+} from '../sharing/workTransferService';
+import { WorkTransferModal } from './WorkTransferModal';
 import { WorkBulkActionBar } from './WorkBulkActionBar';
 import {
   createWorkPresenceChannel,
@@ -502,6 +508,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const [customFieldModalOpen, setCustomFieldModalOpen] = useState(false);
   const [editingCustomField, setEditingCustomField] = useState<ScopedCustomFieldDef | null>(null);
+  const [transferRequest, setTransferRequest] = useState<WorkTransferRequest | null>(null);
   const nextCascadeRef = useRef(0);
   const windowSnapHandlersRef = useRef(new Map<string, (dir: WorkSnapDirection) => void>());
   const registerWindowSnapHandler = useCallback(
@@ -4638,6 +4645,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           })
         }
         onRespondShareGrant={(grantId, accept) => void handleRespondShareGrant(grantId, accept)}
+        currentUserId={sharingState.currentUserId}
+        onRequestCrossSpaceTransfer={(req) => setTransferRequest(req)}
       />
 
       {/* Main Content Area */}
@@ -5435,6 +5444,77 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         open={shortcutsHelpOpen}
         onOpenChange={setShortcutsHelpOpen}
         dir={workspaceDir}
+      />
+
+      <WorkTransferModal
+        open={Boolean(transferRequest)}
+        onOpenChange={(next) => {
+          if (!next) setTransferRequest(null);
+        }}
+        dir={workspaceDir}
+        request={transferRequest}
+        destinations={
+          transferRequest && sharingState.currentUserId
+            ? buildTransferDestinations({
+                currentUserId: sharingState.currentUserId,
+                ownWorkstreams: workstreams,
+                ownFolders: folders,
+                sharedBundles: sharingState.sharedBundles,
+                entityKind: transferRequest.entityKind,
+                dir: workspaceDir,
+              })
+            : []
+        }
+        onConfirm={async ({ mode, target, onProgress }) => {
+          if (!transferRequest || !sharingState.currentUserId) {
+            return {
+              success: false,
+              error: workspaceDir === 'rtl' ? 'يجب تسجيل الدخول أولاً.' : 'Please sign in first.',
+            };
+          }
+          const res = await executeWorkContainerTransfer({
+            entityKind: transferRequest.entityKind,
+            mode,
+            sourceOwnerId: transferRequest.sourceOwnerId,
+            sourceId: transferRequest.sourceId,
+            target,
+            currentUserId: sharingState.currentUserId,
+            dir: workspaceDir,
+            onProgress,
+          });
+          if (res.success) {
+            await Promise.all([loadData(), loadSharing(true)]);
+            bumpCalendarRefresh();
+            if (mode === 'move') {
+              const wasViewingSource =
+                (transferRequest.entityKind === 'project' &&
+                  ((scope.type === 'project' && scope.projectId === transferRequest.sourceId) ||
+                    (scope.type === 'shared_project' && scope.projectId === transferRequest.sourceId))) ||
+                (transferRequest.entityKind === 'folder' &&
+                  ((scope.type === 'folder' && scope.folderId === transferRequest.sourceId) ||
+                    (scope.type === 'shared_folder' && scope.folderId === transferRequest.sourceId)));
+              if (wasViewingSource) {
+                if (!target.isShared && target.folderId) {
+                  handleSelectScope({ type: 'folder', folderId: target.folderId });
+                } else if (!target.isShared && target.workstreamId) {
+                  handleSelectScope({ type: 'workstream', workstreamId: target.workstreamId });
+                } else {
+                  handleSelectScope({ type: 'all' });
+                }
+              }
+            }
+            appFeedback.success(
+              workspaceDir === 'rtl'
+                ? mode === 'move'
+                  ? `تم نقل «${transferRequest.sourceTitle}» إلى «${target.label}» بنجاح`
+                  : `تم نسخ «${transferRequest.sourceTitle}» إلى «${target.label}» بنجاح`
+                : mode === 'move'
+                ? `Moved "${transferRequest.sourceTitle}" to "${target.label}"`
+                : `Copied "${transferRequest.sourceTitle}" to "${target.label}"`
+            );
+          }
+          return { success: res.success, error: res.error };
+        }}
       />
 
       <WorkCustomFieldModal

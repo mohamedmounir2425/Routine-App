@@ -44,6 +44,7 @@ import {
   resolveWorkIconEntry,
   type WorkIconCategory,
 } from '../design/workIconRegistry';
+import type { WorkTransferDestination } from '../sharing/workTransferService';
 import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 import { WorkMenuTriggerContext } from './workMenuTriggerContext';
 import { getContrastInkClass } from './workStatusConfig';
@@ -1200,6 +1201,8 @@ interface FolderContextMenuProps {
   onQuickAppearance: (patch: { color?: string; icon?: string }) => void;
   onEditStatuses?: () => void;
   onMoveToWorkstream: (workstreamId: string) => void;
+  sharedDestinations?: WorkTransferDestination[];
+  onCrossSpaceTransfer?: (target: WorkTransferDestination) => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onToggleArchive: () => void;
@@ -1224,6 +1227,8 @@ export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
   onQuickAppearance,
   onEditStatuses,
   onMoveToWorkstream,
+  sharedDestinations = [],
+  onCrossSpaceTransfer,
   onEdit,
   onDuplicate,
   onToggleArchive,
@@ -1260,6 +1265,18 @@ export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
     if (!q) return workstreams;
     return workstreams.filter((ws) => ws.name.toLowerCase().includes(q));
   }, [workstreams, moveQuery]);
+
+  const filteredSharedSpaces = useMemo(() => {
+    const q = moveQuery.trim().toLowerCase();
+    const list = sharedDestinations.filter((d) => d.isShared);
+    if (!q) return list;
+    return list.filter(
+      (d) =>
+        d.label.toLowerCase().includes(q) ||
+        (d.sublabel?.toLowerCase().includes(q) ?? false) ||
+        d.ownerName.toLowerCase().includes(q)
+    );
+  }, [sharedDestinations, moveQuery]);
 
   const renderTrailingChevron = () =>
     dir === 'ltr' ? (
@@ -1323,6 +1340,34 @@ export const FolderContextMenu: React.FC<FolderContextMenuProps> = ({
               />
             );
           })}
+          {onCrossSpaceTransfer && filteredSharedSpaces.length > 0 && (
+            <>
+              <MenuDivider />
+              <div className="px-2.5 pt-1 pb-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+                <Users className="w-2.5 h-2.5 text-[var(--cu-accent)]" />
+                <span>{isRtl ? 'المساحات المشتركة (نقل/نسخ)' : 'Shared Spaces (Move/Copy)'}</span>
+              </div>
+              {filteredSharedSpaces.map((dest) => (
+                <MenuItem
+                  key={dest.key}
+                  icon={
+                    <span
+                      className={`w-4 h-4 rounded text-[9px] flex items-center justify-center ${getContrastInkClass(dest.color)}`}
+                      style={{ backgroundColor: dest.color }}
+                    >
+                      {dest.label.slice(0, 1)}
+                    </span>
+                  }
+                  label={dest.label}
+                  sublabel={dest.sublabel}
+                  onClick={() => {
+                    onCrossSpaceTransfer(dest);
+                    onClose();
+                  }}
+                />
+              ))}
+            </>
+          )}
         </div>
       </div>
     ) : null;
@@ -1528,6 +1573,8 @@ interface ProjectContextMenuProps {
   onQuickAppearance: (patch: { color?: string; icon?: string }) => void;
   onEditStatuses?: () => void;
   onMoveToLocation: (workstreamId: string | undefined, folderId: string | null) => void;
+  sharedDestinations?: WorkTransferDestination[];
+  onCrossSpaceTransfer?: (target: WorkTransferDestination) => void;
   onEdit: () => void;
   onDuplicate: (includeTasks: boolean) => void;
   onToggleArchive: () => void;
@@ -1554,6 +1601,8 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
   onQuickAppearance,
   onEditStatuses,
   onMoveToLocation,
+  sharedDestinations = [],
+  onCrossSpaceTransfer,
   onEdit,
   onDuplicate,
   onToggleArchive,
@@ -1618,6 +1667,18 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
         (item.sublabel?.toLowerCase().includes(q) ?? false)
     );
   }, [workstreams, folders, moveQuery]);
+
+  const filteredSharedDestinations = useMemo(() => {
+    const q = moveQuery.trim().toLowerCase();
+    const list = sharedDestinations.filter((d) => d.isShared);
+    if (!q) return list;
+    return list.filter(
+      (d) =>
+        d.label.toLowerCase().includes(q) ||
+        (d.sublabel?.toLowerCase().includes(q) ?? false) ||
+        d.ownerName.toLowerCase().includes(q)
+    );
+  }, [sharedDestinations, moveQuery]);
 
   const renderTrailingChevron = () =>
     dir === 'ltr' ? (
@@ -1700,6 +1761,38 @@ export const ProjectContextMenu: React.FC<ProjectContextMenuProps> = ({
                 onClose();
               }}
             />
+          )}
+          {onCrossSpaceTransfer && filteredSharedDestinations.length > 0 && (
+            <>
+              <MenuDivider />
+              <div className="px-2.5 pt-1 pb-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--cu-text-muted)]">
+                <Users className="w-2.5 h-2.5 text-[var(--cu-accent)]" />
+                <span>{isRtl ? 'المساحات المشتركة (نقل/نسخ)' : 'Shared Spaces (Move/Copy)'}</span>
+              </div>
+              {filteredSharedDestinations.map((dest) => (
+                <MenuItem
+                  key={dest.key}
+                  icon={
+                    dest.isFolder ? (
+                      <Folder className="w-3.5 h-3.5" style={{ color: dest.color }} />
+                    ) : (
+                      <span
+                        className={`w-4 h-4 rounded text-[9px] flex items-center justify-center ${getContrastInkClass(dest.color)}`}
+                        style={{ backgroundColor: dest.color }}
+                      >
+                        {dest.label.slice(0, 1)}
+                      </span>
+                    )
+                  }
+                  label={dest.label}
+                  sublabel={dest.sublabel}
+                  onClick={() => {
+                    onCrossSpaceTransfer(dest);
+                    onClose();
+                  }}
+                />
+              ))}
+            </>
           )}
         </div>
       </div>
