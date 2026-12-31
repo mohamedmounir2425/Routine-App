@@ -35,6 +35,8 @@ import {
   Workstream,
   WorkFolder,
   GoalPlan,
+  GoalTarget,
+  GoalCheckin,
   PlanMilestone,
   WorkoutScheduleEntry 
 } from '../types';
@@ -72,6 +74,8 @@ export interface PendingSyncItem {
     | 'projects'
     | 'plans'
     | 'plan_milestones'
+    | 'goal_targets'
+    | 'goal_checkins'
     | 'workout_schedules'
     | 'day_plans'
     | 'recipes'
@@ -149,6 +153,8 @@ export class RoutineDatabase extends Dexie {
   projects!: Table<HomeProject, string>;
   plans!: Table<GoalPlan, string>;
   planMilestones!: Table<PlanMilestone, string>;
+  goalTargets!: Table<GoalTarget, string>;
+  goalCheckins!: Table<GoalCheckin, string>;
   workoutSchedules!: Table<WorkoutScheduleEntry, string>;
   dayPlans!: Table<DayPlan, string>;
   syncBaselines!: Table<SyncBaseline, string>;
@@ -380,6 +386,11 @@ export class RoutineDatabase extends Dexie {
     this.version(20).stores({
       workFolders: 'id, workstreamId, sortOrder, isFavorite, isArchived, updatedAt',
       projects: 'id, status, workstreamId, folderId, isFavorite, isArchived, createdAt',
+    });
+    this.version(21).stores({
+      plans: 'id, category, status, horizon, isFavorite, isArchived, createdAt',
+      goalTargets: 'id, planId, kind, linkedProjectId, linkedLearningId, linkedVaultId, sortOrder, updatedAt',
+      goalCheckins: 'id, planId, logDate, kind, createdAt',
     });
   }
 }

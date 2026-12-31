@@ -137,11 +137,35 @@ export type WorkProject = LifeProject;
 
 export type PlanCategory = 'career' | 'faith' | 'health' | 'finance' | 'personal';
 
+export type PlanHorizon = 'quarter' | 'year' | 'ambition';
+
+export type GoalTargetKind =
+  | 'number'
+  | 'currency'
+  | 'linked_project'
+  | 'linked_learning'
+  | 'habit_signal';
+
+export type GoalHabitSignalSource =
+  | 'worship_prayers'
+  | 'worship_quran'
+  | 'worship_wird'
+  | 'health_workouts'
+  | 'focus_minutes';
+
+export type GoalHealthStatus = 'on_track' | 'at_risk' | 'off_track';
+
 export interface GoalPlan {
   id: string;
   title: string;
   category: PlanCategory;
   description?: string;
+  whyStatement?: string;
+  horizon?: PlanHorizon;
+  cycleLabel?: string;
+  weeklyTargetMinutes?: number;
+  isFavorite?: boolean;
+  isArchived?: boolean;
   startDate?: string; // YYYY-MM-DD
   targetDate?: string; // YYYY-MM-DD
   status: 'active' | 'paused' | 'completed';
@@ -150,6 +174,40 @@ export interface GoalPlan {
   dependsOnPlanIds?: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface GoalTarget {
+  id: string;
+  planId: string;
+  title: string;
+  kind: GoalTargetKind;
+  startValue: number;
+  currentValue: number;
+  targetValue: number;
+  unit?: string;
+  currency?: string;
+  linkedProjectId?: string;
+  linkedLearningId?: string;
+  linkedVaultId?: string;
+  habitSignalSource?: GoalHabitSignalSource;
+  habitWindowDays?: number;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalCheckin {
+  id: string;
+  planId: string;
+  logDate: string; // YYYY-MM-DD
+  kind: 'checkin' | 'proof' | 'focus';
+  healthStatus?: GoalHealthStatus;
+  progressPercent?: number;
+  stepTitle?: string;
+  note: string;
+  durationMinutes?: number;
+  pointsAwarded?: number;
+  createdAt: string;
 }
 
 export interface PlanMilestone {
@@ -172,6 +230,15 @@ export interface WorkoutScheduleEntry {
   sessionLabel?: string; // e.g. "صباحي - فك التيبس", "مسائي - تقوية الجذع"
   durationMinutes: number;
   isEnabled: boolean;
+}
+
+export interface TodayRhythmOptions {
+  workStart?: string; // HH:mm, default '08:30'
+  workEnd?: string; // HH:mm, default '15:00'
+  weekendDays?: number[]; // 0=Sun..6=Sat, default [5, 6]
+  postureBreakEnabled?: boolean; // default true
+  postureBreakIntervalMinutes?: number; // default 50
+  restBreakMinutes?: number; // default 15
 }
 
 export interface TodayPreferences {
@@ -198,6 +265,7 @@ export interface TodayPreferences {
     showActiveProgress?: boolean;
     showDailyActions?: boolean;
   };
+  rhythmOptions?: TodayRhythmOptions;
 }
 
 export const DEFAULT_TODAY_PREFERENCES: TodayPreferences = {
@@ -223,5 +291,13 @@ export const DEFAULT_TODAY_PREFERENCES: TodayPreferences = {
   plansOptions: {
     showActiveProgress: true,
     showDailyActions: true,
+  },
+  rhythmOptions: {
+    workStart: '08:30',
+    workEnd: '15:00',
+    weekendDays: [5, 6],
+    postureBreakEnabled: true,
+    postureBreakIntervalMinutes: 50,
+    restBreakMinutes: 15,
   },
 };

@@ -27,7 +27,7 @@ async function notifyLinkedPlan(vault: FinanceVault, currency?: string): Promise
   if (!vault.linkedPlanId) return;
   try {
     const { syncVaultToLinkedPlan } = await import('../../db/financeBridge');
-    syncVaultToLinkedPlan(vault, currency);
+    await syncVaultToLinkedPlan(vault, currency);
   } catch {
     // non-fatal
   }

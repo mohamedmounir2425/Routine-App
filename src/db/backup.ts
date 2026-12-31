@@ -28,7 +28,7 @@ import {
 export const BACKUP_TABLES = {
   healthRecords: 'healthRecords', exercises: 'exercises', routines: 'routines', logs: 'workoutLogs', schedule: 'weeklySchedule',
   settings: 'settings', azkarLogs: 'azkarLogs', tasks: 'tasks', projects: 'projects',
-  plans: 'plans', planMilestones: 'planMilestones', workoutSchedules: 'workoutSchedules',
+  plans: 'plans', planMilestones: 'planMilestones', goalTargets: 'goalTargets', goalCheckins: 'goalCheckins', workoutSchedules: 'workoutSchedules',
   dayPlans: 'dayPlans', recipes: 'recipes', householdItems: 'householdItems', inventoryItems: 'inventoryItems',
   shoppingItems: 'shoppingItems', stockReceipts: 'stockReceipts', shareGrants: 'shareGrants',
   worshipSettings: 'worshipSettings', prayerDailyLogs: 'prayerDailyLogs',
@@ -128,6 +128,19 @@ function validateRecord(key: string, record: unknown): asserts record is Record<
   if (key === 'workstreams') requireString('name');
   if (key === 'calendarViewConfigs') requireString('scopeKey');
   if (key === 'projects' || key === 'plans' || key === 'planMilestones') requireString('title');
+  if (key === 'goalTargets') {
+    requireString('planId');
+    requireString('title');
+    if (!['number', 'currency', 'linked_project', 'linked_learning', 'habit_signal'].includes(String(record.kind))) {
+      throw new Error('Invalid goalTarget kind');
+    }
+  }
+  if (key === 'goalCheckins') {
+    requireString('planId');
+    if (typeof record.logDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.logDate)) {
+      throw new Error('Invalid goalCheckin logDate');
+    }
+  }
   if (key === 'projects') {
     if (!Array.isArray(record.steps)) throw new Error('Invalid project steps');
     if (record.reviewDate !== undefined && (typeof record.reviewDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.reviewDate))) throw new Error('Invalid project reviewDate');

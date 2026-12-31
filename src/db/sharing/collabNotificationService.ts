@@ -20,6 +20,7 @@ export type CollabEventKind =
   | 'share_revoked'
   | 'plan_share_invited'
   | 'plan_milestone_completed'
+  | 'plan_checkin_added'
   | 'plan_encouragement';
 
 export interface CollabEventInput {
@@ -66,6 +67,7 @@ export function classifyCollabEventTier(
     case 'shopping_bought':
     case 'shopping_stocked':
     case 'plan_milestone_completed':
+    case 'plan_checkin_added':
     case 'plan_encouragement':
       return 'milestone';
     case 'inventory_added':

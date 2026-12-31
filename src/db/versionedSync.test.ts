@@ -34,8 +34,32 @@ function fakeCloud() {
       if ((current?.revision ?? 0) !== request.expectedRevision) return reply('conflict');
       writes++;
       records.set(key, { row: request.data ? structuredClone(request.data) : null, revision: (current?.revision ?? 0) + 1, deleted: request.action === 'delete', last_operation_id: request.operationId });
-      if (request.action === 'delete' && ['projects', 'plans'].includes(request.table)) {
-        for (const [childKey, child] of records) if (child.row && (request.table === 'projects' ? child.row.project_id === request.id : child.row.plan_id === request.id)) records.set(childKey, { row: null, deleted: true, revision: child.revision + 1, last_operation_id: request.operationId });
+      if (request.action === 'delete' && request.table === 'projects') {
+        for (const [childKey, child] of records) {
+          if (child.row && child.row.project_id === request.id) {
+            records.set(childKey, { row: null, deleted: true, revision: child.revision + 1, last_operation_id: request.operationId });
+          }
+        }
+      }
+      if (request.action === 'delete' && request.table === 'plans') {
+        for (const [childKey, child] of records) {
+          if (!child.row) continue;
+          if (childKey.startsWith('life_tasks:') && child.row.plan_id === request.id) {
+            records.set(childKey, {
+              row: { ...structuredClone(child.row), plan_id: null, milestone_id: null },
+              deleted: false,
+              revision: child.revision + 1,
+              last_operation_id: request.operationId,
+            });
+          } else if (
+            (childKey.startsWith('plan_milestones:') ||
+              childKey.startsWith('goal_targets:') ||
+              childKey.startsWith('goal_checkins:')) &&
+            child.row.plan_id === request.id
+          ) {
+            records.set(childKey, { row: null, deleted: true, revision: child.revision + 1, last_operation_id: request.operationId });
+          }
+        }
       }
       const callback = after; after = undefined; if (callback) await callback();
       if (failAcknowledgement) { failAcknowledgement = false; throw new Error('Acknowledgement lost'); }
@@ -177,9 +201,13 @@ export async function runVersionedSyncTests() {
     const wsIdx = VERSIONED_SYNC_ORDER.indexOf('workstreams');
     const projIdx = VERSIONED_SYNC_ORDER.indexOf('projects');
     const taskIdx = VERSIONED_SYNC_ORDER.indexOf('life_tasks');
+    const plansIdx = VERSIONED_SYNC_ORDER.indexOf('plans');
+    const msIdx = VERSIONED_SYNC_ORDER.indexOf('plan_milestones');
+    const gtIdx = VERSIONED_SYNC_ORDER.indexOf('goal_targets');
+    const gcIdx = VERSIONED_SYNC_ORDER.indexOf('goal_checkins');
     check(
-      'VERSIONED_SYNC_ORDER covers every SYNC_ENTITIES table with workstreams before projects and life_tasks',
-      allCovered && wsIdx >= 0 && wsIdx < projIdx && wsIdx < taskIdx
+      'VERSIONED_SYNC_ORDER covers every SYNC_ENTITIES table with workstreams before projects and life_tasks, and plans before targets/checkins',
+      allCovered && wsIdx >= 0 && wsIdx < projIdx && wsIdx < taskIdx && plansIdx >= 0 && plansIdx < msIdx && plansIdx < gtIdx && plansIdx < gcIdx
     );
 
     const f = await fixture();
@@ -816,6 +844,106 @@ export async function runVersionedSyncTests() {
         mergedInvB.notes === 'ملاحظة السحابة'
     );
     f.a.close(); f.b.close();
+  }
+  {
+    // Plans OS v2: two-device sync of GoalPlan v2 fields, GoalTarget, GoalCheckin + optional backward compatibility
+    const f = await fixture();
+    const nowIso = '2026-12-30T10:00:00.000Z';
+    await f.a.plans.put({
+      id: 'plan_v2_sync',
+      title: 'إتقان النظام الموزع',
+      category: 'career',
+      whyStatement: 'بناء خبرة معمارية عميقة',
+      horizon: 'quarter',
+      cycleLabel: 'Q1-2027',
+      weeklyTargetMinutes: 240,
+      isFavorite: true,
+      isArchived: false,
+      status: 'active',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await f.a.goalTargets.put({
+      id: 'gt_sync_1',
+      planId: 'plan_v2_sync',
+      title: 'بناء 3 خدمات مصغرة',
+      kind: 'number',
+      startValue: 0,
+      currentValue: 1,
+      targetValue: 3,
+      unit: 'خدمة',
+      sortOrder: 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await f.a.goalCheckins.put({
+      id: 'gc_sync_1',
+      planId: 'plan_v2_sync',
+      logDate: '2026-12-30',
+      kind: 'checkin',
+      healthStatus: 'on_track',
+      progressPercent: 33,
+      note: 'بداية قوية للخدمة الأولى',
+      durationMinutes: 60,
+      createdAt: nowIso,
+    });
+
+    const up = await f.syncA();
+    const down = await f.syncB();
+    const pulledPlan = await f.b.plans.get('plan_v2_sync');
+    const pulledTarget = await f.b.goalTargets.get('gt_sync_1');
+    const pulledCheckin = await f.b.goalCheckins.get('gc_sync_1');
+    check(
+      'Plans OS v2 fields, goal_targets, and goal_checkins sync losslessly across two devices',
+      up.success &&
+        down.success &&
+        pulledPlan?.whyStatement === 'بناء خبرة معمارية عميقة' &&
+        pulledPlan?.horizon === 'quarter' &&
+        pulledPlan?.cycleLabel === 'Q1-2027' &&
+        pulledPlan?.weeklyTargetMinutes === 240 &&
+        pulledPlan?.isFavorite === true &&
+        pulledTarget?.currentValue === 1 &&
+        pulledTarget?.targetValue === 3 &&
+        pulledTarget?.unit === 'خدمة' &&
+        pulledCheckin?.healthStatus === 'on_track' &&
+        pulledCheckin?.durationMinutes === 60
+    );
+
+    // Optional tables missing on older cloud schemas must not block other spaces
+    const legacyTransport = {
+      ...f.cloud.transport,
+      snapshot: async () => {
+        const res = await f.cloud.transport.snapshot();
+        delete res.tables.goal_targets;
+        delete res.tables.goal_checkins;
+        return res;
+      },
+    };
+    const fLegacy = await fixture();
+    await fLegacy.a.tasks.put({ ...task, id: 'task_with_legacy_cloud' });
+    const okWithoutPlansV2 = await synchronizeVersioned(fLegacy.a, 'owner', legacyTransport);
+    await fLegacy.a.goalTargets.put({
+      id: 'gt_local_only',
+      planId: 'plan_v2_sync',
+      title: 'مقياس محلي',
+      kind: 'number',
+      startValue: 0,
+      currentValue: 1,
+      targetValue: 5,
+      sortOrder: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    const pendingPlansV2 = await synchronizeVersioned(fLegacy.a, 'owner', legacyTransport);
+    check(
+      'Older cloud schemas without goal_targets/goal_checkins still sync other spaces and report local goal data safely',
+      okWithoutPlansV2.success &&
+        !pendingPlansV2.success &&
+        Boolean(pendingPlansV2.error?.includes('الخطط v2')) &&
+        (await fLegacy.a.goalTargets.count()) === 1
+    );
+
+    f.a.close(); f.b.close(); fLegacy.a.close(); fLegacy.b.close();
   }
   return results;
 }

@@ -301,3 +301,18 @@ export function setPlanDetailViewMode(mode: PlanDetailViewMode): void {
   }
   emitPlanMetaChanged();
 }
+
+const PLAN_NUDGE_SNOOZE_KEY = 'lifeos_plan_nudge_snooze_v1';
+
+export function isPlanNudgeSnoozed(planId: string, nowMs: number = Date.now()): boolean {
+  const map = readJson<Record<string, number>>(PLAN_NUDGE_SNOOZE_KEY, {});
+  const until = map[planId];
+  return typeof until === 'number' && until > nowMs;
+}
+
+export function snoozePlanNudge(planId: string, days = 2): void {
+  const map = readJson<Record<string, number>>(PLAN_NUDGE_SNOOZE_KEY, {});
+  map[planId] = Date.now() + Math.max(0.5, days) * 86_400_000;
+  writeJson(PLAN_NUDGE_SNOOZE_KEY, map);
+  emitPlanMetaChanged();
+}

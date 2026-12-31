@@ -18,6 +18,7 @@ import type { CalendarViewConfig } from '../shared/calendar/calendarTypes';
 import type { GanttViewConfig } from '../shared/gantt/ganttTypes';
 import { fetchCloudSnapshot, syncErrorMessage } from './cloudSyncChecks';
 import { queueMutation, pendingMutationCount, retryFailedMutations } from './syncQueue';
+import type { FinanceVault, FinanceWishlistItem } from '../features/finance/public';
 export { retryFailedMutations };
 
 import { 
@@ -30,6 +31,8 @@ import {
   Workstream,
   WorkFolder,
   GoalPlan,
+  GoalTarget,
+  GoalCheckin,
   PlanMilestone,
   WorkoutScheduleEntry
 } from '../types';
@@ -641,7 +644,7 @@ export async function syncSingleGanttConfigDelete(userId: string, configId: stri
 }
 
 export async function syncSinglePlan(userId: string, plan: GoalPlan): Promise<void> {
-  const payload = {
+  const payload: Record<string, unknown> = {
     id: plan.id,
     user_id: userId,
     title: plan.title,
@@ -656,11 +659,121 @@ export async function syncSinglePlan(userId: string, plan: GoalPlan): Promise<vo
     created_at: plan.createdAt,
     updated_at: plan.updatedAt,
   };
+  if (plan.whyStatement !== undefined) payload.why_statement = plan.whyStatement || null;
+  if (plan.horizon !== undefined) payload.horizon = plan.horizon;
+  if (plan.cycleLabel !== undefined) payload.cycle_label = plan.cycleLabel || null;
+  if (typeof plan.weeklyTargetMinutes === 'number') payload.weekly_target_minutes = plan.weeklyTargetMinutes;
+  if (plan.isFavorite !== undefined) payload.is_favorite = Boolean(plan.isFavorite);
+  if (plan.isArchived !== undefined) payload.is_archived = Boolean(plan.isArchived);
   await submitMutation(userId, 'plans', plan.id, 'upsert', payload);
 }
 
 export async function syncSinglePlanDelete(userId: string, planId: string): Promise<void> {
   await submitMutation(userId, 'plans', planId, 'delete', null);
+}
+
+export async function syncSingleGoalTarget(userId: string, target: GoalTarget): Promise<void> {
+  const payload: Record<string, unknown> = {
+    id: target.id,
+    user_id: userId,
+    plan_id: target.planId,
+    title: target.title,
+    kind: target.kind,
+    start_value: Number(target.startValue ?? 0),
+    current_value: Number(target.currentValue ?? 0),
+    target_value: Number(target.targetValue ?? 100),
+    unit: target.unit ?? null,
+    currency: target.currency ?? null,
+    linked_project_id: target.linkedProjectId ?? null,
+    linked_learning_id: target.linkedLearningId ?? null,
+    linked_vault_id: target.linkedVaultId ?? null,
+    habit_signal_source: target.habitSignalSource ?? null,
+    habit_window_days:
+      typeof target.habitWindowDays === 'number' && Number.isFinite(target.habitWindowDays)
+        ? target.habitWindowDays
+        : null,
+    sort_order: Number(target.sortOrder ?? 0),
+    created_at: target.createdAt,
+    updated_at: target.updatedAt ?? target.createdAt,
+  };
+  await submitMutation(userId, 'goal_targets', target.id, 'upsert', payload);
+}
+
+export async function syncSingleGoalTargetDelete(userId: string, targetId: string): Promise<void> {
+  await submitMutation(userId, 'goal_targets', targetId, 'delete', null);
+}
+
+export async function syncSingleGoalCheckin(userId: string, checkin: GoalCheckin): Promise<void> {
+  const payload: Record<string, unknown> = {
+    id: checkin.id,
+    user_id: userId,
+    plan_id: checkin.planId,
+    log_date: checkin.logDate,
+    kind: checkin.kind ?? 'checkin',
+    health_status: checkin.healthStatus ?? null,
+    progress_percent:
+      typeof checkin.progressPercent === 'number' && Number.isFinite(checkin.progressPercent)
+        ? Math.round(checkin.progressPercent)
+        : null,
+    step_title: checkin.stepTitle ?? null,
+    note: checkin.note ?? '',
+    duration_minutes:
+      typeof checkin.durationMinutes === 'number' && Number.isFinite(checkin.durationMinutes)
+        ? Math.round(checkin.durationMinutes)
+        : null,
+    points_awarded:
+      typeof checkin.pointsAwarded === 'number' && Number.isFinite(checkin.pointsAwarded)
+        ? Math.round(checkin.pointsAwarded)
+        : null,
+    created_at: checkin.createdAt,
+  };
+  await submitMutation(userId, 'goal_checkins', checkin.id, 'upsert', payload);
+}
+
+export async function syncSingleGoalCheckinDelete(userId: string, checkinId: string): Promise<void> {
+  await submitMutation(userId, 'goal_checkins', checkinId, 'delete', null);
+}
+
+export async function syncSingleFinanceVault(userId: string, vault: FinanceVault): Promise<void> {
+  const payload: Record<string, unknown> = {
+    id: vault.id,
+    user_id: userId,
+    title: vault.title,
+    icon: vault.icon ?? 'piggy',
+    current_amount: Number(vault.currentAmount ?? 0),
+    target_amount: Number(vault.targetAmount ?? 0),
+    monthly_target: Number(vault.monthlyTarget ?? 0),
+    is_emergency: Boolean(vault.isEmergency),
+    linked_plan_id: vault.linkedPlanId ?? null,
+    is_archived: Boolean(vault.isArchived),
+    created_at: vault.createdAt,
+    updated_at: vault.updatedAt ?? vault.createdAt,
+  };
+  await submitMutation(userId, 'finance_vaults', vault.id, 'upsert', payload);
+}
+
+export async function syncSingleFinanceWishlist(userId: string, item: FinanceWishlistItem): Promise<void> {
+  const payload: Record<string, unknown> = {
+    id: item.id,
+    user_id: userId,
+    title: item.title,
+    estimated_price: Number(item.estimatedPrice ?? 0),
+    priority: item.priority ?? 'later',
+    status: item.status ?? 'waiting',
+    tier: item.tier ?? null,
+    reward_trigger: item.rewardTrigger ?? null,
+    reward_unlocked: Boolean(item.rewardUnlocked),
+    linked_plan_id: item.linkedPlanId ?? null,
+    linked_milestone_id: item.linkedMilestoneId ?? null,
+    linked_reward_id: item.linkedRewardId ?? null,
+    purchased_transaction_id: item.purchasedTransactionId ?? null,
+    cooling_until: item.coolingUntil ?? null,
+    saved_amount: item.savedAmount ?? null,
+    notes: item.notes ?? null,
+    created_at: item.createdAt,
+    updated_at: item.updatedAt ?? item.createdAt,
+  };
+  await submitMutation(userId, 'finance_wishlist', item.id, 'upsert', payload);
 }
 
 export async function syncSingleMilestone(userId: string, milestone: PlanMilestone): Promise<void> {

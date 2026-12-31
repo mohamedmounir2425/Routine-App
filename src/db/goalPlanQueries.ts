@@ -1,13 +1,17 @@
 import { db } from './database';
 import { GoalPlan, PlanMilestone, LifeTask, LearningItem } from '../types';
 import { deletePlanFinancialMeta, getPlanFinancialMeta, type PlanFinancialMeta } from './planMetaStore';
+import { resolveTargetLiveProgress } from './goalCrossSpaceBridge';
 import { updateLearningItem } from './learningQueries';
+import { saveTask } from './taskQueries';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { 
   syncSinglePlan, 
   syncSinglePlanDelete, 
   syncSingleMilestone, 
-  syncSingleMilestoneDelete 
+  syncSingleMilestoneDelete,
+  syncSingleGoalTargetDelete,
+  syncSingleGoalCheckinDelete,
 } from './syncEngine';
 
 export type PlanNextStep =
@@ -19,29 +23,46 @@ export type PlanNextStep =
 
 /**
  * Deterministically calculate a plan's progress percentage:
- * - Financial goals: currentAmount / targetAmount.
- * - Milestones + linked LearningItems (non-archived): equal-weight segments.
- *   Open milestones earn proportional progress from their completed micro-tasks (milestoneId).
- *   Linked LearningItems contribute completedUnits / totalUnits.
- * - Falls back to direct linked task completion percentage if neither exists.
+ * - Combines GoalTargets (resolved live across spaces), Milestones, and non-archived LearningItems
+ *   that are not already tracked by a linked_learning GoalTarget.
+ * - Falls back to legacy planMetaStore financial metadata only when no currency GoalTarget exists.
+ * - Falls back to direct linked task completion percentage if none of the above exist.
  */
 export async function calculatePlanProgress(planId: string): Promise<number> {
   try {
-    const finMeta = getPlanFinancialMeta(planId);
-    if (finMeta && finMeta.targetAmount > 0) {
-      return Math.min(100, Math.max(0, Math.round((finMeta.currentAmount / finMeta.targetAmount) * 100)));
-    }
-
-    const [milestones, linkedTasks, allLinkedLearning] = await Promise.all([
+    const [goalTargets, milestones, linkedTasks, allLinkedLearning] = await Promise.all([
+      db.goalTargets.where('planId').equals(planId).toArray(),
       db.planMilestones.where('planId').equals(planId).sortBy('order'),
       db.tasks.where('planId').equals(planId).toArray(),
       db.learningItems.where('goalPlanId').equals(planId).toArray(),
     ]);
     const linkedLearning = allLinkedLearning.filter((item) => item.status !== 'archived');
 
-    const totalSegments = milestones.length + linkedLearning.length;
+    const hasCurrencyTarget = goalTargets.some((t) => t.kind === 'currency');
+    const trackedLearningIds = new Set(
+      goalTargets
+        .filter((t) => t.kind === 'linked_learning' && Boolean(t.linkedLearningId))
+        .map((t) => t.linkedLearningId as string)
+    );
+    const untrackedLearning = linkedLearning.filter((item) => !trackedLearningIds.has(item.id));
+
+    if (!hasCurrencyTarget) {
+      const finMeta = getPlanFinancialMeta(planId);
+      if (finMeta && finMeta.targetAmount > 0 && goalTargets.length === 0) {
+        return Math.min(100, Math.max(0, Math.round((finMeta.currentAmount / finMeta.targetAmount) * 100)));
+      }
+    }
+
+    const totalSegments = goalTargets.length + milestones.length + untrackedLearning.length;
     if (totalSegments > 0) {
       let totalScore = 0;
+
+      if (goalTargets.length > 0) {
+        const resolved = await Promise.all(goalTargets.map((t) => resolveTargetLiveProgress(t)));
+        for (const r of resolved) {
+          totalScore += Math.min(1, Math.max(0, r.percent / 100));
+        }
+      }
 
       for (const m of milestones) {
         if (m.isCompleted) {
@@ -55,7 +76,7 @@ export async function calculatePlanProgress(planId: string): Promise<number> {
         }
       }
 
-      for (const item of linkedLearning) {
+      for (const item of untrackedLearning) {
         totalScore += Math.min(1, Math.max(0, item.completedUnits / Math.max(1, item.totalUnits)));
       }
 
@@ -78,16 +99,31 @@ export async function calculatePlanProgress(planId: string): Promise<number> {
  * Returns the single actionable "Next Step" for a plan on the Calm Focus Board.
  */
 export async function getPlanNextStep(planId: string): Promise<PlanNextStep> {
-  const finMeta = getPlanFinancialMeta(planId);
-  if (finMeta && finMeta.targetAmount > 0) {
-    return { kind: 'financial', meta: finMeta };
-  }
-
-  const [milestones, tasks, learning] = await Promise.all([
+  const [goalTargets, milestones, tasks, learning] = await Promise.all([
+    db.goalTargets.where('planId').equals(planId).toArray(),
     db.planMilestones.where('planId').equals(planId).sortBy('order'),
     db.tasks.where('planId').equals(planId).toArray(),
     db.learningItems.where('goalPlanId').equals(planId).toArray(),
   ]);
+
+  const currencyTarget = goalTargets.find((t) => t.kind === 'currency' && t.targetValue > 0);
+  if (currencyTarget) {
+    const resolved = await resolveTargetLiveProgress(currencyTarget);
+    return {
+      kind: 'financial',
+      meta: {
+        targetAmount: resolved.target,
+        currentAmount: resolved.current,
+        currency: currencyTarget.currency || 'ج.م',
+        updatedAt: currencyTarget.updatedAt,
+      },
+    };
+  }
+
+  const finMeta = getPlanFinancialMeta(planId);
+  if (finMeta && finMeta.targetAmount > 0) {
+    return { kind: 'financial', meta: finMeta };
+  }
 
   const nextMilestone = milestones.find((m) => !m.isCompleted);
   if (nextMilestone) return { kind: 'milestone', milestone: nextMilestone };
@@ -191,24 +227,67 @@ export async function updatePlan(id: string, partial: Partial<GoalPlan>): Promis
 }
 
 /**
- * Delete a plan and clean up all its milestones and linked tasks.
+ * Delete a plan safely:
+ * - Preserves all linked tasks across spaces (work, home, worship, health, plans) by unlinking planId/milestoneId.
+ * - Preserves linked learning items (unlinks goalPlanId).
+ * - Preserves linked finance vaults (unlinks linkedPlanId).
+ * - Deletes plan-owned milestones, goalTargets, goalCheckins, and the plan itself.
  */
 export async function deletePlan(id: string): Promise<void> {
   try {
-    const linkedCourses = await db.learningItems.where('goalPlanId').equals(id).toArray();
+    const [linkedCourses, linkedTasks, linkedVaults, targets, checkins] = await Promise.all([
+      db.learningItems.where('goalPlanId').equals(id).toArray(),
+      db.tasks.where('planId').equals(id).toArray(),
+      db.financeVaults.where('linkedPlanId').equals(id).toArray(),
+      db.goalTargets.where('planId').equals(id).toArray(),
+      db.goalCheckins.where('planId').equals(id).toArray(),
+    ]);
+
     for (const course of linkedCourses) {
       await updateLearningItem(course.id, { goalPlanId: null });
     }
+
+    const now = new Date().toISOString();
+    for (const task of linkedTasks) {
+      const shouldResetSource = task.sourceType === 'plan' && (!task.sourceId || task.sourceId === id);
+      await saveTask({
+        ...task,
+        planId: undefined,
+        milestoneId: undefined,
+        sourceType: shouldResetSource ? 'manual' : task.sourceType,
+        sourceId: shouldResetSource ? undefined : task.sourceId,
+        updatedAt: now,
+      });
+    }
+
+    for (const vault of linkedVaults) {
+      await db.financeVaults.put({
+        ...vault,
+        linkedPlanId: null,
+        updatedAt: now,
+      });
+    }
+
     deletePlanFinancialMeta(id);
 
-    await db.plans.delete(id);
-    await db.planMilestones.where('planId').equals(id).delete();
-    await db.tasks.where('planId').equals(id).delete();
+    await db.transaction(
+      'rw',
+      [db.plans, db.planMilestones, db.goalTargets, db.goalCheckins],
+      async () => {
+        await db.planMilestones.where('planId').equals(id).delete();
+        await db.goalTargets.where('planId').equals(id).delete();
+        await db.goalCheckins.where('planId').equals(id).delete();
+        await db.plans.delete(id);
+      }
+    );
 
     if (isSupabaseConfigured()) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
-          syncSinglePlanDelete(session.user.id, id);
+          const uid = session.user.id;
+          targets.forEach((t) => void syncSingleGoalTargetDelete(uid, t.id));
+          checkins.forEach((c) => void syncSingleGoalCheckinDelete(uid, c.id));
+          void syncSinglePlanDelete(uid, id);
         }
       });
     }
@@ -284,10 +363,47 @@ export async function saveMilestone(
 }
 
 /**
- * Delete a single milestone.
+ * Delete a single milestone safely:
+ * - Preserves linked tasks by unlinking milestoneId.
+ * - Strips milestoneId from sibling milestones' dependsOnMilestoneIds.
+ * - Deletes the milestone record and dispatches cloud delete sync.
  */
 export async function deleteMilestone(milestoneId: string): Promise<void> {
   try {
+    const ms = await db.planMilestones.get(milestoneId);
+    const now = new Date().toISOString();
+
+    const candidateTasks = ms
+      ? await db.tasks.where('planId').equals(ms.planId).toArray()
+      : await db.tasks.toArray();
+    const linkedTasks = candidateTasks.filter((t) => t.milestoneId === milestoneId);
+
+    for (const task of linkedTasks) {
+      await saveTask({
+        ...task,
+        milestoneId: undefined,
+        updatedAt: now,
+      });
+    }
+
+    if (ms) {
+      const siblings = await db.planMilestones.where('planId').equals(ms.planId).toArray();
+      for (const sibling of siblings) {
+        if (sibling.id === milestoneId) continue;
+        if (
+          Array.isArray(sibling.dependsOnMilestoneIds) &&
+          sibling.dependsOnMilestoneIds.includes(milestoneId)
+        ) {
+          await saveMilestone({
+            ...sibling,
+            dependsOnMilestoneIds: sibling.dependsOnMilestoneIds.filter(
+              (id) => id !== milestoneId
+            ),
+          });
+        }
+      }
+    }
+
     await db.planMilestones.delete(milestoneId);
 
     if (isSupabaseConfigured()) {

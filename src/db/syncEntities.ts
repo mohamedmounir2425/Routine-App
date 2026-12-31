@@ -482,13 +482,31 @@ export const SYNC_ENTITIES: SyncEntity[] = [
   },
   {
     ...plansEntity,
-    toCloud: (uid, value) => ({
-      ...plansEntity.toCloud(uid, value),
-      depends_on_plan_ids: Array.isArray(value.dependsOnPlanIds) ? value.dependsOnPlanIds : [],
-    }),
+    toCloud: (uid, value) => {
+      const payload: SyncRow = {
+        ...plansEntity.toCloud(uid, value),
+        depends_on_plan_ids: Array.isArray(value.dependsOnPlanIds) ? value.dependsOnPlanIds : [],
+      };
+      if (value.whyStatement !== undefined) payload.why_statement = value.whyStatement || null;
+      if (value.horizon !== undefined) payload.horizon = value.horizon;
+      if (value.cycleLabel !== undefined) payload.cycle_label = value.cycleLabel || null;
+      if (typeof value.weeklyTargetMinutes === 'number') payload.weekly_target_minutes = value.weeklyTargetMinutes;
+      if (value.isFavorite !== undefined) payload.is_favorite = Boolean(value.isFavorite);
+      if (value.isArchived !== undefined) payload.is_archived = Boolean(value.isArchived);
+      return payload;
+    },
     fromCloud: row => ({
       ...plansEntity.fromCloud(row),
       startDate: typeof row.start_date === 'string' ? row.start_date : undefined,
+      whyStatement: typeof row.why_statement === 'string' ? row.why_statement : undefined,
+      horizon:
+        row.horizon === 'quarter' || row.horizon === 'year' || row.horizon === 'ambition'
+          ? row.horizon
+          : undefined,
+      cycleLabel: typeof row.cycle_label === 'string' ? row.cycle_label : undefined,
+      weeklyTargetMinutes: numOrNull(row.weekly_target_minutes),
+      isFavorite: typeof row.is_favorite === 'boolean' ? row.is_favorite : undefined,
+      isArchived: typeof row.is_archived === 'boolean' ? row.is_archived : undefined,
       dependsOnPlanIds:
         Array.isArray(row.depends_on_plan_ids) && row.depends_on_plan_ids.length > 0
           ? row.depends_on_plan_ids
@@ -510,6 +528,104 @@ export const SYNC_ENTITIES: SyncEntity[] = [
         Array.isArray(row.depends_on_milestone_ids) && row.depends_on_milestone_ids.length > 0
           ? row.depends_on_milestone_ids
           : undefined,
+    }),
+  },
+  {
+    cloud: 'goal_targets',
+    local: 'goalTargets',
+    optional: true,
+    localKey: value => String(value.id),
+    toCloud: (uid, row) => ({
+      id: row.id,
+      user_id: uid,
+      plan_id: row.planId,
+      title: row.title,
+      kind: row.kind,
+      start_value: Number(row.startValue ?? 0),
+      current_value: Number(row.currentValue ?? 0),
+      target_value: Number(row.targetValue ?? 100),
+      unit: row.unit ?? null,
+      currency: row.currency ?? null,
+      linked_project_id: row.linkedProjectId ?? null,
+      linked_learning_id: row.linkedLearningId ?? null,
+      linked_vault_id: row.linkedVaultId ?? null,
+      habit_signal_source: row.habitSignalSource ?? null,
+      habit_window_days:
+        typeof row.habitWindowDays === 'number' && Number.isFinite(row.habitWindowDays)
+          ? row.habitWindowDays
+          : null,
+      sort_order: Number(row.sortOrder ?? 0),
+      created_at: row.createdAt,
+      updated_at: row.updatedAt ?? row.createdAt,
+    }),
+    fromCloud: row => ({
+      id: String(row.id),
+      planId: String(row.plan_id),
+      title: String(row.title ?? ''),
+      kind: row.kind,
+      startValue: Number(row.start_value ?? 0),
+      currentValue: Number(row.current_value ?? 0),
+      targetValue: Number(row.target_value ?? 100),
+      unit: typeof row.unit === 'string' ? row.unit : undefined,
+      currency: typeof row.currency === 'string' ? row.currency : undefined,
+      linkedProjectId: typeof row.linked_project_id === 'string' ? row.linked_project_id : undefined,
+      linkedLearningId: typeof row.linked_learning_id === 'string' ? row.linked_learning_id : undefined,
+      linkedVaultId: typeof row.linked_vault_id === 'string' ? row.linked_vault_id : undefined,
+      habitSignalSource: typeof row.habit_signal_source === 'string' ? row.habit_signal_source : undefined,
+      habitWindowDays: numOrNull(row.habit_window_days),
+      sortOrder: Number(row.sort_order ?? 0),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at ?? row.created_at),
+    }),
+  },
+  {
+    cloud: 'goal_checkins',
+    local: 'goalCheckins',
+    optional: true,
+    localKey: value => String(value.id),
+    toCloud: (uid, row) => ({
+      id: row.id,
+      user_id: uid,
+      plan_id: row.planId,
+      log_date: row.logDate,
+      kind: row.kind ?? 'checkin',
+      health_status: row.healthStatus ?? null,
+      progress_percent:
+        typeof row.progressPercent === 'number' && Number.isFinite(row.progressPercent)
+          ? Math.round(row.progressPercent)
+          : null,
+      step_title: row.stepTitle ?? null,
+      note: String(row.note ?? ''),
+      duration_minutes:
+        typeof row.durationMinutes === 'number' && Number.isFinite(row.durationMinutes)
+          ? Math.round(row.durationMinutes)
+          : null,
+      points_awarded:
+        typeof row.pointsAwarded === 'number' && Number.isFinite(row.pointsAwarded)
+          ? Math.round(row.pointsAwarded)
+          : null,
+      created_at: row.createdAt,
+    }),
+    fromCloud: row => ({
+      id: String(row.id),
+      planId: String(row.plan_id),
+      logDate: String(row.log_date),
+      kind:
+        row.kind === 'proof' || row.kind === 'focus' || row.kind === 'checkin'
+          ? row.kind
+          : 'checkin',
+      healthStatus:
+        row.health_status === 'on_track' ||
+        row.health_status === 'at_risk' ||
+        row.health_status === 'off_track'
+          ? row.health_status
+          : undefined,
+      progressPercent: numOrNull(row.progress_percent),
+      stepTitle: typeof row.step_title === 'string' ? row.step_title : undefined,
+      note: typeof row.note === 'string' ? row.note : '',
+      durationMinutes: numOrNull(row.duration_minutes),
+      pointsAwarded: numOrNull(row.points_awarded),
+      createdAt: String(row.created_at),
     }),
   },
   simple('workout_schedules', 'workoutSchedules', 'dayOfWeek:day_of_week routineId:routine_id scheduledTime:scheduled_time sessionLabel:session_label durationMinutes:duration_minutes isEnabled:is_enabled'),

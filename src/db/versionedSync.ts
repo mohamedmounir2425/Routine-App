@@ -79,7 +79,7 @@ function pristineSeed(entity: SyncEntity, value: SyncRow, uid: string) {
 
 export const VERSIONED_SYNC_ORDER = [
   'profiles','custom_routines','weekly_schedule','workout_logs','azkar_logs',
-  'workstreams','work_folders','projects','plans','plan_milestones','life_tasks','workout_schedules','day_plans',
+  'workstreams','work_folders','projects','plans','plan_milestones','goal_targets','goal_checkins','life_tasks','workout_schedules','day_plans',
   'recipes','household_items','inventory_items','shopping_items','stock_receipts','share_grants',
   'health_records',
   'worship_settings','prayer_daily_logs','worship_seasons','wird_targets','wird_logs',
@@ -106,7 +106,7 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
   for (const name of order) {
     const entity = SYNC_ENTITIES.find(item => item.cloud === name)!;
     if (entity.optional && !Array.isArray(snapshot.tables[name])) {
-      if ((local.rows[name] as SyncRow[]).length || [...local.baselines.values()].some(item => item.table === name) || [...local.pending.values()].some(item => item.table === name)) failures.push(name === 'health_records' ? 'خطط الصحة والتغذية محفوظة على الجهاز؛ يلزم تطبيق ترحيل health_records لإكمال مزامنتها.' : name.startsWith('finance_') ? 'بيانات الماليات محفوظة على الجهاز؛ يلزم تطبيق ترحيل جداول الماليات في Supabase لإكمال مزامنتها.' : 'بعض بيانات المنزل محفوظة محليًا؛ يلزم تحديث مخطط Supabase لإكمال مزامنتها.');
+      if ((local.rows[name] as SyncRow[]).length || [...local.baselines.values()].some(item => item.table === name) || [...local.pending.values()].some(item => item.table === name)) failures.push(name === 'health_records' ? 'خطط الصحة والتغذية محفوظة على الجهاز؛ يلزم تطبيق ترحيل health_records لإكمال مزامنتها.' : name === 'goal_targets' || name === 'goal_checkins' ? 'مقاييس وتحديثات الأهداف محفوظة على الجهاز؛ يلزم تطبيق ترحيل جداول الخطط v2 في Supabase لإكمال مزامنتها.' : name.startsWith('finance_') ? 'بيانات الماليات محفوظة على الجهاز؛ يلزم تطبيق ترحيل جداول الماليات في Supabase لإكمال مزامنتها.' : 'بعض بيانات المنزل محفوظة محليًا؛ يلزم تحديث مخطط Supabase لإكمال مزامنتها.');
       continue;
     }
     const localRows = new Map<string, SyncRow>((local.rows[name] as SyncRow[]).filter(row => !entity.include || entity.include(row)).map(row => [String(entity.toCloud(uid, row).id), row]));

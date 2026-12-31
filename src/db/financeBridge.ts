@@ -6,8 +6,24 @@ import {
   getCycleInfo,
   type FinanceTransaction,
   type FinanceVault,
+  type FinanceWishlistItem,
 } from '../features/finance/public';
 import type { GoalPlan, PlanMilestone } from '../types';
+
+export type { FinanceWishlistItem };
+
+function dispatchFinanceWishlistSync(item: FinanceWishlistItem): void {
+  void import('../lib/supabase')
+    .then(async ({ isSupabaseConfigured, supabase }) => {
+      if (!isSupabaseConfigured()) return;
+      const { syncSingleFinanceWishlist } = await import('./syncEngine');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        await syncSingleFinanceWishlist(session.user.id, item);
+      }
+    })
+    .catch(() => {});
+}
 
 function genId(prefix: string): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -99,16 +115,54 @@ export async function removeFinanceTransactionByOperationId(operationId: string)
   return true;
 }
 
-export function syncVaultToLinkedPlan(vault: FinanceVault, currency?: string): void {
+export async function syncVaultToLinkedPlan(
+  vault: FinanceVault,
+  currency?: string
+): Promise<void> {
   if (!vault.linkedPlanId) return;
+  const cleanCurrency = (currency ?? 'ج.م').trim() || 'ج.م';
+  // Keep synchronous compatibility cache updated immediately for legacy readers/tests
   try {
     savePlanFinancialMeta(vault.linkedPlanId, {
       targetAmount: vault.targetAmount,
       currentAmount: vault.currentAmount,
-      currency: currency ?? 'ج.م',
+      currency: cleanCurrency,
     });
   } catch {
     // ignore storage errors
+  }
+
+  // Persist primary currency GoalTarget in Dexie (and sync queue)
+  try {
+    const planTargets = await db.goalTargets.where('planId').equals(vault.linkedPlanId).toArray();
+    const existing =
+      planTargets.find((t) => t.kind === 'currency' && t.linkedVaultId === vault.id) ??
+      planTargets.find((t) => t.kind === 'currency');
+    const now = new Date().toISOString();
+    const targetRow = {
+      id: existing?.id ?? `gt_vault_${vault.id}`,
+      planId: vault.linkedPlanId,
+      title: vault.title || existing?.title || 'الهدف المالي',
+      kind: 'currency' as const,
+      startValue: existing?.startValue ?? 0,
+      currentValue: Math.max(0, Number(vault.currentAmount || 0)),
+      targetValue: Math.max(0, Number(vault.targetAmount || 0)),
+      currency: cleanCurrency,
+      linkedVaultId: vault.id,
+      sortOrder: existing?.sortOrder ?? 0,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    await db.goalTargets.put(targetRow);
+    const { isSupabaseConfigured, supabase } = await import('../lib/supabase');
+    if (isSupabaseConfigured()) {
+      const { syncSingleGoalTarget } = await import('./syncEngine');
+      void supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session?.user) void syncSingleGoalTarget(session.user.id, targetRow);
+      });
+    }
+  } catch {
+    // non-fatal
   }
 }
 
@@ -119,7 +173,9 @@ export async function unlockWishlistRewardsForMilestone(milestoneId: string): Pr
   let updatedCount = 0;
   for (const item of matches) {
     if (!item.rewardUnlocked) {
-      await db.financeWishlist.put({ ...item, rewardUnlocked: true, updatedAt: nowIso });
+      const updated = { ...item, rewardUnlocked: true, updatedAt: nowIso };
+      await db.financeWishlist.put(updated);
+      dispatchFinanceWishlistSync(updated);
       updatedCount += 1;
     }
   }
@@ -133,11 +189,97 @@ export async function unlockWishlistRewardsForReward(rewardId: string): Promise<
   let updatedCount = 0;
   for (const item of matches) {
     if (!item.rewardUnlocked) {
-      await db.financeWishlist.put({ ...item, rewardUnlocked: true, updatedAt: nowIso });
+      const updated = { ...item, rewardUnlocked: true, updatedAt: nowIso };
+      await db.financeWishlist.put(updated);
+      dispatchFinanceWishlistSync(updated);
       updatedCount += 1;
     }
   }
   return updatedCount;
+}
+
+export async function unlockWishlistRewardsForPlan(planId: string): Promise<number> {
+  if (!planId) return 0;
+  const matches = await db.financeWishlist.where('linkedPlanId').equals(planId).toArray();
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+  for (const item of matches) {
+    if (!item.rewardUnlocked) {
+      const updated = { ...item, rewardUnlocked: true, updatedAt: nowIso };
+      await db.financeWishlist.put(updated);
+      dispatchFinanceWishlistSync(updated);
+      updatedCount += 1;
+    }
+  }
+  return updatedCount;
+}
+
+export async function listWishlistItemsForRewards(): Promise<FinanceWishlistItem[]> {
+  const rows = await db.financeWishlist.toArray();
+  return rows
+    .filter((item) => item.status !== 'skipped')
+    .sort((a, b) => {
+      const rank = (i: FinanceWishlistItem) =>
+        i.status === 'bought' ? 2 : i.rewardUnlocked ? 0 : 1;
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+}
+
+export async function linkWishlistItemToPlanOrReward(input: {
+  itemId: string;
+  linkedPlanId?: string | null;
+  linkedMilestoneId?: string | null;
+  linkedRewardId?: string | null;
+  rewardTrigger?: string;
+  rewardUnlocked?: boolean;
+}): Promise<FinanceWishlistItem | null> {
+  const existing = await db.financeWishlist.get(input.itemId);
+  if (!existing) return null;
+  const updated: FinanceWishlistItem = {
+    ...existing,
+    linkedPlanId: input.linkedPlanId !== undefined ? input.linkedPlanId : existing.linkedPlanId,
+    linkedMilestoneId:
+      input.linkedMilestoneId !== undefined ? input.linkedMilestoneId : existing.linkedMilestoneId,
+    linkedRewardId:
+      input.linkedRewardId !== undefined ? input.linkedRewardId : existing.linkedRewardId,
+    rewardTrigger:
+      input.rewardTrigger !== undefined ? input.rewardTrigger : existing.rewardTrigger,
+    rewardUnlocked:
+      input.rewardUnlocked !== undefined ? input.rewardUnlocked : existing.rewardUnlocked,
+    updatedAt: new Date().toISOString(),
+  };
+  await db.financeWishlist.put(updated);
+  dispatchFinanceWishlistSync(updated);
+  return updated;
+}
+
+export async function createQuickWishlistItemForPlans(input: {
+  title: string;
+  estimatedPrice: number;
+  linkedPlanId?: string | null;
+  linkedRewardId?: string | null;
+  rewardTrigger?: string;
+}): Promise<FinanceWishlistItem> {
+  const nowIso = new Date().toISOString();
+  const item: FinanceWishlistItem = {
+    id: genId('fwsh'),
+    title: input.title.trim(),
+    estimatedPrice: Math.max(0, Math.round(input.estimatedPrice || 0)),
+    priority: 'soon',
+    status: 'waiting',
+    tier: 'quick_reward',
+    rewardUnlocked: false,
+    linkedPlanId: input.linkedPlanId ?? null,
+    linkedRewardId: input.linkedRewardId ?? null,
+    rewardTrigger: input.rewardTrigger?.trim() || undefined,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  await db.financeWishlist.put(item);
+  dispatchFinanceWishlistSync(item);
+  return item;
 }
 
 export async function listLinkablePlansAndMilestones(): Promise<{
