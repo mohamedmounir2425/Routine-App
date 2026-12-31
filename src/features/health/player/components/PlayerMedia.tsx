@@ -38,7 +38,7 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
   return (
     <div
       className={`w-full rounded-2xl border border-border-default bg-bg-surface shadow-[var(--shadow-card)] relative overflow-hidden flex flex-col items-center justify-center shrink-0 ${
-        isTvMode ? 'h-[44vh] sm:h-[50vh]' : 'h-[36vh] sm:h-[42vh] max-h-[340px]'
+        isTvMode ? 'h-[48vh] sm:h-[54vh]' : 'h-[40vh] sm:h-[46vh] max-h-[380px]'
       }`}
     >
       {/* Top Bar: Media Toggle Pills & Instructions Drawer Button */}
@@ -134,10 +134,9 @@ export const PlayerMedia: React.FC<PlayerMediaProps> = ({
         </div>
       ) : (
         <ExerciseAnimation
-          slug={currentExercise.animationSlug}
-          category={currentExercise.category}
+          exercise={currentExercise}
           isPaused={isPaused}
-          className="w-full h-full scale-95 sm:scale-100"
+          className="w-full h-full scale-95 sm:scale-100 border-0 rounded-none"
         />
       )}
     </div>

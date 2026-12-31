@@ -99,6 +99,7 @@ export const MobileDock: React.FC = () => {
     currentPath.startsWith('/home') ||
     currentPath.startsWith('/work') ||
     currentPath.startsWith('/worship') ||
+    currentPath.startsWith('/health') ||
     currentPath.startsWith('/plans') ||
     currentPath.startsWith('/finance') ||
     currentPath.startsWith('/marsa')

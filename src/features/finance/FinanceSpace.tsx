@@ -5,9 +5,11 @@ import {
   CalendarCheck,
   ChevronLeft,
   ChevronRight,
+  Cloud,
   Eye,
   EyeOff,
   LayoutGrid,
+  LogIn,
   Moon,
   PieChart,
   PiggyBank,
@@ -20,6 +22,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '../../db/database';
+import {
+  readPlannedHomeShoppingSummary,
+  type PlannedHomeShoppingSummary,
+} from '../../db/financeBridge';
+import { useAuth } from '../../context/AuthContext';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { useVisualViewport } from '../../hooks/useVisualViewport';
 import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
 import { ConfirmOverlay, ResponsiveOverlay } from '../../components/ui/ResponsiveOverlay';
 import { cn } from '../../lib/utils';
@@ -83,6 +92,9 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const todayStr = useMemo(() => getLocalDateString(), []);
+  const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
+  const isMobile = useIsMobile();
+  const { isKeyboardOpen } = useVisualViewport(isMobile);
 
   const [ready, setReady] = useState(false);
   const [profile, setProfile] = useState<FinanceProfile>(() => createEmptyFinanceProfile());
@@ -90,6 +102,7 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [vaults, setVaults] = useState<FinanceVault[]>([]);
   const [wishlist, setWishlist] = useState<FinanceWishlistItem[]>([]);
+  const [plannedShopping, setPlannedShopping] = useState<PlannedHomeShoppingSummary | null>(null);
 
   const [selectedCycleKey, setSelectedCycleKey] = useState<string | null>(null);
   const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
@@ -153,21 +166,23 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
 
   useEffect(() => {
     const sub = liveQuery(async () => {
-      const [p, c, t, v, w] = await Promise.all([
+      const [p, c, t, v, w, shoppingSummary] = await Promise.all([
         db.financeProfile.get('default'),
         db.financeCommitments.toArray(),
         db.financeTransactions.toArray(),
         db.financeVaults.toArray(),
         db.financeWishlist.toArray(),
+        readPlannedHomeShoppingSummary(),
       ]);
-      return { p, c, t, v, w };
+      return { p, c, t, v, w, shoppingSummary };
     }).subscribe({
-      next: ({ p, c, t, v, w }) => {
+      next: ({ p, c, t, v, w, shoppingSummary }) => {
         if (p) setProfile(p);
         setCommitments(c);
         setTransactions(t);
         setVaults(v);
         setWishlist(w);
+        setPlannedShopping(shoppingSummary);
       },
       error: (err) => console.error('Finance liveQuery error:', err),
     });
@@ -248,6 +263,31 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {user ? (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerSync();
+                toast.success('جارٍ مزامنة بيانات الماليات لحسابك…');
+              }}
+              aria-label="حسابك والمزامنة السحابية"
+              title={`مسجل دخول: ${user.email ?? 'حسابك'} — اضغط للمزامنة`}
+              className="size-9 rounded-xl border border-border-default bg-bg-surface flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:bg-bg-subtle transition-colors cursor-pointer"
+            >
+              <Cloud className={cn('size-4', syncStatus === 'syncing' && 'animate-pulse')} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuthModal()}
+              aria-label="تسجيل الدخول للمزامنة"
+              title="تسجيل الدخول بنفس حسابك"
+              className="h-9 px-2.5 rounded-xl border border-space-primary/35 bg-space-primary/10 inline-flex items-center gap-1 text-[11px] font-bold text-space-primary hover:bg-space-primary/15 transition-colors cursor-pointer"
+            >
+              <LogIn className="size-3.5" />
+              <span>دخول</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleTogglePrivacy()}
@@ -322,6 +362,35 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {user ? (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerSync();
+                toast.success('جارٍ مزامنة بيانات الماليات لحسابك…');
+              }}
+              title={`مسجل دخول: ${user.email ?? 'حسابك'} — اضغط للمزامنة`}
+              className="min-h-9 inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer"
+            >
+              <Cloud className={cn('size-3.5', syncStatus === 'syncing' && 'animate-pulse')} />
+              <span className="max-w-[140px] truncate">
+                {syncStatus === 'syncing'
+                  ? 'جارٍ المزامنة…'
+                  : (user.user_metadata?.full_name as string | undefined) ||
+                    user.email?.split('@')[0] ||
+                    'حسابك متزامن'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuthModal()}
+              className="min-h-9 inline-flex items-center gap-1.5 rounded-xl border border-space-primary/35 bg-space-primary/10 px-3 text-xs font-bold text-space-primary hover:bg-space-primary/15 transition-colors cursor-pointer"
+            >
+              <LogIn className="size-3.5" />
+              <span>تسجيل الدخول</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleTogglePrivacy()}
@@ -371,6 +440,7 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
               <FinanceOverviewView
                 profile={profile}
                 snapshot={snapshot}
+                plannedShopping={plannedShopping}
                 onOpenQuickExpense={openQuickExpense}
                 onEditTransaction={openEditTransaction}
                 onOpenReconcile={() => setReconcileOpen(true)}
@@ -435,6 +505,7 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
           onAddTask={() => openQuickExpense()}
           addButtonLabel="تسجيل مصروف أو دخل"
           ariaLabel="تنقل مساحة الماليات"
+          hidden={isKeyboardOpen}
           dir="rtl"
         />
       </div>

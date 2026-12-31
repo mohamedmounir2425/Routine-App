@@ -44,7 +44,7 @@ export const RestPhaseOverlay: React.FC<RestPhaseOverlayProps> = ({
             </div>
           </div>
           <div className="w-20 h-16 shrink-0 rounded-xl bg-bg-surface border border-border-default overflow-hidden flex items-center justify-center">
-            <ExerciseAnimation slug={nextExercise.animationSlug} category={nextExercise.category} thumbnail />
+            <ExerciseAnimation exercise={nextExercise} thumbnail className="h-full w-full border-0 rounded-none" />
           </div>
         </div>
       )}

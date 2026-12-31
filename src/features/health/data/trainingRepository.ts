@@ -1,5 +1,5 @@
 import { db, type RoutineDatabase } from '../../../db/database';
-import { CURRENT_WORKSPACE, workspaceGuard } from '../../../db/workspaceScope';
+import { CURRENT_WORKSPACE, isUserWorkspaceScope, workspaceGuard } from '../../../db/workspaceScope';
 import { SYNC_ENTITIES, entityKey, syncFingerprint } from '../../../db/syncEntities';
 import { validateHealthRecord } from '../../../db/healthValidation';
 import { getLocalDateString, parseLocalDate } from '../../../utils/dateUtils';
@@ -16,9 +16,9 @@ export async function putHealth<K extends HealthKind>(kind: K, data: HealthData[
   const row = { id, kind, data } as HealthRecord;
   validateHealthRecord(row);
   await database.transaction('rw', [database.healthRecords, database.pendingSync, database.syncBaselines], async () => {
-    if (database === db && CURRENT_WORKSPACE !== 'guest') workspaceGuard.assertAccount(CURRENT_WORKSPACE.slice(5));
+    if (database === db && isUserWorkspaceScope(CURRENT_WORKSPACE)) workspaceGuard.assertAccount(CURRENT_WORKSPACE.slice(5));
     await database.healthRecords.put(row);
-    if (database !== db || CURRENT_WORKSPACE === 'guest') return;
+    if (database !== db || !isUserWorkspaceScope(CURRENT_WORKSPACE)) return;
     const uid = CURRENT_WORKSPACE.slice(5);
     const payload = SYNC_ENTITIES.find(e => e.cloud === 'health_records')!.toCloud(uid, row as unknown as Record<string, unknown>);
     const cloudId = String(payload.id);
@@ -117,15 +117,27 @@ export function isWorkoutAvailable(o: WorkoutOccurrence, run?: TrainingRun, plan
     && (!run.endedOn || o.date<run.endedOn) && (!run.endDate || o.date<=run.endDate)
     && !run.pauses.some(p=>o.date>=p.from&&(!p.until||o.date<p.until));
 }
+export function resolveOccurrencesForDate(
+  date: string,
+  plans: TrainingPlan[],
+  runs: TrainingRun[],
+  changes: WorkoutOccurrence[]
+): WorkoutOccurrence[] {
+  const generated = plans.flatMap(p => runs.filter(r => r.planId === p.id).flatMap(r => occurrencesForDate(p, r, date)));
+  const visibleChanges = changes.filter(c => {
+    if (c.status === 'completed' || c.status === 'partial' || c.status === 'skipped') return true;
+    const r = runs.find(r => r.id === c.runId);
+    return r && (!r.endedOn || date < r.endedOn) && !r.pauses.some(p => date >= p.from && (!p.until || date < p.until));
+  });
+  const byId = new Map(visibleChanges.map(c => [c.id, c]));
+  const merged = generated.map(c => byId.get(c.id) ?? c).filter(c => c.date === date);
+  for (const change of visibleChanges) if (change.date === date && !merged.some(c => c.id === change.id)) merged.push(change);
+  return merged.sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
+}
 export async function getWorkoutOccurrences(date = localToday(), database = db) {
   await migrateHealth(database);
   const [plans, runs, changes] = await Promise.all([healthRows('plan', database), healthRows('run', database), healthRows('occurrence', database)]);
-  const generated = plans.flatMap(p => runs.filter(r => r.planId === p.id).flatMap(r => occurrencesForDate(p,r,date)));
-  const visibleChanges = changes.filter(c=>{if(c.status==='completed'||c.status==='partial'||c.status==='skipped')return true;const r=runs.find(r=>r.id===c.runId);return r&&(!r.endedOn||date<r.endedOn)&&!r.pauses.some(p=>date>=p.from&&(!p.until||date<p.until));});
-  const byId = new Map(visibleChanges.map(c => [c.id,c]));
-  const merged = generated.map(c => byId.get(c.id) ?? c).filter(c => c.date === date);
-  for (const change of visibleChanges) if (change.date === date && !merged.some(c => c.id === change.id)) merged.push(change);
-  return merged.sort((a,b) => (a.time ?? '').localeCompare(b.time ?? ''));
+  return resolveOccurrencesForDate(date, plans, runs, changes);
 }
 export async function startTrainingRun(plan: TrainingPlan, rules: TrainingRun['rules'], startDate = localToday(), endDate?: string, database = db, restDays?: number[]) {
   const cleanEnd = endDate?.trim() || undefined;
@@ -194,6 +206,35 @@ export function playbackForSession(session: TrainingSession, library: Exercise[]
     return [{ ...e, sourceExerciseId: e.id, id: i.id, durationSeconds: i.durationSeconds ?? i.holdSeconds ?? e.durationSeconds, reps: i.reps, restAfterSeconds: i.restSeconds ?? e.restAfterSeconds }];
   });
   return { missing, exercises };
+}
+export function condenseRoutineForQuickMode(routine: Routine, exercises: Exercise[]): { routine: Routine; exercises: Exercise[] } {
+  const quickExercises = exercises.map(e => ({
+    ...e,
+    restAfterSeconds: Math.min(e.restAfterSeconds ?? 15, 10),
+  }));
+  const quickPrescriptions = routine.prescriptions?.map(p => ({
+    ...p,
+    sets: 1,
+    restSeconds: p.restSeconds !== undefined ? Math.min(p.restSeconds, 10) : 10,
+  }));
+  const suffix = ' · نسخة سريعة';
+  const name = routine.name.endsWith(suffix) ? routine.name : `${routine.name}${suffix}`;
+  const totalSeconds = quickExercises.reduce((sum, ex) => {
+    const presc = quickPrescriptions?.find(p => p.exerciseId === ex.id);
+    const work = presc?.durationSeconds ?? presc?.holdSeconds ?? (presc?.reps ?? ex.reps ? (presc?.reps ?? ex.reps ?? 10) * 3 : ex.durationSeconds ?? 45);
+    const sideMultiplier = presc?.sides === 'each' ? 2 : 1;
+    const rest = presc?.restSeconds ?? ex.restAfterSeconds ?? 10;
+    return sum + work * sideMultiplier + rest;
+  }, 0);
+  return {
+    routine: {
+      ...routine,
+      name,
+      prescriptions: quickPrescriptions,
+      totalEstimatedMinutes: Math.max(1, Math.ceil(totalSeconds / 60)),
+    },
+    exercises: quickExercises,
+  };
 }
 export async function recordTrainingExecution(log: WorkoutLog, occurrence?: WorkoutOccurrence, database = db) {
   await database.transaction('rw', [database.healthRecords,database.workoutLogs,database.pendingSync,database.syncBaselines], async () => {

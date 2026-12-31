@@ -402,6 +402,7 @@ export const SYNC_ENTITIES: SyncEntity[] = [
       sourceRecipeId: row.source_recipe_id ?? null,
       legacyTaskId: row.legacy_task_id ?? null,
       archivedAt: row.archived_at ?? null,
+      estimatedPrice: row.estimated_price !== null && row.estimated_price !== undefined ? Number(row.estimated_price) : null,
     }),
   },
   {

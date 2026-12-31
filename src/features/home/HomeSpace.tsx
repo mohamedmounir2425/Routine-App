@@ -58,6 +58,8 @@ import { QuickShareModal } from './sharing/QuickShareModal';
 import { SyncConflictResolverModal } from '../../components/sync/SyncConflictResolverModal';
 import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
 import { useBackClose } from '../../hooks/useBackClose';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { useVisualViewport } from '../../hooks/useVisualViewport';
 import './home.css';
 
 const RecipeLibrary = lazy(() => import('./recipes/RecipeLibrary').then(m => ({ default: m.RecipeLibrary })));
@@ -252,6 +254,8 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
     window.addEventListener('home:filter-count', onFilterCount);
     return () => window.removeEventListener('home:filter-count', onFilterCount);
   }, [hasFilterSheetRoute, pathname]);
+  const isMobile = useIsMobile();
+  const { isKeyboardOpen } = useVisualViewport(isMobile);
   const { palette, togglePalette } = useHomePalette();
   const prefs = useHomePreferences();
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -933,13 +937,13 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         onAddTask={() => setHubOpen(true)}
         addButtonLabel="إضافة سريعة وصفحات المنزل"
         addButtonHasDot={badges.sharing > 0 || unreadNotifCount > 0 || conflictCount > 0}
-        hidden={(navHidden || searchPillExpanded) && !hubOpen}
+        hidden={(navHidden || searchPillExpanded || isKeyboardOpen) && !hubOpen}
         className="home-theme"
       />
 
       {/* ================= FLOATING THUMB-ZONE SEARCH PILL (No Backdrop Mask) ================= */}
       <AnimatePresence>
-        {(navHidden || searchPillExpanded) && !hubOpen && isSearchableRoute && (
+        {(navHidden || searchPillExpanded) && !hubOpen && !isKeyboardOpen && isSearchableRoute && (
           <motion.div
             key="floating-search-pill"
             initial={{ y: 24, opacity: 0, scale: 0.92 }}

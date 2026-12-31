@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { Activity, CheckCircle2, Pause, Play, RotateCcw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Sparkles } from 'lucide-react';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { sounds } from '../../../utils/audio';
+import { triggerHaptic } from '../../../utils/haptics';
 
 interface DeskBreakModalProps {
   isOpen: boolean;
@@ -9,128 +10,112 @@ interface DeskBreakModalProps {
   onComplete: () => void;
 }
 
-const STRETCH_STEPS = [
-  { step: 1, title: 'الوقوف وإراحة الكتفين', tip: 'قف منتصباً وخذ نفساً عميقاً مع تدوير الكتفين للخلف ببطء.' },
-  { step: 2, title: 'تمدد الظهر والعمود الفقري', tip: 'ضع يديك أسفل الظهر ومِل للخلف بلطف بدون أي ألم أو ضغط.' },
-  { step: 3, title: 'إراحة العين والرقبة', tip: 'انظر لنقطة بعيدة وأمِل الرأس يميناً ويساراً بهدوء ثم اشرب كوب ماء.' },
-] as const;
-
 export const DeskBreakModal: React.FC<DeskBreakModalProps> = ({ isOpen, onClose, onComplete }) => {
   const [secondsLeft, setSecondsLeft] = useState(60);
   const [isActive, setIsActive] = useState(true);
+  const [repCount, setRepCount] = useState(1);
 
   useEffect(() => {
     if (!isOpen) {
       setSecondsLeft(60);
+      setRepCount(1);
       setIsActive(true);
       return;
     }
 
     if (!isActive || secondsLeft <= 0) return;
-
     const interval = window.setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           sounds.playGoChime();
+          triggerHaptic([24, 40, 24]);
           return 0;
         }
-        if (prev % 20 === 1 && prev > 1) {
+        if (prev % 20 === 0 && prev > 0) {
           sounds.playCountdownTick();
+          triggerHaptic(18);
+          setRepCount((r) => Math.min(3, r + 1));
         }
         return prev - 1;
       });
     }, 1000);
-
     return () => window.clearInterval(interval);
   }, [isOpen, isActive, secondsLeft]);
 
-  const currentStepIndex = secondsLeft > 40 ? 0 : secondsLeft > 20 ? 1 : 2;
-  const currentStep = STRETCH_STEPS[currentStepIndex];
-  const pct = Math.round(((60 - secondsLeft) / 60) * 100);
+  const handleFinish = () => {
+    sounds.playGoChime();
+    triggerHaptic([24, 40, 24]);
+    onComplete();
+    onClose();
+  };
 
   return (
     <ResponsiveOverlay
       open={isOpen}
-      onOpenChange={(next) => {
-        if (!next) onClose();
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
       kind="details"
-      dir="rtl"
-      title="فاصل حركة وتمدد (60 ثانية)"
-      description="دقيقة سريعة لكسر الجلوس الطويل وتنشيط الدورة الدموية"
+      title="وقفة فك الظهر (60 ثانية)"
+      description="قف الآن، وضع يديك خلف أسفل ظهرك ومِل للخلف بلطف."
+      icon={
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-warning-soft text-warning-text">
+          <Sparkles className="size-5" />
+        </span>
+      }
       desktopClassName="max-w-md"
+      footer={
+        <button
+          type="button"
+          onClick={handleFinish}
+          className="bg-[var(--h-primary,var(--space-primary))] text-[var(--h-on-primary,var(--space-primary-fg))] transition-all hover:bg-[var(--h-primary-hover,var(--space-primary-hover))] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-5 text-sm font-black shadow-sm"
+        >
+          <CheckCircle2 className="h-4 w-4" />
+          <span>تمت الوقفة والعودة للعمل</span>
+        </button>
+      }
     >
-      <div className="space-y-5 font-['Tajawal'] text-center">
-        <div className="relative mx-auto size-36 grid place-items-center">
-          <svg className="size-full -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
-            <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" strokeWidth="8" className="text-border-default" />
-            <circle
-              cx="60"
-              cy="60"
-              r="52"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="8"
-              strokeLinecap="round"
-              strokeDasharray={2 * Math.PI * 52}
-              strokeDashoffset={(2 * Math.PI * 52) * (1 - pct / 100)}
-              className="text-space-primary transition-all duration-700"
-            />
-          </svg>
-          <div className="absolute inset-0 grid place-items-center">
-            <div>
-              <div dir="ltr" className="text-4xl font-black font-mono tabular-nums text-text-primary">
-                {secondsLeft}
+      <div className="space-y-5 pb-2 text-center">
+        <div className="flex flex-col items-center justify-center">
+          <div className="relative flex h-32 w-32 items-center justify-center rounded-full border-2 border-space-border bg-bg-subtle shadow-inner">
+            <svg className="absolute inset-0 h-full w-full -rotate-90">
+              <circle
+                cx="64"
+                cy="64"
+                r="56"
+                className="fill-none stroke-border-default stroke-[6]"
+              />
+              <circle
+                cx="64"
+                cy="64"
+                r="56"
+                className="fill-none stroke-space-primary stroke-[6] transition-all duration-1000"
+                strokeDasharray="351.85"
+                strokeDashoffset={351.85 * (1 - secondsLeft / 60)}
+                strokeLinecap="round"
+              />
+            </svg>
+
+            <div className="z-10 text-center">
+              <div className="font-mono text-3xl font-black text-space-text">
+                {secondsLeft}s
               </div>
-              <div className="text-[11px] font-bold text-text-muted">ثانية</div>
+              <div className="text-[11px] font-semibold text-text-muted">
+                العدة {repCount} من 3
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="rounded-2xl border border-space-border bg-space-soft/60 p-4 text-start space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-black text-space-text">
-            <Activity className="size-4 shrink-0" />
-            <span>الخطوة {currentStep.step} من 3 · {currentStep.title}</span>
-          </div>
-          <p className="text-xs text-text-secondary leading-relaxed m-0">{currentStep.tip}</p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          {secondsLeft > 0 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setIsActive((v) => !v)}
-                className="flex-1 min-h-11 rounded-xl border border-border-default bg-bg-subtle text-text-primary text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                {isActive ? <Pause className="size-4" /> : <Play className="size-4" />}
-                <span>{isActive ? 'إيقاف مؤقت' : 'استئناف'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSecondsLeft(60);
-                  setIsActive(true);
-                }}
-                aria-label="إعادة ضبط العداد"
-                className="min-w-11 min-h-11 rounded-xl border border-border-default bg-bg-subtle text-text-secondary inline-flex items-center justify-center cursor-pointer"
-              >
-                <RotateCcw className="size-4" />
-              </button>
-            </>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() => {
-              onComplete();
-              onClose();
-            }}
-            className="flex-1 min-h-11 px-4 rounded-xl bg-space-primary hover:bg-space-primary-hover text-space-primary-fg text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <CheckCircle2 className="size-4" />
-            <span>{secondsLeft === 0 ? 'أتممت التمدد' : 'تسجيل الآن'}</span>
-          </button>
+        <div className="space-y-1.5 rounded-2xl border border-border-subtle bg-bg-subtle p-3.5 text-start text-xs text-text-secondary">
+          <div className="font-bold text-space-text">تمرين مد الظهر أثناء الوقوف</div>
+          <p className="leading-relaxed text-text-muted">
+            1. ضع يديك على منطقة الحزام كدعامة لأسفل الظهر.
+            <br />
+            2. ارجع بجذعك للخلف بنعومة لثانية واحدة مع الزفير.
+            <br />
+            3. عد لوضع الاستقامة ببطء، وكرر 3 مرات.
+          </p>
         </div>
       </div>
     </ResponsiveOverlay>

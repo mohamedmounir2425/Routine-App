@@ -16,7 +16,8 @@ export type {
   FinanceVault,
   FinanceWishlistItem,
 } from './financeModel';
-export { getCycleInfo, getCommitmentDueDateInCycle } from './financeEngine';
+export { getCycleInfo, getCommitmentDueDateInCycle, computeCycleSnapshot } from './financeEngine';
+export type { CycleSnapshot } from './financeEngine';
 export {
   getDueFinanceCommitmentsForDate,
   toggleCommitmentPaid as toggleFinanceCommitmentPaidForCycle,

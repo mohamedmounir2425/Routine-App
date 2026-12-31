@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Routine, Exercise } from '../../../types';
 import { sounds } from '../../../utils/audio';
+import { triggerHaptic } from '../../../utils/haptics';
 
 export type ExerciseMode = 'timed_sets' | 'pure_reps' | 'continuous';
 
@@ -95,9 +96,11 @@ export function useExerciseSetTracker({
       if (readyCountdown > 1) {
         const nextVal = readyCountdown - 1;
         setReadyCountdown(nextVal);
+        triggerHaptic(18);
         if (!isMuted) sounds.playReadyTick(nextVal);
       } else if (readyCountdown === 1) {
         setReadyCountdown(0);
+        triggerHaptic([24, 40, 24]);
         if (!isMuted) sounds.playGoChime();
       } else {
         const action = readyActionRef.current;
@@ -146,6 +149,9 @@ export function useExerciseSetTracker({
 
     holdIntervalRef.current = setInterval(() => {
       setSetTimeLeft(prev => {
+        if (prev <= 4 && prev > 1) {
+          triggerHaptic(18);
+        }
         if (!isMuted && prev <= 4 && prev > 1) {
           sounds.playCountdownTick();
         }
@@ -169,6 +175,7 @@ export function useExerciseSetTracker({
   // When a timed set/side finishes
   const handleSetFinished = () => {
     setSetTimerRunning(false);
+    triggerHaptic([24, 40, 24]);
     if (!isMuted) sounds.playRestChime();
 
     if (hasSides && currentSide === 'right') {
@@ -192,6 +199,7 @@ export function useExerciseSetTracker({
 
   // For pure reps: manual set/side completion
   const handleCompletePureRepSet = () => {
+    triggerHaptic([24, 40, 24]);
     if (!isMuted) sounds.playGoChime();
 
     if (hasSides && currentSide === 'right') {

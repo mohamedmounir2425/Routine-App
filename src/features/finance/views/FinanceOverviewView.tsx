@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -8,10 +9,12 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  ShoppingBasket,
   Sparkles,
   Wallet,
   Zap,
 } from 'lucide-react';
+import type { PlannedHomeShoppingSummary } from '../../../db/financeBridge';
 import { toast } from 'sonner';
 import { ConfirmOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { cn } from '../../../lib/utils';
@@ -37,6 +40,7 @@ import {
 export interface FinanceOverviewViewProps {
   profile: FinanceProfile;
   snapshot: CycleSnapshot;
+  plannedShopping?: PlannedHomeShoppingSummary | null;
   onOpenQuickExpense: (preset?: QuickSpendPreset) => void;
   onEditTransaction: (tx: FinanceTransaction) => void;
   onOpenReconcile: () => void;
@@ -72,6 +76,7 @@ const PACING_META = {
 export function FinanceOverviewView({
   profile,
   snapshot,
+  plannedShopping,
   onOpenQuickExpense,
   onEditTransaction,
   onOpenReconcile,
@@ -118,6 +123,71 @@ export function FinanceOverviewView({
           </button>
         </div>
       )}
+
+      {/* Planned Home Shopping Budget Card */}
+      {snapshot.cycle.isCurrentCycle &&
+        plannedShopping &&
+        (plannedShopping.neededTotal > 0 || plannedShopping.neededUnpricedCount > 0) && (() => {
+          const covers = snapshot.safeToSpend >= plannedShopping.neededTotal;
+          const diff = Math.abs(snapshot.safeToSpend - plannedShopping.neededTotal);
+          return (
+            <div className="rounded-2xl border border-border-default bg-bg-surface p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <FinanceIconTile size="sm" tone={covers ? 'accent' : 'danger'}>
+                  <ShoppingBasket className="size-4" />
+                </FinanceIconTile>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-text-primary">
+                    <span>مشتريات البيت المطلوبة</span>
+                    {plannedShopping.neededTotal > 0 && (
+                      <span className="tabular-nums text-space-primary">
+                        <MoneyValue
+                          amount={plannedShopping.neededTotal}
+                          currency={currency}
+                          hidden={hide}
+                        />
+                      </span>
+                    )}
+                    {plannedShopping.neededUnpricedCount > 0 && (
+                      <span className="rounded-full bg-bg-subtle px-2 py-0.5 text-[10.5px] font-medium text-text-muted">
+                        +{plannedShopping.neededUnpricedCount} بدون سعر
+                      </span>
+                    )}
+                  </div>
+                  {plannedShopping.neededTotal > 0 && (
+                    <div className="mt-1 flex items-center gap-1.5 text-[11.5px] font-semibold">
+                      {covers ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          <CheckCircle2 className="size-3.5 shrink-0" />
+                          <span>
+                            المتاح الآمن يكفي — سيتبقى{' '}
+                            <MoneyValue amount={diff} currency={currency} hidden={hide} />
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-danger-base tabular-nums">
+                          <AlertTriangle className="size-3.5 shrink-0" />
+                          <span>
+                            يوجد عجز{' '}
+                            <MoneyValue amount={diff} currency={currency} hidden={hide} /> عن المتاح
+                            الآمن
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/home/shopping')}
+                className="min-h-8 shrink-0 rounded-xl border border-border-default bg-bg-subtle/70 px-3 text-xs font-bold text-text-primary hover:bg-bg-subtle transition-colors cursor-pointer"
+              >
+                فتح المشتريات
+              </button>
+            </div>
+          );
+        })()}
 
       {/* Quiet Demo Banner */}
       {profile.isDemoMode && (

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Routine, Exercise } from '../../../types';
 import { sounds } from '../../../utils/audio';
+import { triggerHaptic } from '../../../utils/haptics';
 import { workspaceStorage } from '../../../db/workspaceScope';
 import { useExerciseSetTracker } from './useExerciseSetTracker';
 
@@ -96,6 +97,7 @@ export function usePlayerLogic({
     transitionRef.current = true;
     if (completed) {
       setCompletedIndices(old => new Set([...old, currentIndex]));
+      triggerHaptic([24, 40, 24]);
     }
     if (currentIndex < sessionExercises.length - 1) {
       const restSec = currentExercise?.restAfterSeconds ?? defaultRestSeconds;
@@ -231,6 +233,9 @@ export function usePlayerLogic({
       if (phase === 'exercise') {
         if (setTracker.exerciseMode === 'continuous' && setTracker.readyCountdown === null) {
           setTimeLeft(prev => {
+            if (prev <= 4 && prev > 1) {
+              triggerHaptic(18);
+            }
             if (!isMuted) {
               if (prev === 11 && voiceCoachEnabled) {
                 sounds.speak('متبقي عشر ثوانٍ');
@@ -243,6 +248,9 @@ export function usePlayerLogic({
         }
       } else if (phase === 'rest') {
         setRestTimeLeft(prev => {
+          if (prev <= 4 && prev > 1) {
+            triggerHaptic(18);
+          }
           if (!isMuted && prev <= 4 && prev > 1) {
             sounds.playCountdownTick();
           }
@@ -269,6 +277,7 @@ export function usePlayerLogic({
     ) {
       handleExerciseFinishRef.current(true);
     } else if (phase === 'rest' && restTimeLeft === 0) {
+      triggerHaptic([24, 40, 24]);
       startNextExerciseRef.current();
     }
   }, [phase, isPaused, timeLeft, restTimeLeft, setTracker.exerciseMode, setTracker.readyCountdown]);

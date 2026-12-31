@@ -101,6 +101,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   const isPlansSpace = location.pathname.startsWith('/plans');
   const isFinanceSpace = location.pathname.startsWith('/finance');
   const isMarsaSpace = location.pathname.startsWith('/marsa');
+  const isHealthSpace = location.pathname.startsWith('/health');
   const routeSpace: CanonicalSpaceId | undefined = normalizeSpaceId(location.pathname.split('/')[1]);
   const { settings, isTvMode, setIsTvMode, theme, handleToggleTheme, handleSetTheme,
     handleInstallPwa, handleInstallSpacePwa, deferredPrompt, promptSpaceId, activePwaSpace,
@@ -230,7 +231,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
             : isWorkClickUp
               ? 'max-w-[1800px] px-0 sm:px-3 pt-1 sm:pt-2 pb-24 md:pb-4'
               : 'max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12'
-      } ${isHomeSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isFinanceSpace ? 'max-md:pt-0' : ''}`}>
+      } ${isHomeSpace || isHealthSpace ? 'max-md:px-0 max-md:pt-0 max-md:pb-0' : ''} ${isFinanceSpace ? 'max-md:pt-0' : ''}`}>
         <SpaceBoundary
           key={location.pathname.split('/')[1]}
           onEmergencyBackup={async () => {
@@ -269,7 +270,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
           {/* 🕌 Worship Space */}
           <Route path="/worship/*" element={<WorshipSpace />} />
 
-          <Route path="/health/*" element={<HealthSpace />} />
+          <Route path="/health/*" element={<HealthSpace theme={theme} onToggleTheme={handleToggleTheme} />} />
 
           {/* 💼 Work Space */}
           <Route path="/work/*" element={<WorkSpace theme={theme} onToggleTheme={handleToggleTheme} />} />

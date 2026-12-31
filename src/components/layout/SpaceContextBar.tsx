@@ -129,7 +129,7 @@ export const SpaceContextBar: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [currentPath, activeSpace?.id]);
 
-  if (!activeSpace || activeSpace.id === 'home' || activeSpace.id === 'worship' || activeSpace.id === 'marsa' || activeSpace.id === 'work' || activeSpace.id === 'plans' || sessionActive || isAzkarSessionActive()) {
+  if (!activeSpace || activeSpace.id === 'home' || activeSpace.id === 'worship' || activeSpace.id === 'health' || activeSpace.id === 'marsa' || activeSpace.id === 'work' || activeSpace.id === 'plans' || sessionActive || isAzkarSessionActive()) {
     return null;
   }
 
