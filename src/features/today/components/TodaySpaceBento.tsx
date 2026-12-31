@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpLeft, Check, Play, Plus, Utensils } from 'lucide-react';
+import { ArrowUpLeft, Check, Play, Plus, SlidersHorizontal, Utensils } from 'lucide-react';
 import type { LifeSpaceId } from '../../../types';
 import type { TodaySpaceSnapshots } from '../todayTypes';
 import { TODAY_SPACE_META } from '../todaySpaceMeta';
@@ -20,6 +20,7 @@ export interface TodaySpaceBentoProps {
   onQuickToggleHomeTask: (taskId: string) => void;
   onQuickDepositVault: (vaultId: string, title: string, currency: string) => void;
   onQuickPayCommitment: (commitmentId: string, cycleKey: string, title: string) => void;
+  onOpenSpaceQuickSheet: (space: LifeSpaceId) => void;
   onOpenPreferences: () => void;
 }
 
@@ -43,6 +44,7 @@ export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = ({
   onQuickToggleHomeTask,
   onQuickDepositVault,
   onQuickPayCommitment,
+  onOpenSpaceQuickSheet,
   onOpenPreferences,
 }) => {
   const navigate = useNavigate();
@@ -270,12 +272,12 @@ export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  navigate(pl?.idlePlan ? `/plans/roadmap/${pl.idlePlan.id}` : meta.route);
+                  onOpenSpaceQuickSheet('plans');
                 }}
                 className="w-full min-h-10 px-2.5 rounded-xl bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer hover:opacity-90"
               >
-                <span>{pl?.idlePlan ? (ar ? 'تفقد الخطة' : 'Review') : ar ? 'فتح الخطط' : 'Open plans'}</span>
-                <ArrowUpLeft className="size-3" />
+                <span>{pl?.idlePlan ? (ar ? 'تحريك خطوة' : 'Move step') : ar ? 'متابعة سريعة' : 'Quick track'}</span>
+                <SlidersHorizontal className="size-3" />
               </button>
             );
           } else {
@@ -356,7 +358,7 @@ export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = ({
                   : 'border-border-default bg-bg-surface hover:border-border-strong'
               )}
             >
-              {/* Top Row: Icon + Name + Compact Badge */}
+              {/* Top Row: Icon + Name + Compact Badge + Quick-Sheet Trigger */}
               <div className="flex items-center justify-between gap-1.5 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -371,7 +373,20 @@ export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = ({
                     {ar ? meta.labelAr : meta.labelEn}
                   </span>
                 </div>
-                {topBadge}
+                <div className="flex items-center gap-1 shrink-0">
+                  {topBadge}
+                  <button
+                    type="button"
+                    aria-label={ar ? `إدارة سريعة: ${meta.labelAr}` : `Quick controls: ${meta.labelEn}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenSpaceQuickSheet(spaceId);
+                    }}
+                    className="grid size-8 place-items-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-subtle cursor-pointer transition-colors"
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                  </button>
+                </div>
               </div>
 
               {/* Strictly 1 Live Status Line */}

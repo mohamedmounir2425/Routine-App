@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BatteryLow,
   Check,
+  ChevronDown,
   Clock3,
   Coffee,
   Compass,
@@ -11,16 +12,30 @@ import {
   RefreshCw,
   Sparkles,
   Timer,
+  Undo2,
   X,
 } from 'lucide-react';
 import { decisionExplanation, type DayDecision } from '../todayDecisionEngine';
+import type {
+  AttentionActionKind,
+  TodayAttentionItem,
+  TodayExecutiveBrief,
+} from '../todayBriefEngine';
 import type { DayRhythmWindowMeta, PacingGuardNotice } from '../todayRhythmEngine';
 import type { TodayItem } from '../todayTypes';
 import type { ActiveFocusState } from '../../work/public';
 import type { LifeTask } from '../../../types';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { TodayAttentionPulse } from './TodayAttentionPulse';
 import { cn } from '../../../lib/utils';
 import { TODAY_SPACE_META } from '../todaySpaceMeta';
+
+export interface TodayLiveFeedback {
+  message: string;
+  tone?: 'success' | 'info';
+  undoLabel?: string;
+  onUndo?: () => void;
+}
 
 export interface TodaySmartHeroProps {
   ar: boolean;
@@ -33,6 +48,12 @@ export interface TodaySmartHeroProps {
   isAllDone: boolean;
   completedCount: number;
   totalCount: number;
+  brief: TodayExecutiveBrief;
+  attentionOpen: boolean;
+  onToggleAttention: () => void;
+  onAttentionAction: (item: TodayAttentionItem, kind: AttentionActionKind) => void;
+  liveFeedback: TodayLiveFeedback | null;
+  onDismissFeedback: () => void;
   candidates: DayDecision[];
   candidateIndex: number;
   onCycleCandidate: () => void;
@@ -103,6 +124,12 @@ export const TodaySmartHero: React.FC<TodaySmartHeroProps> = ({
   isAllDone,
   completedCount,
   totalCount,
+  brief,
+  attentionOpen,
+  onToggleAttention,
+  onAttentionAction,
+  liveFeedback,
+  onDismissFeedback,
   candidates,
   candidateIndex,
   onCycleCandidate,
@@ -311,6 +338,89 @@ export const TodaySmartHero: React.FC<TodaySmartHeroProps> = ({
           </div>
         )}
 
+        {/* Live Conversational Feedback Bar ("ترد عليا") */}
+        {liveFeedback && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={cn(
+              'rounded-2xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold',
+              liveFeedback.tone === 'info'
+                ? 'border-info-border bg-info-soft/80 text-info-text'
+                : 'border-emerald-500/35 bg-emerald-500/12 text-emerald-800 dark:text-emerald-200'
+            )}
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <Check className="size-4 shrink-0 stroke-[2.5]" />
+              <span className="truncate sm:whitespace-normal">{liveFeedback.message}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {liveFeedback.onUndo && (
+                <button
+                  type="button"
+                  onClick={liveFeedback.onUndo}
+                  className="min-h-8 px-2.5 rounded-lg bg-bg-surface border border-border-default text-text-primary text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Undo2 className="size-3" />
+                  <span>{liveFeedback.undoLabel || (ar ? 'تراجع' : 'Undo')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={ar ? 'إخفاء الرسالة' : 'Dismiss message'}
+                onClick={onDismissFeedback}
+                className="grid size-8 place-items-center rounded-lg hover:bg-bg-surface/60 cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Executive Brief Strip (Q1 Remaining + Q2 Needs Attention) */}
+        {!isEmptyDay && (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-bg-subtle border border-border-default px-3 py-1.5 text-[11.5px] font-bold text-text-primary">
+                <Clock3 className="size-3.5 text-text-muted shrink-0" />
+                <span>{ar ? brief.remaining.headlineAr : brief.remaining.headlineEn}</span>
+              </span>
+
+              {brief.attention.count > 0 ? (
+                <button
+                  type="button"
+                  aria-expanded={attentionOpen}
+                  onClick={onToggleAttention}
+                  className="min-h-9 inline-flex items-center gap-1.5 rounded-full bg-warning-soft border border-warning-border px-3 py-1 text-[11.5px] font-bold text-warning-text cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <span className="font-mono tabular-nums">{brief.attention.count}</span>
+                  <span>{ar ? 'تحتاج انتباهك' : 'need attention'}</span>
+                  <ChevronDown
+                    className={cn(
+                      'size-3.5 transition-transform shrink-0',
+                      attentionOpen && 'rotate-180'
+                    )}
+                  />
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 px-3 py-1.5 text-[11.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                  <Check className="size-3.5 stroke-[2.5]" />
+                  <span>{ar ? 'لا تأخيرات' : 'No delays'}</span>
+                </span>
+              )}
+            </div>
+
+            {attentionOpen && (
+              <TodayAttentionPulse
+                ar={ar}
+                attention={brief.attention}
+                busy={busy}
+                onAction={onAttentionAction}
+              />
+            )}
+          </div>
+        )}
+
         {/* Core Message & Single Clear Action */}
         {isEmptyDay ? (
           <div className="space-y-3">
@@ -382,7 +492,7 @@ export const TodaySmartHero: React.FC<TodaySmartHeroProps> = ({
                 {current.item.title}
               </h2>
               <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-                <span>{decisionExplanation(current, ar)}</span>
+                <span>{ar ? brief.nowSummary.answerAr : brief.nowSummary.answerEn || decisionExplanation(current, ar)}</span>
                 {typeof current.minutes === 'number' && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-bg-subtle border border-border-default px-2 py-0.5 font-mono tabular-nums text-[11px] font-bold text-text-muted">
                     <Clock3 className="size-3" />

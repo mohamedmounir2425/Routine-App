@@ -9,6 +9,8 @@ import {
   executeTogglePrayer,
   executeCompleteProjectAction,
   executeAddQuranPage,
+  executeCompleteAzkar,
+  executeUndoAzkar,
 } from './todayActions';
 import {
   getLastPostureBreakAt,
@@ -22,9 +24,10 @@ import {
 import { DeskBreakModal, NutritionCard } from '../health/ui';
 import { migrateHealth } from '../health/public';
 import { TodayHeader } from './components/TodayHeader';
-import { TodaySmartHero } from './components/TodaySmartHero';
+import { TodaySmartHero, type TodayLiveFeedback } from './components/TodaySmartHero';
 import { TodayRhythmTimeline } from './components/TodayRhythmTimeline';
 import { TodaySpaceBento } from './components/TodaySpaceBento';
+import { TodaySpaceQuickSheet } from './components/TodaySpaceQuickSheet';
 import { TodayRestBreakModal } from './components/TodayRestBreakModal';
 import { DayPlanningDialog } from './components/DayPlanningDialog';
 import { TodaySpacePickerModal } from './components/TodaySpacePickerModal';
@@ -41,9 +44,14 @@ import {
   evaluatePacingGuard,
   getCurrentDayWindow,
   getResolvedRhythmOptions,
-  groupItemsIntoRhythmWindows,
   isWeekendDate,
 } from './todayRhythmEngine';
+import { buildGroupedTodayTimeline } from './todayGroupingEngine';
+import {
+  buildTodayExecutiveBrief,
+  type AttentionActionKind,
+  type TodayAttentionItem,
+} from './todayBriefEngine';
 import {
   deferTaskUntilTomorrow,
   removeItemFromDayPlan,
@@ -54,7 +62,10 @@ import {
   PLAN_META_CHANGED_EVENT,
   isLowEnergyModeToday,
   setLowEnergyModeToday,
+  snoozePlanNudge,
 } from '../../db/planMetaStore';
+import { toggleMilestoneCompletion } from '../../db/goalPlanQueries';
+import { incrementGoalTargetValue } from '../../db/goalTargetsQueries';
 import { getLocalDateString } from '../../utils/dateUtils';
 import { celebrateCalmly } from '../../utils/celebrate';
 import {
@@ -113,12 +124,44 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   const [isRestBreakOpen, setIsRestBreakOpen] = useState(false);
   const [isDeskBreakOpen, setIsDeskBreakOpen] = useState(false);
   const [isNutritionOpen, setIsNutritionOpen] = useState(false);
+  const [attentionOpen, setAttentionOpen] = useState(false);
+  const [quickSheetSpace, setQuickSheetSpace] = useState<LifeSpaceId | null>(null);
+  const [liveFeedback, setLiveFeedback] = useState<TodayLiveFeedback | null>(null);
 
+  const feedbackTimerRef = useRef<number | null>(null);
   const actionLock = useRef(false);
   const requestId = useRef(0);
   const celebratedDateRef = useRef<string | null>(null);
   const invalidateRequests = useCallback(() => {
     requestId.current += 1;
+  }, []);
+
+  const announceFeedback = useCallback((feedback: TodayLiveFeedback) => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setLiveFeedback(feedback);
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setLiveFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 8000);
+  }, []);
+
+  const dismissFeedback = useCallback(() => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setLiveFeedback(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
   }, []);
 
   // Run one-time legacy health migration outside Dexie liveQuery
@@ -149,12 +192,6 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     setLowEnergy(isLowEnergyModeToday(currentDateKey));
   }, [currentDateKey]);
 
-  useEffect(() => {
-    const onMeta = () => setLowEnergy(isLowEnergyModeToday(getLocalDateString()));
-    window.addEventListener(PLAN_META_CHANGED_EVENT, onMeta);
-    return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
-  }, []);
-
   const loadFeed = useCallback(async () => {
     const request = ++requestId.current;
     try {
@@ -176,6 +213,15 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       if (request === requestId.current) setIsLoading(false);
     }
   }, [preferences, ar]);
+
+  useEffect(() => {
+    const onMeta = () => {
+      setLowEnergy(isLowEnergyModeToday(getLocalDateString()));
+      void loadFeed();
+    };
+    window.addEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+    return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+  }, [loadFeed]);
 
   useEffect(() => {
     const subscription = liveQuery(() =>
@@ -292,6 +338,143 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     }
   };
 
+  const handleTogglePrayerItem = (item: TodayItem) =>
+    perform(async () => {
+      const prevDone = item.isCompleted;
+      await executeTogglePrayer(item.sourceId, todayStr, prevDone);
+      const currentDoneCount = (data?.items ?? []).filter(
+        (i) => i.type === 'prayer' && i.isCompleted
+      ).length;
+      const nextCount = Math.max(0, Math.min(5, currentDoneCount + (prevDone ? -1 : 1)));
+      announceFeedback({
+        message: prevDone
+          ? ar
+            ? `تم التراجع عن تسجيل ${item.title} (${nextCount}/5)`
+            : `Unmarked ${item.title} (${nextCount}/5)`
+          : ar
+            ? `تقبل الله — أتممت ${nextCount} من 5 صلوات اليوم`
+            : `Logged ${item.title} (${nextCount}/5 done)`,
+        tone: prevDone ? 'info' : 'success',
+        undoLabel: ar ? 'تراجع' : 'Undo',
+        onUndo: () => {
+          dismissFeedback();
+          void perform(async () => {
+            await executeTogglePrayer(item.sourceId, todayStr, !prevDone);
+          });
+        },
+      });
+    });
+
+  const handleToggleAzkarItem = (categoryKey: 'morning' | 'evening', isCompleted: boolean) =>
+    perform(async () => {
+      const labelAr = categoryKey === 'morning' ? 'أذكار الصباح' : 'أذكار المساء';
+      if (isCompleted) {
+        await executeUndoAzkar(categoryKey, todayStr);
+        announceFeedback({
+          message: ar ? `تم التراجع عن ${labelAr}` : `Undid ${categoryKey} Adhkar`,
+          tone: 'info',
+        });
+      } else {
+        await executeCompleteAzkar(categoryKey, todayStr);
+        announceFeedback({
+          message: ar ? `تقبل الله — تم تسجيل ${labelAr}` : `Completed ${categoryKey} Adhkar`,
+          tone: 'success',
+          undoLabel: ar ? 'تراجع' : 'Undo',
+          onUndo: () => {
+            dismissFeedback();
+            void perform(async () => {
+              await executeUndoAzkar(categoryKey, todayStr);
+            });
+          },
+        });
+      }
+    });
+
+  const handleAddQuranPages = (amount: number) =>
+    perform(async () => {
+      const pages = await executeAddQuranPage(amount, todayStr);
+      const target = data?.spaceSnapshots?.worship?.quranDailyTarget ?? 10;
+      announceFeedback({
+        message: ar
+          ? `بارك الله في وقتك — قرأت ${pages}/${target} صفحات اليوم`
+          : `Logged +${amount} page (${pages}/${target} today)`,
+        tone: 'success',
+      });
+    });
+
+  const handleLogLearningUnit = (learningItemId: string, units: number, title: string) =>
+    perform(async () => {
+      await logLearningProgress({ learningItemId, unitsCompleted: units });
+      announceFeedback({
+        message: ar
+          ? `ممتاز — سُجّل تقدم جديد (+${units}) في «${title}»`
+          : `Logged +${units} in "${title}"`,
+        tone: 'success',
+      });
+    });
+
+  const handleToggleMilestoneQuick = (
+    milestoneId: string,
+    planTitle: string,
+    milestoneTitle: string
+  ) =>
+    perform(async () => {
+      const updated = await toggleMilestoneCompletion(milestoneId);
+      if (!updated) return;
+      announceFeedback({
+        message: updated.isCompleted
+          ? ar
+            ? `إنجاز رائع — تم إتمام محطة «${milestoneTitle}» في «${planTitle}»`
+            : `Completed milestone "${milestoneTitle}"`
+          : ar
+            ? `تم التراجع عن محطة «${milestoneTitle}»`
+            : `Reopened milestone "${milestoneTitle}"`,
+        tone: updated.isCompleted ? 'success' : 'info',
+        undoLabel: ar ? 'تراجع' : 'Undo',
+        onUndo: () => {
+          dismissFeedback();
+          void perform(async () => {
+            await toggleMilestoneCompletion(milestoneId);
+          });
+        },
+      });
+    });
+
+  const handleIncrementGoalTargetQuick = (
+    targetId: string,
+    delta: number,
+    planTitle: string,
+    targetTitle: string
+  ) =>
+    perform(async () => {
+      const updated = await incrementGoalTargetValue(targetId, delta);
+      if (!updated) return;
+      announceFeedback({
+        message: ar
+          ? `تم تحديث مقياس «${targetTitle}» في «${planTitle}» (${delta >= 0 ? '+' : ''}${delta})`
+          : `Updated "${targetTitle}" (${delta >= 0 ? '+' : ''}${delta})`,
+        tone: 'success',
+        undoLabel: ar ? 'تراجع' : 'Undo',
+        onUndo: () => {
+          dismissFeedback();
+          void perform(async () => {
+            await incrementGoalTargetValue(targetId, -delta);
+          });
+        },
+      });
+    });
+
+  const handleSnoozePlanQuick = (planId: string, planTitle: string) =>
+    perform(async () => {
+      snoozePlanNudge(planId, 2);
+      announceFeedback({
+        message: ar
+          ? `تم تأجيل تنبيه «${planTitle}» ليومين بهدوء`
+          : `Snoozed "${planTitle}" for 2 days`,
+        tone: 'info',
+      });
+    });
+
   const handleExecuteAction = (item: TodayItem) =>
     perform(async () => {
       switch (item.actionType) {
@@ -302,9 +485,32 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
             navigate('/health');
           }
           break;
-        case 'log_prayer':
-          executeTogglePrayer(item.sourceId);
+        case 'log_prayer': {
+          const prevDone = item.isCompleted;
+          await executeTogglePrayer(item.sourceId, todayStr, prevDone);
+          const currentDoneCount = (data?.items ?? []).filter(
+            (i) => i.type === 'prayer' && i.isCompleted
+          ).length;
+          const nextCount = Math.max(0, Math.min(5, currentDoneCount + (prevDone ? -1 : 1)));
+          announceFeedback({
+            message: prevDone
+              ? ar
+                ? `تم التراجع عن تسجيل ${item.title} (${nextCount}/5)`
+                : `Unmarked ${item.title} (${nextCount}/5)`
+              : ar
+                ? `تقبل الله — أتممت ${nextCount} من 5 صلوات اليوم`
+                : `Logged ${item.title} (${nextCount}/5 done)`,
+            tone: prevDone ? 'info' : 'success',
+            undoLabel: ar ? 'تراجع' : 'Undo',
+            onUndo: () => {
+              dismissFeedback();
+              void perform(async () => {
+                await executeTogglePrayer(item.sourceId, todayStr, !prevDone);
+              });
+            },
+          });
           break;
+        }
         case 'open_azkar': {
           const cat = item.actionPayload?.categoryKey;
           navigate(cat ? `/worship/azkar?session=${cat}` : '/worship/azkar');
@@ -315,11 +521,17 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
           break;
         case 'log_learning':
           if (item.actionPayload?.learningItemId) {
+            const units = Number(item.actionPayload.unitsCompleted) || 1;
             await logLearningProgress({
               learningItemId: String(item.actionPayload.learningItemId),
-              unitsCompleted: Number(item.actionPayload.unitsCompleted) || 1,
+              unitsCompleted: units,
             });
-            toast.success(ar ? 'تم تسجيل تقدم التعلم' : 'Learning progress saved');
+            announceFeedback({
+              message: ar
+                ? `ممتاز — سُجّل تقدم جديد (+${units}) في «${item.title}»`
+                : `Logged +${units} in "${item.title}"`,
+              tone: 'success',
+            });
           } else {
             navigate('/worship/learning');
           }
@@ -334,6 +546,10 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
           if (!(await executeCompleteProjectAction(item.actionPayload.projectId, item.actionPayload.stepId))) {
             throw new Error('Project action failed');
           }
+          announceFeedback({
+            message: ar ? `أحسنت — اكتملت خطوة «${item.title}»` : `Completed "${item.title}"`,
+            tone: 'success',
+          });
           break;
         case 'toggle_finance_commitment':
           if (!item.actionPayload?.commitmentId || !item.actionPayload?.cycleKey) {
@@ -343,14 +559,44 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
             String(item.actionPayload.commitmentId),
             String(item.actionPayload.cycleKey)
           );
+          announceFeedback({
+            message: ar ? `تم تحديث حالة التزام «${item.title}»` : `Updated "${item.title}"`,
+            tone: 'success',
+          });
           break;
         case 'toggle_task': {
           const task = await db.tasks.get(item.sourceId);
+          const wasCompleted = item.isCompleted;
           const result =
             task && !task.isCompleted && !task.isRecurring
               ? await completeTaskWithFocus(task.id)
               : await executeToggleTask(item.sourceId);
           if (!result) throw new Error('Task update failed');
+          const pendingBefore = (data?.items ?? []).filter(
+            (i) => i.status !== 'skipped' && !i.isCompleted
+          ).length;
+          const leftAfter = Math.max(0, pendingBefore + (wasCompleted ? 1 : -1));
+          announceFeedback({
+            message: wasCompleted
+              ? ar
+                ? `تمت إعادة فتح «${item.title}»`
+                : `Reopened "${item.title}"`
+              : ar
+                ? leftAfter === 0
+                  ? 'أحسنت — أنجزت كل مهام اليوم بتوازن'
+                  : `أحسنت — باقي لك ${leftAfter} مهام اليوم`
+                : leftAfter === 0
+                  ? 'All done for today!'
+                  : `Nice — ${leftAfter} left today`,
+            tone: wasCompleted ? 'info' : 'success',
+            undoLabel: ar ? 'تراجع' : 'Undo',
+            onUndo: () => {
+              dismissFeedback();
+              void perform(async () => {
+                await executeToggleTask(item.sourceId);
+              });
+            },
+          });
           break;
         }
       }
@@ -425,10 +671,24 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     });
   }, [data?.items, selectedSpace, statusFilter, searchQuery]);
 
-  const { overdueItems, windows } = useMemo(
-    () => groupItemsIntoRhythmWindows(visibleItems, rhythmOpts, isWeekend),
-    [visibleItems, rhythmOpts, isWeekend]
+  const groupedTimeline = useMemo(
+    () =>
+      buildGroupedTodayTimeline({
+        items: visibleItems,
+        opts: rhythmOpts,
+        isWeekend,
+        ar,
+        worshipSnapshot: data?.spaceSnapshots?.worship,
+      }),
+    [visibleItems, rhythmOpts, isWeekend, ar, data?.spaceSnapshots?.worship]
   );
+
+  const tasksById = useMemo(
+    () => new Map((insights?.tasks ?? []).map((t) => [t.id, t])),
+    [insights?.tasks]
+  );
+
+  const overdueItems = groupedTimeline.overdueItems;
 
   const decision = useMemo(
     () =>
@@ -455,6 +715,70 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       }),
     [decision, data?.items, currentWindow.id, isWeekend, lowEnergy, free20Min, rhythmOpts]
   );
+
+  const activeTopCandidate =
+    heroCandidates.length > 0 ? heroCandidates[candidateIndex % heroCandidates.length] : null;
+
+  const executiveBrief = useMemo(
+    () =>
+      buildTodayExecutiveBrief({
+        items: data?.items ?? [],
+        overdueItems,
+        snapshots: data?.spaceSnapshots,
+        currentWindow,
+        isWeekend,
+        lowEnergy,
+        free20Min,
+        topCandidate: activeTopCandidate,
+        tasksById,
+      }),
+    [
+      data?.items,
+      data?.spaceSnapshots,
+      overdueItems,
+      currentWindow,
+      isWeekend,
+      lowEnergy,
+      free20Min,
+      activeTopCandidate,
+      tasksById,
+    ]
+  );
+
+  const handleAttentionAction = (entry: TodayAttentionItem, kind: AttentionActionKind) => {
+    switch (kind) {
+      case 'complete_item':
+        if (entry.item) void handleExecuteAction(entry.item);
+        break;
+      case 'defer_tomorrow':
+        if (entry.item) void handleDeferTask(entry.item.sourceId);
+        break;
+      case 'snooze_plan':
+        if (entry.planId) void handleSnoozePlanQuick(entry.planId, entry.title);
+        break;
+      case 'open_plan':
+        setQuickSheetSpace('plans');
+        break;
+      case 'complete_azkar':
+        if (entry.azkarKey) void handleToggleAzkarItem(entry.azkarKey, false);
+        break;
+      case 'add_quran_page':
+        void handleAddQuranPages(1);
+        break;
+      case 'pay_commitment':
+        if (entry.commitment) {
+          void handleQuickPayCommitment(
+            entry.commitment.id,
+            entry.commitment.cycleKey,
+            entry.commitment.title
+          );
+        }
+        break;
+      case 'start_workout':
+        if (entry.item) void handleExecuteAction(entry.item);
+        break;
+    }
+  };
 
   const pacingGuard = useMemo(() => {
     if (pacingDismissedDate === todayStr || !insights?.week) return null;
@@ -533,18 +857,24 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       }
     });
 
-  const handleQuickDepositVault = (vaultId: string, title: string, currency: string) =>
+  const handleQuickDepositVault = (vaultId: string, amount: number, title: string, currency: string) =>
     perform(async () => {
-      await depositToVault(vaultId, 100, todayStr);
-      toast.success(
-        ar ? `تم إيداع 100 ${currency} في «${title}»` : `Added 100 ${currency} to ${title}`
-      );
+      await depositToVault(vaultId, amount, todayStr);
+      announceFeedback({
+        message: ar
+          ? `تم إيداع ${amount} ${currency} في «${title}»`
+          : `Added ${amount} ${currency} to "${title}"`,
+        tone: 'success',
+      });
     });
 
   const handleQuickPayCommitment = (commitmentId: string, cycleKey: string, title: string) =>
     perform(async () => {
       await toggleFinanceCommitmentPaidForCycle(commitmentId, cycleKey);
-      toast.success(ar ? `تم تسجيل سداد «${title}»` : `Marked ${title} paid`);
+      announceFeedback({
+        message: ar ? `تم تسجيل سداد «${title}»` : `Marked "${title}" paid`,
+        tone: 'success',
+      });
     });
 
   const handleClearFilters = () => {
@@ -610,6 +940,12 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
         isAllDone={isAllDone}
         completedCount={completedCount}
         totalCount={totalCount}
+        brief={executiveBrief}
+        attentionOpen={attentionOpen}
+        onToggleAttention={() => setAttentionOpen((v) => !v)}
+        onAttentionAction={handleAttentionAction}
+        liveFeedback={liveFeedback}
+        onDismissFeedback={dismissFeedback}
         candidates={heroCandidates}
         candidateIndex={candidateIndex}
         onCycleCandidate={() => setCandidateIndex((i) => i + 1)}
@@ -676,8 +1012,9 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
             <TodayRhythmTimeline
               ar={ar}
               currentWindowId={currentWindow.id}
-              windows={windows}
-              overdueItems={overdueItems}
+              timeline={groupedTimeline}
+              busy={busy}
+              activeFocusedTaskId={getPersistedActiveFocusState().focusedTaskId}
               searchOpen={searchOpen}
               searchQuery={searchQuery}
               onSearchQueryChange={setSearchQuery}
@@ -686,12 +1023,15 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
               selectedSpace={selectedSpace}
               onClearFilters={handleClearFilters}
               onCloseSearch={() => setSearchOpen(false)}
-              onExecuteAction={(item) => void handleExecuteAction(item)}
-              onAddQuranPage={(amount) =>
-                void perform(() => {
-                  executeAddQuranPage(amount);
+              onTogglePrayer={(item) => void handleTogglePrayerItem(item)}
+              onCompleteAzkar={(cat, done) => void handleToggleAzkarItem(cat, done)}
+              onStartFocus={(taskId) =>
+                void perform(async () => {
+                  if (!(await startTaskFocus(taskId))) throw new Error('Focus could not start');
                 })
               }
+              onExecuteAction={(item) => void handleExecuteAction(item)}
+              onAddQuranPage={(amount) => void handleAddQuranPages(amount)}
               onEditTask={(item) => void handleEditTask(item)}
               onDeferTask={(id) => void handleDeferTask(id)}
               onRemoveFromDay={(item) => void handleRemoveFromDay(item)}
@@ -711,12 +1051,7 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
             busy={busy}
             onSelectSpace={setSelectedSpace}
             onQuickStartAzkar={(cat) => navigate(cat ? `/worship/azkar?session=${cat}` : '/worship/azkar')}
-            onQuickAddQuranPage={() =>
-              void perform(() => {
-                executeAddQuranPage(1);
-                toast.success(ar ? '+١ صفحة للورد القرآني' : '+1 Quran page');
-              })
-            }
+            onQuickAddQuranPage={() => void handleAddQuranPages(1)}
             onQuickStartWorkFocus={(taskId) =>
               void perform(async () => {
                 if (!(await startTaskFocus(taskId))) throw new Error('Focus could not start');
@@ -726,21 +1061,60 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
             onQuickToggleHomeTask={(taskId) =>
               void perform(async () => {
                 await executeToggleTask(taskId);
-                toast.success(ar ? 'تم إنجاز مهمة المنزل' : 'Home task done');
+                announceFeedback({
+                  message: ar ? 'أحسنت — تم إنجاز مهمة المنزل' : 'Home task done',
+                  tone: 'success',
+                });
               })
             }
             onQuickDepositVault={(id, title, currency) =>
-              void handleQuickDepositVault(id, title, currency)
+              void handleQuickDepositVault(id, 100, title, currency)
             }
             onQuickPayCommitment={(id, cycleKey, title) =>
               void handleQuickPayCommitment(id, cycleKey, title)
             }
+            onOpenSpaceQuickSheet={(space) => setQuickSheetSpace(space)}
             onOpenPreferences={() => setIsPreferencesOpen(true)}
           />
         </div>
       </div>
 
       {/* Overlays & Modals */}
+      <TodaySpaceQuickSheet
+        ar={ar}
+        activeSpace={quickSheetSpace}
+        onClose={() => setQuickSheetSpace(null)}
+        items={data?.items ?? []}
+        snapshots={data?.spaceSnapshots}
+        busy={busy}
+        onTogglePrayer={(item) => void handleTogglePrayerItem(item)}
+        onCompleteAzkar={(cat, done) => void handleToggleAzkarItem(cat, done)}
+        onAddQuranPage={(amount) => void handleAddQuranPages(amount)}
+        onLogLearning={(id, units, title) => void handleLogLearningUnit(id, units, title)}
+        onToggleMilestone={(id, planTitle, msTitle) =>
+          void handleToggleMilestoneQuick(id, planTitle, msTitle)
+        }
+        onIncrementGoalTarget={(id, delta, planTitle, targetTitle) =>
+          void handleIncrementGoalTargetQuick(id, delta, planTitle, targetTitle)
+        }
+        onSnoozePlan={(id, planTitle) => void handleSnoozePlanQuick(id, planTitle)}
+        onDepositVault={(id, amount, title, currency) =>
+          void handleQuickDepositVault(id, amount, title, currency)
+        }
+        onPayCommitment={(id, cycleKey, title) =>
+          void handleQuickPayCommitment(id, cycleKey, title)
+        }
+        onExecuteItem={(item) => void handleExecuteAction(item)}
+        onStartFocus={(taskId) =>
+          void perform(async () => {
+            if (!(await startTaskFocus(taskId))) throw new Error('Focus could not start');
+          })
+        }
+        onDeferTask={(taskId) => void handleDeferTask(taskId)}
+        onOpenNutrition={() => setIsNutritionOpen(true)}
+        onOpenDeskBreak={() => setIsDeskBreakOpen(true)}
+      />
+
       <TodayRestBreakModal
         open={isRestBreakOpen}
         onOpenChange={setIsRestBreakOpen}

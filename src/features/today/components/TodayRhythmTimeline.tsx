@@ -12,18 +12,28 @@ import {
   Sunset,
   X,
 } from 'lucide-react';
-import type { DayRhythmWindowId, GroupedRhythmWindow } from '../todayRhythmEngine';
+import type { DayRhythmWindowId } from '../todayRhythmEngine';
+import type {
+  GroupedTodayTimelineModel,
+  PlanGroupUnit,
+  ProjectGroupUnit,
+} from '../todayGroupingEngine';
 import type { TodayItem } from '../todayTypes';
 import type { LifeSpaceId } from '../../../types';
 import { TODAY_SPACE_META } from '../todaySpaceMeta';
 import { TodayItemCard } from './TodayItemCard';
+import { TodayPrayerStrip } from './TodayPrayerStrip';
+import { TodayWorshipRitualsBar } from './TodayWorshipRitualsBar';
+import { TodayGroupCard } from './TodayGroupCard';
+import { TodayGroupDetailOverlay } from './TodayGroupDetailOverlay';
 import { cn } from '../../../lib/utils';
 
 export interface TodayRhythmTimelineProps {
   ar: boolean;
   currentWindowId: DayRhythmWindowId;
-  windows: GroupedRhythmWindow[];
-  overdueItems: TodayItem[];
+  timeline: GroupedTodayTimelineModel;
+  busy?: boolean;
+  activeFocusedTaskId?: string | null;
   searchOpen: boolean;
   searchQuery: string;
   onSearchQueryChange: (q: string) => void;
@@ -32,6 +42,9 @@ export interface TodayRhythmTimelineProps {
   selectedSpace: LifeSpaceId | 'all';
   onClearFilters: () => void;
   onCloseSearch: () => void;
+  onTogglePrayer: (item: TodayItem) => void;
+  onCompleteAzkar: (categoryKey: 'morning' | 'evening', isCompleted: boolean) => void;
+  onStartFocus?: (taskId: string) => void;
   onExecuteAction: (item: TodayItem) => void;
   onAddQuranPage: (amount: number) => void;
   onEditTask: (item: TodayItem) => void;
@@ -52,8 +65,9 @@ const WINDOW_ICON: Record<DayRhythmWindowId, React.ComponentType<{ className?: s
 export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
   ar,
   currentWindowId,
-  windows,
-  overdueItems,
+  timeline,
+  busy = false,
+  activeFocusedTaskId,
   searchOpen,
   searchQuery,
   onSearchQueryChange,
@@ -62,6 +76,9 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
   selectedSpace,
   onClearFilters,
   onCloseSearch,
+  onTogglePrayer,
+  onCompleteAzkar,
+  onStartFocus,
   onExecuteAction,
   onAddQuranPage,
   onEditTask,
@@ -78,6 +95,7 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
     () => new Set()
   );
   const [overdueExpanded, setOverdueExpanded] = useState(false);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const hasActiveFilter =
@@ -112,9 +130,23 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
     });
   };
 
-  const visibleWindows = windows.filter((w) => w.items.length > 0);
-  const totalVisibleItems =
-    overdueItems.length + visibleWindows.reduce((sum, w) => sum + w.items.length, 0);
+  const overdueItems = timeline.overdueItems;
+  const visibleWindows = timeline.windows.filter((w) => w.totalItems > 0);
+  const totalVisibleItems = timeline.totalVisibleItems;
+
+  let activeGroup: ProjectGroupUnit | PlanGroupUnit | null = null;
+  if (activeGroupId) {
+    for (const w of timeline.windows) {
+      const found = w.units.find(
+        (u): u is ProjectGroupUnit | PlanGroupUnit =>
+          u.kind !== 'single_item' && u.id === activeGroupId
+      );
+      if (found) {
+        activeGroup = found;
+        break;
+      }
+    }
+  }
 
   return (
     <section aria-label={ar ? 'إيقاع يومك' : 'Your day rhythm'} className="space-y-3.5 min-w-0 font-['Tajawal']">
@@ -209,7 +241,32 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
         </div>
       )}
 
-      {/* Calm Overdue Rollover Bar (Return Without Guilt) */}
+      {/* Worship Anchor: 1 Prayer Strip + 1 Collapsible Rituals Bar */}
+      {(timeline.prayerStrip || timeline.worshipRituals) && (
+        <div className="space-y-2.5">
+          {timeline.prayerStrip && (
+            <TodayPrayerStrip
+              ar={ar}
+              strip={timeline.prayerStrip}
+              busy={busy}
+              onTogglePrayer={onTogglePrayer}
+            />
+          )}
+          {timeline.worshipRituals && (
+            <TodayWorshipRitualsBar
+              ar={ar}
+              group={timeline.worshipRituals}
+              busy={busy}
+              forceExpanded={hasActiveFilter}
+              onExecuteAction={onExecuteAction}
+              onCompleteAzkar={onCompleteAzkar}
+              onAddQuranPage={onAddQuranPage}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Calm Overdue Rollover Bar (Return Without Guilt — strictly non-worship items) */}
       {overdueItems.length > 0 && (
         <div className="rounded-2xl border border-warning-border/60 bg-warning-soft/55 p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -257,6 +314,9 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
                 <TodayItemCard
                   key={item.id}
                   item={item}
+                  activeFocusedTaskId={activeFocusedTaskId}
+                  onStartFocus={onStartFocus}
+                  onCompleteAzkar={onCompleteAzkar}
                   onExecuteAction={onExecuteAction}
                   onAddQuranPage={onAddQuranPage}
                   onEditTask={onEditTask}
@@ -287,13 +347,17 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
         ) : null
       ) : (
         <div className="space-y-2.5">
-          {visibleWindows.map(({ meta, items, pendingCount, completedCount }) => {
+          {visibleWindows.map(({ meta, units, totalItems, pendingCount, completedCount }) => {
             const Icon = WINDOW_ICON[meta.id];
             const isCurrent = meta.id === currentWindowId;
             const isExpanded = hasActiveFilter ? true : expandedWindows.has(meta.id);
             const allWindowDone = pendingCount === 0 && completedCount > 0;
-            const pendingItems = items.filter((i) => !i.isCompleted);
-            const doneItems = items.filter((i) => i.isCompleted);
+            const pendingUnits = units.filter((u) =>
+              u.kind === 'single_item' ? !u.item.isCompleted : u.pendingCount > 0
+            );
+            const doneUnits = units.filter((u) =>
+              u.kind === 'single_item' ? u.item.isCompleted : u.pendingCount === 0 && u.completedCount > 0
+            );
             const showDone = statusFilter === 'completed' || showCompletedInWindow.has(meta.id);
 
             return (
@@ -347,7 +411,7 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
                           : 'bg-bg-subtle text-text-secondary'
                       )}
                     >
-                      {completedCount}/{items.length}
+                      {completedCount}/{totalItems}
                     </span>
                     <ChevronDown
                       className={cn(
@@ -360,19 +424,38 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
 
                 {isExpanded && (
                   <div className="px-3 pb-3 pt-1 space-y-2 border-t border-border-subtle">
-                    {pendingItems.map((item) => (
-                      <TodayItemCard
-                        key={item.id}
-                        item={item}
-                        onExecuteAction={onExecuteAction}
-                        onAddQuranPage={onAddQuranPage}
-                        onEditTask={onEditTask}
-                        onDeferTask={onDeferTask}
-                        onRemoveFromDay={onRemoveFromDay}
-                      />
-                    ))}
+                    {pendingUnits.map((unit) =>
+                      unit.kind === 'single_item' ? (
+                        <TodayItemCard
+                          key={unit.id}
+                          item={unit.item}
+                          activeFocusedTaskId={activeFocusedTaskId}
+                          onStartFocus={onStartFocus}
+                          onCompleteAzkar={onCompleteAzkar}
+                          onExecuteAction={onExecuteAction}
+                          onAddQuranPage={onAddQuranPage}
+                          onEditTask={onEditTask}
+                          onDeferTask={onDeferTask}
+                          onRemoveFromDay={onRemoveFromDay}
+                        />
+                      ) : (
+                        <TodayGroupCard
+                          key={unit.id}
+                          ar={ar}
+                          group={unit}
+                          forceExpanded={hasActiveFilter}
+                          activeFocusedTaskId={activeFocusedTaskId}
+                          onOpenDetail={(groupId) => setActiveGroupId(groupId)}
+                          onExecuteAction={onExecuteAction}
+                          onStartFocus={onStartFocus}
+                          onEditTask={onEditTask}
+                          onDeferTask={onDeferTask}
+                          onRemoveFromDay={onRemoveFromDay}
+                        />
+                      )
+                    )}
 
-                    {doneItems.length > 0 && (
+                    {doneUnits.length > 0 && (
                       <div className="pt-1 space-y-2">
                         {statusFilter !== 'completed' && (
                           <button
@@ -385,22 +468,41 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
                                 ? 'إخفاء المكتملة'
                                 : 'Hide completed'
                               : ar
-                                ? `عرض ${doneItems.length} مكتملة`
-                                : `Show ${doneItems.length} completed`}
+                                ? `عرض ${doneUnits.length} مكتملة`
+                                : `Show ${doneUnits.length} completed`}
                           </button>
                         )}
                         {showDone &&
-                          doneItems.map((item) => (
-                            <TodayItemCard
-                              key={item.id}
-                              item={item}
-                              onExecuteAction={onExecuteAction}
-                              onAddQuranPage={onAddQuranPage}
-                              onEditTask={onEditTask}
-                              onDeferTask={onDeferTask}
-                              onRemoveFromDay={onRemoveFromDay}
-                            />
-                          ))}
+                          doneUnits.map((unit) =>
+                            unit.kind === 'single_item' ? (
+                              <TodayItemCard
+                                key={unit.id}
+                                item={unit.item}
+                                activeFocusedTaskId={activeFocusedTaskId}
+                                onStartFocus={onStartFocus}
+                                onCompleteAzkar={onCompleteAzkar}
+                                onExecuteAction={onExecuteAction}
+                                onAddQuranPage={onAddQuranPage}
+                                onEditTask={onEditTask}
+                                onDeferTask={onDeferTask}
+                                onRemoveFromDay={onRemoveFromDay}
+                              />
+                            ) : (
+                              <TodayGroupCard
+                                key={unit.id}
+                                ar={ar}
+                                group={unit}
+                                forceExpanded={hasActiveFilter}
+                                activeFocusedTaskId={activeFocusedTaskId}
+                                onOpenDetail={(groupId) => setActiveGroupId(groupId)}
+                                onExecuteAction={onExecuteAction}
+                                onStartFocus={onStartFocus}
+                                onEditTask={onEditTask}
+                                onDeferTask={onDeferTask}
+                                onRemoveFromDay={onRemoveFromDay}
+                              />
+                            )
+                          )}
                       </div>
                     )}
                   </div>
@@ -431,6 +533,19 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
           <span>{ar ? 'إغلاق اليوم بهدوء' : 'Close day calmly'}</span>
         </button>
       </div>
+
+      {/* Live Project / Plan Group Detail Overlay */}
+      <TodayGroupDetailOverlay
+        ar={ar}
+        group={activeGroup}
+        onClose={() => setActiveGroupId(null)}
+        activeFocusedTaskId={activeFocusedTaskId}
+        onStartFocus={onStartFocus}
+        onExecuteAction={onExecuteAction}
+        onEditTask={onEditTask}
+        onDeferTask={onDeferTask}
+        onRemoveFromDay={onRemoveFromDay}
+      />
     </section>
   );
 };

@@ -8,6 +8,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Undo2,
   XCircle,
 } from 'lucide-react';
 import type { TodayItem } from '../todayTypes';
@@ -17,6 +18,10 @@ import { cn } from '../../../lib/utils';
 
 interface TodayItemCardProps {
   item: TodayItem;
+  hideSpaceBadge?: boolean;
+  activeFocusedTaskId?: string | null;
+  onStartFocus?: (taskId: string) => void;
+  onCompleteAzkar?: (categoryKey: 'morning' | 'evening', isCompleted: boolean) => void;
   onExecuteAction: (item: TodayItem) => void;
   onAddQuranPage?: (amount: number) => void;
   onEditTask?: (item: TodayItem) => void;
@@ -26,6 +31,10 @@ interface TodayItemCardProps {
 
 export const TodayItemCard: React.FC<TodayItemCardProps> = ({
   item,
+  hideSpaceBadge = false,
+  activeFocusedTaskId,
+  onStartFocus,
+  onCompleteAzkar,
   onExecuteAction,
   onAddQuranPage,
   onEditTask,
@@ -150,21 +159,34 @@ export const TodayItemCard: React.FC<TodayItemCardProps> = ({
     }
 
     if (item.actionType === 'open_azkar') {
+      const cat =
+        item.sourceId === 'morning' || item.sourceId === 'evening' ? item.sourceId : null;
       return (
-        <button
-          type="button"
-          onClick={() => onExecuteAction(item)}
-          disabled={item.isCompleted}
-          className={cn(
-            'min-h-11 px-3 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer border',
-            item.isCompleted
-              ? 'bg-bg-subtle text-text-muted border-border-default opacity-60'
-              : 'bg-success-soft text-success-text border-success-border hover:opacity-90'
+        <div className="flex items-center gap-1 shrink-0">
+          {cat && onCompleteAzkar && (
+            <button
+              type="button"
+              onClick={() => onCompleteAzkar(cat, item.isCompleted)}
+              className={cn(
+                'min-h-11 px-3 rounded-xl font-bold text-xs inline-flex items-center gap-1 cursor-pointer border',
+                item.isCompleted
+                  ? 'bg-bg-subtle text-text-muted border-border-default hover:text-text-primary'
+                  : 'bg-success-soft text-success-text border-success-border hover:opacity-90'
+              )}
+            >
+              {item.isCompleted ? <Undo2 className="size-3.5" /> : <Check className="size-3.5" />}
+              <span>{item.isCompleted ? 'تراجع' : 'أتممتها'}</span>
+            </button>
           )}
-        >
-          {item.isCompleted ? <Check className="size-3.5" /> : <BookOpen className="size-3.5" />}
-          <span>{item.isCompleted ? 'تم' : 'قراءة'}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => onExecuteAction(item)}
+            aria-label={`قراءة ${item.title}`}
+            className="min-w-11 min-h-11 rounded-xl font-bold text-xs grid place-items-center cursor-pointer border bg-bg-subtle text-text-muted hover:text-text-primary border-border-default"
+          >
+            <BookOpen className="size-4" />
+          </button>
+        </div>
       );
     }
 
@@ -191,6 +213,14 @@ export const TodayItemCard: React.FC<TodayItemCardProps> = ({
   };
 
   const isToggleable = item.actionType === 'toggle_task' || item.actionType === 'log_prayer';
+  const showFocusButton =
+    item.actionType === 'toggle_task' &&
+    item.type === 'work_task' &&
+    !item.isCompleted &&
+    Boolean(onStartFocus) &&
+    activeFocusedTaskId !== item.sourceId;
+  const metaChip = renderMetaChip();
+  const showMetaRow = !hideSpaceBadge || Boolean(metaChip);
   const showMenu =
     (item.actionType === 'toggle_task' && (Boolean(onEditTask) || Boolean(onDeferTask))) ||
     (Boolean(item.isSelectedForToday) && !item.isCompleted && Boolean(onRemoveFromDay));
@@ -226,18 +256,22 @@ export const TodayItemCard: React.FC<TodayItemCardProps> = ({
         )}
 
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span
-              className={cn(
-                'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold',
-                space.badgeClass
+          {showMetaRow && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {!hideSpaceBadge && (
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold',
+                    space.badgeClass
+                  )}
+                >
+                  <SpaceIcon className="size-3 shrink-0" strokeWidth={2} />
+                  <span>{space.labelAr}</span>
+                </span>
               )}
-            >
-              <SpaceIcon className="size-3 shrink-0" strokeWidth={2} />
-              <span>{space.labelAr}</span>
-            </span>
-            {renderMetaChip()}
-          </div>
+              {metaChip}
+            </div>
+          )}
           <h4
             className={cn(
               'text-sm font-bold truncate m-0 leading-snug',
@@ -251,6 +285,17 @@ export const TodayItemCard: React.FC<TodayItemCardProps> = ({
 
       <div className="flex items-center gap-1 shrink-0">
         {!isToggleable && renderTrailingAction()}
+
+        {showFocusButton && onStartFocus && (
+          <button
+            type="button"
+            aria-label={`ابدأ تركيز: ${item.title}`}
+            onClick={() => onStartFocus(item.sourceId)}
+            className="min-w-11 min-h-11 grid place-items-center rounded-xl bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 hover:opacity-90 cursor-pointer transition-opacity"
+          >
+            <Play className="size-3.5 fill-current" />
+          </button>
+        )}
 
         {showMenu && (
           <Popover>
