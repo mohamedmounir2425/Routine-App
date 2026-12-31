@@ -829,6 +829,13 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
                 value={quick}
                 maxLength={200}
                 onChange={event => setQuick(event.target.value)}
+                onFocus={event => {
+                  const formEl = event.currentTarget.closest('form');
+                  if (!formEl) return;
+                  window.setTimeout(() => {
+                    formEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }, 180);
+                }}
                 placeholder={quickPlaceholder}
                 className="min-w-0 flex-1 bg-transparent text-sm font-medium text-home-text outline-none placeholder:text-home-muted"
               />

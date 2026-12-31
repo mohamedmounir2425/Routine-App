@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { liveQuery } from 'dexie';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
+  AlertTriangle,
   Archive,
   ArrowLeft,
   ArrowUpDown,
@@ -20,6 +21,7 @@ import {
   List,
   PackageCheck,
   PackagePlus,
+  Pencil,
   Pill,
   Plus,
   Search,
@@ -31,6 +33,7 @@ import {
   Store,
   Tag,
   Trash2,
+  Wallet,
   X,
   Zap,
 } from 'lucide-react';
@@ -71,10 +74,22 @@ import {
   formatShoppingQuantityBadge,
   normalizeShoppingKey,
   parseShoppingTitle,
+  resolveShoppingItemPrice,
+  summarizeShoppingBudget,
   type ShoppingItem,
   type ShoppingPriority,
   type ShoppingStoreContext,
 } from './shoppingModel';
+import {
+  emptyHouseholdItem,
+  type HouseholdItem,
+} from '../inventory/householdItemModel';
+import { saveHouseholdItem } from '../inventory/householdItemRepository';
+import {
+  readCurrentFinanceBudgetStatus,
+  type FinanceBudgetStatus,
+} from '../../../db/financeBridge';
+import { HouseholdPriceCatalogDrawer } from './HouseholdPriceCatalogDrawer';
 import {
   CreatableChipPicker,
   HomeFieldLabel,
@@ -284,7 +299,22 @@ export const ShoppingView: React.FC = () => {
   const [draftCategory, setDraftCategory] = useState<string>('general');
   const [draftPriority, setDraftPriority] = useState<ShoppingPriority>('medium');
   const [draftNotes, setDraftNotes] = useState('');
+  const [draftPrice, setDraftPrice] = useState('');
+  const [draftSaveCatalogPrice, setDraftSaveCatalogPrice] = useState(true);
   const addFocus = useFormFocusSection<'qty' | 'store' | 'cat-prio' | 'notes'>(null);
+
+  // Catalog Drawer + Details Edit state
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [isEditingDetails, setIsEditingDetails] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editQty, setEditQty] = useState('');
+  const [editUnit, setEditUnit] = useState('');
+  const [editStore, setEditStore] = useState<ShoppingStoreContext>('supermarket');
+  const [editCategory, setEditCategory] = useState<string>('general');
+  const [editPriority, setEditPriority] = useState<ShoppingPriority>('medium');
+  const [editPrice, setEditPrice] = useState('');
+  const [editSaveCatalogPrice, setEditSaveCatalogPrice] = useState(false);
+  const [editNotes, setEditNotes] = useState('');
 
   // Filtering, Sorting, View & Pagination
   const [activeTab, setActiveTab] = useState<ShoppingTab>('needed');
@@ -315,6 +345,8 @@ export const ShoppingView: React.FC = () => {
   // Live data
   const [localShoppingItems, setLocalShoppingItems] = useState<ShoppingItem[]>([]);
   const [localInventoryItems, setLocalInventoryItems] = useState<InventoryItem[]>([]);
+  const [catalogItems, setCatalogItems] = useState<HouseholdItem[]>([]);
+  const [financeBudget, setFinanceBudget] = useState<FinanceBudgetStatus | null>(null);
   const [localLoading, setLocalLoading] = useState(true);
 
   useEffect(() => {
@@ -342,20 +374,26 @@ export const ShoppingView: React.FC = () => {
   useEffect(() => {
     void migrateLegacyShoppingTasks();
     const sub = liveQuery(async () => {
-      const [shoppingRows, inventoryRows] = await Promise.all([
+      const [shoppingRows, inventoryRows, catalogRows, budget] = await Promise.all([
         db.shoppingItems.toArray(),
         db.inventoryItems.toArray(),
+        db.householdItems.toArray(),
+        readCurrentFinanceBudgetStatus(today),
       ]);
       return {
         shoppingItems: shoppingRows
           .filter(item => !item.archivedAt)
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
         inventoryItems: inventoryRows,
+        catalogItems: catalogRows,
+        financeBudget: budget,
       };
     }).subscribe({
       next: res => {
         setLocalShoppingItems(res.shoppingItems);
         setLocalInventoryItems(res.inventoryItems);
+        setCatalogItems(res.catalogItems);
+        setFinanceBudget(res.financeBudget);
         setLocalLoading(false);
       },
       error: () => {
@@ -364,7 +402,7 @@ export const ShoppingView: React.FC = () => {
       },
     });
     return () => sub.unsubscribe();
-  }, []);
+  }, [today]);
 
   const shoppingItems = useMemo(
     () =>
@@ -554,6 +592,140 @@ export const ShoppingView: React.FC = () => {
     [detailsItemId, shoppingItems]
   );
 
+  const shoppingBudget = useMemo(
+    () => summarizeShoppingBudget(shoppingItems, catalogItems),
+    [shoppingItems, catalogItems]
+  );
+  const currency = financeBudget?.currency || 'ج.م';
+
+  const draftCatalogSuggestions = useMemo(() => {
+    const q = normalizeShoppingKey(draftTitle);
+    if (!q) return [];
+    return catalogItems
+      .filter(c => normalizeShoppingKey(c.name).includes(q))
+      .slice(0, 5);
+  }, [draftTitle, catalogItems]);
+
+  const matchedDraftCatalog = useMemo(() => {
+    const q = normalizeShoppingKey(draftTitle);
+    if (!q) return null;
+    return catalogItems.find(c => normalizeShoppingKey(c.name) === q) ?? null;
+  }, [draftTitle, catalogItems]);
+
+  const startEditingDetails = (item: ShoppingItem) => {
+    const resolved = resolveShoppingItemPrice(item, catalogItems);
+    setEditTitle(item.title);
+    setEditQty(item.quantityNeeded !== null ? String(item.quantityNeeded) : '');
+    setEditUnit(item.unit || '');
+    setEditStore(item.storeContext);
+    setEditCategory(item.category || 'general');
+    setEditPriority(item.priority);
+    setEditPrice(
+      item.estimatedPrice !== null && item.estimatedPrice !== undefined
+        ? String(item.estimatedPrice)
+        : resolved.total !== null
+          ? String(resolved.total)
+          : ''
+    );
+    setEditSaveCatalogPrice(false);
+    setEditNotes(item.notes || '');
+    setIsEditingDetails(true);
+  };
+
+  const handleSaveDetailsEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailsItem || busyId) return;
+    const cleanTitle = editTitle.trim();
+    if (!cleanTitle) {
+      toast.error('اسم الصنف مطلوب');
+      return;
+    }
+    setBusyId(detailsItem.id);
+    try {
+      const parsedQty = editQty.trim() ? numericInput(editQty) : null;
+      const parsedPrice = editPrice.trim() ? numericInput(editPrice) : null;
+      const normKey = normalizeShoppingKey(cleanTitle);
+      const matchedCatalog =
+        (detailsItem.householdItemId
+          ? catalogItems.find(c => c.id === detailsItem.householdItemId) ?? null
+          : null) ??
+        catalogItems.find(c => normalizeShoppingKey(c.name) === normKey) ??
+        null;
+
+      let householdItemId = matchedCatalog?.id ?? detailsItem.householdItemId ?? null;
+      if (editSaveCatalogPrice && parsedPrice !== null && parsedPrice >= 0 && !isViewingShared) {
+        const unitPrice =
+          parsedQty !== null && parsedQty > 0
+            ? Math.round((parsedPrice / parsedQty) * 100) / 100
+            : parsedPrice;
+        const savedCat = await saveHouseholdItem(
+          matchedCatalog
+            ? {
+                name: matchedCatalog.name,
+                category: matchedCatalog.category || editCategory,
+                defaultUnit: editUnit.trim() || matchedCatalog.defaultUnit,
+                lowThreshold: matchedCatalog.lowThreshold,
+                targetQuantity: matchedCatalog.targetQuantity,
+                estimatedUnitPrice: unitPrice,
+              }
+            : {
+                ...emptyHouseholdItem(),
+                name: cleanTitle,
+                category: editCategory,
+                defaultUnit: editUnit.trim(),
+                estimatedUnitPrice: unitPrice,
+              },
+          matchedCatalog ?? undefined
+        );
+        householdItemId = savedCat.id;
+      }
+
+      const updatedDraft = {
+        title: cleanTitle,
+        category: editCategory,
+        storeContext: editStore,
+        quantityNeeded: parsedQty,
+        unit: editUnit.trim(),
+        quantityText: parsedQty === null ? detailsItem.quantityText : '',
+        quantityPurchased: detailsItem.quantityPurchased,
+        isBought: detailsItem.isBought,
+        boughtByUserId: detailsItem.boughtByUserId ?? null,
+        priority: editPriority,
+        sourceType: detailsItem.sourceType,
+        sourceInventoryItemId: detailsItem.sourceInventoryItemId,
+        householdItemId,
+        sourceRecipeId: detailsItem.sourceRecipeId ?? null,
+        legacyTaskId: detailsItem.legacyTaskId,
+        notes: editNotes.trim(),
+        estimatedPrice: parsedPrice,
+      };
+
+      if (isViewingShared) {
+        const now = new Date().toISOString();
+        const updatedRow: ShoppingItem = {
+          ...detailsItem,
+          ...updatedDraft,
+          updatedAt: now,
+        };
+        await mutateSharedRow(
+          'shopping_items',
+          detailsItem.id,
+          'upsert',
+          updatedRow as unknown as Record<string, unknown>
+        );
+      } else {
+        await saveShoppingItem(updatedDraft, detailsItem);
+      }
+
+      setIsEditingDetails(false);
+      toast.success(`تم حفظ تعديلات «${cleanTitle}»`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'تعذر حفظ التعديلات.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
   const activeSortLabel = SORT_OPTIONS.find(o => o.value === sortBy)?.label ?? 'ترتيب';
   const activePriorityLabel =
     PRIORITY_OPTIONS.find(o => o.value === priorityFilter)?.label ?? '';
@@ -566,21 +738,74 @@ export const ShoppingView: React.FC = () => {
     category?: string;
     priority: ShoppingPriority;
     notes?: string;
+    estimatedPrice?: number | null;
+    savePriceToCatalog?: boolean;
+    householdItemId?: string | null;
   }) => {
     const parsed = parseShoppingTitle(payload.rawTitle);
+    const normKey = normalizeShoppingKey(parsed.title);
+    const matchedCatalog =
+      (payload.householdItemId
+        ? catalogItems.find(c => c.id === payload.householdItemId) ?? null
+        : null) ??
+      catalogItems.find(c => normalizeShoppingKey(c.name) === normKey) ??
+      null;
+
     const resolvedCategory =
       payload.category && payload.category !== 'general'
         ? payload.category
-        : inferShoppingCategoryId(parsed.title, payload.store);
+        : matchedCatalog?.category || inferShoppingCategoryId(parsed.title, payload.store);
+    const resolvedUnit = payload.unit.trim() || matchedCatalog?.defaultUnit || '';
+
+    let resolvedHouseholdId = matchedCatalog?.id ?? payload.householdItemId ?? null;
+    if (
+      payload.savePriceToCatalog &&
+      payload.estimatedPrice !== undefined &&
+      payload.estimatedPrice !== null &&
+      payload.estimatedPrice >= 0 &&
+      !isViewingShared
+    ) {
+      const unitPrice =
+        payload.qtyNumber !== null && payload.qtyNumber > 0
+          ? Math.round((payload.estimatedPrice / payload.qtyNumber) * 100) / 100
+          : payload.estimatedPrice;
+      try {
+        const savedCat = await saveHouseholdItem(
+          matchedCatalog
+            ? {
+                name: matchedCatalog.name,
+                category: matchedCatalog.category || resolvedCategory,
+                defaultUnit: resolvedUnit || matchedCatalog.defaultUnit,
+                lowThreshold: matchedCatalog.lowThreshold,
+                targetQuantity: matchedCatalog.targetQuantity,
+                estimatedUnitPrice: unitPrice,
+              }
+            : {
+                ...emptyHouseholdItem(),
+                name: parsed.title,
+                category: resolvedCategory,
+                defaultUnit: resolvedUnit,
+                estimatedUnitPrice: unitPrice,
+              },
+          matchedCatalog ?? undefined
+        );
+        resolvedHouseholdId = savedCat.id;
+      } catch {
+        // Non-blocking: still add the shopping item even if catalog upsert fails
+      }
+    }
+
     const draft = {
       ...emptyShoppingDraft(),
       title: parsed.title,
       category: resolvedCategory,
       quantityText: payload.qtyNumber === null ? parsed.quantityText : '',
       quantityNeeded: payload.qtyNumber,
-      unit: payload.unit.trim(),
+      unit: resolvedUnit,
       storeContext: payload.store,
       priority: payload.priority,
+      householdItemId: resolvedHouseholdId,
+      estimatedPrice: payload.estimatedPrice ?? null,
       notes: (payload.notes ?? '').trim(),
       sourceType: 'manual' as const,
     };
@@ -659,6 +884,7 @@ export const ShoppingView: React.FC = () => {
     setBusyId('sheet-add');
     try {
       const parsedQty = draftQty.trim() ? numericInput(draftQty) : null;
+      const parsedPrice = draftPrice.trim() ? numericInput(draftPrice) : null;
       await createShoppingItem({
         rawTitle: raw,
         qtyNumber: parsedQty,
@@ -667,11 +893,15 @@ export const ShoppingView: React.FC = () => {
         category: draftCategory,
         priority: draftPriority,
         notes: draftNotes,
+        estimatedPrice: parsedPrice,
+        savePriceToCatalog: draftSaveCatalogPrice && parsedPrice !== null,
       });
       setDraftTitle('');
       setDraftQty('');
       setDraftUnit('');
       setDraftNotes('');
+      setDraftPrice('');
+      setDraftSaveCatalogPrice(true);
       setDraftCategory('general');
       setDraftPriority('medium');
       addFocus.resetFocus(null);
@@ -962,6 +1192,20 @@ export const ShoppingView: React.FC = () => {
                     </Button>
                   )}
 
+                  {!isViewingShared && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCatalogOpen(true)}
+                      className="h-9 rounded-xl px-2.5 text-xs font-bold"
+                      title="دليل الأصناف والأسعار"
+                    >
+                      <Tag className="size-3.5 text-primary" />
+                      <span className="hidden sm:inline">دليل الأسعار</span>
+                    </Button>
+                  )}
+
                   {canEditShopping && (
                     <Button
                       type="button"
@@ -1140,6 +1384,80 @@ export const ShoppingView: React.FC = () => {
                       <ArrowLeft className="size-3" />
                     </Button>
                   )}
+                </div>
+              )}
+
+              {/* Budget & Finance Comparison Strip */}
+              {!isViewingShared && shoppingItems.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/75 bg-background/75 px-3 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-foreground">
+                      <Wallet className="size-3.5 text-primary" />
+                      <span>المطلوب للشراء:</span>
+                      <span className="tabular-nums text-primary">
+                        {shoppingBudget.neededTotal.toLocaleString('ar-EG')} {currency}
+                      </span>
+                    </span>
+                    {shoppingBudget.neededUnpricedCount > 0 && (
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-semibold text-muted-foreground">
+                        +{shoppingBudget.neededUnpricedCount} بدون سعر
+                      </span>
+                    )}
+                    {shoppingBudget.boughtTotal > 0 && (
+                      <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">
+                        · تم شراء {shoppingBudget.boughtTotal.toLocaleString('ar-EG')} {currency}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {financeBudget?.isConfigured ? (
+                      shoppingBudget.neededTotal === 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground">
+                          المتاح بالماليات: {financeBudget.safeToSpend.toLocaleString('ar-EG')} {currency}
+                        </span>
+                      ) : financeBudget.safeToSpend >= shoppingBudget.neededTotal ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          <CheckCircle2 className="size-3.5" />
+                          <span>
+                            يكفي · هيتبقى{' '}
+                            {(financeBudget.safeToSpend - shoppingBudget.neededTotal).toLocaleString(
+                              'ar-EG'
+                            )}{' '}
+                            {currency}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-[11px] font-bold text-destructive tabular-nums">
+                          <AlertTriangle className="size-3.5" />
+                          <span>
+                            عجز{' '}
+                            {(shoppingBudget.neededTotal - financeBudget.safeToSpend).toLocaleString(
+                              'ar-EG'
+                            )}{' '}
+                            {currency} (المتاح {financeBudget.safeToSpend.toLocaleString('ar-EG')})
+                          </span>
+                        </span>
+                      )
+                    ) : (
+                      <Link
+                        to="/finance"
+                        className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/15"
+                      >
+                        <Wallet className="size-3" />
+                        <span>فعّل ميزانيتك في الماليات</span>
+                      </Link>
+                    )}
+
+                    {financeBudget?.isConfigured && (
+                      <Link
+                        to="/finance"
+                        className="text-[11px] font-bold text-primary underline-offset-2 hover:underline"
+                      >
+                        الماليات
+                      </Link>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1459,6 +1777,7 @@ export const ShoppingView: React.FC = () => {
                         const st = deriveShoppingState(item);
                         const checked = item.isBought || st === 'stocked';
                         const qty = formatShoppingQuantityBadge(item);
+                        const priceInfo = resolveShoppingItemPrice(item, catalogItems);
                         const receivable = canReceiveShoppingItem(item);
                         const catVisual = getCategoryVisual(item.category, item.title, item.storeContext);
                         const catLabel = getCategoryDisplayLabel(item.category) || (catVisual.key !== 'default' ? catVisual.label : '');
@@ -1510,6 +1829,19 @@ export const ShoppingView: React.FC = () => {
                                 {qty && (
                                   <Badge variant="secondary" className="px-2 py-0 text-[10.5px] tabular-nums">
                                     {qty}
+                                  </Badge>
+                                )}
+                                {priceInfo.total !== null && priceInfo.total > 0 && (
+                                  <Badge
+                                    variant="soft"
+                                    className="px-2 py-0 text-[10.5px] font-bold tabular-nums"
+                                    title={
+                                      priceInfo.source === 'catalog'
+                                        ? 'محسوب تلقائيًا من دليل الأسعار'
+                                        : 'سعر محدد للصنف'
+                                    }
+                                  >
+                                    {priceInfo.total.toLocaleString('ar-EG')} {currency}
                                   </Badge>
                                 )}
                                 {item.priority === 'high' && !checked && (
@@ -1591,6 +1923,7 @@ export const ShoppingView: React.FC = () => {
               const st = deriveShoppingState(item);
               const checked = item.isBought || st === 'stocked';
               const qty = formatShoppingQuantityBadge(item);
+              const priceInfo = resolveShoppingItemPrice(item, catalogItems);
               const receivable = canReceiveShoppingItem(item);
               const storeMeta = getStoreMeta(item.storeContext);
               const catVisual = getCategoryVisual(item.category, item.title, item.storeContext);
@@ -1650,6 +1983,11 @@ export const ShoppingView: React.FC = () => {
                             {qty && (
                               <Badge variant="secondary" className="px-2 py-0 text-[10.5px] tabular-nums">
                                 {qty}
+                              </Badge>
+                            )}
+                            {priceInfo.total !== null && priceInfo.total > 0 && (
+                              <Badge variant="soft" className="px-2 py-0 text-[10.5px] font-bold tabular-nums">
+                                {priceInfo.total.toLocaleString('ar-EG')} {currency}
                               </Badge>
                             )}
                           </div>
@@ -2116,6 +2454,76 @@ export const ShoppingView: React.FC = () => {
               />
             </label>
 
+            {draftCatalogSuggestions.length > 0 && !matchedDraftCatalog && (
+              <div className="flex flex-wrap items-center gap-1.5 -mt-2">
+                {draftCatalogSuggestions.map(cat => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setDraftTitle(cat.name);
+                      if (cat.defaultUnit && !draftUnit.trim()) setDraftUnit(cat.defaultUnit);
+                      if (cat.category && draftCategory === 'general') setDraftCategory(cat.category);
+                      if (cat.estimatedUnitPrice !== null && !draftPrice.trim()) {
+                        const qty = draftQty.trim() ? numericInput(draftQty) : 1;
+                        const total = Math.round(cat.estimatedUnitPrice * (qty ?? 1) * 100) / 100;
+                        setDraftPrice(String(total));
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/8 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                  >
+                    <span>{cat.name}</span>
+                    {cat.estimatedUnitPrice !== null && cat.estimatedUnitPrice > 0 && (
+                      <span className="opacity-80 tabular-nums">
+                        ({cat.estimatedUnitPrice} {currency}
+                        {cat.defaultUnit ? `/${cat.defaultUnit}` : ''})
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-1.5 rounded-2xl border border-border/75 bg-muted/25 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="shopping-draft-price"
+                  className="text-xs font-bold text-foreground"
+                >
+                  السعر التقديري / الفعلي ({currency}) — اختياري
+                </label>
+                {matchedDraftCatalog?.estimatedUnitPrice !== null &&
+                  matchedDraftCatalog?.estimatedUnitPrice !== undefined && (
+                    <span className="text-[11px] font-bold text-primary tabular-nums">
+                      سعر الدليل: {matchedDraftCatalog.estimatedUnitPrice} {currency}
+                      {matchedDraftCatalog.defaultUnit ? `/${matchedDraftCatalog.defaultUnit}` : ''}
+                    </span>
+                  )}
+              </div>
+              <Input
+                id="shopping-draft-price"
+                inputMode="decimal"
+                value={draftPrice}
+                onChange={e => setDraftPrice(e.target.value)}
+                placeholder={
+                  matchedDraftCatalog?.estimatedUnitPrice
+                    ? `يُحسب تلقائيًا من الدليل (${matchedDraftCatalog.estimatedUnitPrice} ${currency})`
+                    : `مثال: 120`
+                }
+              />
+              {!isViewingShared && draftPrice.trim() && (
+                <label className="mt-1 inline-flex items-center gap-2 text-[11.5px] font-semibold text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={draftSaveCatalogPrice}
+                    onChange={e => setDraftSaveCatalogPrice(e.target.checked)}
+                    className="size-4 rounded border-border accent-primary"
+                  />
+                  <span>حفظ سعر الوحدة في دليل الأصناف للمرات القادمة</span>
+                </label>
+              )}
+            </div>
+
             {(() => {
               const hasCatPrio = draftCategory !== 'general' || draftPriority !== 'medium';
               const hasNotes = Boolean(draftNotes.trim());
@@ -2305,16 +2713,25 @@ export const ShoppingView: React.FC = () => {
           </form>
         </ResponsiveOverlay>
 
-        {/* ================= 8. ITEM DETAILS DRAWER ================= */}
+        {/* ================= 8. ITEM DETAILS / EDIT DRAWER ================= */}
         <ResponsiveOverlay
           open={Boolean(detailsItem)}
-          kind="details"
+          kind={isEditingDetails ? 'form' : 'details'}
           onOpenChange={next => {
-            if (!next) setDetailsItemId(null);
+            if (!next) {
+              setIsEditingDetails(false);
+              setDetailsItemId(null);
+            }
           }}
           desktopVariant="side"
-          title={detailsItem?.title ?? ''}
-          description={detailsItem ? getStoreLabel(detailsItem.storeContext) : undefined}
+          title={isEditingDetails ? 'تعديل صنف المشتريات' : (detailsItem?.title ?? '')}
+          description={
+            isEditingDetails
+              ? 'عدّل البيانات والكمية والسعر وسيتم التحديث فورًا'
+              : detailsItem
+                ? resolveStoreLabel(detailsItem.storeContext)
+                : undefined
+          }
           icon={
             detailsItem ? (
               <CategoryIconTile
@@ -2329,125 +2746,319 @@ export const ShoppingView: React.FC = () => {
           }
           footer={
             detailsItem && canEditShopping ? (
-              <div dir="rtl" className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  disabled={busyId === detailsItem.id}
-                  onClick={() => void handleToggleBought(detailsItem)}
-                  className="h-10 flex-1"
-                >
-                  <Check className="size-4" />
-                  <span>
-                    {detailsItem.isBought || deriveShoppingState(detailsItem) === 'stocked'
-                      ? 'إعادة للمطلوب'
-                      : 'تحديد كمُشترى'}
-                  </span>
-                </Button>
-                {canReceiveShoppingItem(detailsItem) && canEditInventory && (
+              isEditingDetails ? (
+                <div dir="rtl" className="flex items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => {
-                      const target = detailsItem;
-                      setDetailsItemId(null);
-                      setReceivingItem(target);
-                    }}
-                    className="h-10"
+                    onClick={() => setIsEditingDetails(false)}
+                    className="h-10 px-4"
                   >
-                    <PackageCheck className="size-4 text-primary" />
-                    <span>للخزين</span>
+                    إلغاء
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  onClick={() => setDeleteTarget(detailsItem)}
-                  aria-label="حذف الصنف"
-                  className="size-10 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                >
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
+                  <Button
+                    type="submit"
+                    form="shopping-edit-details-form"
+                    disabled={!editTitle.trim() || busyId === detailsItem.id}
+                    className="h-10 flex-1"
+                  >
+                    <Check className="size-4" />
+                    <span>{busyId === detailsItem.id ? 'جارٍ الحفظ…' : 'حفظ التعديلات'}</span>
+                  </Button>
+                </div>
+              ) : (
+                <div dir="rtl" className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    disabled={busyId === detailsItem.id}
+                    onClick={() => void handleToggleBought(detailsItem)}
+                    className="h-10 flex-1"
+                  >
+                    <Check className="size-4" />
+                    <span>
+                      {detailsItem.isBought || deriveShoppingState(detailsItem) === 'stocked'
+                        ? 'إعادة للمطلوب'
+                        : 'تحديد كمُشترى'}
+                    </span>
+                  </Button>
+                  {canReceiveShoppingItem(detailsItem) && canEditInventory && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const target = detailsItem;
+                        setIsEditingDetails(false);
+                        setDetailsItemId(null);
+                        setReceivingItem(target);
+                      }}
+                      className="h-10"
+                    >
+                      <PackageCheck className="size-4 text-primary" />
+                      <span>للخزين</span>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    onClick={() => startEditingDetails(detailsItem)}
+                    aria-label="تعديل الصنف"
+                    title="تعديل الصنف"
+                    className="size-10"
+                  >
+                    <Pencil className="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    onClick={() => setDeleteTarget(detailsItem)}
+                    aria-label="حذف الصنف"
+                    className="size-10 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              )
             ) : undefined
           }
         >
-          {detailsItem && (() => {
-            const st = deriveShoppingState(detailsItem);
-            const qty = formatShoppingQuantityBadge(detailsItem);
-            const prLabel =
-              PRIORITY_OPTIONS.find(p => p.value === detailsItem.priority)?.label ?? 'عادي';
-            return (
-              <div dir="rtl" className="flex flex-col gap-3.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={detailsItem.isBought || st === 'stocked' ? 'soft' : 'outline'}>
-                    {st === 'stocked'
-                      ? 'تم التخزين'
-                      : detailsItem.isBought
-                        ? 'تم الشراء (بانتظار التخزين)'
-                        : 'مطلوب للشراء'}
-                  </Badge>
-                  {detailsItem.priority === 'high' && (
-                    <Badge variant="destructive" className="gap-1">
-                      <Zap className="size-3" />
-                      <span>ضروري</span>
-                    </Badge>
+          {detailsItem &&
+            (isEditingDetails ? (
+              <form
+                id="shopping-edit-details-form"
+                dir="rtl"
+                onSubmit={e => void handleSaveDetailsEdit(e)}
+                className="flex flex-col gap-3.5"
+                data-vaul-no-drag
+              >
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+                  <span>اسم الصنف *</span>
+                  <Input
+                    required
+                    maxLength={160}
+                    value={editTitle}
+                    onChange={e => setEditTitle(e.target.value)}
+                  />
+                </label>
+
+                <QuantityUnitField
+                  label="الكمية والوحدة"
+                  itemName={editTitle}
+                  allowEmpty
+                  emptyLabel="بدون كمية"
+                  quantity={editQty}
+                  unit={editUnit}
+                  onQuantityChange={setEditQty}
+                  onUnitChange={setEditUnit}
+                  placeholder="مثال: 2"
+                />
+
+                <div className="flex flex-col gap-1.5 rounded-2xl border border-border/75 bg-muted/25 p-3">
+                  <label htmlFor="shopping-edit-price" className="text-xs font-bold text-foreground">
+                    السعر ({currency})
+                  </label>
+                  <Input
+                    id="shopping-edit-price"
+                    inputMode="decimal"
+                    value={editPrice}
+                    onChange={e => setEditPrice(e.target.value)}
+                    placeholder="اتركه فارغًا لحسابه من الدليل أو بدون سعر"
+                  />
+                  {!isViewingShared && editPrice.trim() && (
+                    <label className="mt-1 inline-flex items-center gap-2 text-[11.5px] font-semibold text-muted-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editSaveCatalogPrice}
+                        onChange={e => setEditSaveCatalogPrice(e.target.checked)}
+                        className="size-4 rounded border-border accent-primary"
+                      />
+                      <span>تحديث سعر الوحدة في دليل الأصناف</span>
+                    </label>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
-                    <span className="block text-[11px] font-semibold text-muted-foreground">
-                      الكمية
-                    </span>
-                    <strong className="mt-0.5 block text-sm font-bold text-foreground">
-                      {qty || '—'}
-                    </strong>
-                  </div>
-                  <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
-                    <span className="block text-[11px] font-semibold text-muted-foreground">
-                      جهة الشراء
-                    </span>
-                    <strong className="mt-0.5 block text-sm font-bold text-foreground">
-                      {getStoreLabel(detailsItem.storeContext)}
-                    </strong>
-                  </div>
-                  <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
-                    <span className="block text-[11px] font-semibold text-muted-foreground">
-                      الأولوية
-                    </span>
-                    <strong className="mt-0.5 block text-sm font-bold text-foreground">
-                      {prLabel}
-                    </strong>
-                  </div>
-                  <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
-                    <span className="block text-[11px] font-semibold text-muted-foreground">
-                      حالة التخزين
-                    </span>
-                    <strong className="mt-0.5 block text-sm font-bold tabular-nums text-foreground">
-                      {detailsItem.quantityStocked > 0
-                        ? `تم إدخال ${detailsItem.quantityStocked} ${detailsItem.unit}`
-                        : 'لم يُخزَّن بعد'}
-                    </strong>
-                  </div>
+                <div className="flex flex-col gap-1.5">
+                  <HomeFieldLabel>جهة الشراء</HomeFieldLabel>
+                  <CreatableChipPicker
+                    options={visibleStores.map(st => {
+                      const meta = getStoreMeta(st.id);
+                      return {
+                        value: st.id,
+                        label: st.label,
+                        icon: <span className="[&_svg]:size-3.5">{meta.icon}</span>,
+                      };
+                    })}
+                    value={editStore}
+                    onChange={next => {
+                      if (typeof next === 'string') setEditStore(next);
+                    }}
+                    onCreateNew={raw => {
+                      const created = addCustomStore(raw, '📍');
+                      return created?.id ?? null;
+                    }}
+                    createLabel="جهة جديدة"
+                    createPlaceholder="مثال: الجزار، العطار…"
+                  />
                 </div>
 
-                {detailsItem.boughtByUserId && (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/8 px-3.5 py-2.5 text-xs font-semibold text-primary">
-                    {currentUserId && detailsItem.boughtByUserId === currentUserId
-                      ? 'تم شراؤه بواسطتك'
-                      : `اشتراه ${participantProfiles[detailsItem.boughtByUserId] || 'عضو مشارك'}`}
-                  </div>
-                )}
+                <div className="flex flex-col gap-1.5">
+                  <HomeFieldLabel>التصنيف</HomeFieldLabel>
+                  <CreatableChipPicker
+                    options={visibleCategories.map(cat => {
+                      const vis = getCategoryVisual(cat.id);
+                      const CatIcon = vis.icon;
+                      return {
+                        value: cat.id,
+                        label: cat.label,
+                        icon: (
+                          <CatIcon
+                            className={cn(
+                              'size-3.5 shrink-0',
+                              editCategory !== cat.id && vis.iconClass
+                            )}
+                          />
+                        ),
+                        activeClass: vis.chipActiveClass,
+                      };
+                    })}
+                    value={editCategory}
+                    onChange={next => {
+                      if (typeof next === 'string') setEditCategory(next);
+                    }}
+                    onCreateNew={raw => {
+                      const created = addCustomCategory(raw);
+                      return created?.id ?? null;
+                    }}
+                    createLabel="تصنيف جديد"
+                    createPlaceholder="مثال: قهوة، أطفال…"
+                  />
+                </div>
 
-                {detailsItem.notes && (
-                  <div className="rounded-2xl border border-warning/25 bg-warning/10 p-3 text-xs leading-relaxed text-foreground">
-                    {detailsItem.notes}
+                <HomeSegmentedControl
+                  label="الأولوية"
+                  value={editPriority}
+                  onChange={setEditPriority}
+                  options={PRIORITY_OPTIONS.map(opt => {
+                    const prVis = SHOPPING_PRIORITY_ICONS[opt.value];
+                    const PrIcon = prVis.icon;
+                    return {
+                      value: opt.value,
+                      label: opt.label,
+                      icon: <PrIcon />,
+                      tone:
+                        opt.value === 'high'
+                          ? 'danger'
+                          : opt.value === 'medium'
+                            ? 'warning'
+                            : 'primary',
+                    };
+                  })}
+                />
+
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-foreground">
+                  <span>ملاحظات</span>
+                  <Textarea
+                    rows={2}
+                    maxLength={2000}
+                    value={editNotes}
+                    onChange={e => setEditNotes(e.target.value)}
+                    placeholder="ماركة مفضلة أو تفاصيل إضافية…"
+                  />
+                </label>
+              </form>
+            ) : (() => {
+              const st = deriveShoppingState(detailsItem);
+              const qty = formatShoppingQuantityBadge(detailsItem);
+              const priceInfo = resolveShoppingItemPrice(detailsItem, catalogItems);
+              const prLabel =
+                PRIORITY_OPTIONS.find(p => p.value === detailsItem.priority)?.label ?? 'عادي';
+              return (
+                <div dir="rtl" className="flex flex-col gap-3.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={detailsItem.isBought || st === 'stocked' ? 'soft' : 'outline'}>
+                      {st === 'stocked'
+                        ? 'تم التخزين'
+                        : detailsItem.isBought
+                          ? 'تم الشراء (بانتظار التخزين)'
+                          : 'مطلوب للشراء'}
+                    </Badge>
+                    {detailsItem.priority === 'high' && (
+                      <Badge variant="destructive" className="gap-1">
+                        <Zap className="size-3" />
+                        <span>ضروري</span>
+                      </Badge>
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })()}
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
+                      <span className="block text-[11px] font-semibold text-muted-foreground">
+                        الكمية
+                      </span>
+                      <strong className="mt-0.5 block text-sm font-bold text-foreground">
+                        {qty || '—'}
+                      </strong>
+                    </div>
+                    <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
+                      <span className="block text-[11px] font-semibold text-muted-foreground">
+                        السعر التقديري
+                      </span>
+                      <strong className="mt-0.5 block text-sm font-bold tabular-nums text-foreground">
+                        {priceInfo.total !== null && priceInfo.total > 0
+                          ? `${priceInfo.total.toLocaleString('ar-EG')} ${currency}`
+                          : '—'}
+                      </strong>
+                      {priceInfo.source === 'catalog' && priceInfo.unitPrice !== null && (
+                        <span className="text-[10px] font-semibold text-primary">
+                          من دليل الأسعار ({priceInfo.unitPrice} {currency}/وحدة)
+                        </span>
+                      )}
+                    </div>
+                    <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
+                      <span className="block text-[11px] font-semibold text-muted-foreground">
+                        جهة الشراء
+                      </span>
+                      <strong className="mt-0.5 block text-sm font-bold text-foreground">
+                        {resolveStoreLabel(detailsItem.storeContext)}
+                      </strong>
+                    </div>
+                    <div className="rounded-2xl border border-border/70 bg-muted/35 p-3">
+                      <span className="block text-[11px] font-semibold text-muted-foreground">
+                        الأولوية
+                      </span>
+                      <strong className="mt-0.5 block text-sm font-bold text-foreground">
+                        {prLabel}
+                      </strong>
+                    </div>
+                    <div className="col-span-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
+                      <span className="block text-[11px] font-semibold text-muted-foreground">
+                        حالة التخزين
+                      </span>
+                      <strong className="mt-0.5 block text-sm font-bold tabular-nums text-foreground">
+                        {detailsItem.quantityStocked > 0
+                          ? `تم إدخال ${detailsItem.quantityStocked} ${detailsItem.unit}`
+                          : 'لم يُخزَّن بعد'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {detailsItem.boughtByUserId && (
+                    <div className="rounded-2xl border border-primary/20 bg-primary/8 px-3.5 py-2.5 text-xs font-semibold text-primary">
+                      {currentUserId && detailsItem.boughtByUserId === currentUserId
+                        ? 'تم شراؤه بواسطتك'
+                        : `اشتراه ${participantProfiles[detailsItem.boughtByUserId] || 'عضو مشارك'}`}
+                    </div>
+                  )}
+
+                  {detailsItem.notes && (
+                    <div className="rounded-2xl border border-warning/25 bg-warning/10 p-3 text-xs leading-relaxed text-foreground">
+                      {detailsItem.notes}
+                    </div>
+                  )}
+                </div>
+              );
+            })())}
         </ResponsiveOverlay>
 
         {/* Discard Confirmation for Add Item Sheet */}
@@ -2492,10 +3103,30 @@ export const ShoppingView: React.FC = () => {
           <ShoppingReceiveModal
             item={receivingItem}
             inventoryItems={inventoryItems}
+            initialEstimatedCost={resolveShoppingItemPrice(receivingItem, catalogItems).total}
             onClose={() => setReceivingItem(null)}
             onSuccess={msg => toast.success(msg)}
           />
         )}
+
+        <HouseholdPriceCatalogDrawer
+          open={catalogOpen}
+          onOpenChange={setCatalogOpen}
+          catalogItems={catalogItems}
+          currency={currency}
+          canEdit={canEditShopping && !isViewingShared}
+          onQuickAddToShopping={catItem => {
+            void createShoppingItem({
+              rawTitle: catItem.name,
+              qtyNumber: 1,
+              unit: catItem.defaultUnit || '',
+              store: storeFilter !== 'all' ? storeFilter : 'supermarket',
+              category: catItem.category || 'general',
+              priority: 'medium',
+              householdItemId: catItem.id,
+            });
+          }}
+        />
       </section>
     </SharedSectionGate>
   );

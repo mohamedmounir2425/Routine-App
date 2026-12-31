@@ -53,6 +53,8 @@ export interface ShoppingItem {
   sourceRecipeId?: string | null;
   legacyTaskId: string | null;
   notes: string;
+  /** Optional total estimated/actual price for this shopping line (in user currency) */
+  estimatedPrice?: number | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -102,6 +104,7 @@ export function emptyShoppingDraft(): ShoppingDraft {
     boughtByUserId: null,
     legacyTaskId: null,
     notes: '',
+    estimatedPrice: null,
   };
 }
 
@@ -187,6 +190,8 @@ export function cleanShoppingDraft(draft: ShoppingDraft): ShoppingDraft {
   const legacyTaskId = draft.legacyTaskId
     ? cleanText(draft.legacyTaskId, 512)
     : null;
+  const rawEstPrice = cleanNullableNonNegative(draft.estimatedPrice, 'السعر التقديري');
+  const estimatedPrice = rawEstPrice !== null ? Math.round(rawEstPrice * 100) / 100 : null;
 
   return {
     title,
@@ -205,6 +210,133 @@ export function cleanShoppingDraft(draft: ShoppingDraft): ShoppingDraft {
     sourceRecipeId: sourceRecipeId || null,
     legacyTaskId: legacyTaskId || null,
     notes,
+    estimatedPrice,
+  };
+}
+
+export interface ShoppingCatalogPriceHint {
+  id: string;
+  name: string;
+  normalizedName: string;
+  defaultUnit?: string;
+  estimatedUnitPrice: number | null;
+}
+
+export interface ResolvedShoppingPrice {
+  total: number | null;
+  unitPrice: number | null;
+  source: 'item' | 'catalog' | 'none';
+  matchedCatalogId: string | null;
+}
+
+export function resolveShoppingItemPrice(
+  item: Pick<
+    ShoppingItem,
+    'title' | 'quantityNeeded' | 'quantityPurchased' | 'householdItemId' | 'estimatedPrice'
+  >,
+  catalogItems: readonly ShoppingCatalogPriceHint[]
+): ResolvedShoppingPrice {
+  const byId = item.householdItemId
+    ? catalogItems.find(c => c.id === item.householdItemId) ?? null
+    : null;
+  const normTitle = normalizeShoppingKey(item.title);
+  const matched =
+    byId ??
+    (normTitle
+      ? catalogItems.find(c => normalizeShoppingKey(c.name) === normTitle) ?? null
+      : null);
+
+  if (
+    item.estimatedPrice !== undefined &&
+    item.estimatedPrice !== null &&
+    Number.isFinite(item.estimatedPrice) &&
+    item.estimatedPrice >= 0
+  ) {
+    const total = Math.round(item.estimatedPrice * 100) / 100;
+    const qty = item.quantityNeeded && item.quantityNeeded > 0 ? item.quantityNeeded : 1;
+    return {
+      total,
+      unitPrice: Math.round((total / qty) * 100) / 100,
+      source: 'item',
+      matchedCatalogId: matched?.id ?? null,
+    };
+  }
+
+  if (
+    matched &&
+    matched.estimatedUnitPrice !== null &&
+    Number.isFinite(matched.estimatedUnitPrice) &&
+    matched.estimatedUnitPrice >= 0
+  ) {
+    const qty =
+      item.quantityNeeded !== null && item.quantityNeeded > 0
+        ? item.quantityNeeded
+        : item.quantityPurchased !== null && item.quantityPurchased > 0
+          ? item.quantityPurchased
+          : 1;
+    return {
+      total: Math.round(matched.estimatedUnitPrice * qty * 100) / 100,
+      unitPrice: matched.estimatedUnitPrice,
+      source: 'catalog',
+      matchedCatalogId: matched.id,
+    };
+  }
+
+  return {
+    total: null,
+    unitPrice: null,
+    source: 'none',
+    matchedCatalogId: matched?.id ?? null,
+  };
+}
+
+export interface ShoppingBudgetSummary {
+  neededTotal: number;
+  neededPricedCount: number;
+  neededUnpricedCount: number;
+  boughtTotal: number;
+  boughtPricedCount: number;
+  grandTotal: number;
+}
+
+export function summarizeShoppingBudget(
+  items: readonly ShoppingItem[],
+  catalogItems: readonly ShoppingCatalogPriceHint[]
+): ShoppingBudgetSummary {
+  let neededTotal = 0;
+  let neededPricedCount = 0;
+  let neededUnpricedCount = 0;
+  let boughtTotal = 0;
+  let boughtPricedCount = 0;
+
+  for (const item of items) {
+    if (item.archivedAt) continue;
+    const st = deriveShoppingState(item);
+    const resolved = resolveShoppingItemPrice(item, catalogItems);
+    if (st === 'needed' || st === 'partially_bought') {
+      if (resolved.total !== null && resolved.total > 0) {
+        neededTotal += resolved.total;
+        neededPricedCount += 1;
+      } else {
+        neededUnpricedCount += 1;
+      }
+    } else if (st === 'bought_pending_stock' || st === 'stocked') {
+      if (resolved.total !== null && resolved.total > 0) {
+        boughtTotal += resolved.total;
+        boughtPricedCount += 1;
+      }
+    }
+  }
+
+  const rNeeded = Math.round(neededTotal * 100) / 100;
+  const rBought = Math.round(boughtTotal * 100) / 100;
+  return {
+    neededTotal: rNeeded,
+    neededPricedCount,
+    neededUnpricedCount,
+    boughtTotal: rBought,
+    boughtPricedCount,
+    grandTotal: Math.round((rNeeded + rBought) * 100) / 100,
   };
 }
 
@@ -322,6 +454,7 @@ export function validateShoppingRecord(value: unknown): asserts value is Shoppin
     sourceInventoryItemId: (r.sourceInventoryItemId ?? null) as string | null,
     legacyTaskId: (r.legacyTaskId ?? null) as string | null,
     notes: (r.notes ?? '') as string,
+    estimatedPrice: (r.estimatedPrice ?? null) as number | null,
   });
 }
 

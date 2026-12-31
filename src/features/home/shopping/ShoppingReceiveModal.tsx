@@ -47,6 +47,7 @@ import { CURRENT_WORKSPACE } from '../../../db/workspaceScope';
 interface ShoppingReceiveModalProps {
   item: ShoppingItem;
   inventoryItems: InventoryItem[];
+  initialEstimatedCost?: number | null;
   onClose: () => void;
   onSuccess?: (message: string) => void;
 }
@@ -59,6 +60,7 @@ const makeOperationId = () =>
 export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   item,
   inventoryItems,
+  initialEstimatedCost,
   onClose,
   onSuccess,
 }) => {
@@ -88,7 +90,10 @@ export const ShoppingReceiveModal: React.FC<ShoppingReceiveModalProps> = ({
   const [location, setLocation] = useState(linkedBatch?.location || 'التموين');
   const [expiresOn, setExpiresOn] = useState<string | null>(linkedBatch?.expiresOn || null);
   const [brand, setBrand] = useState(linkedBatch?.brand || '');
-  const [totalCostInput, setTotalCostInput] = useState('');
+  const [totalCostInput, setTotalCostInput] = useState(() => {
+    const pre = initialEstimatedCost ?? item.estimatedPrice ?? null;
+    return pre !== null && Number.isFinite(pre) && pre > 0 ? String(pre) : '';
+  });
   const [createNewBatch, setCreateNewBatch] = useState(
     !linkedBatch || linkedBatch.quantity === null
   );

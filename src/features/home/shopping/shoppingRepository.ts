@@ -19,6 +19,7 @@ import {
   emptyShoppingDraft,
   normalizeShoppingKey,
   parseShoppingTitle,
+  resolveShoppingItemPrice,
   validateStockReceiptRecord,
   type ShoppingDraft,
   type ShoppingItem,
@@ -144,6 +145,30 @@ export async function saveShoppingItem(
       );
     }
   );
+
+  // Sync Finance expense when editing an already-bought item's price
+  if (database === db && item.isBought) {
+    try {
+      const catalog = await database.householdItems.toArray();
+      const resolved = resolveShoppingItemPrice(item, catalog);
+      const { recordHomeShoppingItemExpense, removeHomeShoppingItemExpense } = await import(
+        '../../../db/financeBridge'
+      );
+      if (resolved.total && resolved.total > 0) {
+        await recordHomeShoppingItemExpense({
+          shoppingItemId: item.id,
+          itemTitle: item.title,
+          totalCost: resolved.total,
+          date: (item.boughtAt ?? now).slice(0, 10),
+        });
+      } else {
+        await removeHomeShoppingItemExpense(item.id);
+      }
+    } catch {
+      // Never block shopping save if Finance bridge fails
+    }
+  }
+
   return item;
 }
 
@@ -209,6 +234,31 @@ export async function toggleShoppingItemBought(
       );
     }
   );
+
+  // Silent idempotent Finance bridge: record or remove expense on toggle bought
+  if (database === db) {
+    try {
+      const { recordHomeShoppingItemExpense, removeHomeShoppingItemExpense } = await import(
+        '../../../db/financeBridge'
+      );
+      if (updated.isBought) {
+        const catalog = await database.householdItems.toArray();
+        const resolved = resolveShoppingItemPrice(updated, catalog);
+        if (resolved.total && resolved.total > 0) {
+          await recordHomeShoppingItemExpense({
+            shoppingItemId: updated.id,
+            itemTitle: updated.title,
+            totalCost: resolved.total,
+            date: (updated.boughtAt ?? now).slice(0, 10),
+          });
+        }
+      } else {
+        await removeHomeShoppingItemExpense(updated.id);
+      }
+    } catch {
+      // Never block toggle bought if Finance bridge fails
+    }
+  }
 
   return updated;
 }
@@ -735,7 +785,11 @@ export async function receiveShoppingToInventory(
   try {
     const receipt = result.receipt;
     if (!result.deduplicated && receipt.totalCost && receipt.totalCost > 0) {
-      const { recordHomeShoppingExpense } = await import('../../../db/financeBridge');
+      const { recordHomeShoppingExpense, removeHomeShoppingItemExpense } = await import(
+        '../../../db/financeBridge'
+      );
+      // Remove any preliminary bought-item expense so we never double-count when receiving stock
+      await removeHomeShoppingItemExpense(result.shoppingItem.id);
       await recordHomeShoppingExpense({
         receiptOperationId: receipt.operationId,
         receiptId: receipt.id,

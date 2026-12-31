@@ -3,7 +3,11 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { useBackClose } from '../../../hooks/useBackClose';
 import { useIsMobile } from '../../../hooks/useIsMobile';
-import { blurActiveElement, useVisualViewport } from '../../../hooks/useVisualViewport';
+import {
+  blurActiveElement,
+  scrollFocusedFieldIntoView,
+  useVisualViewport,
+} from '../../../hooks/useVisualViewport';
 
 /** Common focus management, RTL portal theme, unified z-index & responsive bottom-drawer surface. */
 export function HomeModal({
@@ -55,6 +59,20 @@ export function HomeModal({
     });
     return () => cancelAnimationFrame(raf);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !isMobile) return;
+    const container = content.current;
+    if (!container) return;
+    const scrollTarget =
+      container.querySelector<HTMLElement>('.overflow-y-auto') ?? container;
+    if (isKeyboardOpen) {
+      const id = window.setTimeout(() => {
+        scrollFocusedFieldIntoView(scrollTarget, 'smooth');
+      }, 120);
+      return () => window.clearTimeout(id);
+    }
+  }, [open, isMobile, isKeyboardOpen, viewportHeight]);
 
   useEffect(() => {
     if (!open) return;
