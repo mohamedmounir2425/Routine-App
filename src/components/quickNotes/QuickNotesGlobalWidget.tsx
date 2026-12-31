@@ -472,19 +472,21 @@ export const QuickNotesGlobalWidget: React.FC<QuickNotesGlobalWidgetProps> = ({
               height: QUICK_NOTES_BUBBLE_SIZE,
               transform: `translate3d(${activeBubblePos.x}px, ${activeBubblePos.y}px, 0)`,
             }}
-            className={`group fixed left-0 top-0 z-[90] rounded-full border shadow-lg backdrop-blur-md flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing ${
-              isDraggingBubble
-                ? 'duration-0'
-                : 'transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105'
-            } ${
-              open
-                ? 'border-amber-500 bg-amber-500 text-white'
-                : 'border-border-strong bg-bg-surface-elevated/95 text-amber-600 dark:text-amber-400 hover:border-amber-500/60'
-            } ${willTuckOnDrop ? 'opacity-65' : 'opacity-100'}`}
+            className={`group fixed left-0 top-0 z-[90] rounded-full flex items-center justify-center touch-none select-none ${
+              isDraggingBubble ? 'cursor-grabbing duration-0' : 'cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+            }`}
           >
-            <StickyNote
-              className={`size-5 transition-transform ${willTuckOnDrop ? 'scale-90' : 'scale-100'}`}
-            />
+            <span
+              className={`pointer-events-none size-full rounded-full border shadow-lg backdrop-blur-md flex items-center justify-center transition-[transform,border-color,opacity] duration-150 ${
+                open
+                  ? 'border-amber-500 bg-amber-500 text-white'
+                  : 'border-border-strong bg-bg-surface-elevated/95 text-amber-600 dark:text-amber-400 group-hover:border-amber-500/60'
+              } ${!isDraggingBubble ? 'group-hover:scale-105' : ''} ${
+                willTuckOnDrop ? 'scale-90 opacity-65' : 'opacity-100'
+              }`}
+            >
+              <StickyNote className="size-5 pointer-events-none" />
+            </span>
             {!open && activeCount > 0 && !isDraggingBubble && (
               <span className="absolute -top-1 -start-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-mono font-extrabold leading-none flex items-center justify-center shadow-sm pointer-events-none">
                 {activeCount > 99 ? '99+' : activeCount}
@@ -501,14 +503,14 @@ export const QuickNotesGlobalWidget: React.FC<QuickNotesGlobalWidgetProps> = ({
                 onClick={handleQuickTuckClick}
                 title={ar ? 'إخفاء عند الحافة' : 'Tuck to edge'}
                 aria-label={ar ? 'إخفاء الأيقونة عند الحافة' : 'Tuck button to edge'}
-                className={`hidden md:flex absolute -bottom-1 size-[18px] rounded-full border border-border-strong bg-bg-surface text-text-muted hover:text-amber-600 hover:border-amber-500/60 shadow-sm items-center justify-center cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity ${
+                className={`hidden md:flex absolute -bottom-1 size-[18px] rounded-full border border-border-strong bg-bg-surface text-text-muted hover:text-amber-600 hover:border-amber-500/60 shadow-sm items-center justify-center cursor-pointer opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity ${
                   bubblePrefs.edge === 'right' ? '-right-1' : '-left-1'
                 }`}
               >
                 {bubblePrefs.edge === 'right' ? (
-                  <ChevronRight className="size-3" />
+                  <ChevronRight className="size-3 pointer-events-none" />
                 ) : (
-                  <ChevronLeft className="size-3" />
+                  <ChevronLeft className="size-3 pointer-events-none" />
                 )}
               </span>
             )}
@@ -537,29 +539,29 @@ export const QuickNotesGlobalWidget: React.FC<QuickNotesGlobalWidgetProps> = ({
           style={{
             transform: `translate3d(0, ${activeHandleY + handleCenterOffset}px, 0)`,
           }}
-          className={`group fixed top-0 z-[90] w-9 h-16 flex items-center touch-none select-none cursor-pointer ${
+          className={`group fixed top-0 z-[90] w-9 h-16 flex items-center touch-none select-none ${
             bubblePrefs.edge === 'right' ? 'right-0 justify-end' : 'left-0 justify-start'
           } ${
             isDraggingHandle
-              ? 'duration-0'
-              : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+              ? 'cursor-grabbing duration-0'
+              : 'cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
           }`}
         >
           <span
             style={{ width: QUICK_NOTES_HANDLE_WIDTH, height: QUICK_NOTES_HANDLE_HEIGHT }}
-            className={`group-hover:!w-[26px] bg-bg-surface-elevated/92 backdrop-blur-md border border-amber-500/45 shadow-lg flex flex-col items-center justify-center gap-1 text-amber-600 dark:text-amber-400 transition-[width,background-color] duration-150 ${
+            className={`pointer-events-none group-hover:!w-[26px] bg-bg-surface-elevated/92 backdrop-blur-md border border-amber-500/45 shadow-lg flex flex-col items-center justify-center gap-1 text-amber-600 dark:text-amber-400 transition-[width,background-color] duration-150 ${
               bubblePrefs.edge === 'right'
                 ? 'rounded-l-xl border-r-0'
                 : 'rounded-r-xl border-l-0'
             }`}
           >
             {bubblePrefs.edge === 'right' ? (
-              <ChevronLeft className="size-3.5 shrink-0" />
+              <ChevronLeft className="size-3.5 shrink-0 pointer-events-none" />
             ) : (
-              <ChevronRight className="size-3.5 shrink-0" />
+              <ChevronRight className="size-3.5 shrink-0 pointer-events-none" />
             )}
             {activeCount > 0 && (
-              <span className="size-1.5 rounded-full bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.8)]" />
+              <span className="size-1.5 rounded-full bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.8)] pointer-events-none" />
             )}
           </span>
         </button>
