@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { FormSelectPicker } from '../../components/ui/form-primitives';
+import { getLocalDateString } from '../../utils/dateUtils';
 import { LifeTask, HomeProject, TaskPriority, TaskWaitingContext } from '../../types';
 import { getTasksBySpace, saveTask } from '../../db/taskQueries';
 import { getWorkProjects } from '../../db/projectQueries';
@@ -118,8 +119,8 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
     return () => clearInterval(interval);
   }, [activeFocus]);
 
-  // Derived Today String (YYYY-MM-DD)
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  // Derived Today String (YYYY-MM-DD, local timezone)
+  const todayStr = useMemo(() => getLocalDateString(), []);
 
   // Focused Task Object
   const focusedTask = useMemo(() => {

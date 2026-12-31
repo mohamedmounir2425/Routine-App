@@ -260,6 +260,10 @@ begin
       update public.finance_vaults
         set linked_plan_id = null
         where user_id = uid and linked_plan_id = p_id;
+      update public.finance_wishlist
+        set linked_plan_id = null,
+            linked_milestone_id = null
+        where user_id = uid and linked_plan_id = p_id;
       delete from public.goal_targets where user_id = uid and plan_id = p_id;
       delete from public.goal_checkins where user_id = uid and plan_id = p_id;
       delete from public.plan_milestones where user_id = uid and plan_id = p_id;

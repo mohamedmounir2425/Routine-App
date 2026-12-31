@@ -49,6 +49,15 @@ export interface PlanWeeklyRhythmSummary {
   hasTarget: boolean;
 }
 
+const FARD_PRAYER_CODES = new Set(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']);
+
+function toLocalDateKey(raw?: string | null): string {
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const parsed = new Date(raw);
+  return Number.isFinite(parsed.getTime()) ? getLocalDateString(parsed) : raw.slice(0, 10);
+}
+
 function clampPct(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(100, Math.max(0, Math.round(value)));
@@ -172,7 +181,13 @@ export async function resolveTargetLiveProgress(
   switch (target.habitSignalSource) {
     case 'worship_prayers': {
       const logs = await db.prayerDailyLogs.toArray();
-      current = logs.filter((l) => l.logDate >= startDate && l.logDate <= todayStr).length;
+      current = logs.filter(
+        (l) =>
+          l.logDate >= startDate &&
+          l.logDate <= todayStr &&
+          l.status !== 'missed' &&
+          FARD_PRAYER_CODES.has(l.prayerCode)
+      ).length;
       break;
     }
     case 'worship_quran': {
@@ -194,7 +209,7 @@ export async function resolveTargetLiveProgress(
       ]);
       const workoutDates = new Set<string>();
       for (const w of workouts) {
-        const d = w.completedAt?.slice(0, 10);
+        const d = toLocalDateKey(w.completedAt);
         if (d && d >= startDate && d <= todayStr) workoutDates.add(d);
       }
       for (const r of healthRecs) {
@@ -219,7 +234,7 @@ export async function resolveTargetLiveProgress(
       for (const task of tasks) {
         if (!Array.isArray(task.focusSessions)) continue;
         for (const s of task.focusSessions) {
-          const d = (s.endedAt || s.startedAt || '').slice(0, 10);
+          const d = toLocalDateKey(s.endedAt || s.startedAt);
           if (d >= startDate && d <= todayStr) mins += Number(s.durationMinutes || 0);
         }
       }
@@ -294,7 +309,7 @@ export function computePlanWeeklyRhythm(input: {
   for (const task of tasks) {
     if (task.planId !== plan.id || !Array.isArray(task.focusSessions)) continue;
     for (const s of task.focusSessions) {
-      const d = (s.endedAt || s.startedAt || '').slice(0, 10);
+      const d = toLocalDateKey(s.endedAt || s.startedAt);
       addMins(d, Number(s.durationMinutes || 0));
     }
   }
@@ -400,7 +415,7 @@ export function computePlanActivityStatus(input: {
   let latest: string | null = null;
   const recordDate = (raw?: string | null) => {
     if (!raw) return;
-    const d = raw.slice(0, 10);
+    const d = toLocalDateKey(raw);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > todayStr) return;
     if (!latest || d > latest) latest = d;
   };
@@ -427,10 +442,13 @@ export function computePlanActivityStatus(input: {
     }
   }
 
-  const effectiveDate = latest ?? plan.startDate ?? plan.createdAt?.slice(0, 10) ?? todayStr;
+  const effectiveDate = latest || plan.startDate || toLocalDateKey(plan.createdAt) || todayStr;
   const todayMs = parseLocalDate(todayStr).getTime();
   const lastMs = parseLocalDate(effectiveDate).getTime();
-  const idleDays = Math.max(0, Math.round((todayMs - lastMs) / 86_400_000));
+  const idleDays =
+    Number.isFinite(todayMs) && Number.isFinite(lastMs)
+      ? Math.max(0, Math.round((todayMs - lastMs) / 86_400_000))
+      : 0;
 
   return {
     lastActivityDate: effectiveDate,

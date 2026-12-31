@@ -179,6 +179,7 @@ export async function aggregateTodayFeed(
   }
 
   const isTaskEligibleForAutoToday = (task: LifeTask): boolean => {
+    if (task.isArchived) return false;
     if (selectedTaskMap.has(task.id)) return true;
     if (hasHardDeadlineDueOrOverdue(task, targetDateStr)) return true;
     if (isShoppingTask(task)) return false;
@@ -211,8 +212,18 @@ export async function aggregateTodayFeed(
     const prayerTimes: PrayerTimesResult = calculatePrayerTimes(loc.coords, targetDate, loc.city.method);
     const nextPrayerInfo = getNextPrayerInfo(loc.coords, loc.city.method);
 
-    // Read prayer completion states for target date from unified domain query
-    const prayerState = getDailyPrayersState(targetDateStr);
+    // Read prayer completion states merged from Worship v2 Dexie table + legacy workspaceStorage
+    const legacyPrayerState = getDailyPrayersState(targetDateStr);
+    const dexiePrayerLogsToday = await db.prayerDailyLogs
+      .filter((l) => l.logDate === targetDateStr && l.status !== 'missed')
+      .toArray();
+    const dexiePrayerDoneSet = new Set<string>(dexiePrayerLogsToday.map((l) => l.prayerCode));
+    const prayerState: Record<string, { fard: boolean; jamaah: boolean; sunnah: boolean }> = { ...legacyPrayerState };
+    for (const code of ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as const) {
+      if (dexiePrayerDoneSet.has(code)) {
+        prayerState[code] = { fard: true, jamaah: legacyPrayerState[code]?.jamaah ?? false, sunnah: legacyPrayerState[code]?.sunnah ?? false };
+      }
+    }
 
     const now = new Date();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -363,9 +374,22 @@ export async function aggregateTodayFeed(
       });
     }
 
-    // C. Quran Daily Target
+    // C. Quran Daily Target (merge Worship v2 Dexie quranLogs + legacy workspaceStorage)
     if (prefs.worshipOptions?.quran !== false) {
-      const quran = getQuranDailyStatus(targetDateStr);
+      const legacyQuran = getQuranDailyStatus(targetDateStr);
+      const [dexieQuranLogsToday, worshipSettingsRow] = await Promise.all([
+        db.quranLogs.filter((l) => l.logDate === targetDateStr).toArray(),
+        db.worshipSettings.toArray(),
+      ]);
+      const dexieQuranPages = dexieQuranLogsToday.reduce((sum, l) => sum + Number(l.pagesCount || 0), 0);
+      const pagesRead = Math.max(legacyQuran.pagesRead || 0, dexieQuranPages);
+      const targetPages = worshipSettingsRow[0]?.dailyTilawahTargetPages || legacyQuran.targetPages || 10;
+      const quran = {
+        ...legacyQuran,
+        pagesRead,
+        targetPages,
+        isCompleted: pagesRead >= targetPages && targetPages > 0,
+      };
 
       const quranTag: TodayItemTimeTag = quran.isCompleted ? 'completed' : 'flexible';
       const quranStatus = deriveItemStatus(quran.isCompleted, quranTag);
@@ -624,7 +648,7 @@ export async function aggregateTodayFeed(
 
     // Work Projects: Surface explicitly selected steps or Next Action for in_progress projects only
     const allWorkProjects = await db.projects.toArray();
-    const workProjects = allWorkProjects.filter((p) => (p.spaceId || 'home') === 'work');
+    const workProjects = allWorkProjects.filter((p) => !p.isArchived && (p.spaceId || 'home') === 'work');
     for (const proj of workProjects) {
       const selectedForProj = selectedStepsByProject.get(proj.id);
       if (selectedForProj && selectedForProj.length > 0) {
@@ -687,7 +711,7 @@ export async function aggregateTodayFeed(
   if (prefs.showHome) {
     // A. Home Projects (Explicitly selected steps or Next Action for in_progress projects only)
     const allHomeProjects = await db.projects.toArray();
-    const homeProjects = allHomeProjects.filter((p) => (p.spaceId || 'home') === 'home');
+    const homeProjects = allHomeProjects.filter((p) => !p.isArchived && (p.spaceId || 'home') === 'home');
 
     for (const proj of homeProjects) {
       const selectedForProj = selectedStepsByProject.get(proj.id);
@@ -1037,7 +1061,7 @@ export async function aggregateTodayFeed(
           status,
           isCompleted: isPaid,
           actionType: 'toggle_finance_commitment',
-          actionPayload: { commitmentId: commitment.id, cycleKey },
+          actionPayload: { commitmentId: commitment.id, cycleKey, amount: commitment.amount },
           sortKey: computeTodaySortKey(timeTag, isPaid, daysUntilDue <= 0 ? 'high' : 'medium', 'finance_commitment'),
         });
       }
@@ -1135,7 +1159,7 @@ export async function aggregateTodayFeed(
 
   const suggestionCandidates: TodayItem[] = [];
   for (const task of allTasks) {
-    if (!visible[task.spaceId]) continue;
+    if (!visible[task.spaceId] || task.isArchived) continue;
     if (surfacedTaskIds.has(task.id) || selectedTaskMap.has(task.id)) continue;
     if (task.isCompleted || task.isRecurring) continue;
     if (isShoppingTask(task) || task.isSomeday === true || task.status === 'WAITING') continue;
@@ -1350,14 +1374,23 @@ export async function aggregateTodayFeed(
 
   if (visible.worship) {
     try {
-      const prayerState = getDailyPrayersState(targetDateStr);
+      const legacyPrayerState = getDailyPrayersState(targetDateStr);
+      const [dexiePrayerRows, dexieQuranRows, worshipSettingsRows] = await Promise.all([
+        db.prayerDailyLogs.filter((l) => l.logDate === targetDateStr && l.status !== 'missed').toArray(),
+        db.quranLogs.filter((l) => l.logDate === targetDateStr).toArray(),
+        db.worshipSettings.toArray(),
+      ]);
+      const dexiePrayerDoneSet = new Set<string>(dexiePrayerRows.map((l) => l.prayerCode));
       const prayerOrder = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as const;
       const prayerDots = prayerOrder.map((code) => ({
         code,
-        done: Boolean(prayerState[code]?.fard),
+        done: dexiePrayerDoneSet.has(code) || Boolean(legacyPrayerState[code]?.fard),
       }));
       const prayersDone = prayerDots.filter((p) => p.done).length;
       const quranStatus = getQuranDailyStatus(targetDateStr);
+      const dexieQuranPages = dexieQuranRows.reduce((sum, l) => sum + Number(l.pagesCount || 0), 0);
+      const mergedQuranPages = Math.max(quranStatus.pagesRead || 0, dexieQuranPages);
+      const mergedQuranTarget = worshipSettingsRows[0]?.dailyTilawahTargetPages || quranStatus.targetPages || 2;
       const { city, coords } = getSavedLocation();
       const nowDate = new Date();
       const nextPrayer = getNextPrayerInfo(coords, city.method);
@@ -1393,8 +1426,8 @@ export async function aggregateTodayFeed(
         nextPrayerNameAr: nextPrayer.name,
         nextPrayerTime: `${hh}:${mm}`,
         nextPrayerCountdown: countdown,
-        quranPagesToday: quranStatus.pagesRead || 0,
-        quranDailyTarget: quranStatus.targetPages || 2,
+        quranPagesToday: mergedQuranPages,
+        quranDailyTarget: mergedQuranTarget,
         azkarTitleAr: azkarShortcut.titleAr,
         azkarKey: azkarShortcut.categoryKey,
         azkarDone: azkarShortcut.isDone,
@@ -1487,19 +1520,27 @@ export async function aggregateTodayFeed(
 
   if (visible.plans) {
     try {
-      const [allPlans, allMs, allCheckins, allLearningLogs, allLearningItems] = await Promise.all([
+      const [allPlans, allMs, allCheckins, allLearningLogs, allLearningItems, allTargets] = await Promise.all([
         db.plans.toArray(),
         db.planMilestones.toArray(),
         db.goalCheckins.toArray(),
         db.learningLogs.toArray(),
         db.learningItems.toArray(),
+        db.goalTargets.toArray(),
       ]);
       const activePlansList = allPlans.filter((p) => p.status === 'active' && !p.isArchived);
       let idlePlan: { id: string; title: string; idleDays: number } | undefined;
       for (const plan of activePlansList) {
-        const linkedCourseIds = allLearningItems
-          .filter((l) => l.goalPlanId === plan.id && l.status !== 'archived')
-          .map((l) => l.id);
+        const linkedCourseIds = Array.from(
+          new Set([
+            ...allLearningItems
+              .filter((l) => l.goalPlanId === plan.id && l.status !== 'archived')
+              .map((l) => l.id),
+            ...allTargets
+              .filter((t) => t.planId === plan.id && t.kind === 'linked_learning' && t.linkedLearningId)
+              .map((t) => t.linkedLearningId as string),
+          ])
+        );
         const activity = computePlanActivityStatus({
           plan,
           milestones: allMs.filter((m) => m.planId === plan.id),
@@ -1574,7 +1615,7 @@ export async function aggregateTodayFeed(
             ? {
                 id: String(dueEntry.actionPayload.commitmentId),
                 title: dueEntry.title,
-                amount: 0,
+                amount: Number(dueEntry.actionPayload.amount ?? 0),
                 cycleKey: String(dueEntry.actionPayload.cycleKey),
                 isPaid: dueEntry.isCompleted,
               }

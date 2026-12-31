@@ -212,14 +212,18 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
     return () => sub.unsubscribe();
   }, [todayStr]);
 
-  // Keep low-energy mode and weekly review status synced across views
+  // Keep low-energy mode and weekly review status synced across views & midnight / tabs
   useEffect(() => {
     const onMeta = () => {
-      setLowEnergy(isLowEnergyModeToday(todayStr));
+      setLowEnergy(isLowEnergyModeToday(getLocalDateString()));
       setLastReviewDate(getLastWeeklyReviewDate());
     };
     window.addEventListener(PLAN_META_CHANGED_EVENT, onMeta);
-    return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+    window.addEventListener('storage', onMeta);
+    return () => {
+      window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+      window.removeEventListener('storage', onMeta);
+    };
   }, [todayStr]);
 
   const totalNotifBadge = unreadCount + pendingIncomingInvites.length;

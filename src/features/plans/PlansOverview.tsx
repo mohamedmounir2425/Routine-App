@@ -330,11 +330,15 @@ export const PlansOverview: React.FC = () => {
 
   useEffect(() => {
     const onMeta = () => {
-      setLowEnergyMode(isLowEnergyModeToday(todayStr));
+      setLowEnergyMode(isLowEnergyModeToday(getLocalDateString()));
       setMetaVersion((v) => v + 1);
     };
     window.addEventListener(PLAN_META_CHANGED_EVENT, onMeta);
-    return () => window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+    window.addEventListener('storage', onMeta);
+    return () => {
+      window.removeEventListener(PLAN_META_CHANGED_EVENT, onMeta);
+      window.removeEventListener('storage', onMeta);
+    };
   }, [todayStr]);
 
   useEffect(() => {

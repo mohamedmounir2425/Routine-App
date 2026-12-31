@@ -12,6 +12,8 @@ import {
   syncSingleMilestoneDelete,
   syncSingleGoalTargetDelete,
   syncSingleGoalCheckinDelete,
+  syncSingleFinanceVault,
+  syncSingleFinanceWishlist,
 } from './syncEngine';
 
 export type PlanNextStep =
@@ -235,10 +237,12 @@ export async function updatePlan(id: string, partial: Partial<GoalPlan>): Promis
  */
 export async function deletePlan(id: string): Promise<void> {
   try {
-    const [linkedCourses, linkedTasks, linkedVaults, targets, checkins] = await Promise.all([
+    const [linkedCourses, linkedTasks, linkedVaults, linkedWishlist, allPlans, targets, checkins] = await Promise.all([
       db.learningItems.where('goalPlanId').equals(id).toArray(),
       db.tasks.where('planId').equals(id).toArray(),
       db.financeVaults.where('linkedPlanId').equals(id).toArray(),
+      db.financeWishlist.where('linkedPlanId').equals(id).toArray(),
+      db.plans.toArray(),
       db.goalTargets.where('planId').equals(id).toArray(),
       db.goalCheckins.where('planId').equals(id).toArray(),
     ]);
@@ -260,12 +264,34 @@ export async function deletePlan(id: string): Promise<void> {
       });
     }
 
-    for (const vault of linkedVaults) {
-      await db.financeVaults.put({
-        ...vault,
-        linkedPlanId: null,
+    const updatedVaults = linkedVaults.map((vault) => ({
+      ...vault,
+      linkedPlanId: null,
+      updatedAt: now,
+    }));
+    for (const vault of updatedVaults) {
+      await db.financeVaults.put(vault);
+    }
+
+    const updatedWishlist = linkedWishlist.map((item) => ({
+      ...item,
+      linkedPlanId: null,
+      linkedMilestoneId: null,
+      updatedAt: now,
+    }));
+    for (const item of updatedWishlist) {
+      await db.financeWishlist.put(item);
+    }
+
+    const siblingPlansToUpdate = allPlans
+      .filter((p) => p.id !== id && Array.isArray(p.dependsOnPlanIds) && p.dependsOnPlanIds.includes(id))
+      .map((p) => ({
+        ...p,
+        dependsOnPlanIds: p.dependsOnPlanIds!.filter((depId) => depId !== id),
         updatedAt: now,
-      });
+      }));
+    for (const sibling of siblingPlansToUpdate) {
+      await db.plans.put(sibling);
     }
 
     deletePlanFinancialMeta(id);
@@ -285,6 +311,9 @@ export async function deletePlan(id: string): Promise<void> {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
           const uid = session.user.id;
+          updatedVaults.forEach((v) => void syncSingleFinanceVault(uid, v));
+          updatedWishlist.forEach((w) => void syncSingleFinanceWishlist(uid, w));
+          siblingPlansToUpdate.forEach((p) => void syncSinglePlan(uid, p));
           targets.forEach((t) => void syncSingleGoalTargetDelete(uid, t.id));
           checkins.forEach((c) => void syncSingleGoalCheckinDelete(uid, c.id));
           void syncSinglePlanDelete(uid, id);

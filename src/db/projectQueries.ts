@@ -284,7 +284,7 @@ export async function getActiveProjects(spaceId?: 'home' | 'work'): Promise<Home
   try {
     const all = await db.projects.toArray();
     return all.filter((p) => {
-      if (p.status === 'completed') return false;
+      if (p.isArchived || p.status === 'completed') return false;
       if (spaceId) {
         const pSpace = p.spaceId || 'home';
         return pSpace === spaceId;

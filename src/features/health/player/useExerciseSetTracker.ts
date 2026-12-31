@@ -137,7 +137,7 @@ export function useExerciseSetTracker({
     if (!isMuted) sounds.playReadyTick(3);
   };
 
-  // Set countdown timer tick
+  // Set countdown timer tick (pure state updater; completion handled in dedicated effect)
   useEffect(() => {
     if (isPaused || !setTimerRunning) {
       if (holdIntervalRef.current) clearInterval(holdIntervalRef.current);
@@ -149,19 +149,22 @@ export function useExerciseSetTracker({
         if (!isMuted && prev <= 4 && prev > 1) {
           sounds.playCountdownTick();
         }
-
-        if (prev <= 1) {
-          handleSetFinished();
-          return 0;
-        }
-        return prev - 1;
+        return prev <= 1 ? 0 : prev - 1;
       });
     }, 1000);
 
     return () => {
       if (holdIntervalRef.current) clearInterval(holdIntervalRef.current);
     };
-  }, [isPaused, setTimerRunning, currentSide, currentSet, isMuted]);
+  }, [isPaused, setTimerRunning, isMuted]);
+
+  const handleSetFinishedRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    if (setTimerRunning && !isPaused && setTimeLeft === 0) {
+      handleSetFinishedRef.current();
+    }
+  }, [setTimerRunning, isPaused, setTimeLeft]);
 
   // When a timed set/side finishes
   const handleSetFinished = () => {
@@ -185,6 +188,7 @@ export function useExerciseSetTracker({
       onExerciseComplete();
     }
   };
+  handleSetFinishedRef.current = handleSetFinished;
 
   // For pure reps: manual set/side completion
   const handleCompletePureRepSet = () => {

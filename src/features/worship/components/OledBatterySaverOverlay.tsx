@@ -38,6 +38,7 @@ export const OledBatterySaverOverlay: React.FC<OledBatterySaverOverlayProps> = (
   // Acquire Screen Wake Lock so phone screen stays responsive during eyes-free dhikr
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     let wakeLock: { release: () => Promise<void> } | null = null;
     const nav = navigator as Navigator & {
       wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
@@ -46,7 +47,12 @@ export const OledBatterySaverOverlay: React.FC<OledBatterySaverOverlayProps> = (
     const requestLock = async () => {
       try {
         if (nav.wakeLock) {
-          wakeLock = await nav.wakeLock.request('screen');
+          const lock = await nav.wakeLock.request('screen');
+          if (cancelled) {
+            void lock.release().catch(() => {});
+          } else {
+            wakeLock = lock;
+          }
         }
       } catch {
         // WakeLock may fail on low battery or unsupported browser — safe to ignore
@@ -55,6 +61,7 @@ export const OledBatterySaverOverlay: React.FC<OledBatterySaverOverlayProps> = (
     void requestLock();
 
     return () => {
+      cancelled = true;
       if (wakeLock) {
         void wakeLock.release().catch(() => {});
       }

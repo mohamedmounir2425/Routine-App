@@ -287,7 +287,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
         horizon: 'quarter',
         cycleLabel: 'الربع الحالي',
         startDate: startStr,
-        targetDate: target.toISOString().split('T')[0],
+        targetDate: getLocalDateString(target),
         status: 'active',
         color: tpl.color,
       },

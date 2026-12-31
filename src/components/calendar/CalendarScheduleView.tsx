@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   CalendarClock,
   ChevronLeft,
@@ -120,6 +120,15 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
 }) => {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const windowDates = useMemo(
     () => Array.from({ length: SCHEDULE_WINDOW_DAYS }, (_, i) => addDaysStr(anchorDateStr, i)),

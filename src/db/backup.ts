@@ -48,7 +48,7 @@ export const BACKUP_TABLES = {
   marsaPreferences: 'marsaPreferences',
 } as const;
 
-export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme))$/.test(key);
+export const isPortableKey = (key: string) => /^(routine_(prayers_\d{4}-\d{2}-\d{2}(_nawafil)?|quran_.*|tasbeeh_.*|prayer_(city|coords)|today_preferences|app_lang)|life_focus_sessions|movecare_theme|lifeos_plan_rewards_v1|lifeos_daily_shutdown_logs_v1|lifeos_posture_breaks_v1|worship_courses_in_today_v1|azkar_(auto_advance|continuous_autoscroll|cycle_muawwidhat|focus_mode|companion_dhikr|tahlil_count|include_istighfar|session_theme))$/.test(key);
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export async function exportCompleteBackup(): Promise<string> {
@@ -60,7 +60,7 @@ export async function exportCompleteBackup(): Promise<string> {
   for (const [key, value] of workspaceStorageEntries()) {
     if (isPortableKey(key)) localData[key] = value;
   }
-  return JSON.stringify({ version: 3, workspace: CURRENT_WORKSPACE, exportedAt: new Date().toISOString(), appName: 'MoveCare Routine App', data, localData }, null, 2);
+  return JSON.stringify({ version: 3, workspace: CURRENT_WORKSPACE, exportedAt: new Date().toISOString(), appName: 'Ofoq Life OS', data, localData }, null, 2);
 }
 
 function validateRecord(key: string, record: unknown): asserts record is Record<string, unknown> {

@@ -319,6 +319,11 @@ export function subscribeHomeCollaboration(
     },
   });
 
+  const existingChannel = activeChannels.get(roomOwnerId);
+  if (existingChannel && existingChannel !== channel) {
+    activeChannels.delete(roomOwnerId);
+    void supabase.removeChannel(existingChannel);
+  }
   activeChannels.set(roomOwnerId, channel);
 
   channel.on('presence', { event: 'sync' }, () => {

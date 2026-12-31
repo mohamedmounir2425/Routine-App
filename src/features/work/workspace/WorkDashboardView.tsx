@@ -871,6 +871,13 @@ const SortableDashboardCard: React.FC<SortableCardShellProps> = ({
     colSpan: DashboardColSpan;
     rowSpan: DashboardRowSpan;
   } | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
 
   const effectiveColSpan = resizingSpan?.colSpan ?? card.colSpan;
   const effectiveRowSpan = resizingSpan?.rowSpan ?? card.rowSpan;
@@ -882,6 +889,7 @@ const SortableDashboardCard: React.FC<SortableCardShellProps> = ({
     if (isMobile) return;
     e.stopPropagation();
     e.preventDefault();
+    resizeCleanupRef.current?.();
     const startX = e.clientX;
     const startY = e.clientY;
     const colWidth = Math.max(40, (gridWidth || 960) / 12);
@@ -897,6 +905,13 @@ const SortableDashboardCard: React.FC<SortableCardShellProps> = ({
       return { colSpan: nextCol, rowSpan: nextRow };
     };
 
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      if (resizeCleanupRef.current === cleanup) resizeCleanupRef.current = null;
+    };
+
     const onMove = (ev: PointerEvent) => {
       setResizingSpan(computeNext(ev.clientX, ev.clientY));
     };
@@ -907,12 +922,18 @@ const SortableDashboardCard: React.FC<SortableCardShellProps> = ({
       if (next.colSpan !== card.colSpan || next.rowSpan !== card.rowSpan) {
         onResize(next.colSpan, next.rowSpan);
       }
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+      cleanup();
     };
 
+    const onCancel = () => {
+      setResizingSpan(null);
+      cleanup();
+    };
+
+    resizeCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
   };
 
   const style: React.CSSProperties = {

@@ -1,6 +1,6 @@
 import { workspaceStorage } from '../db/workspaceScope';
 import { useState, useEffect } from 'react';
-import { db } from '../db';
+import { db, updateUserSettings } from '../db';
 import { UserSettings } from '../types';
 import { normalizeThemePreset, resolveThemeTokens } from '../shared/theme/themeTokens';
 
@@ -43,14 +43,14 @@ export function useAppTheme(settings: UserSettings, setSettings: (s: UserSetting
     const nextTheme: 'dark' | 'light' = theme === 'dark' ? 'light' : 'dark';
     setTheme(nextTheme);
     const updated: UserSettings = { ...settings, theme: nextTheme };
-    db.settings.put(updated);
+    void updateUserSettings({ theme: nextTheme });
     setSettings(updated);
   };
 
   const handleSetTheme = (newTheme: 'dark' | 'light') => {
     setTheme(newTheme);
     const updated: UserSettings = { ...settings, theme: newTheme };
-    db.settings.put(updated);
+    void updateUserSettings({ theme: newTheme });
     setSettings(updated);
   };
 

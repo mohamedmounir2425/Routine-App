@@ -4,7 +4,7 @@ import { AzkarCategoryKey, AzkarLog } from '../features/worship/public';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { syncSingleAzkarLog } from './syncEngine';
 
-import { getLocalDateString } from '../utils/dateUtils';
+import { getLocalDateString, parseLocalDate } from '../utils/dateUtils';
 
 export function getTodayDateString(): string {
   return getLocalDateString();
@@ -160,7 +160,9 @@ export function getQuranDailyStatus(targetDateStr?: string): QuranDailyStatus {
     if (savedSurah) bookmarkSurah = savedSurah;
     const savedPage = workspaceStorage.getItem('routine_quran_bookmark_page');
     if (savedPage) bookmarkPage = parseInt(savedPage, 10);
-  } catch {}
+  } catch {
+    // ignore storage read error
+  }
 
   const isCompleted = pagesRead >= targetPages && targetPages > 0;
   const progressPercent = targetPages > 0 ? Math.min(100, Math.round((pagesRead / targetPages) * 100)) : 0;
@@ -184,7 +186,9 @@ export function recordQuranPageRead(amount: number = 1, targetDateStr?: string):
   try {
     workspaceStorage.setItem(`routine_quran_${status.dateStr}`, nextRead.toString());
     workspaceStorage.setItem('routine_quran_bookmark_page', nextPage.toString());
-  } catch {}
+  } catch {
+    // ignore storage write error
+  }
 
   return getQuranDailyStatus(status.dateStr);
 }
@@ -192,14 +196,18 @@ export function recordQuranPageRead(amount: number = 1, targetDateStr?: string):
 export function setQuranTargetPages(target: number): void {
   try {
     workspaceStorage.setItem('routine_quran_target', Math.max(1, target).toString());
-  } catch {}
+  } catch {
+    // ignore storage write error
+  }
 }
 
 export function updateQuranBookmark(surah: string, page: number): void {
   try {
     workspaceStorage.setItem('routine_quran_bookmark_surah', surah);
     workspaceStorage.setItem('routine_quran_bookmark_page', Math.min(604, Math.max(1, page)).toString());
-  } catch {}
+  } catch {
+    // ignore storage write error
+  }
 }
 
 export async function getAllAzkarLogs(): Promise<AzkarLog[]> {
@@ -224,9 +232,9 @@ export async function getAzkarStreak(): Promise<{ currentStreak: number; totalCo
 
     if (uniqueDays.length > 0) {
       if (uniqueDays[0] === today || uniqueDays[0] === yesterdayStr) {
-        let checkDate = new Date(uniqueDays[0]);
+        const checkDate = parseLocalDate(uniqueDays[0]);
         for (const day of uniqueDays) {
-          const expected = `${checkDate.getFullYear()}-${String(checkDate.getMonth() + 1).padStart(2, '0')}-${String(checkDate.getDate()).padStart(2, '0')}`;
+          const expected = getLocalDateString(checkDate);
           if (day === expected) {
             currentStreak++;
             checkDate.setDate(checkDate.getDate() - 1);

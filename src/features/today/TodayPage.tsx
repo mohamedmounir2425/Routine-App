@@ -140,7 +140,12 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     return () => subscription.unsubscribe();
   }, []);
 
-  // Keep Low-Energy mode synced with /plans
+  // Keep Low-Energy mode synced with /plans and midnight date rollover
+  const currentDateKey = getLocalDateString(now);
+  useEffect(() => {
+    setLowEnergy(isLowEnergyModeToday(currentDateKey));
+  }, [currentDateKey]);
+
   useEffect(() => {
     const onMeta = () => setLowEnergy(isLowEnergyModeToday(getLocalDateString()));
     window.addEventListener(PLAN_META_CHANGED_EVENT, onMeta);

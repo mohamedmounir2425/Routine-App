@@ -175,7 +175,7 @@ export function computeSharedPartnerProgress(
 ): number {
   const measurableTargets = targets.filter(
     (t) =>
-      (t.kind === 'number' || t.kind === 'currency' || t.targetValue > 0) &&
+      (t.kind === 'number' || t.kind === 'currency') &&
       Number.isFinite(t.targetValue) &&
       t.targetValue > 0
   );

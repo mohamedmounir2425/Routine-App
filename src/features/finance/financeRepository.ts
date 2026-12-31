@@ -368,6 +368,25 @@ export async function distributeGameyaPayout(
   return result;
 }
 
+async function clearLinkedVaultOnGoalTargets(vaultId: string): Promise<void> {
+  try {
+    const targets = await db.goalTargets.filter((t) => t.linkedVaultId === vaultId).toArray();
+    if (targets.length === 0) return;
+    const now = new Date().toISOString();
+    const updated = targets.map((t) => ({ ...t, linkedVaultId: undefined, updatedAt: now }));
+    await db.goalTargets.bulkPut(updated);
+    const { isSupabaseConfigured, supabase } = await import('../../lib/supabase');
+    if (isSupabaseConfigured()) {
+      const { syncSingleGoalTarget } = await import('../../db/syncEngine');
+      void supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session?.user) updated.forEach((t) => void syncSingleGoalTarget(session.user.id, t));
+      });
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function upsertFinanceVault(
   input: Omit<FinanceVault, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
 ): Promise<FinanceVault> {
@@ -387,6 +406,9 @@ export async function upsertFinanceVault(
     updatedAt: nowIso,
   };
   await db.financeVaults.put(vault);
+  if (existing?.linkedPlanId && existing.linkedPlanId !== vault.linkedPlanId) {
+    await clearLinkedVaultOnGoalTargets(vault.id);
+  }
   await notifyLinkedPlan(vault, profile.currency);
   return vault;
 }
@@ -422,6 +444,7 @@ export async function depositToVault(
 }
 
 export async function deleteFinanceVault(id: string): Promise<void> {
+  await clearLinkedVaultOnGoalTargets(id);
   await db.financeVaults.delete(id);
 }
 

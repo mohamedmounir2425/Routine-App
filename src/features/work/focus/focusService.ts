@@ -1,4 +1,5 @@
 import { workspaceStorage } from '../../../db/workspaceScope';
+import { getLocalDateString } from '../../../utils/dateUtils';
 export interface FocusSessionRecord {
   id: string;
   date: string; // ISO string
@@ -30,7 +31,7 @@ export function getFocusHistory(): FocusSessionRecord[] {
 
 export function getFocusStats(): FocusStats {
   const history = getFocusHistory();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateString();
 
   let totalMinutes = 0;
   let todaySessions = 0;
@@ -38,7 +39,8 @@ export function getFocusStats(): FocusStats {
 
   for (const session of history) {
     totalMinutes += session.minutes || 0;
-    if (session.date && session.date.startsWith(todayStr)) {
+    const sessionDay = session.date ? getLocalDateString(new Date(session.date)) : '';
+    if (sessionDay === todayStr) {
       todaySessions += 1;
       todayMinutes += session.minutes || 0;
     }

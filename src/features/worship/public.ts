@@ -32,4 +32,9 @@ export { getTodayTasbeehCount } from './tasbeeh/tasbeehQueries';
 export { calcWorshipDailyProgress } from './progress/worshipProgressCalc';
 export { getQuickAzkarShortcutForNow, getCurrentWorshipTimeSlot } from './data/worshipCalc';
 export type { QuickAzkarShortcutInfo } from './data/worshipCalc';
-export { getCoursesShownInToday, logLearningProgress } from './data/worshipRepository';
+export {
+  getCoursesShownInToday,
+  logLearningProgress,
+  togglePrayerLog,
+  recordQuranTilawah,
+} from './data/worshipRepository';

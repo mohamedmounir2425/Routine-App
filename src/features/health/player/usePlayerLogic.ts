@@ -218,7 +218,7 @@ export function usePlayerLogic({
     }
   }, [currentIndex, sessionExercises]);
 
-  // Countdown timer interval
+  // Countdown timer interval (pure state updaters; transitions handled in dedicated effect)
   useEffect(() => {
     if (phase === 'completed' || phase === 'overview' || isPaused) {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -238,12 +238,7 @@ export function usePlayerLogic({
                 sounds.playCountdownTick();
               }
             }
-
-            if (prev <= 1) {
-              handleExerciseFinish(true);
-              return 0;
-            }
-            return prev - 1;
+            return prev <= 1 ? 0 : prev - 1;
           });
         }
       } else if (phase === 'rest') {
@@ -251,12 +246,7 @@ export function usePlayerLogic({
           if (!isMuted && prev <= 4 && prev > 1) {
             sounds.playCountdownTick();
           }
-
-          if (prev <= 1) {
-            startNextExercise();
-            return 0;
-          }
-          return prev - 1;
+          return prev <= 1 ? 0 : prev - 1;
         });
       }
     }, 1000);
@@ -264,7 +254,24 @@ export function usePlayerLogic({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [phase, isPaused, isMuted, voiceCoachEnabled, currentIndex, setTracker.exerciseMode, setTracker.readyCountdown]);
+  }, [phase, isPaused, isMuted, voiceCoachEnabled, setTracker.exerciseMode, setTracker.readyCountdown]);
+
+  const handleExerciseFinishRef = useRef<(auto?: boolean) => void>(() => {});
+  const startNextExerciseRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    if (isPaused) return;
+    if (
+      phase === 'exercise' &&
+      setTracker.exerciseMode === 'continuous' &&
+      setTracker.readyCountdown === null &&
+      timeLeft === 0
+    ) {
+      handleExerciseFinishRef.current(true);
+    } else if (phase === 'rest' && restTimeLeft === 0) {
+      startNextExerciseRef.current();
+    }
+  }, [phase, isPaused, timeLeft, restTimeLeft, setTracker.exerciseMode, setTracker.readyCountdown]);
 
   const startFreshSession = () => {
     clearSavedWorkoutSession(routine);
@@ -373,6 +380,8 @@ export function usePlayerLogic({
   const handleSkipRest = () => {
     startNextExercise();
   };
+  handleExerciseFinishRef.current = handleExerciseFinish;
+  startNextExerciseRef.current = startNextExercise;
 
   const handleAddRestSeconds = (sec: number) => {
     setRestTimeLeft(prev => prev + sec);

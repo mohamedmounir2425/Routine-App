@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
-import { db } from '../db/database';
+import { db, updateUserSettings } from '../db/database';
 import { DEFAULT_USER_SETTINGS } from '../db/seeds/tipsAndDefaults';
 import {
   getLoadedDocumentManifestSpace,
@@ -103,8 +103,8 @@ export function useAppController() {
   }, [handleInstallSpacePwa]);
 
   const handleUpdateSettings = async (next: UserSettings) => {
-    await db.settings.put(next);
-    setSettings(next);
+    const saved = await updateUserSettings(next);
+    setSettings(saved);
   };
 
   return {

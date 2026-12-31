@@ -532,7 +532,7 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const unsubscribers = connectedRoomIds.map(roomId =>
       subscribeHomeCollaboration(
         roomId,
-        { userId: currentUserId, displayName: currentActorName, section: sectionFromPathname(pathname) },
+        { userId: currentUserId, displayName: currentActorName, section: sectionFromPathname(window.location.pathname) },
         {
           onPresenceChange: list => {
             presenceByRoom.set(roomId, list);
@@ -558,7 +558,6 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     roomIdsKey,
     currentUserId,
     user,
-    pathname,
     currentActorName,
     activeSharedOwnerId,
     notification,

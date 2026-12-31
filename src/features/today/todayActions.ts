@@ -1,6 +1,6 @@
 import { db } from '../../db/database';
 import { LifeTask, HomeProject, WorkoutLog } from '../../types';
-import { AzkarCategoryKey, AzkarLog } from '../worship/public';
+import { AzkarCategoryKey, AzkarLog, togglePrayerLog, recordQuranTilawah } from '../worship/public';
 import { toggleTaskCompletion } from '../../db/taskQueries';
 import { completeProjectStep } from '../../db/projectQueries';
 import { 
@@ -71,13 +71,36 @@ export async function executeToggleTask(
 
 /**
  * Toggles the Fard prayer completion state for today.
- * Delegates directly to the existing domain prayer persistence layer.
+ * Updates both the legacy workspaceStorage cache and Worship v2 Dexie prayerDailyLogs
+ * so /today, /worship, and /plans habit signals stay bidirectionally synced.
  */
 export function executeTogglePrayer(
   prayerId: string,
   targetDateStr?: string
 ): DailyPrayerRecord {
-  return toggleDailyPrayerFard(prayerId, targetDateStr);
+  const dateStr = targetDateStr || getLocalDateString();
+  const next = toggleDailyPrayerFard(prayerId, dateStr);
+  if (
+    prayerId === 'fajr' ||
+    prayerId === 'dhuhr' ||
+    prayerId === 'asr' ||
+    prayerId === 'maghrib' ||
+    prayerId === 'isha'
+  ) {
+    void (async () => {
+      try {
+        const logId = `prayer_${dateStr}_${prayerId}`;
+        const existing = await db.prayerDailyLogs.get(logId);
+        const existingDone = Boolean(existing && existing.status !== 'missed');
+        if (existingDone !== next.fard) {
+          await togglePrayerLog(prayerId, dateStr, 'on_time');
+        }
+      } catch (err) {
+        console.warn('Could not sync prayer toggle to Worship v2 table:', err);
+      }
+    })();
+  }
+  return next;
 }
 
 /**
@@ -92,13 +115,19 @@ export async function executeCompleteProjectAction(
 
 /**
  * Records an incremental page read for today's Quran target.
- * Delegates directly to the existing domain Quran persistence layer.
+ * Updates both legacy workspaceStorage and Worship v2 Dexie quranLogs.
  */
 export function executeAddQuranPage(
   amount: number = 1,
   targetDateStr?: string
 ): number {
-  const status = recordQuranPageRead(amount, targetDateStr);
+  const dateStr = targetDateStr || getLocalDateString();
+  const status = recordQuranPageRead(amount, dateStr);
+  if (amount > 0) {
+    void recordQuranTilawah({ pagesCount: amount, logDate: dateStr }).catch((err) => {
+      console.warn('Could not sync Quran log to Worship v2 table:', err);
+    });
+  }
   return status.pagesRead;
 }
 

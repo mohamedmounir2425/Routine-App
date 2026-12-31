@@ -262,10 +262,17 @@ export async function getWeeklyProgress(
   const workoutLogs = await db.workoutLogs.toArray();
   const allTasks = await db.tasks.toArray();
 
+  const toLocalKey = (raw?: string | null): string => {
+    if (!raw) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const parsed = new Date(raw);
+    return Number.isFinite(parsed.getTime()) ? getLocalDateString(parsed) : raw.slice(0, 10);
+  };
+
   for (let i = 6; i >= 0; i--) {
     const d = parseLocalDate(endDateStr);
     d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split('T')[0];
+    const dateStr = getLocalDateString(d);
     const dayNameAr = ARABIC_DAYS[d.getDay()] || '';
 
     // Snapshot for this day
@@ -273,7 +280,7 @@ export async function getWeeklyProgress(
 
     // Workout count on date
     const dayWorkouts = workoutLogs.filter(
-      (l) => l.completedAt && l.completedAt.startsWith(dateStr)
+      (l) => toLocalKey(l.completedAt) === dateStr
     ).length;
 
     // Completed tasks count on date
@@ -282,12 +289,12 @@ export async function getWeeklyProgress(
       if (t.isRecurring) {
         return Array.isArray(t.recurringCompletionDates) && t.recurringCompletionDates.includes(dateStr);
       }
-      return t.completedAt && t.completedAt.startsWith(dateStr);
+      return toLocalKey(t.completedAt) === dateStr;
     }).length;
 
     // Focus minutes on date
     const dayFocus = focusHistory
-      .filter((s) => s.date && s.date.startsWith(dateStr))
+      .filter((s) => toLocalKey(s.date) === dateStr)
       .reduce((sum, s) => sum + (s.minutes || 0), 0);
 
     days.push({

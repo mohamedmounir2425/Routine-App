@@ -52,6 +52,15 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
   const [tapPulse, setTapPulse] = useState(false);
   const [animProgress, setAnimProgress] = useState(0);
   const rafRef = useRef<number | null>(null);
+  const completeTimerRef = useRef<number | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (completeTimerRef.current !== null) window.clearTimeout(completeTimerRef.current);
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
   const [sparks, setSparks] = useState<
     Array<{ id: number; x: number; y: number; text: string; isMilestone: boolean }>
   >([]);
@@ -157,7 +166,8 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
       }
 
       setTapPulse(true);
-      window.setTimeout(() => setTapPulse(false), 120);
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+      pulseTimerRef.current = window.setTimeout(() => setTapPulse(false), 120);
       if (mode === 'beads' && !batterySaver) triggerBeadAnimation();
 
       if (next >= safeTarget) triggerHaptic([55, 45, 85]);
@@ -176,7 +186,9 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
             // ignore
           }
         }
-        window.setTimeout(() => {
+        if (completeTimerRef.current !== null) window.clearTimeout(completeTimerRef.current);
+        completeTimerRef.current = window.setTimeout(() => {
+          completeTimerRef.current = null;
           onComplete();
         }, batterySaver ? 240 : 420);
       } else if (soundEnabled) {

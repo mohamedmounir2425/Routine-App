@@ -120,6 +120,8 @@ export async function syncVaultToLinkedPlan(
   currency?: string
 ): Promise<void> {
   if (!vault.linkedPlanId) return;
+  const planExists = await db.plans.get(vault.linkedPlanId);
+  if (!planExists) return;
   const cleanCurrency = (currency ?? 'ج.م').trim() || 'ج.م';
   // Keep synchronous compatibility cache updated immediately for legacy readers/tests
   try {
@@ -137,7 +139,7 @@ export async function syncVaultToLinkedPlan(
     const planTargets = await db.goalTargets.where('planId').equals(vault.linkedPlanId).toArray();
     const existing =
       planTargets.find((t) => t.kind === 'currency' && t.linkedVaultId === vault.id) ??
-      planTargets.find((t) => t.kind === 'currency');
+      planTargets.find((t) => t.kind === 'currency' && !t.linkedVaultId);
     const now = new Date().toISOString();
     const targetRow = {
       id: existing?.id ?? `gt_vault_${vault.id}`,

@@ -1149,5 +1149,118 @@ export async function runPlansAndLearningSyncTests(): Promise<TestResult[]> {
     }
   });
 
+  await check('audit Block A regressions: multi-vault target isolation, fard-only prayer signal, non-NaN idle days, shared partner progress', async () => {
+    const todayStr = getLocalDateString();
+    const plan = await createPlan({
+      title: 'خطة اختبار تعدد الخزائن',
+      category: 'finance',
+      status: 'active',
+      startDate: '',
+    });
+    const v1 = `v_audit_1_${Date.now()}`;
+    const v2 = `v_audit_2_${Date.now()}`;
+    const orphanVaultId = `v_orphan_${Date.now()}`;
+    try {
+      // Empty startDate must never yield NaN idleDays
+      const activity = computePlanActivityStatus({
+        plan,
+        milestones: [],
+        tasks: [],
+        checkins: [],
+        todayStr,
+      });
+      if (!Number.isFinite(activity.idleDays) || Number.isNaN(activity.idleDays)) {
+        throw new Error(`Expected finite idleDays, got ${activity.idleDays}`);
+      }
+
+      // Multi-vault sync must create TWO separate currency targets without overwriting
+      await syncVaultToLinkedPlan(
+        { id: v1, title: 'خزنة 1', currentAmount: 1000, targetAmount: 5000, monthlyTarget: 500, linkedPlanId: plan.id, iconKey: 'bike', createdAt: todayStr, updatedAt: todayStr },
+        'ج.م'
+      );
+      await syncVaultToLinkedPlan(
+        { id: v2, title: 'خزنة 2', currentAmount: 2000, targetAmount: 10000, monthlyTarget: 1000, linkedPlanId: plan.id, iconKey: 'shield', createdAt: todayStr, updatedAt: todayStr },
+        'ج.م'
+      );
+      const targets = await db.goalTargets.where('planId').equals(plan.id).toArray();
+      if (targets.length !== 2) {
+        throw new Error(`Expected 2 separate currency targets for 2 vaults, got ${targets.length}`);
+      }
+
+      // Orphan planId must not create GoalTarget
+      await syncVaultToLinkedPlan(
+        { id: orphanVaultId, title: 'خزنة يتيمة', currentAmount: 500, targetAmount: 1000, monthlyTarget: 100, linkedPlanId: 'non_existent_plan_id', iconKey: 'shield', createdAt: todayStr, updatedAt: todayStr },
+        'ج.م'
+      );
+      const orphanTarget = await db.goalTargets.get(`gt_vault_${orphanVaultId}`);
+      if (orphanTarget) {
+        throw new Error('Expected no GoalTarget created for missing planId');
+      }
+
+      // worship_prayers habit_signal must ignore missed and sunnah prayers
+      const pMissed = `prayer_${todayStr}_fajr`;
+      const pOnTime = `prayer_${todayStr}_dhuhr`;
+      const pSunnah = `prayer_${todayStr}_dhuha`;
+      await db.prayerDailyLogs.bulkPut([
+        { id: pMissed, logDate: todayStr, prayerCode: 'fajr', status: 'missed', completedAt: new Date().toISOString() },
+        { id: pOnTime, logDate: todayStr, prayerCode: 'dhuhr', status: 'on_time', completedAt: new Date().toISOString() },
+        { id: pSunnah, logDate: todayStr, prayerCode: 'dhuha', status: 'on_time', completedAt: new Date().toISOString() },
+      ]);
+      try {
+        const res = await resolveTargetLiveProgress(
+          {
+            id: 'gt_prayer_fard_only',
+            planId: plan.id,
+            title: 'صلوات الفرض',
+            kind: 'habit_signal',
+            habitSignalSource: 'worship_prayers',
+            habitWindowDays: 1,
+            startValue: 0,
+            currentValue: 0,
+            targetValue: 5,
+            sortOrder: 3,
+            createdAt: todayStr,
+            updatedAt: todayStr,
+          },
+          todayStr
+        );
+        if (res.current !== 1) {
+          throw new Error(`Expected exactly 1 fard prayer counted (ignoring missed & sunnah), got ${res.current}`);
+        }
+      } finally {
+        await db.prayerDailyLogs.bulkDelete([pMissed, pOnTime, pSunnah]);
+      }
+
+      // computeSharedPartnerProgress must ignore linked/habit targets whose persisted currentValue is 0
+      const pct = computeSharedPartnerProgress(
+        [
+          {
+            id: 'gt_linked_zero',
+            planId: plan.id,
+            title: 'مسار تعلّم مرتبط',
+            kind: 'linked_learning',
+            linkedLearningId: 'course_x',
+            startValue: 0,
+            currentValue: 0,
+            targetValue: 10,
+            sortOrder: 1,
+            createdAt: todayStr,
+            updatedAt: todayStr,
+          },
+        ],
+        [
+          { id: 'ms_done', planId: plan.id, title: 'مكتمل', order: 0, isCompleted: true, createdAt: todayStr },
+          { id: 'ms_open', planId: plan.id, title: 'متبقي', order: 1, isCompleted: false, createdAt: todayStr },
+        ],
+        []
+      );
+      if (pct !== 50) {
+        throw new Error(`Expected shared partner progress to fall back to milestones (50%), got ${pct}%`);
+      }
+    } finally {
+      await deletePlan(plan.id);
+    }
+  });
+
   return results;
 }

@@ -1,7 +1,7 @@
 import { db, type PendingSyncItem } from './database';
 import { SYNC_ENTITIES, type SyncRow } from './syncEntities';
 import { queueMutation } from './syncQueue';
-import { CURRENT_WORKSPACE } from './workspaceScope';
+import { CURRENT_WORKSPACE, workspaceStorage } from './workspaceScope';
 import { getLocalDateString } from '../utils/dateUtils';
 import { deleteLearningPacingPlan } from './learningPacingStore';
 import type {
@@ -269,11 +269,20 @@ export async function deleteLearningItem(id: string): Promise<void> {
     await enqueueLearningSync('learning_logs', log, 'delete');
   }
   deleteLearningPacingPlan(id);
+  const pinned = getCoursesShownInToday();
+  if (pinned.includes(id)) {
+    const next = pinned.filter((courseId) => courseId !== id);
+    try {
+      workspaceStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage error
+    }
+  }
 }
 
 export function getCoursesShownInToday(): string[] {
   try {
-    const raw = localStorage.getItem(COURSES_IN_TODAY_KEY);
+    const raw = workspaceStorage.getItem(COURSES_IN_TODAY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
@@ -287,7 +296,7 @@ export function enableCourseInToday(courseId: string): string[] {
   current.add(courseId);
   const next = Array.from(current);
   try {
-    localStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
+    workspaceStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
   } catch {
     // ignore
   }
@@ -303,7 +312,7 @@ export function toggleCourseShownInToday(courseId: string): string[] {
   }
   const next = Array.from(current);
   try {
-    localStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
+    workspaceStorage.setItem(COURSES_IN_TODAY_KEY, JSON.stringify(next));
   } catch {
     // ignore
   }

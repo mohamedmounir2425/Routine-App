@@ -281,9 +281,12 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isFullscreen]);
 
+  const flushPendingSaveRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      flushPendingSaveRef.current();
     };
   }, []);
 
@@ -367,6 +370,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
       });
     }
   }, [onLogTasbeeh, todayStr]);
+  flushPendingSaveRef.current = flushPendingSave;
 
   const triggerBeadAnimation = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);

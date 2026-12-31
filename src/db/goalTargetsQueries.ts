@@ -221,7 +221,8 @@ export async function upsertPlanCurrencyTarget(
   const existing =
     (meta.linkedVaultId
       ? planTargets.find((t) => t.kind === 'currency' && t.linkedVaultId === meta.linkedVaultId)
-      : undefined) ?? planTargets.find((t) => t.kind === 'currency');
+      : undefined) ??
+    planTargets.find((t) => t.kind === 'currency' && !t.linkedVaultId);
 
   const saved = await saveGoalTarget({
     id: existing?.id ?? `gt_fin_${planId}`,
