@@ -594,7 +594,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => {
               setAccountMenuOpen(false);
-              window.dispatchEvent(new CustomEvent('work:toggle-shortcuts'));
+              window.dispatchEvent(new CustomEvent('lifeos:toggle-shortcuts-modal'));
             }}
             className="hidden md:flex w-full min-h-8 h-8 px-2.5 rounded-md items-center justify-between gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
           >
@@ -666,7 +666,7 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
             type="button"
             onClick={() => {
               setAccountMenuOpen(false);
-              window.dispatchEvent(new CustomEvent('work:toggle-shortcuts'));
+              window.dispatchEvent(new CustomEvent('lifeos:toggle-shortcuts-modal'));
             }}
             className="hidden md:flex w-full min-h-8 h-8 px-2.5 rounded-md items-center justify-between gap-2 text-[12.5px] font-medium text-[var(--cu-text-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer transition-colors text-start"
           >

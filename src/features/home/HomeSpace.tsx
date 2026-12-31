@@ -332,16 +332,21 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
     };
   }, [isViewingShared, sharedData, localBadges, pendingIncoming.length, prefs.smartDefaults.expiringSoonDays]);
 
-  // Global Ctrl+K shortcut inside Home space
+  // Home-specific Command Palette: Ctrl+Shift+K or dispatched from Global Command Palette (Ctrl+K belongs to Global)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
         e.preventDefault();
         setCmdOpen(prev => !prev);
       }
     };
+    const onOpenHomeCmd = () => setCmdOpen(true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('home:open-command-palette', onOpenHomeCmd);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('home:open-command-palette', onOpenHomeCmd);
+    };
   }, []);
 
   // Reset mobile nav visibility on route change
@@ -776,7 +781,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
                 <Search size={15} className="shrink-0 transition-colors group-hover:text-home-accent" />
                 <span className="hidden flex-1 text-start lg:inline">بحث سريع…</span>
                 <kbd className="hidden rounded-md border border-home-border bg-home-raised px-1.5 py-0.5 text-[10px] font-bold text-home-muted xl:inline-block">
-                  Ctrl K
+                  بحث المنزل
                 </kbd>
               </button>
 

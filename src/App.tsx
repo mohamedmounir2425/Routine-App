@@ -19,6 +19,19 @@ import { useTranslation } from './i18n';
 import type { NutritionRecipeAdapter } from './types/health';
 import type { LifeSpaceId } from './types/spaces';
 import { useContextualSwipeNavigation } from './hooks/useContextualSwipeNavigation';
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { ChordIndicatorPill } from './components/shortcuts/ChordIndicatorPill';
+
+const GlobalCommandPalette = lazy(() =>
+  import('./components/shortcuts/GlobalCommandPalette').then((m) => ({
+    default: m.GlobalCommandPalette,
+  }))
+);
+const GlobalShortcutsModal = lazy(() =>
+  import('./components/shortcuts/GlobalShortcutsModal').then((m) => ({
+    default: m.GlobalShortcutsModal,
+  }))
+);
 
 const SpacesPage = lazy(() => import('./features/spaces').then(module => ({ default: module.SpacesPage })));
 const SpacesOnboardingModal = lazy(() => import('./features/spaces').then(module => ({ default: module.SpacesOnboardingModal })));
@@ -100,6 +113,12 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
   };
   const { currentStreak, todayRoutine, startRoutinePlayback, isWorkoutActive } = useHealthIntegration();
   useContextualSwipeNavigation({ isWorkoutActive });
+  const { paletteOpen, setPaletteOpen, shortcutsOpen, setShortcutsOpen, armedChord } =
+    useGlobalShortcuts({
+      enabledSpaces: settings.enabledSpaces,
+      isWorkoutActive,
+      isAuthBlocked: isBlockedOnAuthGate,
+    });
 
   // Sync root `data-space` attribute with active route unless locked by DevThemeSwitcher
   useEffect(() => {
@@ -302,6 +321,33 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
 
       {/* Global Consumer-App Toast Notifications */}
       <Toaster />
+
+      {/* Global Shortcuts: Command Palette (Ctrl+K), Cheat-Sheet (?), and Chord Pill */}
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <GlobalCommandPalette
+            open={paletteOpen}
+            onOpenChange={setPaletteOpen}
+            enabledSpaces={settings.enabledSpaces}
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
+            onOpenShortcuts={() => {
+              setPaletteOpen(false);
+              setShortcutsOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <GlobalShortcutsModal
+            open={shortcutsOpen}
+            onOpenChange={setShortcutsOpen}
+            currentPathname={location.pathname}
+          />
+        </Suspense>
+      )}
+      <ChordIndicatorPill active={armedChord} enabledSpaces={settings.enabledSpaces} />
 
       {/* DEV-only collapsible theme preview tool */}
       {import.meta.env.DEV && (

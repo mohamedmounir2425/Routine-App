@@ -30,6 +30,7 @@ try {
   const reliability = await server.ssrLoadModule('/src/db/reliability.test.ts');
   const decisions = await server.ssrLoadModule('/src/features/today/todayDecisionEngine.test.ts');
   const todayRhythm = await server.ssrLoadModule('/src/features/today/todayRhythmEngine.test.ts');
+  const globalShortcuts = await server.ssrLoadModule('/src/shared/shortcuts/globalShortcuts.test.ts');
   const spaces = await server.ssrLoadModule('/src/features/today/spaceTaskService.test.ts');
   const syncSafety = await server.ssrLoadModule('/src/db/syncSafety.test.ts');
   const cloudMappers = await server.ssrLoadModule('/src/db/cloudMappers.test.ts');
@@ -52,6 +53,7 @@ try {
   extraResults.push(...await slice5.runSlice5Tests());
   const kitchenBackup = await server.ssrLoadModule('/src/features/home/inventory/kitchenBackup.test.ts');
   extraResults.push(...await kitchenBackup.runKitchenBackupTests());
+  extraResults.push(...globalShortcuts.runGlobalShortcutsTests());
   const plansLearning = await server.ssrLoadModule('/src/db/plansAndLearningSync.test.ts');
   extraResults.push(...await plansLearning.runPlansAndLearningSyncTests());
   const plansCockpit = await server.ssrLoadModule('/src/features/plans/planCockpitEngine.test.ts');

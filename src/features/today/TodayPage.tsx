@@ -225,16 +225,33 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     };
   }, [preferences, loadFeed, ar, invalidateRequests]);
 
-  // Quick-add listener (?new=1 or custom event)
+  // Quick-add, Plan-Day, and Rest-Break listeners (query params or global Ctrl+K events)
   useEffect(() => {
     const openQuickAdd = () => {
       setEditingTask(null);
       setIsQuickAddOpen(true);
     };
+    const openPlanDay = () => setIsDayPlanningOpen(true);
+    const openRestBreak = () => setIsRestBreakOpen(true);
+
     const params = new URLSearchParams(window.location.search);
+    let mutated = false;
     if (params.get('new') === '1') {
       openQuickAdd();
       params.delete('new');
+      mutated = true;
+    }
+    const action = params.get('action');
+    if (action === 'plan-day') {
+      openPlanDay();
+      params.delete('action');
+      mutated = true;
+    } else if (action === 'rest-break') {
+      openRestBreak();
+      params.delete('action');
+      mutated = true;
+    }
+    if (mutated) {
       const nextSearch = params.toString();
       window.history.replaceState(
         {},
@@ -242,8 +259,15 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
         `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
       );
     }
+
     window.addEventListener('today:open-quick-add', openQuickAdd);
-    return () => window.removeEventListener('today:open-quick-add', openQuickAdd);
+    window.addEventListener('today:open-plan-day', openPlanDay);
+    window.addEventListener('today:open-rest-break', openRestBreak);
+    return () => {
+      window.removeEventListener('today:open-quick-add', openQuickAdd);
+      window.removeEventListener('today:open-plan-day', openPlanDay);
+      window.removeEventListener('today:open-rest-break', openRestBreak);
+    };
   }, []);
 
   const perform = async (action: () => Promise<void> | void) => {

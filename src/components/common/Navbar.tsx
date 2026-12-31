@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, RefreshCw, Download, CalendarDays } from 'lucide-react';
+import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, RefreshCw, Download, CalendarDays, Search } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { getPwaSpaceFromPathname, getSpaceLogoUrl, type PwaSpaceId } from '../../config/pwaSpaces';
 import { useTranslation } from '../../i18n';
@@ -173,8 +173,25 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          {/* Quick Actions (Install Space, Calendar on mobile, Language, Theme, Cloud Sync) */}
+          {/* Quick Actions (Search Ctrl+K, Install Space, Calendar on mobile, Language, Theme, Cloud Sync) */}
           <div className="home-global-actions flex items-center gap-2">
+            {/* Global Command Palette Trigger (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('lifeos:open-command-palette'))}
+              aria-label={language === 'ar' ? 'بحث سريع وأوامر (Ctrl+K)' : 'Quick search (Ctrl+K)'}
+              title={language === 'ar' ? 'بحث سريع وأوامر (Ctrl+K)' : 'Quick search (Ctrl+K)'}
+              className="min-w-11 min-h-11 md:min-w-0 md:px-3 rounded-xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Search className="w-4 h-4 shrink-0" />
+              <span className="hidden lg:inline text-xs font-medium">
+                {language === 'ar' ? 'بحث' : 'Search'}
+              </span>
+              <kbd dir="ltr" className="hidden md:inline-flex px-1.5 py-0.5 rounded border border-border-default bg-bg-surface text-[10px] font-mono font-bold text-text-muted">
+                Ctrl K
+              </kbd>
+            </button>
+
             {/* Mobile-only Global Calendar shortcut */}
             <button
               type="button"

@@ -554,6 +554,18 @@ export const PlansWorkspaceShell: React.FC<PlansWorkspaceShellProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('lifeos:open-command-palette'))}
+              aria-label="لوحة الأوامر والبحث العام (Ctrl+K)"
+              title="لوحة الأوامر (Ctrl+K)"
+              className="grid size-11 md:size-9 md:w-auto md:px-2.5 place-items-center md:inline-flex md:items-center md:gap-1.5 rounded-lg border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] text-[var(--pl-text-secondary)] hover:text-[var(--pl-text-primary)] cursor-pointer transition-colors"
+            >
+              <Search className="size-4" strokeWidth={1.85} />
+              <kbd dir="ltr" className="hidden md:inline text-[10px] font-mono font-bold text-[var(--pl-text-muted)]">
+                Ctrl K
+              </kbd>
+            </button>
             {isSearchable && (
               <div className="hidden lg:flex items-center gap-1.5 h-8.5 w-52 rounded-lg border border-[var(--pl-border)] bg-[var(--pl-bg-subtle)] px-2.5 focus-within:border-[var(--pl-accent)]">
                 <Search className="size-3.5 text-[var(--pl-text-muted)] shrink-0" />
