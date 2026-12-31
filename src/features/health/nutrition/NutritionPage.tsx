@@ -1,7 +1,35 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Collapse, Input, InputNumber, Modal, Radio, Select, Tag } from 'antd';
-import type { NutritionMeal, NutritionPlan, NutritionRecipe } from '../../../types/health';
+import { useSearchParams } from 'react-router-dom';
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Edit3,
+  ExternalLink,
+  Heart,
+  Link2,
+  Plus,
+  Scale,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Unlink,
+  Utensils,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import type { NutritionMeal, NutritionPlan, NutritionRecipe, WeightMeasurement } from '../../../types/health';
 import { workspaceStorage } from '../../../db/workspaceScope';
+import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import { DatePicker } from '../../../components/ui/date-picker';
+import {
+  FormFocusSection,
+  FormSectionLauncher,
+  FormSegmentedControl,
+  FormSummaryPill,
+  useFormFocusSection,
+} from '../../../components/ui/form-primitives';
+import { triggerHaptic } from '../../../utils/haptics';
 import { useHealthRecords } from '../hooks/useHealthRecords';
 import { useNutritionRecipes } from './NutritionContext';
 import {
@@ -25,6 +53,48 @@ function readDraft(): NutritionPlan | null {
   }
 }
 
+function WeightSparkline({ entries }: { entries: WeightMeasurement[] }) {
+  if (entries.length < 2) return null;
+  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date)).slice(-12);
+  const values = sorted.map((e) => e.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = Math.max(max - min, 1);
+  const w = 320;
+  const h = 76;
+  const pad = 10;
+  const pts = sorted.map((entry, idx) => {
+    const x = pad + (idx / Math.max(sorted.length - 1, 1)) * (w - pad * 2);
+    const y = h - pad - ((entry.value - min) / range) * (h - pad * 2);
+    return { x, y, entry };
+  });
+  const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+
+  return (
+    <div className="rounded-2xl border border-border-subtle bg-bg-subtle/60 p-3">
+      <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-text-muted">
+        <span>تطور القياسات الأخيرة</span>
+        <span>
+          {min} — {max} {sorted[sorted.length - 1].unit === 'kg' ? 'كجم' : 'رطل'}
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-18 w-full overflow-visible" aria-hidden="true">
+        <path
+          d={path}
+          fill="none"
+          className="stroke-space-primary"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {pts.map((p) => (
+          <circle key={p.entry.id} cx={p.x} cy={p.y} r="3.5" className="fill-space-primary" />
+        ))}
+      </svg>
+    </div>
+  );
+}
+
 function RecipePicker({
   select,
   close,
@@ -44,11 +114,13 @@ function RecipePicker({
     let current = true;
     void adapter
       .list()
-      .then(rows => {
+      .then((rows) => {
         if (current) setRecipes(rows);
       })
       .catch(() => {
-        if (current) setError('تعذر تحميل مكتبة المنزل. تقدر تكتب الوجبة مباشرة وتحاول الربط لاحقًا.');
+        if (current) {
+          setError('تعذر تحميل مكتبة المنزل. تقدر تكتب الوجبة مباشرة وتحاول الربط لاحقًا.');
+        }
       })
       .finally(() => {
         if (current) setLoading(false);
@@ -58,47 +130,100 @@ function RecipePicker({
     };
   }, [adapter]);
 
+  const filtered = recipes.filter(
+    (r) =>
+      (!favorite || r.isFavorite) &&
+      (!light || r.isLight) &&
+      r.title.toLowerCase().includes(search.toLowerCase())
+  );
+
   return (
-    <Modal open title="اختيار وصفة من المنزل" footer={null} onCancel={close}>
-      <div className="space-y-4">
-        <Input.Search
-          placeholder="بحث باسم الوصفة"
-          aria-label="بحث الوصفات"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
-        <div className="flex gap-4">
-          <Checkbox checked={favorite} onChange={e => setFavorite(e.target.checked)}>
-            المفضلة
-          </Checkbox>
-          <Checkbox checked={light} onChange={e => setLight(e.target.checked)}>
-            الخفيفة
-          </Checkbox>
+    <ResponsiveOverlay
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+      kind="details"
+      title="اختيار وصفة من المنزل"
+      description="«خفيفة» وسم شخصي للمساعدة في الاختيار."
+      desktopClassName="max-w-md"
+    >
+      <div className="space-y-3.5 pb-2">
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-text-muted" />
+          <input
+            type="text"
+            aria-label="بحث الوصفات"
+            placeholder="بحث باسم الوصفة..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="min-h-11 w-full rounded-xl border border-border-default bg-bg-subtle pr-10 pl-3 text-sm text-text-primary placeholder:text-text-muted focus:border-space-primary focus:outline-none"
+          />
         </div>
-        <p className="text-sm opacity-70">«خفيفة» وسم شخصي للمساعدة في الاختيار. اختر ما يناسب نظامك بنفسك.</p>
-        {error && <Alert title={error} type="error" />}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setFavorite((v) => !v)}
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-bold ${
+              favorite
+                ? 'border-warning-border bg-warning-soft text-warning-text'
+                : 'border-border-default bg-bg-subtle text-text-secondary'
+            }`}
+          >
+            <Heart className={`size-3.5 ${favorite ? 'fill-warning-base' : ''}`} />
+            <span>المفضلة</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLight((v) => !v)}
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-bold ${
+              light
+                ? 'border-success-border bg-success-soft text-success-text'
+                : 'border-border-default bg-bg-subtle text-text-secondary'
+            }`}
+          >
+            <Sparkles className="size-3.5" />
+            <span>الخفيفة</span>
+          </button>
+        </div>
+
+        {error && (
+          <p role="alert" className="rounded-xl border border-danger-border bg-danger-soft px-3 py-2 text-xs font-bold text-danger-text">
+            {error}
+          </p>
+        )}
+
         {loading ? (
-          <p role="status">جارٍ التحميل…</p>
+          <p role="status" className="py-6 text-center text-xs text-text-muted">
+            جارٍ التحميل…
+          </p>
         ) : (
-          <div className="max-h-80 space-y-2 overflow-y-auto">
-            {recipes
-              .filter(
-                r =>
-                  (!favorite || r.isFavorite) &&
-                  (!light || r.isLight) &&
-                  r.title.toLowerCase().includes(search.toLowerCase())
-              )
-              .map(r => (
-                <Button key={r.id} block onClick={() => select(r)}>
-                  {r.title}
-                  {r.isLight ? ' · خفيفة' : ''}
-                </Button>
-              ))}
-            {!recipes.length && !error && <p>لا توجد وصفات محفوظة. اكتب وجبتك أو أضف وصفة في المنزل.</p>}
+          <div className="max-h-80 space-y-2 overflow-y-auto pe-1">
+            {filtered.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => select(r)}
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-border-default bg-bg-subtle px-3.5 py-2 text-start text-xs font-bold text-text-primary transition-colors hover:border-space-border hover:bg-space-soft/50"
+              >
+                <span className="truncate">{r.title}</span>
+                {r.isLight && (
+                  <span className="shrink-0 rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-bold text-success-text">
+                    خفيفة
+                  </span>
+                )}
+              </button>
+            ))}
+            {!recipes.length && !error && (
+              <p className="py-6 text-center text-xs text-text-muted">
+                لا توجد وصفات محفوظة. اكتب وجبتك أو أضف وصفة في المنزل.
+              </p>
+            )}
           </div>
         )}
       </div>
-    </Modal>
+    </ResponsiveOverlay>
   );
 }
 
@@ -117,6 +242,9 @@ function NutritionEditor({
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; content?: string }>({});
   const [saving, setSaving] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+
+  const focus = useFormFocusSection<'more'>(null);
 
   const dirty = JSON.stringify(plan) !== JSON.stringify(initial);
 
@@ -136,19 +264,21 @@ function NutritionEditor({
   }, [dirty]);
 
   const updateMeal = (id: string, change: Partial<NutritionMeal>) => {
-    setFieldErrors(prev => ({ ...prev, content: undefined }));
-    setPlan({ ...plan, meals: plan.meals.map(m => (m.id === id ? { ...m, ...change } : m)) });
+    setFieldErrors((prev) => ({ ...prev, content: undefined }));
+    setPlan({ ...plan, meals: plan.meals.map((m) => (m.id === id ? { ...m, ...change } : m)) });
   };
 
-  const cancel = () => {
-    if (!dirty || window.confirm('تجاهل التعديلات غير المحفوظة؟')) {
+  const requestClose = () => {
+    if (!dirty) {
       workspaceStorage.removeItem(DRAFT);
       close();
+    } else {
+      setDiscardOpen(true);
     }
   };
 
   const addMeal = () => {
-    setFieldErrors(prev => ({ ...prev, content: undefined }));
+    setFieldErrors((prev) => ({ ...prev, content: undefined }));
     setPlan({
       ...plan,
       meals: [
@@ -165,262 +295,451 @@ function NutritionEditor({
     });
   };
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    const nextErrors: { name?: string; content?: string } = {};
+    if (!plan.name.trim()) nextErrors.name = 'أدخل اسم النظام الغذائي';
+    if (plan.mode === 'text' && !plan.text.trim()) {
+      nextErrors.content = 'اكتب محتوى النظام الغذائي قبل الحفظ';
+    } else if (plan.mode === 'meals') {
+      if (!plan.meals.length) {
+        nextErrors.content = 'أضف وجبة واحدة على الأقل';
+      } else if (plan.meals.some((m) => !m.text.trim() && !m.recipeId)) {
+        nextErrors.content = 'أضف وصف الوجبة أو اربطها بوصفة لكل وجبة';
+      }
+    }
+    setFieldErrors(nextErrors);
+    if (nextErrors.name || nextErrors.content) {
+      setError(nextErrors.name ?? nextErrors.content ?? '');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      await saveNutrition(plan);
+      if (activateOnSave) await activateNutrition(plan.id);
+      workspaceStorage.removeItem(DRAFT);
+      toast.success(activateOnSave ? 'تم حفظ وتفعيل النظام ✓' : 'تم حفظ النظام ✓');
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر الحفظ');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const hasMore = Boolean(
+    plan.description.trim() ||
+      plan.notes.trim() ||
+      plan.startDate ||
+      plan.endDate ||
+      plan.tracking ||
+      plan.weightTracking
+  );
+  const showMore = hasMore || focus.activeSection === 'more';
+
   return (
-    <Modal open title="نظامي الغذائي" onCancel={cancel} footer={null} width={760} maskClosable={false}>
-      <form
-        className="space-y-5"
-        onSubmit={async e => {
-          e.preventDefault();
-          if (saving) return;
-          const nextErrors: { name?: string; content?: string } = {};
-          if (!plan.name.trim()) nextErrors.name = 'أدخل اسم النظام الغذائي';
-          if (plan.mode === 'text' && !plan.text.trim()) {
-            nextErrors.content = 'اكتب محتوى النظام الغذائي قبل الحفظ';
-          } else if (plan.mode === 'meals') {
-            if (!plan.meals.length) {
-              nextErrors.content = 'أضف وجبة واحدة على الأقل';
-            } else if (plan.meals.some(m => !m.text.trim() && !m.recipeId)) {
-              nextErrors.content = 'أضف وصف الوجبة أو اربطها بوصفة لكل وجبة';
-            }
-          }
-          setFieldErrors(nextErrors);
-          if (nextErrors.name || nextErrors.content) {
-            setError(nextErrors.name ?? nextErrors.content ?? '');
-            return;
-          }
-          setSaving(true);
-          setError('');
-          try {
-            await saveNutrition(plan);
-            if (activateOnSave) await activateNutrition(plan.id);
-            workspaceStorage.removeItem(DRAFT);
-            close();
-          } catch (e) {
-            setError(e instanceof Error ? e.message : 'تعذر الحفظ');
-          } finally {
-            setSaving(false);
-          }
+    <>
+      <ResponsiveOverlay
+        open
+        onOpenChange={(open) => {
+          if (!open) requestClose();
         }}
+        kind="form"
+        title="نظامي الغذائي"
+        icon={
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-success-soft text-success-text">
+            <Utensils className="size-5" />
+          </span>
+        }
+        desktopClassName="max-w-2xl"
+        footer={
+          <button
+            type="submit"
+            form="health-nutrition-form"
+            disabled={saving}
+            className="bg-[var(--h-primary)] text-[var(--h-on-primary)] transition-all hover:bg-[var(--h-primary-hover)] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed min-h-12 w-full cursor-pointer rounded-xl text-sm font-black shadow-xs"
+          >
+            {saving ? 'جارٍ الحفظ…' : activateOnSave ? 'حفظ وتفعيل النظام' : 'حفظ النظام'}
+          </button>
+        }
       >
-        {error && <Alert type="error" title={error} showIcon />}
+        <form
+          id="health-nutrition-form"
+          className="flex flex-col gap-4 pb-2 [&>*]:shrink-0"
+          onSubmit={handleSubmit}
+        >
+          {error && (
+            <p role="alert" className="rounded-xl border border-danger-border bg-danger-soft px-3 py-2 text-xs font-bold text-danger-text">
+              {error}
+            </p>
+          )}
 
-        <label className="block space-y-1.5">
-          <span className="font-bold">اسم النظام</span>
-          <Input
-            required
-            autoFocus
-            size="large"
-            status={fieldErrors.name ? 'error' : undefined}
-            value={plan.name}
-            onChange={e => {
-              setPlan({ ...plan, name: e.target.value });
-              if (fieldErrors.name) setFieldErrors(prev => ({ ...prev, name: undefined }));
-            }}
-            placeholder="مثال: نظام التنشيف المتوازن"
-          />
-          {fieldErrors.name && <p className="text-xs text-danger-text">{fieldErrors.name}</p>}
-        </label>
-
-        <Radio.Group
-          value={plan.mode}
-          onChange={e => {
-            setFieldErrors(prev => ({ ...prev, content: undefined }));
-            setPlan({ ...plan, mode: e.target.value });
-          }}
-          options={[
-            { value: 'text', label: 'نظام مكتوب' },
-            { value: 'meals', label: 'وجباتي' },
-          ]}
-          optionType="button"
-        />
-
-        {plan.mode === 'text' ? (
-          <label className="block space-y-1.5">
-            <span className="font-bold">محتوى نظامي</span>
-            <Input.TextArea
+          <div className="space-y-1.5">
+            <label htmlFor="nut-name" className="block text-xs font-bold text-text-primary">
+              اسم النظام <span className="text-danger-base">*</span>
+            </label>
+            <input
+              id="nut-name"
               required
-              rows={9}
-              status={fieldErrors.content ? 'error' : undefined}
-              value={plan.text}
-              onChange={e => {
-                setPlan({ ...plan, text: e.target.value });
-                if (fieldErrors.content) setFieldErrors(prev => ({ ...prev, content: undefined }));
+              autoFocus
+              value={plan.name}
+              onChange={(e) => {
+                setPlan({ ...plan, name: e.target.value });
+                if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: undefined }));
               }}
-              placeholder="اكتب أو الصق نظامك الغذائي هنا..."
+              placeholder="مثال: نظام يومي متوازن"
+              className={`min-h-12 w-full rounded-2xl border bg-bg-subtle px-4 text-base font-bold text-text-primary placeholder:text-text-muted focus:outline-none ${
+                fieldErrors.name ? 'border-danger-border' : 'border-border-default focus:border-space-primary'
+              }`}
             />
-            {fieldErrors.content && <p className="text-xs text-danger-text">{fieldErrors.content}</p>}
-          </label>
-        ) : (
-          <div className="space-y-4">
-            {fieldErrors.content && <p className="text-xs text-danger-text">{fieldErrors.content}</p>}
-            {plan.meals.map((m, index) => (
-              <section key={m.id} className="space-y-3 rounded-xl border border-current/15 p-4">
-                <div className="flex gap-2">
-                  <Input
-                    aria-label="اسم الوجبة"
-                    value={m.name}
-                    placeholder="اسم الوجبة (مثل الفطار)"
-                    onChange={e => updateMeal(m.id, { name: e.target.value })}
-                  />
-                  <Button
-                    aria-label="تحريك الوجبة لأعلى"
-                    disabled={!index}
-                    onClick={() => {
-                      const meals = [...plan.meals];
-                      [meals[index - 1], meals[index]] = [meals[index], meals[index - 1]];
-                      setPlan({ ...plan, meals });
-                    }}
-                  >
-                    ↑
-                  </Button>
-                  <Button
-                    danger
-                    onClick={() => setPlan({ ...plan, meals: plan.meals.filter(x => x.id !== m.id) })}
-                  >
-                    حذف
-                  </Button>
-                </div>
-                <label className="block">
-                  وصف الوجبة
-                  <Input.TextArea
-                    value={m.text}
-                    onChange={e => updateMeal(m.id, { text: e.target.value })}
-                    placeholder="مكونات الوجبة..."
-                  />
-                </label>
-                {m.recipeId && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Tag color="blue">{m.recipeTitle}</Tag>
-                    {adapter.enabled && <Button onClick={() => adapter.open(m.recipeId!)}>عرض الوصفة</Button>}
-                    <Button onClick={() => updateMeal(m.id, { recipeId: undefined, recipeTitle: undefined })}>
-                      إزالة الربط
-                    </Button>
-                  </div>
-                )}
-                <Button disabled={!adapter.enabled} onClick={() => setPicker(m.id)}>
-                  {m.recipeId ? 'استبدال الوصفة' : 'ربط وصفة'}
-                </Button>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block text-sm">
-                    كميتي الشخصية
-                    <Input
-                      value={m.portion}
-                      onChange={e => updateMeal(m.id, { portion: e.target.value })}
-                      placeholder="الكمية الخاصة بي؛ مستقلة عن عدد أفراد الوصفة"
-                    />
-                  </label>
-                  <label className="block text-sm">
-                    البدائل
-                    <Input value={m.alternatives} onChange={e => updateMeal(m.id, { alternatives: e.target.value })} />
-                  </label>
-                </div>
-                <label className="block text-sm">
-                  ملاحظة
-                  <Input value={m.notes} onChange={e => updateMeal(m.id, { notes: e.target.value })} />
-                </label>
-              </section>
-            ))}
-            <Button block onClick={addMeal}>
-              ＋ إضافة وجبة
-            </Button>
-            {!adapter.enabled ? (
-              <p className="text-xs opacity-75">فعّل مساحة المنزل لربط وصفاتها. تقدر تحفظ وجبات نصية.</p>
-            ) : (
-              <Button onClick={() => adapter.create()}>إضافة وصفة في المنزل والعودة للمسودة</Button>
-            )}
+            {fieldErrors.name && <p className="text-xs font-bold text-danger-text">{fieldErrors.name}</p>}
           </div>
-        )}
 
-        <Collapse
-          items={[
-            {
-              key: 'more',
-              label: 'المدة والملاحظات والمتابعة (اختياري)',
-              children: (
-                <div className="space-y-4">
-                  <label className="block">
-                    وصف أو غرض
-                    <Input value={plan.description} onChange={e => setPlan({ ...plan, description: e.target.value })} />
-                  </label>
-                  <label className="block">
-                    قواعد النظام وملاحظاتي
-                    <Input.TextArea value={plan.notes} onChange={e => setPlan({ ...plan, notes: e.target.value })} />
-                  </label>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <label>
-                      من
-                      <Input
-                        type="date"
-                        value={plan.startDate ?? ''}
-                        onChange={e => setPlan({ ...plan, startDate: e.target.value || undefined })}
-                      />
-                    </label>
-                    <label>
-                      حتى
-                      <Input
-                        type="date"
-                        min={plan.startDate}
-                        value={plan.endDate ?? ''}
-                        onChange={e => setPlan({ ...plan, endDate: e.target.value || undefined })}
-                      />
-                    </label>
+          <FormSegmentedControl
+            value={plan.mode}
+            columns={2}
+            onChange={(mode) => {
+              setFieldErrors((prev) => ({ ...prev, content: undefined }));
+              setPlan({ ...plan, mode });
+            }}
+            options={[
+              { value: 'text', label: 'نظام مكتوب' },
+              { value: 'meals', label: 'وجباتي اليومية' },
+            ]}
+          />
+
+          {plan.mode === 'text' ? (
+            <div className="space-y-1.5">
+              <label htmlFor="nut-text" className="block text-xs font-bold text-text-primary">
+                محتوى نظامي
+              </label>
+              <textarea
+                id="nut-text"
+                required
+                rows={8}
+                value={plan.text}
+                onChange={(e) => {
+                  setPlan({ ...plan, text: e.target.value });
+                  if (fieldErrors.content) setFieldErrors((prev) => ({ ...prev, content: undefined }));
+                }}
+                placeholder="اكتب أو الصق نظامك الغذائي هنا..."
+                className={`w-full rounded-2xl border bg-bg-subtle p-3.5 text-sm leading-relaxed text-text-primary placeholder:text-text-muted focus:outline-none ${
+                  fieldErrors.content ? 'border-danger-border' : 'border-border-default focus:border-space-primary'
+                }`}
+              />
+              {fieldErrors.content && (
+                <p className="text-xs font-bold text-danger-text">{fieldErrors.content}</p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {fieldErrors.content && (
+                <p className="text-xs font-bold text-danger-text">{fieldErrors.content}</p>
+              )}
+
+              {plan.meals.map((m, index) => (
+                <section
+                  key={m.id}
+                  className="shrink-0 space-y-2.5 rounded-2xl border border-border-default bg-bg-subtle/60 p-3.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label="اسم الوجبة"
+                      value={m.name}
+                      placeholder="اسم الوجبة (مثل الفطار)"
+                      onChange={(e) => updateMeal(m.id, { name: e.target.value })}
+                      className="min-h-10 flex-1 rounded-xl border border-border-default bg-bg-surface px-3 text-sm font-bold text-text-primary focus:border-space-primary focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      aria-label="تحريك الوجبة لأعلى"
+                      disabled={!index}
+                      onClick={() => {
+                        const meals = [...plan.meals];
+                        [meals[index - 1], meals[index]] = [meals[index], meals[index - 1]];
+                        setPlan({ ...plan, meals });
+                      }}
+                      className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-border-default bg-bg-surface text-text-secondary disabled:opacity-30"
+                    >
+                      <ArrowUp className="size-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="حذف الوجبة"
+                      onClick={() => setPlan({ ...plan, meals: plan.meals.filter((x) => x.id !== m.id) })}
+                      className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-danger-border/60 bg-danger-soft/60 text-danger-text"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
                   </div>
-                  <div className="flex flex-wrap gap-4">
-                    <Checkbox
-                      checked={plan.tracking}
-                      onChange={e => setPlan({ ...plan, tracking: e.target.checked })}
+
+                  <textarea
+                    rows={2}
+                    value={m.text}
+                    onChange={(e) => updateMeal(m.id, { text: e.target.value })}
+                    placeholder="وصف ومكونات الوجبة..."
+                    className="w-full rounded-xl border border-border-default bg-bg-surface px-3 py-2 text-sm text-text-primary focus:border-space-primary focus:outline-none"
+                  />
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {m.recipeId && (
+                      <>
+                        <FormSummaryPill tone="primary">{m.recipeTitle || 'وصفة مرتبطة'}</FormSummaryPill>
+                        {adapter.enabled && (
+                          <button
+                            type="button"
+                            onClick={() => adapter.open(m.recipeId!)}
+                            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-default bg-bg-surface px-2.5 text-[11px] font-bold text-text-primary"
+                          >
+                            <ExternalLink className="size-3" />
+                            <span>عرض الوصفة</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => updateMeal(m.id, { recipeId: undefined, recipeTitle: undefined })}
+                          className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-default bg-bg-surface px-2.5 text-[11px] font-bold text-text-muted hover:text-danger-text"
+                        >
+                          <Unlink className="size-3" />
+                          <span>فصل</span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!adapter.enabled}
+                      onClick={() => setPicker(m.id)}
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-space-border bg-space-soft px-2.5 text-[11px] font-bold text-space-text disabled:opacity-50"
                     >
-                      متابعة الالتزام يوميًا
-                    </Checkbox>
-                    <Checkbox
-                      checked={plan.weightTracking}
-                      onChange={e => setPlan({ ...plan, weightTracking: e.target.checked })}
-                    >
-                      قياسات الوزن
-                    </Checkbox>
+                      <Link2 className="size-3" />
+                      <span>{m.recipeId ? 'استبدال الوصفة' : 'ربط وصفة من المنزل'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={m.portion}
+                      onChange={(e) => updateMeal(m.id, { portion: e.target.value })}
+                      placeholder="كميتي الشخصية (اختياري)"
+                      className="min-h-10 rounded-xl border border-border-default bg-bg-surface px-3 text-xs text-text-primary focus:border-space-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={m.alternatives}
+                      onChange={(e) => updateMeal(m.id, { alternatives: e.target.value })}
+                      placeholder="البدائل (اختياري)"
+                      className="min-h-10 rounded-xl border border-border-default bg-bg-surface px-3 text-xs text-text-primary focus:border-space-primary focus:outline-none"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={m.notes}
+                    onChange={(e) => updateMeal(m.id, { notes: e.target.value })}
+                    placeholder="ملاحظة خاصة بالوجبة (اختياري)"
+                    className="min-h-10 w-full rounded-xl border border-border-default bg-bg-surface px-3 text-xs text-text-primary focus:border-space-primary focus:outline-none"
+                  />
+                </section>
+              ))}
+
+              <button
+                type="button"
+                onClick={addMeal}
+                className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-transparent text-xs font-bold text-text-secondary hover:border-space-border hover:text-space-text"
+              >
+                <Plus className="size-4" />
+                <span>إضافة وجبة</span>
+              </button>
+
+              {!adapter.enabled ? (
+                <p className="text-[11px] text-text-muted">
+                  فعّل مساحة المنزل لربط وصفاتها. تقدر تحفظ وجبات نصية عادي.
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => adapter.create()}
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border-default bg-bg-subtle px-3 text-xs font-bold text-text-secondary hover:text-text-primary"
+                >
+                  <Plus className="size-3.5" />
+                  <span>إضافة وصفة جديدة في المنزل والعودة للمسودة</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {showMore && (
+            <FormFocusSection
+              title="المدة والملاحظات والمتابعة"
+              icon={<SlidersHorizontal />}
+              open={focus.isOpen('more')}
+              onOpen={() => focus.openSection('more')}
+              onDone={() => focus.closeSection()}
+              isEmptyOptional={!hasMore}
+              summary={
+                <div className="flex flex-wrap gap-1">
+                  {plan.tracking && <FormSummaryPill tone="success">متابعة يومية</FormSummaryPill>}
+                  {plan.weightTracking && <FormSummaryPill tone="primary">قياسات الوزن</FormSummaryPill>}
+                  {(plan.startDate || plan.endDate) && (
+                    <FormSummaryPill tone="neutral">
+                      {plan.startDate ?? '…'} — {plan.endDate ?? 'مستمر'}
+                    </FormSummaryPill>
+                  )}
+                  {plan.notes.trim() && <FormSummaryPill tone="neutral">قواعد مضافة</FormSummaryPill>}
+                </div>
+              }
+            >
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="nut-desc" className="block text-xs font-bold text-text-primary">
+                    وصف أو غرض (اختياري)
+                  </label>
+                  <input
+                    id="nut-desc"
+                    type="text"
+                    value={plan.description}
+                    onChange={(e) => setPlan({ ...plan, description: e.target.value })}
+                    className="min-h-11 w-full rounded-xl border border-border-default bg-bg-subtle px-3 text-sm text-text-primary focus:border-space-primary focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="nut-notes" className="block text-xs font-bold text-text-primary">
+                    قواعد النظام وملاحظاتي
+                  </label>
+                  <textarea
+                    id="nut-notes"
+                    rows={3}
+                    value={plan.notes}
+                    onChange={(e) => setPlan({ ...plan, notes: e.target.value })}
+                    className="w-full rounded-xl border border-border-default bg-bg-subtle px-3 py-2 text-sm text-text-primary focus:border-space-primary focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <span className="block text-xs font-bold text-text-primary">من</span>
+                    <DatePicker
+                      value={plan.startDate ?? null}
+                      onChange={(v) => setPlan({ ...plan, startDate: v ?? undefined })}
+                      presetContext="schedule"
+                      ariaLabel="بداية النظام"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="block text-xs font-bold text-text-primary">حتى</span>
+                    <DatePicker
+                      value={plan.endDate ?? null}
+                      onChange={(v) => setPlan({ ...plan, endDate: v ?? undefined })}
+                      presetContext="schedule"
+                      ariaLabel="نهاية النظام"
+                    />
                   </div>
                 </div>
-              ),
-            },
-          ]}
-        />
+                <label className="flex min-h-11 cursor-pointer items-center justify-between rounded-xl border border-border-default bg-bg-subtle px-3.5">
+                  <span className="text-xs font-bold text-text-primary">متابعة الالتزام يوميًا</span>
+                  <input
+                    type="checkbox"
+                    checked={plan.tracking}
+                    onChange={(e) => setPlan({ ...plan, tracking: e.target.checked })}
+                    className="size-5 accent-[var(--space-primary)]"
+                  />
+                </label>
+                <label className="flex min-h-11 cursor-pointer items-center justify-between rounded-xl border border-border-default bg-bg-subtle px-3.5">
+                  <span className="text-xs font-bold text-text-primary">قياسات الوزن</span>
+                  <input
+                    type="checkbox"
+                    checked={plan.weightTracking}
+                    onChange={(e) => setPlan({ ...plan, weightTracking: e.target.checked })}
+                    className="size-5 accent-[var(--space-primary)]"
+                  />
+                </label>
+              </div>
+            </FormFocusSection>
+          )}
 
-        <Button type="primary" htmlType="submit" size="large" loading={saving} block>
-          {activateOnSave ? 'حفظ وتفعيل النظام' : 'حفظ النظام'}
-        </Button>
-      </form>
+          {!showMore && (
+            <FormSectionLauncher
+              items={[
+                {
+                  key: 'more',
+                  label: 'المدة والملاحظات والمتابعة',
+                  icon: <SlidersHorizontal />,
+                  onClick: () => focus.openSection('more'),
+                },
+              ]}
+            />
+          )}
+        </form>
+      </ResponsiveOverlay>
+
       {picker && (
         <RecipePicker
           close={() => setPicker(undefined)}
-          select={r => {
+          select={(r) => {
             updateMeal(picker, { recipeId: r.id, recipeTitle: r.title });
             setPicker(undefined);
           }}
         />
       )}
-    </Modal>
+
+      <ConfirmOverlay
+        open={discardOpen}
+        onCancel={() => setDiscardOpen(false)}
+        tone="warning"
+        title="تجاهل التعديلات غير المحفوظة؟"
+        description="ستُفقد التغييرات الأخيرة في مسودة النظام الغذائي."
+        confirmLabel="تجاهل وإغلاق"
+        cancelLabel="متابعة التعديل"
+        onConfirm={() => {
+          workspaceStorage.removeItem(DRAFT);
+          close();
+        }}
+      />
+    </>
   );
 }
 
 export function NutritionPage() {
   const { rows, date, loading, error } = useHealthRecords();
   const adapter = useNutritionRecipes();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [editor, setEditor] = useState<NutritionPlan | null>(readDraft);
   const [recipeIndex, setRecipeIndex] = useState<NutritionRecipe[]>([]);
   const [recipeError, setRecipeError] = useState('');
   const [recipeLoaded, setRecipeLoaded] = useState(false);
   const [actionError, setActionError] = useState('');
   const [note, setNote] = useState('');
-  const [weight, setWeight] = useState<number | null>(null);
+  const [weight, setWeight] = useState<string>('');
   const [unit, setUnit] = useState<'kg' | 'lb'>('kg');
-  const [weightDate, setWeightDate] = useState(localToday);
+  const [weightDate, setWeightDate] = useState<string>(localToday());
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1') {
+      setEditor(emptyNutrition());
+      setSearchParams(
+        (curr) => {
+          const next = new URLSearchParams(curr);
+          next.delete('new');
+          return next;
+        },
+        { replace: true }
+      );
+    }
+  }, [searchParams, setSearchParams]);
 
   const plans = rows('nutrition');
   const prefs = rows('preferences')[0];
-  const plan = plans.find(p => p.id === prefs?.activeNutritionId);
-  const logs = rows('nutritionLog').filter(l => l.planId === plan?.id && l.trackingId === plan?.trackingId);
-  const todayLog = logs.find(l => l.date === date);
+  const plan = plans.find((p) => p.id === prefs?.activeNutritionId);
+  const logs = rows('nutritionLog').filter(
+    (l) => l.planId === plan?.id && l.trackingId === plan?.trackingId
+  );
+  const todayLog = logs.find((l) => l.date === date);
+  const weightEntries = rows('weight')
+    .filter((w) => w.planId === plan?.id)
+    .sort((a, b) => b.date.localeCompare(a.date));
 
   useEffect(() => {
     setNote(todayLog?.note ?? '');
@@ -431,7 +750,7 @@ export function NutritionPage() {
     let alive = true;
     void adapter
       .list()
-      .then(r => {
+      .then((r) => {
         if (alive) {
           setRecipeIndex(r);
           setRecipeLoaded(true);
@@ -445,12 +764,14 @@ export function NutritionPage() {
     };
   }, [adapter, editor]);
 
-  const perform = async (action: () => Promise<unknown>) => {
+  const perform = async (action: () => Promise<unknown>, successMsg?: string) => {
     if (busy) return;
     setBusy(true);
     setActionError('');
     try {
       await action();
+      triggerHaptic(12);
+      if (successMsg) toast.success(successMsg);
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'تعذر الحفظ');
     } finally {
@@ -459,236 +780,361 @@ export function NutritionPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">التغذية</h1>
-          <p className="mt-1 text-sm opacity-70">وجباتك أو نظامك المكتوب في الواجهة، مع متابعة اختيارية هادئة.</p>
-        </div>
-        <Button type={plan ? 'default' : 'primary'} onClick={() => setEditor(emptyNutrition())}>
-          ＋ نظام آخر
-        </Button>
+        <p className="text-xs text-text-muted sm:text-sm">
+          وجباتك أو نظامك المكتوب في مكان واحد، مع متابعة اختيارية هادئة.
+        </p>
+        <button
+          type="button"
+          onClick={() => setEditor(emptyNutrition())}
+          className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-bold ${
+            plan
+              ? 'border border-border-default bg-bg-surface text-text-primary hover:border-space-border'
+              : 'bg-[var(--h-primary)] text-[var(--h-on-primary)] transition-all hover:bg-[var(--h-primary-hover)] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed font-black'
+          }`}
+        >
+          <Plus className="size-4" />
+          <span>نظام آخر</span>
+        </button>
       </div>
 
-      {(error || actionError) && <Alert type="error" title={error || actionError} showIcon />}
-      {recipeError && <Alert type="warning" title={recipeError} showIcon />}
+      {(error || actionError) && (
+        <p role="alert" className="rounded-2xl border border-danger-border bg-danger-soft px-4 py-3 text-xs font-bold text-danger-text">
+          {error || actionError}
+        </p>
+      )}
+      {recipeError && (
+        <p role="alert" className="rounded-2xl border border-warning-border bg-warning-soft px-4 py-3 text-xs font-bold text-warning-text">
+          {recipeError}
+        </p>
+      )}
 
       {loading ? (
-        <p role="status">جارٍ التحميل…</p>
+        <div className="h-40 animate-pulse rounded-2xl bg-bg-subtle" role="status" />
       ) : !plan ? (
-        <Card>
-          <div className="space-y-4">
-            <h2 className="text-xl font-bold">نظامك في مكان واحد</h2>
-            <p className="opacity-80">احفظ نظامك الغذائي المكتوب أو قسّمه إلى وجبات يومية للرجوع إليه بسهولة.</p>
-            <Button type="primary" size="large" onClick={() => setEditor(emptyNutrition())}>
-              ＋ إضافة نظامي الغذائي
-            </Button>
+        <section className="space-y-4 rounded-2xl border border-border-default bg-bg-surface p-6 text-center shadow-[var(--shadow-card)]">
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-success-soft text-success-text">
+            <Utensils className="size-6" />
+          </span>
+          <div className="space-y-1">
+            <h2 className="text-lg font-black text-text-primary">نظامك في مكان واحد</h2>
+            <p className="text-xs text-text-muted sm:text-sm">
+              احفظ نظامك الغذائي المكتوب أو قسّمه إلى وجبات يومية للرجوع إليه بسهولة.
+            </p>
           </div>
-        </Card>
+          <button
+            type="button"
+            onClick={() => setEditor(emptyNutrition())}
+            className="bg-[var(--h-primary)] text-[var(--h-on-primary)] transition-all hover:bg-[var(--h-primary-hover)] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-6 text-sm font-black"
+          >
+            <Plus className="size-4" />
+            <span>إضافة نظامي الغذائي</span>
+          </button>
+        </section>
       ) : (
         <>
-          <Card
-            title={
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="whitespace-normal text-lg font-bold">{plan.name}</span>
-                <Tag color="green">النظام النشط حاليًا</Tag>
+          {/* Active Plan Card */}
+          <section className="space-y-4 rounded-2xl border border-border-default bg-bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-black text-text-primary">{plan.name}</h2>
+                  <span className="rounded-full border border-success-border bg-success-soft px-2.5 py-0.5 text-[10.5px] font-bold text-success-text">
+                    النظام النشط
+                  </span>
+                </div>
+                {plan.description && <p className="text-xs text-text-secondary">{plan.description}</p>}
+                <p className="text-[11px] text-text-muted">
+                  المدة: {plan.startDate ?? 'مستمر'}
+                  {plan.endDate && ` — ${plan.endDate}`} · نظام يومي متكرر
+                </p>
               </div>
-            }
-            extra={<Button onClick={() => setEditor(plan)}>تعديل</Button>}
-          >
-            <div className="space-y-4">
-              {plan.description && <p className="text-sm opacity-85">{plan.description}</p>}
-              <p className="text-xs opacity-70">
-                المدة: {plan.startDate ?? 'مستمر'}
-                {plan.endDate && ` — ${plan.endDate}`} · نظام يومي متكرر
-              </p>
-
-              {plan.mode === 'text' ? (
-                <div className="rounded-xl bg-current/5 p-4">
-                  <p className="whitespace-pre-wrap leading-8">{plan.text}</p>
-                </div>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {plan.meals.map(m => {
-                    const recipe = recipeIndex.find(r => r.id === m.recipeId);
-                    const missing = m.recipeId && adapter.enabled && recipeLoaded && !recipe && !recipeError;
-                    return (
-                      <section key={m.id} className="space-y-2 rounded-xl border border-current/15 p-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-base font-bold">{m.name || 'وجبة'}</h3>
-                          <Button size="small" type="text" onClick={() => setEditor(plan)}>
-                            تعديل الوجبة
-                          </Button>
-                        </div>
-                        <p className="whitespace-pre-wrap text-sm">{m.text || recipe?.title || m.recipeTitle}</p>
-                        {m.portion && <p className="text-xs opacity-80">كميتي: {m.portion}</p>}
-                        {m.alternatives && <p className="text-xs opacity-80">البدائل: {m.alternatives}</p>}
-                        {m.notes && <p className="text-xs opacity-75">{m.notes}</p>}
-                        {missing ? (
-                          <Alert
-                            type="warning"
-                            title="الوصفة المرتبطة لم تعد متاحة"
-                            description="وصف الوجبة وكميتك محفوظان. استخدم تعديل لاستبدال الربط أو إزالته."
-                          />
-                        ) : (
-                          m.recipeId && (
-                            <Button size="small" disabled={!adapter.enabled} onClick={() => adapter.open(m.recipeId!)}>
-                              عرض الوصفة
-                            </Button>
-                          )
-                        )}
-                        {m.recipeId && !adapter.enabled && (
-                          <p className="text-xs opacity-70">فعّل مساحة المنزل لعرض الوصفة.</p>
-                        )}
-                      </section>
-                    );
-                  })}
-                </div>
-              )}
-
-              {plan.mode === 'meals' && (
-                <Button size="small" onClick={() => setEditor(plan)}>
-                  ＋ إضافة وجبة
-                </Button>
-              )}
-
-              {plan.notes && (
-                <details className="rounded-xl border border-current/10 p-3">
-                  <summary className="cursor-pointer text-sm font-medium">قواعد النظام وملاحظاتي</summary>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-7">{plan.notes}</p>
-                </details>
-              )}
+              <button
+                type="button"
+                onClick={() => setEditor(plan)}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border-default bg-bg-subtle px-3 text-xs font-bold text-text-primary hover:border-space-border"
+              >
+                <Edit3 className="size-3.5" />
+                <span>تعديل</span>
+              </button>
             </div>
-          </Card>
 
+            {plan.mode === 'text' ? (
+              <div className="rounded-2xl bg-bg-subtle/70 p-4">
+                <p className="whitespace-pre-wrap text-sm leading-8 text-text-primary">{plan.text}</p>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {plan.meals.map((m) => {
+                  const recipe = recipeIndex.find((r) => r.id === m.recipeId);
+                  const missing = m.recipeId && adapter.enabled && recipeLoaded && !recipe && !recipeError;
+                  return (
+                    <section
+                      key={m.id}
+                      className="space-y-2 rounded-2xl border border-border-default bg-bg-subtle/50 p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-black text-text-primary">{m.name || 'وجبة'}</h3>
+                        <button
+                          type="button"
+                          onClick={() => setEditor(plan)}
+                          className="cursor-pointer text-[11px] font-bold text-text-muted hover:text-space-text"
+                        >
+                          تعديل
+                        </button>
+                      </div>
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-text-secondary sm:text-sm">
+                        {m.text || recipe?.title || m.recipeTitle}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {m.portion && <FormSummaryPill tone="primary">كميتي: {m.portion}</FormSummaryPill>}
+                        {m.alternatives && <FormSummaryPill tone="neutral">بديل: {m.alternatives}</FormSummaryPill>}
+                      </div>
+                      {m.notes && <p className="text-[11px] text-text-muted">{m.notes}</p>}
+                      {missing ? (
+                        <div className="rounded-xl border border-warning-border bg-warning-soft p-2.5 text-[11px] text-warning-text">
+                          <strong>الوصفة المرتبطة لم تعد متاحة.</strong> وصف الوجبة وكميتك محفوظان؛ استخدم تعديل لاستبدال الربط أو إزالته.
+                        </div>
+                      ) : (
+                        m.recipeId && (
+                          <button
+                            type="button"
+                            disabled={!adapter.enabled}
+                            onClick={() => adapter.open(m.recipeId!)}
+                            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-default bg-bg-surface px-2.5 text-[11px] font-bold text-space-text disabled:opacity-50"
+                          >
+                            <ExternalLink className="size-3" />
+                            <span>عرض الوصفة</span>
+                          </button>
+                        )
+                      )}
+                      {m.recipeId && !adapter.enabled && (
+                        <p className="text-[11px] text-text-muted">فعّل مساحة المنزل لعرض الوصفة.</p>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+
+            {plan.notes && (
+              <details className="group rounded-xl border border-border-subtle bg-bg-subtle/40 p-3">
+                <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-bold text-text-secondary">
+                  <span>قواعد النظام وملاحظاتي</span>
+                  <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+                </summary>
+                <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-text-primary">{plan.notes}</p>
+              </details>
+            )}
+          </section>
+
+          {/* Optional Today Check-in */}
           {plan.tracking && (
-            <Card title="متابعة اليوم">
-              <div className="space-y-4">
-                <p className="text-sm opacity-80">
+            <section className="space-y-3.5 rounded-2xl border border-border-default bg-bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
+              <div>
+                <h3 className="text-sm font-black text-text-primary">متابعة اليوم</h3>
+                <p className="mt-0.5 text-xs text-text-muted">
                   {todayLog ? 'يمكنك تعديل تسجيل اليوم.' : 'اليوم غير مسجل؛ لا يُحسب عدم التزام.'}
                 </p>
-                <Input.TextArea
-                  aria-label="ملاحظة تسجيل اليوم"
-                  placeholder="ملاحظة اختيارية عن يومك الغذائي"
-                  value={note}
-                  onChange={e => setNote(e.target.value)}
-                />
-                <div className="flex flex-wrap gap-2">
-                  {(['yes', 'partial', 'no'] as const).map((s, i) => (
-                    <Button
-                      loading={busy}
-                      type={todayLog?.status === s ? 'primary' : 'default'}
-                      key={s}
-                      onClick={() => void perform(() => logNutrition(plan, s, note, date))}
-                    >
-                      {['التزمت', 'جزئيًا', 'لم ألتزم'][i]}
-                    </Button>
-                  ))}
-                </div>
-                <details className="rounded-xl border border-current/10 p-3">
-                  <summary className="cursor-pointer text-sm font-medium">متابعة آخر ٧ أيام</summary>
-                  <div className="mt-2 divide-y divide-current/10 text-sm">
-                    {Array.from({ length: 7 }, (_, i) => {
-                      const d = parseLocalDate(date);
-                      d.setDate(d.getDate() - i);
-                      const key = getLocalDateString(d);
-                      const log = logs.find(l => l.date === key);
-                      return (
-                        <p className="py-1.5" key={key}>
-                          {key} · {log ? { yes: 'التزمت', partial: 'جزئيًا', no: 'لم ألتزم' }[log.status] : 'غير مسجل'}
-                        </p>
-                      );
-                    })}
-                  </div>
-                </details>
               </div>
-            </Card>
+
+              <textarea
+                rows={2}
+                aria-label="ملاحظة تسجيل اليوم"
+                placeholder="ملاحظة اختيارية عن يومك الغذائي..."
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className="w-full rounded-xl border border-border-default bg-bg-subtle px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-space-primary focus:outline-none"
+              />
+
+              <div className="grid grid-cols-3 gap-2">
+                {(['yes', 'partial', 'no'] as const).map((s, i) => {
+                  const active = todayLog?.status === s;
+                  const label = ['التزمت', 'جزئيًا', 'لم ألتزم'][i];
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void perform(() => logNutrition(plan, s, note, date), `تم التسجيل: ${label}`)
+                      }
+                      className={`flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all ${
+                        active
+                          ? s === 'yes'
+                            ? 'border-success-border bg-success-soft text-success-text'
+                            : s === 'partial'
+                              ? 'border-warning-border bg-warning-soft text-warning-text'
+                              : 'border-danger-border bg-danger-soft text-danger-text'
+                          : 'border-border-default bg-bg-subtle text-text-secondary hover:border-border-strong'
+                      }`}
+                    >
+                      {active && <Check className="size-3.5" strokeWidth={2.5} />}
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5 pt-1 text-center">
+                {Array.from({ length: 7 }, (_, i) => {
+                  const d = parseLocalDate(date);
+                  d.setDate(d.getDate() - (6 - i));
+                  const key = getLocalDateString(d);
+                  const log = logs.find((l) => l.date === key);
+                  const label = ['أحد', 'اثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت'][d.getDay()];
+                  return (
+                    <div
+                      key={key}
+                      className={`rounded-xl border px-1 py-1.5 text-[10px] font-bold ${
+                        log?.status === 'yes'
+                          ? 'border-success-border bg-success-soft text-success-text'
+                          : log?.status === 'partial'
+                            ? 'border-warning-border bg-warning-soft text-warning-text'
+                            : log?.status === 'no'
+                              ? 'border-danger-border bg-danger-soft text-danger-text'
+                              : 'border-border-subtle bg-bg-subtle/50 text-text-muted'
+                      }`}
+                    >
+                      <span className="block opacity-80">{label}</span>
+                      <span>
+                        {log?.status === 'yes' ? '✓' : log?.status === 'partial' ? '◐' : log?.status === 'no' ? '×' : '•'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
 
+          {/* Optional Weight Tracking + Sparkline */}
           {plan.weightTracking && (
-            <Card title="قياسات الوزن">
-              <div className="space-y-4">
-                <div className="flex flex-wrap gap-3">
-                  <InputNumber aria-label="الوزن" min={0.1} max={2000} value={weight} onChange={setWeight} />
-                  <Select
-                    aria-label="الوحدة"
-                    value={unit}
-                    onChange={setUnit}
-                    options={[
-                      { value: 'kg', label: 'كجم' },
-                      { value: 'lb', label: 'رطل' },
-                    ]}
-                  />
-                  <Input
-                    type="date"
-                    aria-label="تاريخ القياس"
-                    className="!w-44"
-                    value={weightDate}
-                    onChange={e => setWeightDate(e.target.value)}
-                  />
-                  <Button
-                    type="primary"
-                    disabled={weight === null || busy}
-                    onClick={() =>
-                      void perform(async () => {
-                        await saveWeight({ planId: plan.id, date: weightDate, value: weight!, unit });
-                        setWeight(null);
-                      })
-                    }
-                  >
-                    حفظ القياس
-                  </Button>
-                </div>
-                <div className="divide-y divide-current/10 text-sm">
-                  {rows('weight')
-                    .filter(w => w.planId === plan.id)
-                    .sort((a, b) => b.date.localeCompare(a.date))
-                    .map(w => (
-                      <p className="py-1.5" key={w.id}>
-                        {w.date} · {w.value} {w.unit === 'kg' ? 'كجم' : 'رطل'}
-                      </p>
-                    ))}
-                </div>
+            <section className="space-y-4 rounded-2xl border border-border-default bg-bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
+              <div className="flex items-center gap-2">
+                <Scale className="size-4 text-space-text" />
+                <h3 className="text-sm font-black text-text-primary">قياسات الوزن</h3>
               </div>
-            </Card>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)_auto]">
+                <input
+                  type="number"
+                  step="0.1"
+                  min={0.1}
+                  max={2000}
+                  aria-label="الوزن"
+                  placeholder="الوزن"
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  className="min-h-11 rounded-xl border border-border-default bg-bg-subtle px-3 text-sm font-bold text-text-primary focus:border-space-primary focus:outline-none"
+                />
+                <FormSegmentedControl
+                  value={unit}
+                  onChange={setUnit}
+                  columns={2}
+                  options={[
+                    { value: 'kg', label: 'كجم' },
+                    { value: 'lb', label: 'رطل' },
+                  ]}
+                />
+                <DatePicker
+                  value={weightDate}
+                  onChange={(v) => setWeightDate(v ?? localToday())}
+                  presetContext="schedule"
+                  ariaLabel="تاريخ القياس"
+                />
+                <button
+                  type="button"
+                  disabled={!weight || Number(weight) <= 0 || busy}
+                  onClick={() =>
+                    void perform(async () => {
+                      await saveWeight({
+                        planId: plan.id,
+                        date: weightDate,
+                        value: Number(weight),
+                        unit,
+                      });
+                      setWeight('');
+                    }, 'تم حفظ القياس ✓')
+                  }
+                  className="bg-[var(--h-primary)] text-[var(--h-on-primary)] transition-all hover:bg-[var(--h-primary-hover)] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed min-h-11 cursor-pointer rounded-xl px-5 text-xs font-black"
+                >
+                  حفظ
+                </button>
+              </div>
+
+              <WeightSparkline entries={weightEntries} />
+
+              {weightEntries.length > 0 && (
+                <div className="divide-y divide-border-subtle text-xs">
+                  {weightEntries.slice(0, 10).map((w) => (
+                    <div className="flex items-center justify-between py-2" key={w.id}>
+                      <span className="text-text-muted">{w.date}</span>
+                      <strong className="font-mono text-text-primary">
+                        {w.value} {w.unit === 'kg' ? 'كجم' : 'رطل'}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
         </>
       )}
 
+      {/* Saved Plans Switcher */}
       {plans.length > 0 && (
-        <details className="rounded-xl border border-current/15 p-4" open={!plan || plans.length > 1}>
-          <summary className="cursor-pointer py-1 font-bold">أنظمتي المحفوظة ({plans.length})</summary>
-          <div className="mt-3 space-y-2.5">
-            {plans.map(p => {
+        <details
+          className="group rounded-2xl border border-border-default bg-bg-surface p-4"
+          open={!plan || plans.length > 1}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-bold text-text-primary">
+            <span>أنظمتي المحفوظة ({plans.length})</span>
+            <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-3 space-y-2">
+            {plans.map((p) => {
               const isActive = p.id === plan?.id;
               return (
                 <div
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-3 ${
-                    isActive ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-current/10'
-                  }`}
                   key={p.id}
+                  className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 ${
+                    isActive
+                      ? 'border-success-border bg-success-soft/50'
+                      : 'border-border-subtle bg-bg-subtle/40'
+                  }`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{p.name}</span>
+                    <span className="text-xs font-bold text-text-primary sm:text-sm">{p.name}</span>
                     {isActive ? (
-                      <Tag color="green">النشط</Tag>
+                      <span className="rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-bold text-success-text">
+                        النشط
+                      </span>
                     ) : (
-                      <Tag>{p.mode === 'meals' ? `${p.meals.length} وجبات` : 'نظام مكتوب'}</Tag>
+                      <span className="rounded-full bg-bg-subtle px-2 py-0.5 text-[10px] font-bold text-text-muted">
+                        {p.mode === 'meals' ? `${p.meals.length} وجبات` : 'نظام مكتوب'}
+                      </span>
                     )}
                   </div>
-                  <div className="flex gap-2">
-                    <Button size="small" onClick={() => setEditor(p)}>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditor(p)}
+                      className="min-h-8 cursor-pointer rounded-lg border border-border-default bg-bg-surface px-3 text-[11px] font-bold text-text-primary"
+                    >
                       تعديل
-                    </Button>
+                    </button>
                     {!isActive && (
-                      <Button
-                        size="small"
-                        type="primary"
-                        loading={busy}
-                        onClick={() => void perform(() => activateNutrition(p.id))}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void perform(() => activateNutrition(p.id), 'تم تفعيل النظام ✓')
+                        }
+                        className="bg-[var(--h-primary)] text-[var(--h-on-primary)] transition-all hover:bg-[var(--h-primary-hover)] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed min-h-8 cursor-pointer rounded-lg px-3 text-[11px] font-bold"
                       >
-                        تفعيل هذا النظام
-                      </Button>
+                        تفعيل
+                      </button>
                     )}
                   </div>
                 </div>
@@ -698,7 +1144,9 @@ export function NutritionPage() {
         </details>
       )}
 
-      {editor && <NutritionEditor activateOnSave={!plan} initial={editor} close={() => setEditor(null)} />}
+      {editor && (
+        <NutritionEditor activateOnSave={!plan} initial={editor} close={() => setEditor(null)} />
+      )}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { db } from '../../../db/database';
 import type { StreakStats } from '../../../db/planQueries';
 import type { Exercise, Routine, UserSettings, WeeklyScheduleItem, WorkoutLog } from '../../../types';
 import { addExercise, calculateStreakStats, getTodayRoutine, loadHealthSnapshot, loadPlaybackExercises, saveWorkout, toggleHealthFavorite } from '../data/healthRepository';
-import { getWorkoutOccurrences, isWorkoutAvailable, healthRows, localToday, migrateHealth, playbackForSession, recordTrainingExecution, newId } from '../data/trainingRepository';
+import { getWorkoutOccurrences, isWorkoutAvailable, healthRows, localToday, migrateHealth, playbackForSession, recordTrainingExecution, newId, condenseRoutineForQuickMode } from '../data/trainingRepository';
 import type { WorkoutOccurrence, TrainingSession } from '../../../types/health';
 import { useCustomRoutines } from './useCustomRoutines';
 import { useReminderScheduler } from './useReminderScheduler';
@@ -31,8 +31,42 @@ export function useHealthController(settings: UserSettings) {
   const [activeRoutine, setActiveRoutine] = useState<Routine | null>(null);
   const [activeRoutineExercises, setActiveRoutineExercises] = useState<Exercise[]>([]);
   const [playbackLoading, setPlaybackLoading] = useState(false);
+  const [pendingMissingExercisesConfirm, setPendingMissingExercisesConfirm] = useState<{
+    missingCount: number;
+    resolve: (proceed: boolean) => void;
+  } | null>(null);
+  const [pendingOccurrenceChoice, setPendingOccurrenceChoice] = useState<{
+    routineName: string;
+    due: WorkoutOccurrence[];
+    resolve: (occurrenceId: string | 'extra' | null) => void;
+  } | null>(null);
   const playbackRequest = useRef(0);
   const shortcutHandled = useRef(false);
+
+  const askMissingExercisesConfirm = useCallback((missingCount: number) => {
+    return new Promise<boolean>((resolve) => {
+      setPendingMissingExercisesConfirm({
+        missingCount,
+        resolve: (proceed) => {
+          setPendingMissingExercisesConfirm(null);
+          resolve(proceed);
+        },
+      });
+    });
+  }, []);
+
+  const askOccurrenceChoice = useCallback((routineName: string, due: WorkoutOccurrence[]) => {
+    return new Promise<string | 'extra' | null>((resolve) => {
+      setPendingOccurrenceChoice({
+        routineName,
+        due,
+        resolve: (choice) => {
+          setPendingOccurrenceChoice(null);
+          resolve(choice);
+        },
+      });
+    });
+  }, []);
 
   const loadHealthData = useCallback(async () => {
     setLoadError(null);
@@ -63,7 +97,7 @@ export function useHealthController(settings: UserSettings) {
   useEffect(() => { if (inHealth) void loadHealthData(); }, [inHealth, loadHealthData]);
   useReminderScheduler(settings);
 
-  const startRoutinePlayback = useCallback(async (routine: Routine) => {
+  const startRoutinePlayback = useCallback(async (routine: Routine, options?: { quickMode?: boolean }) => {
     const request = ++playbackRequest.current;
     setPlaybackLoading(true); setActionError(null);
     try {
@@ -77,28 +111,39 @@ export function useHealthController(settings: UserSettings) {
         const session = plan?.sessions.find(s => s.id === routine.planSessionId);
         if (!session) throw new Error('الجلسة لم تعد متاحة. افتح الخطة لإصلاحها.');
         const playback = playbackForSession(session, available);
-        if (playback.missing.length && !window.confirm('بعض تمارين الخطة لم تعد في المكتبة. افتح تعديل الخطة لإصلاحها، أو اختر موافق لمتابعة التمارين المتاحة فقط.')) return;
+        if (playback.missing.length) {
+          setPlaybackLoading(false);
+          const proceed = await askMissingExercisesConfirm(playback.missing.length);
+          if (request !== playbackRequest.current || !proceed) return;
+          setPlaybackLoading(true);
+        }
         selected = playback.exercises; setActiveSession(session);
         const runs = await healthRows('run');
         const due = (await getWorkoutOccurrences(localToday())).filter(o => o.planId === plan!.id && o.sessionId === session.id && isWorkoutAvailable(o,runs.find(r=>r.id===o.runId),plan));
         let occurrence = routine.occurrenceId ? (await getWorkoutOccurrences(localToday())).find(o => o.id === routine.occurrenceId) : undefined;
         if (routine.occurrenceId && (!occurrence || !isWorkoutAvailable(occurrence,runs.find(r=>r.id===occurrence?.runId),plan))) throw new Error('الموعد غير مستحق الآن. يمكنك تشغيل جلسة إضافية من خططك.');
         if (!routine.occurrenceId && due.length) {
-          const choice = window.prompt('ربط التنفيذ بموعد اليوم؟ اكتب رقمه أو 0 لتنفيذ إضافي:\n' + due.map((o,i) => (i+1)+'. '+(o.time ?? 'بدون وقت')).join('\n'), '0');
-          if (choice === null) return;
-          if (!/^\d+$/.test(choice) || Number(choice) > due.length) throw new Error('اختر رقم موعد صحيح');
-          occurrence = Number(choice) ? due[Number(choice)-1] : undefined;
+          setPlaybackLoading(false);
+          const choice = await askOccurrenceChoice(routine.name, due);
+          if (request !== playbackRequest.current || choice === null) return;
+          setPlaybackLoading(true);
+          occurrence = choice === 'extra' ? undefined : due.find(o => o.id === choice);
         }
         setActiveOccurrence(occurrence);
         routine = { ...routine, occurrenceId: occurrence?.id, trainingRunId: occurrence?.runId };
       }
       if (!selected.length) throw new Error('لا توجد تمارين متاحة لهذا الروتين.');
+      if (options?.quickMode) {
+        const condensed = condenseRoutineForQuickMode(routine, selected);
+        routine = condensed.routine;
+        selected = condensed.exercises;
+      }
       if (request !== playbackRequest.current) return;
       setExercises(available); setActiveRoutine(routine); setActiveRoutineExercises(selected);
     } catch (error) {
       if (request === playbackRequest.current) setActionError(error instanceof Error ? error.message : 'تعذر بدء التمرين.');
     } finally { if (request === playbackRequest.current) setPlaybackLoading(false); }
-  }, []);
+  }, [askMissingExercisesConfirm, askOccurrenceChoice]);
 
   useEffect(() => {
     if (shortcutHandled.current || !todayRoutine || new URLSearchParams(window.location.search).get('action') !== 'start-today') return;
@@ -161,6 +206,7 @@ export function useHealthController(settings: UserSettings) {
   };
 
   return { isLoading, loadError, actionError, setActionError, playbackLoading,
+    pendingMissingExercisesConfirm, pendingOccurrenceChoice,
     exercises, routines, weeklySchedule, workoutLogs, todayRoutine, isRestDay, weeklyCompletion, streakStats,
     activeRoutine, activeRoutineExercises, closePlayer, startRoutinePlayback,
     handlePreviewSingleExercise, handleFinishWorkout, handleToggleFavorite, handleAddExercise,

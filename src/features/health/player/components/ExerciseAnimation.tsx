@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ImageOff, Loader2, ExternalLink } from 'lucide-react';
+import { Dumbbell, Loader2, ExternalLink } from 'lucide-react';
 import { Exercise } from '../../../../types';
 import { resolveExerciseMedia, ResolvedExerciseMedia, GYM_VISUAL_ATTRIBUTION } from '../../../../utils/exerciseMedia';
 
@@ -70,10 +70,15 @@ export const ExerciseAnimation: React.FC<Props> = ({
 
   if (hasError || !media) {
     return (
-      <div className={`flex flex-col items-center justify-center p-4 text-center rounded-2xl bg-bg-subtle border border-border-subtle ${className}`}>
-        <ImageOff className="w-6 h-6 text-text-muted mb-1" />
+      <div className={`flex flex-col items-center justify-center p-3 text-center rounded-2xl bg-bg-subtle border border-border-subtle ${className}`}>
+        <span className={`grid place-items-center rounded-full bg-space-soft text-space-text ${isThumb ? 'size-8' : 'size-12 mb-2'}`}>
+          <Dumbbell className={isThumb ? 'size-4' : 'size-6'} />
+        </span>
         {!isThumb && (
-          <p className="text-xs text-text-muted font-medium">{exerciseLabel}</p>
+          <>
+            <p className="text-xs font-bold text-text-secondary line-clamp-1">{exerciseLabel}</p>
+            <p className="mt-0.5 text-[10.5px] text-text-muted">لا يوجد رسم متاح أو الجهاز غير متصل</p>
+          </>
         )}
       </div>
     );

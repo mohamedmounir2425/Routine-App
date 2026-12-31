@@ -202,32 +202,30 @@ export function resolveExerciseMedia(
     };
   }
 
-  // 4. Exact or fuzzy match in dataset catalog
+  // 4. Exact or strict multi-word match in dataset catalog (no loose single-word or category fallbacks)
   const searchName = (exObj?.name || rawKey).toLowerCase().trim();
-  const searchEnglishClean = searchName.replace(/[^a-zA-Z0-9\s]/g, ' ');
+  const searchEnglishClean = searchName.replace(/[^a-zA-Z0-9\s]/g, ' ').trim();
 
-  // Exact match by name
-  let matched = catalog.find((c) => c.name.toLowerCase() === searchName);
-
-  // Match by id (e.g. '0001')
+  // Exact match by datasetId / 4-digit id
+  let matched: ExerciseDatasetEntry | undefined;
+  if (exObj?.datasetId) {
+    matched = catalog.find((c) => c.id === exObj.datasetId);
+  }
   if (!matched && /^\d{4}$/.test(rawKey)) {
     matched = catalog.find((c) => c.id === rawKey);
   }
 
-  // Fuzzy match on multi-word names
-  if (!matched && searchEnglishClean.length >= 3) {
-    const words = searchEnglishClean.split(/\s+/).filter((w) => w.length > 2);
-    if (words.length > 0) {
-      matched = catalog.find((c) => words.every((w) => c.name.toLowerCase().includes(w)));
-      if (!matched && words.length > 1) {
-        matched = catalog.find((c) => c.name.toLowerCase().includes(words[0]));
-      }
-    }
+  // Exact match by name
+  if (!matched && searchName) {
+    matched = catalog.find((c) => c.name.toLowerCase() === searchName);
   }
 
-  // Category fallback match if nothing matched
-  if (!matched && categoryHint) {
-    matched = catalog.find((c) => c.category === categoryHint);
+  // Strict match requiring ALL significant English words (for 2+ words)
+  if (!matched && searchEnglishClean.length >= 3) {
+    const words = searchEnglishClean.split(/\s+/).filter((w) => w.length > 2);
+    if (words.length >= 2) {
+      matched = catalog.find((c) => words.every((w) => c.name.toLowerCase().includes(w)));
+    }
   }
 
   if (matched) {
@@ -241,14 +239,57 @@ export function resolveExerciseMedia(
     };
   }
 
-  // Default fallback: classic push-up / bodyweight movement from dataset
+  // Honest fallback: return null when no genuine exercise media matches
+  void categoryHint;
+  return null;
+}
+
+export interface DatasetFilterOptions {
+  query?: string;
+  bodyPart?: string;
+  equipment?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function getDatasetFacets(): { bodyParts: string[]; equipment: string[]; total: number } {
+  const bodyPartsSet = new Set<string>();
+  const equipmentSet = new Set<string>();
+  for (const entry of catalog) {
+    if (entry.category) bodyPartsSet.add(entry.category);
+    if (entry.equipment) equipmentSet.add(entry.equipment);
+  }
   return {
-    gifUrl: `${CDN_BASE}videos/0662-I4hDWkc.gif`,
-    thumbnailUrl: `${CDN_BASE}images/0662-I4hDWkc.jpg`,
-    rawGifUrl: `${RAW_BASE}videos/0662-I4hDWkc.gif`,
-    datasetId: '0662',
-    name: 'push-up',
-    attribution: GYM_VISUAL_ATTRIBUTION,
+    bodyParts: Array.from(bodyPartsSet).sort(),
+    equipment: Array.from(equipmentSet).sort(),
+    total: catalog.length,
+  };
+}
+
+export function filterExercisesDataset({
+  query = '',
+  bodyPart = 'all',
+  equipment = 'all',
+  limit = 24,
+  offset = 0,
+}: DatasetFilterOptions): { items: ExerciseDatasetEntry[]; total: number; hasMore: boolean } {
+  const q = query.toLowerCase().trim();
+  const filtered = catalog.filter((entry) => {
+    if (bodyPart !== 'all' && entry.category !== bodyPart) return false;
+    if (equipment !== 'all' && entry.equipment !== equipment) return false;
+    if (!q) return true;
+    return (
+      entry.name.toLowerCase().includes(q) ||
+      entry.category.toLowerCase().includes(q) ||
+      entry.target.toLowerCase().includes(q) ||
+      entry.equipment.toLowerCase().includes(q)
+    );
+  });
+  const items = filtered.slice(offset, offset + limit);
+  return {
+    items,
+    total: filtered.length,
+    hasMore: offset + items.length < filtered.length,
   };
 }
 
@@ -256,16 +297,5 @@ export function resolveExerciseMedia(
  * Searches the 1,324 dataset exercises by name, body part, or target muscle.
  */
 export function searchExercisesDataset(query: string, limit: number = 20): ExerciseDatasetEntry[] {
-  if (!query.trim()) return catalog.slice(0, limit);
-  const q = query.toLowerCase().trim();
-  return catalog
-    .filter((entry) => {
-      return (
-        entry.name.toLowerCase().includes(q) ||
-        entry.category.toLowerCase().includes(q) ||
-        entry.target.toLowerCase().includes(q) ||
-        entry.equipment.toLowerCase().includes(q)
-      );
-    })
-    .slice(0, limit);
+  return filterExercisesDataset({ query, limit }).items;
 }

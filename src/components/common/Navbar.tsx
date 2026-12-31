@@ -46,6 +46,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const financeArea = currentPath.startsWith("/finance");
   const marsaArea = currentPath.startsWith("/marsa");
   const worshipArea = currentPath.startsWith("/worship");
+  const healthArea = currentPath.startsWith("/health");
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
   const desktopNavRef = useRef<HTMLElement>(null);
@@ -110,7 +111,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <>
       <header
-        className={`${workArea ? "hidden" : homeArea ? "home-navbar home-theme hidden md:block" : plansArea || financeArea || marsaArea ? "hidden md:block" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-[var(--z-nav)] w-full rounded-none border-b border-border-default bg-bg-surface/90 text-text-primary backdrop-blur-xl transition-colors`}
+        className={`${workArea ? "hidden" : homeArea ? "home-navbar home-theme hidden md:block" : plansArea || financeArea || marsaArea || healthArea ? "hidden md:block" : ""} ${worshipArea ? "worship-navbar" : ""} sticky top-0 z-[var(--z-nav)] w-full rounded-none border-b border-border-default bg-bg-surface/90 text-text-primary backdrop-blur-xl transition-colors`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between">
           {/* Brand */}

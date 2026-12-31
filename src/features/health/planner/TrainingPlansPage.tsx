@@ -1,247 +1,79 @@
-import { useState } from 'react';
-import { Alert, Button, Card, Checkbox, Dropdown, Input, Modal, Select, Tag } from 'antd';
-import { Link } from 'react-router-dom';
-import type { TrainingPlan, TrainingRule, TrainingRun } from '../../../types/health';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  Archive,
+  Calendar,
+  ChevronDown,
+  Copy,
+  Edit3,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Zap,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import type { TrainingPlan } from '../../../types/health';
+import { ConfirmOverlay, ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu';
 import { useHealthRecords } from '../hooks/useHealthRecords';
 import {
   archiveTraining,
   localToday,
   newId,
-  occurrencesForDate,
   pauseTraining,
   putHealth,
   routineForSession,
-  startTrainingRun,
 } from '../data/trainingRepository';
 import { useHealthControllerContext } from '../HealthContext';
 import { TrainingPlanEditor } from './TrainingPlanEditor';
+import { ScheduleEditorSheet, nextRunDate } from './ScheduleEditorSheet';
 import { FOUNDATION_LEVELS_PLAN } from '../../../db/seeds/foundationLevels';
-import { getLocalDateString, parseLocalDate } from '../../../utils/dateUtils';
 import { ExerciseAnimation } from '../player/components/ExerciseAnimation';
 
-const days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-
-function nextRunDate(plan: TrainingPlan, run: TrainingRun, from = localToday()) {
-  const date = parseLocalDate(from);
-  for (let i = 0; i < 370; i++) {
-    const key = getLocalDateString(date);
-    if (occurrencesForDate(plan, run, key).length) return key;
-    date.setDate(date.getDate() + 1);
-  }
-  return undefined;
-}
-
-function ScheduleEditor({
-  plan,
-  run,
-  close,
-}: {
-  plan: TrainingPlan;
-  run?: TrainingRun;
-  close: () => void;
-}) {
-  const [rules, setRules] = useState<TrainingRule[]>(
-    () =>
-      run?.rules?.length
-        ? structuredClone(run.rules)
-        : [{ id: newId(), sessionId: plan.sessions[0].id, day: new Date().getDay() }]
-  );
-  const [start, setStart] = useState(() => run?.startDate ?? localToday());
-  const [end, setEnd] = useState(() => run?.endDate ?? '');
-  const [restDays, setRestDays] = useState<number[]>(() => run?.restDays ?? []);
-  const [error, setError] = useState('');
-  const [dateError, setDateError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const change = (id: string, update: Partial<TrainingRule>) =>
-    setRules(rules.map(r => (r.id === id ? { ...r, ...update } : r)));
-
-  const cleanEnd = end.trim() || undefined;
-  const preview: TrainingRun = {
-    id: 'preview',
-    planId: plan.id,
-    effectiveFrom: start,
-    startDate: start,
-    endDate: cleanEnd,
-    restDays,
-    rules,
-    pauses: [],
-  };
-
-  let last = '';
-  if (cleanEnd && start && cleanEnd >= start) {
-    const date = parseLocalDate(cleanEnd);
-    for (let i = 0; i < 3700 && getLocalDateString(date) >= start; i++) {
-      const key = getLocalDateString(date);
-      if (occurrencesForDate(plan, preview, key).length) {
-        last = key;
-        break;
-      }
-      date.setDate(date.getDate() - 1);
-    }
-  }
-
-  return (
-    <Modal open title={`جدول الخطة · ${plan.name}`} onCancel={close} footer={null} width={760} maskClosable={false}>
-      <form
-        className="space-y-5"
-        onSubmit={async e => {
-          e.preventDefault();
-          if (saving) return;
-          setError('');
-          setDateError('');
-          if (cleanEnd && cleanEnd < start) {
-            setDateError('تاريخ النهاية لا يمكن أن يسبق تاريخ البداية');
-            setError('النهاية تسبق البداية');
-            return;
-          }
-          if (cleanEnd && !last) {
-            setDateError('لا توجد أيام مطابقة للمواعيد المختارة ضمن فترة البداية والنهاية');
-            setError('لا توجد جلسات ضمن المدة المحددة');
-            return;
-          }
-          setSaving(true);
-          try {
-            await startTrainingRun(plan, rules, start, cleanEnd, undefined, restDays);
-            close();
-          } catch (e) {
-            setError(e instanceof Error ? e.message : 'تعذر الحفظ');
-          } finally {
-            setSaving(false);
-          }
-        }}
-      >
-        <p className="text-sm opacity-80">
-          المواعيد أسبوعية. تقدر تضيف أكثر من جلسة في نفس اليوم. حفظ الجدول يبدأ متابعة جديدة ويحفظ السجل السابق.
-        </p>
-        {error && <Alert type="error" title={error} showIcon />}
-
-        <div className="space-y-2.5">
-          {rules.map(r => (
-            <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-current/15 p-3">
-              <Select
-                aria-label="الجلسة"
-                className="min-w-40 flex-1"
-                value={r.sessionId}
-                options={plan.sessions.map(s => ({
-                  value: s.id,
-                  label: s.name + (s.week ? ` · أسبوع ${s.week}` : ''),
-                }))}
-                onChange={v => change(r.id, { sessionId: v })}
-              />
-              <Select
-                aria-label="اليوم"
-                className="!w-32"
-                value={r.day}
-                options={days.map((label, value) => ({ value, label }))}
-                onChange={v => change(r.id, { day: v })}
-              />
-              <Input
-                type="time"
-                aria-label="وقت اختياري"
-                className="!w-32"
-                value={r.time ?? ''}
-                onChange={e => change(r.id, { time: e.target.value || undefined })}
-              />
-              <Button danger onClick={() => setRules(rules.filter(x => x.id !== r.id))}>
-                حذف
-              </Button>
-              <details className="w-full text-xs">
-                <summary className="cursor-pointer opacity-75">أسبوع محدد (اختياري)</summary>
-                <Input
-                  type="number"
-                  aria-label="رقم الأسبوع"
-                  className="mt-1 !w-36"
-                  min={1}
-                  max={520}
-                  value={r.week ?? ''}
-                  onChange={e => change(r.id, { week: e.target.value ? Number(e.target.value) : undefined })}
-                />
-              </details>
-            </div>
-          ))}
-        </div>
-
-        <Button onClick={() => setRules([...rules, { id: newId(), sessionId: plan.sessions[0].id, day: 0 }])}>
-          ＋ موعد آخر
-        </Button>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span className="text-sm font-medium">تاريخ البداية</span>
-            <Input
-              required
-              type="date"
-              value={start}
-              onChange={e => {
-                setStart(e.target.value);
-                setDateError('');
-              }}
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-sm font-medium">النهاية (اختياري للمدة المحددة)</span>
-            <Input
-              type="date"
-              min={start}
-              status={dateError ? 'error' : undefined}
-              value={end}
-              onChange={e => {
-                setEnd(e.target.value);
-                setDateError('');
-              }}
-            />
-          </label>
-        </div>
-        {dateError && <p className="text-xs text-danger-text">{dateError}</p>}
-
-        <details className="rounded-xl border border-current/10 p-3">
-          <summary className="cursor-pointer text-sm font-medium">أيام راحة مخططة (اختياري)</summary>
-          <div className="mt-2">
-            <Checkbox.Group
-              value={restDays}
-              options={days.map((label, value) => ({ value, label }))}
-              onChange={values => setRestDays(values as number[])}
-            />
-          </div>
-        </details>
-
-        <div className="rounded-xl bg-current/5 p-3 text-sm" role="status">
-          أول جلسة: <strong>{nextRunDate(plan, preview, start) ?? 'لا توجد جلسات'}</strong>
-          {cleanEnd && (
-            <>
-              {' '}
-              · نهاية الخطة: <strong>{cleanEnd}</strong> · آخر جلسة:{' '}
-              <strong>{last || 'لا توجد جلسات'}</strong>
-            </>
-          )}
-        </div>
-
-        <Button type="primary" size="large" htmlType="submit" block loading={saving} disabled={!rules.length}>
-          حفظ وبدء المتابعة
-        </Button>
-      </form>
-    </Modal>
-  );
-}
+const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
 export function TrainingPlansPage() {
   const { rows, loading, error } = useHealthRecords();
   const health = useHealthControllerContext();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [editor, setEditor] = useState<TrainingPlan | 'new' | null>(null);
   const [opened, setOpened] = useState<string>();
   const [schedule, setSchedule] = useState<TrainingPlan>();
-  const [archived, setArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [archiveConfirm, setArchiveConfirm] = useState<TrainingPlan | null>(null);
   const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1') {
+      setEditor('new');
+      setSearchParams(
+        (curr) => {
+          const next = new URLSearchParams(curr);
+          next.delete('new');
+          return next;
+        },
+        { replace: true }
+      );
+    }
+  }, [searchParams, setSearchParams]);
 
   const plans = rows('plan');
   const runs = rows('run');
   const executions = rows('execution');
 
-  const perform = async (f: () => Promise<unknown>) => {
+  const perform = async (f: () => Promise<unknown>, successMsg?: string) => {
     setActionError('');
     try {
       await f();
+      if (successMsg) toast.success(successMsg);
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'تعذر حفظ التغيير');
     }
@@ -258,181 +90,232 @@ export function TrainingPlansPage() {
         updatedAt: new Date().toISOString(),
       };
       await putHealth('plan', copy);
-    });
+    }, 'تم نسخ الخطة ✓');
 
-  const toggleArchivePlan = (plan: TrainingPlan) => {
-    if (
-      window.confirm(
-        plan.archived
-          ? 'إعادة الخطة إلى خططك النشطة؟'
-          : 'أرشفة الخطة وإيقاف استحقاقاتها الجديدة مع حفظ السجل السابق؟'
-      )
-    ) {
-      void perform(() => archiveTraining(plan));
-    }
-  };
-
-  const selected = plans.find(p => p.id === opened);
+  const visiblePlans = plans.filter((p) => p.archived === showArchived);
+  const selected = plans.find((p) => p.id === opened);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">خططي</h1>
-          <p className="mt-1 text-sm opacity-70">ابدأ بالاسم والتمارين، وأضف جدول المواعيد وقت ما تحب.</p>
+        <div className="inline-flex rounded-xl border border-border-default bg-bg-subtle p-1">
+          <button
+            type="button"
+            onClick={() => setShowArchived(false)}
+            className={`min-h-9 cursor-pointer rounded-lg px-3.5 text-xs font-bold transition-colors ${
+              !showArchived
+                ? 'bg-bg-surface text-text-primary shadow-xs'
+                : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            النشطة ({plans.filter((p) => !p.archived).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowArchived(true)}
+            className={`min-h-9 cursor-pointer rounded-lg px-3.5 text-xs font-bold transition-colors ${
+              showArchived
+                ? 'bg-bg-surface text-text-primary shadow-xs'
+                : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            المؤرشفة ({plans.filter((p) => p.archived).length})
+          </button>
         </div>
-        <div className="flex items-center gap-3">
-          <Checkbox checked={archived} onChange={e => setArchived(e.target.checked)}>
-            عرض المؤرشفة
-          </Checkbox>
-          <Button type="primary" size="large" onClick={() => setEditor('new')}>
-            ＋ خطة جديدة
-          </Button>
-        </div>
+
+        <button
+          type="button"
+          onClick={() => setEditor('new')}
+          className="bg-[var(--h-primary)] text-[var(--h-on-primary)] transition-all hover:bg-[var(--h-primary-hover)] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-black shadow-xs"
+        >
+          <Plus className="size-4" />
+          <span>خطة جديدة</span>
+        </button>
       </div>
 
-      {(error || actionError) && <Alert type="error" title={error || actionError} showIcon />}
-
-      {loading ? (
-        <p role="status">جارٍ تحميل الخطط…</p>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {plans
-            .filter(p => p.archived === archived)
-            .map(p => {
-              const run = runs.find(r => r.planId === p.id && !r.endedOn);
-              const paused = run?.pauses.some(pause => !pause.until);
-              const nextDate = run && !paused ? nextRunDate(p, run) : undefined;
-              const totalExercises = p.sessions.reduce((n, s) => n + s.items.length, 0);
-
-              return (
-                <Card
-                  key={p.id}
-                  title={
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="whitespace-normal font-bold">{p.name}</span>
-                      <Dropdown
-                        trigger={['click']}
-                        menu={{
-                          items: [
-                            {
-                              key: 'open',
-                              label: 'تفاصيل الخطة والسجل',
-                              onClick: () => setOpened(p.id),
-                            },
-                            {
-                              key: 'edit',
-                              label: 'تعديل التمارين',
-                              onClick: () => setEditor(p),
-                            },
-                            ...(!p.archived
-                              ? [
-                                  {
-                                    key: 'schedule',
-                                    label: run ? 'تعديل الجدول / المدة' : 'جدولة الخطة',
-                                    onClick: () => setSchedule(p),
-                                  },
-                                ]
-                              : []),
-                            ...(run && !p.archived
-                              ? [
-                                  {
-                                    key: 'pause',
-                                    label: paused ? 'استئناف المتابعة' : 'إيقاف مؤقت',
-                                    onClick: () => void perform(() => pauseTraining(run)),
-                                  },
-                                ]
-                              : []),
-                            {
-                              key: 'copy',
-                              label: 'نسخ الخطة',
-                              onClick: () => void duplicatePlan(p),
-                            },
-                            {
-                              key: 'archive',
-                              danger: !p.archived,
-                              label: p.archived ? 'إعادة الخطة' : 'أرشفة الخطة',
-                              onClick: () => toggleArchivePlan(p),
-                            },
-                          ],
-                        }}
-                      >
-                        <Button size="small" aria-label={`المزيد من خيارات ${p.name}`}>
-                          المزيد ▾
-                        </Button>
-                      </Dropdown>
-                    </div>
-                  }
-                >
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                      <span>
-                        {p.sessions.length} جلسة · {totalExercises} تمرين
-                      </span>
-                      {p.needsReview && <Tag color="orange">تحتاج مراجعة المحتوى</Tag>}
-                      {p.template && <Tag>قالب اختياري</Tag>}
-                    </div>
-
-                    <div className="rounded-lg bg-current/5 px-3 py-2 text-xs">
-                      {run ? (
-                        paused ? (
-                          <span className="font-medium text-amber-500">المتابعة متوقفة مؤقتًا</span>
-                        ) : (
-                          <span>
-                            {run.rules.length} موعد أسبوعي · التالي:{' '}
-                            <strong>{nextDate ?? 'لا توجد جلسة قادمة'}</strong>
-                            {run.endDate ? ` · حتى ${run.endDate}` : ''}
-                          </span>
-                        )
-                      ) : (
-                        <span className="opacity-75">بدون جدول؛ جاهزة للتشغيل في أي وقت</span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {p.sessions.length === 1 && !p.archived && (
-                        <Button
-                          type="primary"
-                          onClick={() => void health.startRoutinePlayback(routineForSession(p, p.sessions[0]))}
-                        >
-                          ابدأ
-                        </Button>
-                      )}
-                      <Button onClick={() => setOpened(p.id)}>فتح الخطة</Button>
-                      {!p.archived && !run && (
-                        <Button type="text" onClick={() => setSchedule(p)}>
-                          جدولة
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </Card>
-              );
-            })}
+      {(error || actionError) && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-danger-border bg-danger-soft px-4 py-3 text-xs font-bold text-danger-text"
+        >
+          {error || actionError}
         </div>
       )}
 
-      {!loading && !plans.filter(p => p.archived === archived).length && (
-        <Card>
-          <p className="text-center py-4 opacity-75">
-            {archived ? 'لا توجد خطط مؤرشفة.' : 'أضف أول خطة بتمارينك المفضلة للبدء.'}
+      {loading ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status">
+          <div className="h-40 animate-pulse rounded-2xl bg-bg-subtle" />
+          <div className="h-40 animate-pulse rounded-2xl bg-bg-subtle" />
+        </div>
+      ) : visiblePlans.length > 0 ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {visiblePlans.map((p) => {
+            const run = runs.find((r) => r.planId === p.id && !r.endedOn);
+            const paused = run?.pauses.some((pause) => !pause.until);
+            const nextDate = run && !paused ? nextRunDate(p, run) : undefined;
+            const totalExercises = p.sessions.reduce((n, s) => n + s.items.length, 0);
+
+            return (
+              <article
+                key={p.id}
+                className="flex flex-col justify-between gap-4 rounded-2xl border border-border-default bg-bg-surface p-4 shadow-[var(--shadow-card)] transition-colors hover:border-space-border/60"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="text-base font-black text-text-primary">{p.name}</h2>
+                      <p className="mt-1 text-xs font-medium text-text-muted">
+                        {p.sessions.length} جلسة · {totalExercises} تمرين
+                      </p>
+                    </div>
+
+                    <DropdownMenu dir="rtl">
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={`خيارات ${p.name}`}
+                          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-border-default bg-bg-subtle text-text-secondary hover:text-text-primary"
+                        >
+                          <MoreHorizontal className="size-4" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-52 rounded-2xl p-1.5">
+                        <DropdownMenuItem onClick={() => setEditor(p)} className="min-h-10 gap-2 rounded-xl cursor-pointer">
+                          <Edit3 className="size-4" />
+                          <span>تعديل التمارين</span>
+                        </DropdownMenuItem>
+                        {!p.archived && (
+                          <DropdownMenuItem onClick={() => setSchedule(p)} className="min-h-10 gap-2 rounded-xl cursor-pointer">
+                            <Calendar className="size-4" />
+                            <span>{run ? 'تعديل الجدول / المدة' : 'جدولة الخطة'}</span>
+                          </DropdownMenuItem>
+                        )}
+                        {run && !p.archived && (
+                          <DropdownMenuItem
+                            onClick={() =>
+                              void perform(
+                                () => pauseTraining(run),
+                                paused ? 'تم استئناف المتابعة' : 'تم إيقاف المتابعة مؤقتًا'
+                              )
+                            }
+                            className="min-h-10 gap-2 rounded-xl cursor-pointer"
+                          >
+                            {paused ? <Play className="size-4" /> : <Pause className="size-4" />}
+                            <span>{paused ? 'استئناف المتابعة' : 'إيقاف مؤقت'}</span>
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onClick={() => void duplicatePlan(p)} className="min-h-10 gap-2 rounded-xl cursor-pointer">
+                          <Copy className="size-4" />
+                          <span>نسخ الخطة</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => setArchiveConfirm(p)}
+                          className={`min-h-10 gap-2 rounded-xl cursor-pointer ${
+                            !p.archived ? 'text-danger-text focus:text-danger-text' : ''
+                          }`}
+                        >
+                          {p.archived ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}
+                          <span>{p.archived ? 'إعادة الخطة' : 'أرشفة الخطة'}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+
+                  {(p.needsReview || p.template) && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {p.needsReview && (
+                        <span className="rounded-full border border-warning-border bg-warning-soft px-2.5 py-0.5 text-[10.5px] font-bold text-warning-text">
+                          تحتاج مراجعة المحتوى
+                        </span>
+                      )}
+                      {p.template && (
+                        <span className="rounded-full border border-border-default bg-bg-subtle px-2.5 py-0.5 text-[10.5px] font-bold text-text-muted">
+                          قالب اختياري
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="rounded-xl bg-bg-subtle px-3 py-2 text-xs text-text-secondary">
+                    {run ? (
+                      paused ? (
+                        <span className="font-bold text-warning-text">المتابعة متوقفة مؤقتًا</span>
+                      ) : (
+                        <span>
+                          {run.rules.length} موعد أسبوعي · التالي:{' '}
+                          <strong className="text-text-primary">{nextDate ?? 'لا توجد جلسة قادمة'}</strong>
+                          {run.endDate ? ` · حتى ${run.endDate}` : ''}
+                        </span>
+                      )
+                    ) : (
+                      <span className="text-text-muted">بدون جدول · جاهزة للتشغيل في أي وقت</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {p.sessions.length === 1 && !p.archived && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void health.startRoutinePlayback(routineForSession(p, p.sessions[0]))
+                      }
+                      className="bg-[var(--h-primary)] text-[var(--h-on-primary)] transition-all hover:bg-[var(--h-primary-hover)] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-black"
+                    >
+                      <Play className="size-3.5 fill-current" />
+                      <span>ابدأ</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setOpened(p.id)}
+                    className={`min-h-10 cursor-pointer rounded-xl border border-border-default bg-bg-subtle px-4 text-xs font-bold text-text-primary transition-colors hover:border-space-border ${
+                      p.sessions.length === 1 && !p.archived ? '' : 'flex-1'
+                    }`}
+                  >
+                    فتح الخطة
+                  </button>
+                  {!p.archived && !run && (
+                    <button
+                      type="button"
+                      onClick={() => setSchedule(p)}
+                      className="min-h-10 cursor-pointer rounded-xl px-3 text-xs font-bold text-space-text hover:bg-space-soft"
+                    >
+                      جدولة
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-border-default bg-bg-surface p-8 text-center">
+          <p className="text-sm text-text-muted">
+            {showArchived ? 'لا توجد خطط مؤرشفة.' : 'أضف أول خطة بتمارينك المفضلة للبدء.'}
           </p>
-        </Card>
+        </div>
       )}
 
-      <details className="rounded-xl border border-current/15 p-4">
-        <summary className="cursor-pointer font-medium">المستويات المحفوظة سابقًا (مرجع البرنامج المتدرج)</summary>
-        <div className="space-y-3 pt-4">
-          {FOUNDATION_LEVELS_PLAN.map(l => (
-            <details key={l.levelNumber} className="rounded-lg border border-current/10 p-3">
-              <summary className="cursor-pointer font-semibold">{l.title}</summary>
-              <p className="mt-1 text-sm opacity-80">{l.goal}</p>
+      {/* Optional Reference Levels */}
+      <details className="group rounded-2xl border border-border-default bg-bg-surface p-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-bold text-text-secondary">
+          <span>المستويات المحفوظة سابقًا (مرجع اختياري)</span>
+          <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-4 space-y-2.5">
+          {FOUNDATION_LEVELS_PLAN.map((l) => (
+            <details key={l.levelNumber} className="rounded-xl border border-border-subtle bg-bg-subtle/50 p-3">
+              <summary className="cursor-pointer text-xs font-bold text-text-primary">{l.title}</summary>
+              <p className="mt-1 text-xs text-text-muted">{l.goal}</p>
               <div className="mt-2 space-y-2">
                 {l.sections.map((s, i) => (
-                  <div key={i} className="rounded bg-current/5 p-2.5 text-sm">
-                    <h3 className="font-bold">{s.title}</h3>
+                  <div key={i} className="rounded-lg bg-bg-surface p-2.5 text-xs">
+                    <h3 className="font-bold text-text-primary">{s.title}</h3>
                     {s.exercises.map((e, j) => (
-                      <p key={j} className="opacity-85">
+                      <p key={j} className="text-text-secondary">
                         {e.arabicName} · {e.sets} مجموعة ·{' '}
                         {e.reps ? `${e.reps} تكرار` : `${e.durationSeconds ?? e.holdSeconds ?? 0} ثانية`}
                       </p>
@@ -445,177 +328,278 @@ export function TrainingPlansPage() {
         </div>
       </details>
 
-      <div className="flex items-center justify-between pt-2">
-        <Link className="inline-block py-2 text-sm font-medium underline" to="/health/progress">
-          السجل والمتابعة التاريخية
+      <div className="flex justify-end">
+        <Link to="/health/progress" className="text-xs font-bold text-space-text hover:underline">
+          السجل والمتابعة التاريخية ←
         </Link>
       </div>
 
-      {editor && <TrainingPlanEditor initial={editor === 'new' ? undefined : editor} close={() => setEditor(null)} />}
-
-      {schedule && (
-        <ScheduleEditor
-          plan={schedule}
-          run={runs.find(r => r.planId === schedule.id && !r.endedOn)}
-          close={() => setSchedule(undefined)}
-        />
-      )}
-
-      <Modal open={!!selected} title={selected?.name} onCancel={() => setOpened(undefined)} footer={null} width={760}>
+      {/* Plan Details Overlay */}
+      <ResponsiveOverlay
+        open={!!selected}
+        onOpenChange={(open) => {
+          if (!open) setOpened(undefined);
+        }}
+        kind="details"
+        title={selected?.name ?? ''}
+        description={selected?.description || undefined}
+        desktopClassName="max-w-2xl"
+      >
         {selected && (
-          <div className="space-y-5">
-            {selected.description && <p className="text-sm opacity-85">{selected.description}</p>}
-
+          <div className="space-y-5 pb-2">
             <div className="flex flex-wrap gap-2">
-              <Button
+              <button
+                type="button"
                 onClick={() => {
                   setOpened(undefined);
                   setEditor(selected);
                 }}
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-border-default bg-bg-subtle px-3.5 text-xs font-bold text-text-primary hover:border-space-border"
               >
-                تعديل
-              </Button>
+                <Edit3 className="size-3.5" />
+                <span>تعديل</span>
+              </button>
               {!selected.archived && (
-                <Button
+                <button
+                  type="button"
                   onClick={() => {
                     setOpened(undefined);
                     setSchedule(selected);
                   }}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-border-default bg-bg-subtle px-3.5 text-xs font-bold text-text-primary hover:border-space-border"
                 >
-                  ضبط الجدول / بدء متابعة جديدة
-                </Button>
+                  <Calendar className="size-3.5" />
+                  <span>ضبط الجدول</span>
+                </button>
               )}
-              <Button onClick={() => void duplicatePlan(selected)}>نسخ</Button>
-              <Button onClick={() => toggleArchivePlan(selected)}>
-                {selected.archived ? 'إعادة الخطة' : 'أرشفة'}
-              </Button>
+              <button
+                type="button"
+                onClick={() => void duplicatePlan(selected)}
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-border-default bg-bg-subtle px-3.5 text-xs font-bold text-text-primary hover:border-space-border"
+              >
+                <Copy className="size-3.5" />
+                <span>نسخ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setArchiveConfirm(selected)}
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-border-default bg-bg-subtle px-3.5 text-xs font-bold text-text-primary hover:border-danger-border hover:text-danger-text"
+              >
+                {selected.archived ? <RotateCcw className="size-3.5" /> : <Archive className="size-3.5" />}
+                <span>{selected.archived ? 'إعادة الخطة' : 'أرشفة'}</span>
+              </button>
             </div>
 
             <div className="space-y-3">
-              {selected.sessions.map(s => (
-                <div
-                  key={s.id}
-                  className="space-y-3 rounded-xl border border-current/15 p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold">{s.name}</h3>
-                      <p className="text-xs opacity-75">
-                        {s.items.length} تمرين{s.week ? ` · أسبوع ${s.week}` : ''}
-                      </p>
-                    </div>
-                    <Button
-                      type="primary"
-                      disabled={selected.archived}
-                      onClick={() => {
-                        setOpened(undefined);
-                        void health.startRoutinePlayback(routineForSession(selected, s));
-                      }}
-                    >
-                      ابدأ الجلسة
-                    </Button>
-                  </div>
-
-                  {s.items.length > 0 && (
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {s.items.map((item, idx) => {
-                        const ex = health.exercises.find(e => e.id === item.exerciseId);
-                        return (
-                          <div
-                            key={item.id}
-                            className="flex items-center gap-2.5 rounded-lg bg-current/5 px-2.5 py-1.5 text-xs"
+              {selected.sessions.map((s) => {
+                const routine = routineForSession(selected, s);
+                const hasMultiSets = s.items.some((i) => i.sets > 1);
+                return (
+                  <div
+                    key={s.id}
+                    className="space-y-3 rounded-2xl border border-border-default bg-bg-subtle/50 p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-black text-text-primary">{s.name}</h3>
+                        <p className="text-xs text-text-muted">
+                          {s.items.length} تمرين · نحو {routine.totalEstimatedMinutes} دقيقة
+                          {s.week ? ` · أسبوع ${s.week}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {hasMultiSets && !selected.archived && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpened(undefined);
+                              void health.startRoutinePlayback(routine, { quickMode: true });
+                            }}
+                            className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-warning-border bg-warning-soft/70 px-3 text-xs font-bold text-warning-text"
                           >
-                            <div className="h-8 w-8 shrink-0 overflow-hidden rounded bg-current/5">
-                              <ExerciseAnimation slug={ex?.animationSlug} thumbnail />
-                            </div>
-                            <div className="min-w-0 flex-1 truncate">
-                              <span className="font-semibold">
-                                {idx + 1}. {ex?.arabicName ?? 'تمرين'}
-                              </span>
-                              <span className="block opacity-70">
-                                {item.sets}×{' '}
-                                {item.reps
-                                  ? `${item.reps} تكرار`
-                                  : `${item.durationSeconds ?? item.holdSeconds ?? 45}ث`}
-                                {item.sides === 'each' ? ' (لكل جانب)' : ''}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
+                            <Zap className="size-3.5" />
+                            <span>نسخة سريعة</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={selected.archived}
+                          onClick={() => {
+                            setOpened(undefined);
+                            void health.startRoutinePlayback(routine);
+                          }}
+                          className="bg-[var(--h-primary)] text-[var(--h-on-primary)] transition-all hover:bg-[var(--h-primary-hover)] active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-black"
+                        >
+                          <Play className="size-3.5 fill-current" />
+                          <span>ابدأ الجلسة</span>
+                        </button>
+                      </div>
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    {s.items.length > 0 && (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {s.items.map((item, idx) => {
+                          const ex = health.exercises.find((e) => e.id === item.exerciseId);
+                          return (
+                            <div
+                              key={item.id}
+                              className="flex items-center gap-2.5 rounded-xl bg-bg-surface px-2.5 py-2 text-xs"
+                            >
+                              <div className="size-9 shrink-0 overflow-hidden rounded-lg bg-bg-subtle">
+                                <ExerciseAnimation
+                                  exercise={ex}
+                                  thumbnail
+                                  className="h-full w-full border-0 rounded-none"
+                                />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <span className="block truncate font-bold text-text-primary">
+                                  {idx + 1}. {ex?.arabicName ?? 'تمرين'}
+                                </span>
+                                <span className="block text-[11px] text-text-muted">
+                                  {item.sets}×{' '}
+                                  {item.reps
+                                    ? `${item.reps} تكرار`
+                                    : `${item.durationSeconds ?? item.holdSeconds ?? 45}ث`}
+                                  {item.sides === 'each' ? ' (لكل جانب)' : ''}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {runs
-              .filter(r => r.planId === selected.id && !r.endedOn)
-              .map(run => {
-                const paused = run.pauses.some(p => !p.until);
+              .filter((r) => r.planId === selected.id && !r.endedOn)
+              .map((run) => {
+                const paused = run.pauses.some((p) => !p.until);
                 return (
-                  <div className="space-y-3 rounded-xl border border-current/15 p-4" key={run.id}>
+                  <div
+                    key={run.id}
+                    className="space-y-3 rounded-2xl border border-border-default bg-bg-subtle/50 p-4 text-xs"
+                  >
                     {run.migrationReview && (
-                      <Alert
-                        type="warning"
-                        title={run.migrationReview}
-                        action={
-                          <Button
-                            size="small"
-                            onClick={() => void perform(() => putHealth('run', { ...run, endedOn: localToday() }))}
-                          >
-                            إيقاف هذا الموعد
-                          </Button>
-                        }
-                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning-border bg-warning-soft p-3 text-warning-text">
+                        <span>{run.migrationReview}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void perform(
+                              () => putHealth('run', { ...run, endedOn: localToday() }),
+                              'تم إيقاف الموعد'
+                            )
+                          }
+                          className="min-h-8 cursor-pointer rounded-lg border border-warning-border bg-bg-surface px-2.5 text-[11px] font-bold text-warning-text"
+                        >
+                          إيقاف هذا الموعد
+                        </button>
+                      </div>
                     )}
-                    <p className="font-medium">
-                      {run.rules.map(r => `${days[r.day]} ${r.time ?? 'بدون وقت'}`).join(' · ')}
+                    <p className="font-bold text-text-primary">
+                      {run.rules.map((r) => `${DAYS[r.day]} ${r.time ?? 'بدون وقت'}`).join(' · ')}
                     </p>
-                    <p className="text-sm opacity-80">
-                      البداية: {run.startDate ?? 'غير معروفة؛ محتفظون بالأسبوع السابق'} · النهاية:{' '}
-                      {run.endDate ?? 'مستمر'}
+                    <p className="text-text-muted">
+                      البداية: {run.startDate ?? 'غير معروفة'} · النهاية: {run.endDate ?? 'مستمرة'}
                     </p>
-                    <p className="text-sm">
+                    <p className="text-text-secondary">
                       {paused
                         ? 'متوقفة؛ الاستئناف يبدأ من اليوم دون تعويض الفترة السابقة'
                         : `الجلسة القادمة: ${nextRunDate(selected, run) ?? 'لا توجد جلسة قادمة'}`}
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      <Button onClick={() => void perform(() => pauseTraining(run))}>
-                        {paused ? 'استئناف' : 'إيقاف المتابعة مؤقتًا'}
-                      </Button>
-                      <Button
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void perform(
+                            () => pauseTraining(run),
+                            paused ? 'تم الاستئناف' : 'تم الإيقاف مؤقتًا'
+                          )
+                        }
+                        className="min-h-9 cursor-pointer rounded-xl border border-border-default bg-bg-surface px-3 font-bold text-text-primary"
+                      >
+                        {paused ? 'استئناف' : 'إيقاف مؤقت'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           setOpened(undefined);
                           setSchedule(selected);
                         }}
+                        className="min-h-9 cursor-pointer rounded-xl border border-border-default bg-bg-surface px-3 font-bold text-text-primary"
                       >
                         تعديل الجدول
-                      </Button>
+                      </button>
                     </div>
                   </div>
                 );
               })}
 
-            <details className="rounded-xl border border-current/10 p-3">
-              <summary className="cursor-pointer font-medium">سجل تنفيذ هذه الخطة</summary>
-              <div className="mt-2 divide-y divide-current/10 text-sm">
-                {executions
-                  .filter(l => l.trainingPlanId === selected.id)
-                  .sort((a, b) => b.completedAt.localeCompare(a.completedAt))
-                  .map(l => (
-                    <p className="py-2" key={l.id}>
-                      {new Date(l.completedAt).toLocaleString()} · {l.routineName} · {l.exercisesCompleted}/
-                      {l.totalExercises}
-                      {l.occurrenceId ? ' · موعد مسجل' : ' · تنفيذ إضافي'}
-                    </p>
-                  ))}
-              </div>
-            </details>
+            {executions.some((l) => l.trainingPlanId === selected.id) && (
+              <details className="rounded-2xl border border-border-default bg-bg-subtle/40 p-3">
+                <summary className="cursor-pointer text-xs font-bold text-text-primary">
+                  سجل تنفيذ هذه الخطة
+                </summary>
+                <div className="mt-2 divide-y divide-border-subtle text-xs">
+                  {executions
+                    .filter((l) => l.trainingPlanId === selected.id)
+                    .sort((a, b) => b.completedAt.localeCompare(a.completedAt))
+                    .map((l) => (
+                      <p className="py-2 text-text-secondary" key={l.id}>
+                        {new Date(l.completedAt).toLocaleString('ar-EG')} · {l.routineName} ·{' '}
+                        {l.exercisesCompleted}/{l.totalExercises}
+                        {l.occurrenceId ? ' · موعد مسجل' : ' · تنفيذ إضافي'}
+                      </p>
+                    ))}
+                </div>
+              </details>
+            )}
           </div>
         )}
-      </Modal>
+      </ResponsiveOverlay>
+
+      {editor && (
+        <TrainingPlanEditor
+          initial={editor === 'new' ? undefined : editor}
+          close={() => setEditor(null)}
+        />
+      )}
+
+      {schedule && (
+        <ScheduleEditorSheet
+          plan={schedule}
+          run={runs.find((r) => r.planId === schedule.id && !r.endedOn)}
+          close={() => setSchedule(undefined)}
+        />
+      )}
+
+      <ConfirmOverlay
+        open={!!archiveConfirm}
+        onCancel={() => setArchiveConfirm(null)}
+        tone={archiveConfirm?.archived ? 'primary' : 'warning'}
+        title={archiveConfirm?.archived ? 'إعادة الخطة للنشطة؟' : 'أرشفة الخطة؟'}
+        description={
+          archiveConfirm?.archived
+            ? 'ستعود الخطة إلى قائمة خططك النشطة دون استعادة جدولها السابق تلقائيًا.'
+            : 'ستتوقف مواعيدها الجديدة مع الاحتفاظ الكامل بسجل التنفيذ السابق.'
+        }
+        confirmLabel={archiveConfirm?.archived ? 'إعادة الخطة' : 'أرشفة'}
+        cancelLabel="إلغاء"
+        onConfirm={() => {
+          if (!archiveConfirm) return;
+          const targetPlan = archiveConfirm;
+          setArchiveConfirm(null);
+          setOpened(undefined);
+          void perform(
+            () => archiveTraining(targetPlan),
+            targetPlan.archived ? 'تمت إعادة الخطة ✓' : 'تمت أرشفة الخطة'
+          );
+        }}
+      />
     </div>
   );
 }
