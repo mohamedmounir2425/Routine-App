@@ -3,7 +3,7 @@ import { matchGlobalShortcut } from './shortcutMatcher';
 import { GLOBAL_GOTO_ROUTES, isRouteEnabled, resolveActiveShortcutSpace } from './shortcutsRegistry';
 
 export interface ShortcutTestResult {
-  scenario: string;
+  name: string;
   passed: boolean;
   details: string;
 }
@@ -13,10 +13,10 @@ export function runGlobalShortcutsTests(): ShortcutTestResult[] {
   const check = (name: string, fn: () => void) => {
     try {
       fn();
-      results.push({ scenario: `globalShortcuts: ${name}`, passed: true, details: 'OK' });
+      results.push({ name: `globalShortcuts: ${name}`, passed: true, details: 'OK' });
     } catch (err) {
       results.push({
-        scenario: `globalShortcuts: ${name}`,
+        name: `globalShortcuts: ${name}`,
         passed: false,
         details: err instanceof Error ? err.message : String(err),
       });

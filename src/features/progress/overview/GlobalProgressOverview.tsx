@@ -140,7 +140,7 @@ export const GlobalProgressOverview: React.FC = () => {
               </div>
               <h4 className="text-sm font-bold text-text-primary mb-1">{spaces.worship.label}</h4>
               <p className="text-xs text-text-muted">
-                {spaces.worship.details.prayersCompleted}/5 صلوات فرائض
+                {String(spaces.worship.details.prayersCompleted ?? 0)}/5 صلوات فرائض
                 {spaces.worship.details.isMorningDone ? ' • أذكار الصباح' : ''}
               </p>
             </div>

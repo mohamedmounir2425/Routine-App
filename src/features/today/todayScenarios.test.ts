@@ -103,7 +103,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Items: ${emptyResult.items.length}, Sections: ${emptyResult.sections.length}, NextUp: ${emptyResult.nextUp}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '1. Empty day / all spaces disabled', passed: false, details: err.message });
+    results.push({ scenario: '1. Empty day / all spaces disabled', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -179,7 +179,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Found ${workouts.length} workouts: [${workouts[0]?.scheduledTime}, ${workouts[1]?.scheduledTime}]. Chronological: ${workouts[0]?.sortKey} < ${workouts[1]?.sortKey}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '2. Morning + Evening workout', passed: false, details: err.message });
+    results.push({ scenario: '2. Morning + Evening workout', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -245,7 +245,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Before: isCompleted=${taskBefore?.isCompleted}, DB dates: [${dbTaskAfter?.recurringCompletionDates?.join(', ')}], After: isCompleted=${taskAfter?.isCompleted}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '3. Recurring task', passed: false, details: err.message });
+    results.push({ scenario: '3. Recurring task', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -299,7 +299,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Before: "${projItemBefore?.title}" -> After: "${projItemAfter?.title}"`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '4. Project advance', passed: false, details: err.message });
+    results.push({ scenario: '4. Project advance', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -363,7 +363,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Before: isCompleted=${itemBefore?.isCompleted}, After: isCompleted=${itemAfter?.isCompleted}, status=${itemAfter?.status}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '5. Plan action', passed: false, details: err.message });
+    results.push({ scenario: '5. Plan action', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -410,7 +410,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Before: isCompleted=${dhuhrBefore?.isCompleted}, Stored: fard=${fardSaved}, After: isCompleted=${dhuhrAfter?.isCompleted}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '6. Prayer completed', passed: false, details: err.message });
+    results.push({ scenario: '6. Prayer completed', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -443,7 +443,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Before: done=${beforeDone}, DB check: done=${afterDone}, Feed item: isCompleted=${morningAzkar?.isCompleted}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '7. Azkar completed', passed: false, details: err.message });
+    results.push({ scenario: '7. Azkar completed', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -478,7 +478,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Work items returned: ${workItems.length}, Space breakdown total: ${feedWithWorkHidden.spaceBreakdown.work.total}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '8. Hide entire Space', passed: false, details: err.message });
+    results.push({ scenario: '8. Hide entire Space', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -518,7 +518,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Dhikr items: ${azkarItems.length}, Prayers: ${prayerItems.length}, Quran items: ${quranItems.length}, Quran pages: ${quranStatus.pagesRead}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '9. Hide specific type', passed: false, details: err.message });
+    results.push({ scenario: '9. Hide specific type', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -557,7 +557,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Found item: "${item?.title}", type="${item?.type}", space="${item?.space}"`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '10. Worship Activity', passed: false, details: err.message });
+    results.push({ scenario: '10. Worship Activity', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -681,7 +681,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Before: 2 workouts (08:00 & 18:00 pending). After: 08:00 completed=${mobAfter?.isCompleted} status=${mobAfter?.status}, 18:00 completed=${strAfter?.isCompleted}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '11. Multi-workout same day', passed: false, details: err.message });
+    results.push({ scenario: '11. Multi-workout same day', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -767,7 +767,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Before: NextAction="${step1Item?.title}", Task="${taskItem?.title}". After complete Step 1: New NextAction="${step2After?.title}"`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '12. Work Project Next Action', passed: false, details: err.message });
+    results.push({ scenario: '12. Work Project Next Action', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -906,7 +906,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `NextAction advanced: "${step2After?.title}", TaskCompleted=${taskItemAfter?.isCompleted}, RoutineCompleted=${routineItemAfter?.isCompleted}, HiddenHomeItems=${homeItemsWhenHidden.length}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '13. Home Space Integration', passed: false, details: err.message });
+    results.push({ scenario: '13. Home Space Integration', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -1020,7 +1020,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Single Today item: ${isSingleItem}, Space preserved: ${dbSpaceStillWork}, Plan progress updated: ${initialProgress}% -> ${updatedProgress}%, Deduplicated in Today: YES`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '14. Plan Integration & Deduplication', passed: false, details: err.message });
+    results.push({ scenario: '14. Plan Integration & Deduplication', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // ----------------------------------------------------
@@ -1176,7 +1176,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Before: overall=${snapBefore.overallScore}% (expected ${expectedScoreBefore}%), After completing plan-linked task: overall=${snapAfter.overallScore}% (expected ${expectedScoreAfter}%), Scaled without Home: ${snapNoHome.overallScore}% (expected ${expectedScoreNoHome}%), 7-day Matrix: ${weeklyMatrix.days.length} days`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '15. Global Progress Aggregation', passed: false, details: err.message });
+    results.push({ scenario: '15. Global Progress Aggregation', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // =========================================================================
@@ -1287,7 +1287,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Space Toggle: 5->${enabledConfigs.length} spaces (work disabled), Today Filter: hidden=${workTaskHidden}/shown=${workTaskAppears}, Progress Scaled: ${progressWithoutWork.overallScore}% (expected ${expectedScaledOverall}%), Reload DB: ${dbReloadValid}, LocalStorage Sync: ${localStorageSyncValid}, Restored: ${restoredValid}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '16. Life OS Settings & Personalization', passed: false, details: err.message });
+    results.push({ scenario: '16. Life OS Settings & Personalization', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // =========================================================================
@@ -1481,7 +1481,7 @@ export async function runAllDeterministicScenarios(): Promise<TestResult[]> {
       details: `Today Deduplication: ${deduplicationValid} (1 instance), NextAction Atomic: ${nextActionValid}, Execution Scores: Health=${progressFull.spaces.health.score}%, Work=${progressFull.spaces.work.score}%, Home=${progressFull.spaces.home.score}%, Overall=${progressFull.overallScore}%, Space Toggle Reactivity: hidden=${homeItemsHidden}, Scaled Score: ${progressNoHome.overallScore}%, Restored DB: ${restoredPersisted}`,
     });
   } catch (err: unknown) {
-    results.push({ scenario: '17. Full Life OS Unified Lifecycle & Cross-Domain Regression', passed: false, details: err.message });
+    results.push({ scenario: '17. Full Life OS Unified Lifecycle & Cross-Domain Regression', passed: false, details: (err instanceof Error ? err.message : String(err)) });
   }
 
   // Print Summary Table

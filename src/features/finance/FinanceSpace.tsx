@@ -141,7 +141,7 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
 
   useEffect(() => {
     let active = true;
-    void ensureFinanceInitialized(todayStr)
+    void ensureFinanceInitialized()
       .catch((err) => console.error('Failed to initialize finance space:', err))
       .finally(() => {
         if (active) setReady(true);

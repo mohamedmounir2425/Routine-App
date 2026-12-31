@@ -217,9 +217,9 @@ export const AzkarPlayer: React.FC<Props> = ({
       if (saved && saved in DHIKR_THEMES) {
         return saved as DhikrThemeId;
       }
-      return getDefaultThemeForCategory(categoryKey);
+      return getDefaultThemeForCategory();
     } catch {
-      return getDefaultThemeForCategory(categoryKey);
+      return getDefaultThemeForCategory();
     }
   });
 

@@ -18,7 +18,7 @@ import { normalizeSpaceId, type CanonicalSpaceId } from './shared/theme/themeTok
 import { useTranslation } from './i18n';
 import type { NutritionRecipeAdapter } from './types/health';
 import type { LifeSpaceId } from './types/spaces';
-import type { TodayRhythmOptions } from './types/lifeOs';
+import { DEFAULT_TODAY_PREFERENCES, type TodayRhythmOptions } from './types/lifeOs';
 import { useContextualSwipeNavigation } from './hooks/useContextualSwipeNavigation';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { ChordIndicatorPill } from './components/shortcuts/ChordIndicatorPill';
@@ -156,6 +156,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
     }
   }, [routeSpace, language]);
   const handleCompleteOnboarding = (enabledSpaces: LifeSpaceId[], rhythmOptions?: TodayRhythmOptions) => {
+    const basePrefs = settings.todayPreferences ?? DEFAULT_TODAY_PREFERENCES;
     void handleUpdateSettings({
       ...settings,
       enabledSpaces,
@@ -163,9 +164,9 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
       ...(rhythmOptions
         ? {
             todayPreferences: {
-              ...settings.todayPreferences,
+              ...basePrefs,
               rhythmOptions: {
-                ...settings.todayPreferences?.rhythmOptions,
+                ...basePrefs.rhythmOptions,
                 ...rhythmOptions,
               },
             },
