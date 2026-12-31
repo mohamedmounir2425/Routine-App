@@ -460,7 +460,9 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           if (!batterySaverMode) {
             try {
               confetti({ particleCount: 45, spread: 55, origin: { y: 0.65 } });
-            } catch {}
+            } catch {
+              // ignore non-critical confetti failure
+            }
             setCompletionModalOpen(true);
           }
         } else if (isMilestone && soundEnabled) {

@@ -72,7 +72,7 @@ export async function getTodayPlanStatus(): Promise<TodayPlanStatus> {
         const nextSession = currentWeek.sessions.find(s => s.sessionCode === nextItem.sessionCode || s.routineId === nextItem.routineId);
         nextSessionInfo = {
           dayNameAr: nextItem.dayNameAr,
-          sessionCode: (nextItem.sessionCode || nextSession?.sessionCode || 'A') as any,
+          sessionCode: (nextItem.sessionCode || nextSession?.sessionCode || 'A') as 'A' | 'B' | 'C',
           title: nextSession ? nextSession.title : 'جلسة التمرين التالية',
           time: '15-20 دقيقة',
         };

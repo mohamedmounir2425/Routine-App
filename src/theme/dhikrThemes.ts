@@ -659,7 +659,7 @@ export const DHIKR_THEMES: Record<DhikrThemeId, DhikrThemeTokens> = {
  * never set an explicit theme preference.
  * Always defaults to the exact Tasbeeh Sanctuary background (`mushaf_olive`).
  */
-export function getDefaultThemeForCategory(_categoryKey?: string): DhikrThemeId {
+export function getDefaultThemeForCategory(): DhikrThemeId {
   if (typeof document !== 'undefined' && document.documentElement.classList.contains('light')) {
     return 'mushaf_light';
   }

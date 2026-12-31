@@ -4,7 +4,7 @@ import { UserSettings } from '../../../types';
 
 interface DailyRemindersSettingsProps {
   settings: UserSettings;
-  onToggle: (key: keyof UserSettings, val: any) => void;
+  onToggle: <K extends keyof UserSettings>(key: K, val: UserSettings[K]) => void;
   notificationStatus: string;
   onRequestNotification: () => void;
   onSendTestNotification: () => void;

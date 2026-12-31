@@ -60,8 +60,8 @@ export const AuthModal: React.FC = () => {
         setErrorMsg(error.message || 'تعذر فتح تسجيل الدخول عبر Google');
         setIsGoogleLoading(false);
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'تعذر الاتصال بحساب Google');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'تعذر الاتصال بحساب Google');
       setIsGoogleLoading(false);
     }
   };
@@ -127,8 +127,8 @@ export const AuthModal: React.FC = () => {
           setSuccessMsg('تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني.');
         }
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'حدث خطأ غير متوقع');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
       setIsSubmitting(false);
     }

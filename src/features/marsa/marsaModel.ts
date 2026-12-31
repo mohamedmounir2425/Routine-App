@@ -1090,7 +1090,7 @@ const VALID_QUOTE_SOURCES = new Set<string>(['quran', 'dua', 'reflection', 'stor
 export function normalizeQuoteText(text: string): string {
   return text
     .normalize('NFKC')
-    .replace(/[\u064B-\u065F\u0670\u0640۝ۚۖۗۘۙۛۜ]/g, '')
+    .replace(/[\u064B-\u065F]|\u0670|\u0640|[\u06D6-\u06DD]/g, '')
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')

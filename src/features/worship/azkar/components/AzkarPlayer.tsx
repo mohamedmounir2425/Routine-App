@@ -232,7 +232,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         appIsLight ? 'azkar_session_theme_light' : 'azkar_session_theme_dark',
         themeId
       );
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
   };
 
   const theme = DHIKR_THEMES[sessionTheme] || DHIKR_THEMES.serenity;
@@ -255,14 +255,14 @@ export const AzkarPlayer: React.FC<Props> = ({
     setTahlilCount(val);
     try {
       workspaceStorage.setItem('azkar_tahlil_count', String(val));
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
   };
 
   const handleToggleIncludeIstighfar = (val: boolean) => {
     setIncludeIstighfar(val);
     try {
       workspaceStorage.setItem('azkar_include_istighfar', String(val));
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
   };
 
   // Filter and map dhikrList based on user settings (Tahlil count 10/100, Istighfar inclusion)
@@ -317,7 +317,7 @@ export const AzkarPlayer: React.FC<Props> = ({
     if (isFinished) {
       try {
         workspaceStorage.removeItem(draftStorageKey);
-      } catch {}
+      } catch { /* ignore non-critical failure */ }
       return;
     }
     const hasProgress = currentIndex > 0 || Object.values(dhikrCounts).some((c) => c > 0);
@@ -327,7 +327,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         draftStorageKey,
         JSON.stringify({ currentIndex, dhikrCounts, updatedAt: Date.now() })
       );
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
   }, [currentIndex, dhikrCounts, isFinished, pendingResumeDraft, draftStorageKey]);
 
   const handleResumeDraft = () => {
@@ -347,7 +347,7 @@ export const AzkarPlayer: React.FC<Props> = ({
   const handleResetDraftAndStartFresh = () => {
     try {
       workspaceStorage.removeItem(draftStorageKey);
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
     setDhikrCounts({});
     setCurrentIndex(0);
     setPendingResumeDraft(null);
@@ -357,21 +357,21 @@ export const AzkarPlayer: React.FC<Props> = ({
     setContinuousAutoScroll(val);
     try {
       workspaceStorage.setItem('azkar_continuous_autoscroll', String(val));
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
   };
 
   const handleToggleAutoAdvance = (val: boolean) => {
     setAutoAdvance(val);
     try {
       workspaceStorage.setItem('azkar_auto_advance', String(val));
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
   };
 
   const handleToggleFocusMode = (val: boolean) => {
     setFocusMode(val);
     try {
       workspaceStorage.setItem('azkar_focus_mode', String(val));
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
   };
 
   const handleSelectCompanionDhikr = (idx: number | null) => {
@@ -382,7 +382,7 @@ export const AzkarPlayer: React.FC<Props> = ({
       } else {
         workspaceStorage.removeItem('azkar_companion_dhikr');
       }
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
   };
 
   useEffect(() => {
@@ -526,7 +526,7 @@ export const AzkarPlayer: React.FC<Props> = ({
     setCycleMuawwidhat(val);
     try {
       workspaceStorage.setItem('azkar_cycle_muawwidhat', String(val));
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
 
     // When activating alternating cycle, reset their counters and start fresh from Surah Al-Ikhlas
     if (val && muawwidhatGroup) {
@@ -621,7 +621,7 @@ export const AzkarPlayer: React.FC<Props> = ({
               spread: 70,
               origin: { y: 0.6 },
             });
-          } catch {}
+          } catch { /* ignore non-critical failure */ }
           onComplete(durationSec);
         } else {
           setCurrentIndex(nasIndex + 1);
@@ -661,7 +661,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                 spread: 70,
                 origin: { y: 0.6 },
               });
-            } catch {}
+            } catch { /* ignore non-critical failure */ }
             onComplete(durationSec);
           } else {
             setCurrentIndex(nasIndex + 1);
@@ -730,7 +730,7 @@ export const AzkarPlayer: React.FC<Props> = ({
               spread: 70,
               origin: { y: 0.6 },
             });
-          } catch {}
+          } catch { /* ignore non-critical failure */ }
           onComplete(durationSec);
         } else {
           setCurrentIndex((prev) => prev + 1);
@@ -790,7 +790,7 @@ export const AzkarPlayer: React.FC<Props> = ({
               spread: 70,
               origin: { y: 0.6 },
             });
-          } catch {}
+          } catch { /* ignore non-critical failure */ }
           onComplete(durationSec);
         }
         return;
@@ -832,7 +832,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                 spread: 70,
                 origin: { y: 0.6 },
               });
-            } catch {}
+            } catch { /* ignore non-critical failure */ }
             onComplete(durationSec);
           }
         }
@@ -863,7 +863,7 @@ export const AzkarPlayer: React.FC<Props> = ({
             spread: 70,
             origin: { y: 0.6 },
           });
-        } catch {}
+        } catch { /* ignore non-critical failure */ }
         onComplete(durationSec);
       } else if (index + 1 < totalDhikrs) {
         setAdvancedIndices((prev) => ({ ...prev, [index]: true }));
@@ -902,7 +902,7 @@ export const AzkarPlayer: React.FC<Props> = ({
               spread: 70,
               origin: { y: 0.6 },
             });
-          } catch {}
+          } catch { /* ignore non-critical failure */ }
           onComplete(durationSec);
         } else if (continuousAutoScroll && index + 1 < totalDhikrs) {
           setTimeout(() => {
@@ -932,7 +932,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         spread: 70,
         origin: { y: 0.6 },
       });
-    } catch {}
+    } catch { /* ignore non-critical failure */ }
     onComplete(durationSec);
   };
 
@@ -2306,7 +2306,7 @@ export const AzkarPlayer: React.FC<Props> = ({
               setIsFinished(true);
               try {
                 confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-              } catch {}
+              } catch { /* ignore non-critical failure */ }
               onComplete(durationSec);
             }
           }}

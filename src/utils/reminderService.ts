@@ -27,7 +27,7 @@ export async function sendLocalNotification(
     body?: string;
     icon?: string;
     tag?: string;
-    data?: any;
+    data?: unknown;
   } = {}
 ): Promise<boolean> {
   const perm = getNotificationPermission();

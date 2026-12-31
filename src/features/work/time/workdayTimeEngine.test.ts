@@ -9,14 +9,14 @@ import {
 interface TestResult {
   name: string;
   passed: boolean;
-  expected: any;
-  actual: any;
+  expected: unknown;
+  actual: unknown;
 }
 
 export function runWorkdayTimeEngineTests(): TestResult[] {
   const results: TestResult[] = [];
 
-  function assert(name: string, condition: boolean, expected: any, actual: any) {
+  function assert(name: string, condition: boolean, expected: unknown, actual: unknown) {
     results.push({ name, passed: condition, expected, actual });
   }
 

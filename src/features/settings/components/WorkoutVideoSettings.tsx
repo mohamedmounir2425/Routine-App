@@ -4,7 +4,7 @@ import { UserSettings } from '../../../types';
 
 interface WorkoutVideoSettingsProps {
   settings: UserSettings;
-  onToggle: (key: keyof UserSettings, val: any) => void;
+  onToggle: <K extends keyof UserSettings>(key: K, val: UserSettings[K]) => void;
 }
 
 export const WorkoutVideoSettings: React.FC<WorkoutVideoSettingsProps> = ({

@@ -7,7 +7,7 @@ import { useTranslation } from '../../../i18n';
 
 interface SpacesSettingsProps {
   settings: UserSettings;
-  onToggle: (key: keyof UserSettings, val: any) => void;
+  onToggle: <K extends keyof UserSettings>(key: K, val: UserSettings[K]) => void;
 }
 
 export const SpacesSettings: React.FC<SpacesSettingsProps> = ({
@@ -70,7 +70,7 @@ export const SpacesSettings: React.FC<SpacesSettingsProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-xs sm:text-sm font-bold text-text-primary truncate">
-                      {t(space.titleKey as any)}
+                      {t(space.titleKey)}
                     </span>
                     <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
                       isEnabled
@@ -81,7 +81,7 @@ export const SpacesSettings: React.FC<SpacesSettingsProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-text-muted line-clamp-1 mt-0.5">
-                    {t(space.descriptionKey as any)}
+                    {t(space.descriptionKey)}
                   </p>
                 </div>
               </div>
@@ -97,7 +97,7 @@ export const SpacesSettings: React.FC<SpacesSettingsProps> = ({
                   className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                     isEnabled ? 'bg-success-base' : 'bg-border-strong'
                   }`}
-                  aria-label={`تبديل ${t(space.titleKey as any)}`}
+                  aria-label={`تبديل ${t(space.titleKey)}`}
                 >
                   <span
                     className={`w-4 h-4 rounded-full bg-bg-surface shadow-sm absolute top-1 transition-transform ${

@@ -77,7 +77,7 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
                       <div className="w-12 h-12 flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
                         <img
                           src={getSpaceLogoUrl(space.id)}
-                          alt={t(space.titleKey as any)}
+                          alt={t(space.titleKey)}
                           className="w-11 h-11 object-contain drop-shadow-sm"
                         />
                       </div>
@@ -88,10 +88,10 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
                     )}
                     <div className="min-w-0">
                       <h2 className="text-lg font-black text-text-primary font-['Tajawal'] flex items-center gap-2 truncate">
-                        {t(space.titleKey as any)}
+                        {t(space.titleKey)}
                       </h2>
                       <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
-                        {t(space.descriptionKey as any)}
+                        {t(space.descriptionKey)}
                       </p>
                     </div>
                   </div>
@@ -104,7 +104,7 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
                       navigate(space.route);
                     }}
                   >
-                    <ArrowUpLeft className="w-4 h-4 rtl:-scale-x-100" />
+                    <ArrowUpLeft className="w-4 h-4 ltr:-scale-x-100" />
                   </button>
                 </div>
               </div>
@@ -121,7 +121,7 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
                       }}
                       className={`min-h-9 px-2.5 py-1.5 rounded-lg ${theme.badgeBgClass} ${theme.textClass} hover:opacity-85 font-medium text-[11px] transition-all cursor-pointer`}
                     >
-                      {t(item.labelKey as any)}
+                      {t(item.labelKey)}
                     </button>
                   ))}
                 </div>

@@ -47,7 +47,8 @@ export interface DrawerContentProps
 const DrawerContent = forwardRef<
   ElementRef<typeof DrawerPrimitive.Content>,
   DrawerContentProps
->(({ className, children, variant: _variant = 'details', style, ...props }, ref) => {
+>(({ className, children, variant, style, ...props }, ref) => {
+  void variant;
   const { keyboardInset, viewportHeight, isKeyboardOpen } = useVisualViewport(true);
 
   return (

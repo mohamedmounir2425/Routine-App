@@ -1175,11 +1175,11 @@ export async function runPlansAndLearningSyncTests(): Promise<TestResult[]> {
 
       // Multi-vault sync must create TWO separate currency targets without overwriting
       await syncVaultToLinkedPlan(
-        { id: v1, title: 'خزنة 1', currentAmount: 1000, targetAmount: 5000, monthlyTarget: 500, linkedPlanId: plan.id, iconKey: 'bike', createdAt: todayStr, updatedAt: todayStr },
+        { id: v1, title: 'خزنة 1', icon: 'bike', currentAmount: 1000, targetAmount: 5000, monthlyTarget: 500, linkedPlanId: plan.id, createdAt: todayStr, updatedAt: todayStr },
         'ج.م'
       );
       await syncVaultToLinkedPlan(
-        { id: v2, title: 'خزنة 2', currentAmount: 2000, targetAmount: 10000, monthlyTarget: 1000, linkedPlanId: plan.id, iconKey: 'shield', createdAt: todayStr, updatedAt: todayStr },
+        { id: v2, title: 'خزنة 2', icon: 'shield', currentAmount: 2000, targetAmount: 10000, monthlyTarget: 1000, linkedPlanId: plan.id, createdAt: todayStr, updatedAt: todayStr },
         'ج.م'
       );
       const targets = await db.goalTargets.where('planId').equals(plan.id).toArray();
@@ -1189,7 +1189,7 @@ export async function runPlansAndLearningSyncTests(): Promise<TestResult[]> {
 
       // Orphan planId must not create GoalTarget
       await syncVaultToLinkedPlan(
-        { id: orphanVaultId, title: 'خزنة يتيمة', currentAmount: 500, targetAmount: 1000, monthlyTarget: 100, linkedPlanId: 'non_existent_plan_id', iconKey: 'shield', createdAt: todayStr, updatedAt: todayStr },
+        { id: orphanVaultId, title: 'خزنة يتيمة', icon: 'shield', currentAmount: 500, targetAmount: 1000, monthlyTarget: 100, linkedPlanId: 'non_existent_plan_id', createdAt: todayStr, updatedAt: todayStr },
         'ج.م'
       );
       const orphanTarget = await db.goalTargets.get(`gt_vault_${orphanVaultId}`);
@@ -1200,11 +1200,11 @@ export async function runPlansAndLearningSyncTests(): Promise<TestResult[]> {
       // worship_prayers habit_signal must ignore missed and sunnah prayers
       const pMissed = `prayer_${todayStr}_fajr`;
       const pOnTime = `prayer_${todayStr}_dhuhr`;
-      const pSunnah = `prayer_${todayStr}_dhuha`;
+      const pSunnah = `prayer_${todayStr}_duha`;
       await db.prayerDailyLogs.bulkPut([
         { id: pMissed, logDate: todayStr, prayerCode: 'fajr', status: 'missed', completedAt: new Date().toISOString() },
         { id: pOnTime, logDate: todayStr, prayerCode: 'dhuhr', status: 'on_time', completedAt: new Date().toISOString() },
-        { id: pSunnah, logDate: todayStr, prayerCode: 'dhuha', status: 'on_time', completedAt: new Date().toISOString() },
+        { id: pSunnah, logDate: todayStr, prayerCode: 'duha', status: 'on_time', completedAt: new Date().toISOString() },
       ]);
       try {
         const res = await resolveTargetLiveProgress(
@@ -1249,8 +1249,8 @@ export async function runPlansAndLearningSyncTests(): Promise<TestResult[]> {
           },
         ],
         [
-          { id: 'ms_done', planId: plan.id, title: 'مكتمل', order: 0, isCompleted: true, createdAt: todayStr },
-          { id: 'ms_open', planId: plan.id, title: 'متبقي', order: 1, isCompleted: false, createdAt: todayStr },
+          { id: 'ms_done', planId: plan.id, title: 'مكتمل', order: 0, isCompleted: true },
+          { id: 'ms_open', planId: plan.id, title: 'متبقي', order: 1, isCompleted: false },
         ],
         []
       );

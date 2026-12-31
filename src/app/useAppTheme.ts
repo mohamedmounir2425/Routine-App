@@ -1,6 +1,6 @@
 import { workspaceStorage } from '../db/workspaceScope';
 import { useState, useEffect } from 'react';
-import { db, updateUserSettings } from '../db';
+import { updateUserSettings } from '../db';
 import { UserSettings } from '../types';
 import { normalizeThemePreset, resolveThemeTokens } from '../shared/theme/themeTokens';
 

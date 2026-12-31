@@ -74,10 +74,10 @@ export const SpacesOnboardingModal: React.FC<Props> = ({ isOpen, onSave }) => {
                     </div>
                     <div className="min-w-0">
                       <h3 className="text-sm sm:text-base font-bold text-text-primary truncate">
-                        {t(space.titleKey as any)}
+                        {t(space.titleKey)}
                       </h3>
                       <p className="text-xs text-text-muted line-clamp-1 mt-0.5">
-                        {t(space.descriptionKey as any)}
+                        {t(space.descriptionKey)}
                       </p>
                     </div>
                   </div>

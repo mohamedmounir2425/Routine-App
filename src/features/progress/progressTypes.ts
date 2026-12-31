@@ -3,7 +3,7 @@ export interface SpaceProgress {
   completedCount: number;
   totalCount: number;
   label: string;
-  details: Record<string, any>;
+  details: Record<string, unknown>;
 }
 
 export interface GlobalProgressSnapshot {

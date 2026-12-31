@@ -184,7 +184,8 @@ export function getFirstAccessibleRoute(permissions?: SharedHomePermissions): st
 
 export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { notification, message } = App.useApp();
-  const { pathname } = useLocation();
+  const { pathname: _pathname } = useLocation();
+  void _pathname;
   const navigate = useNavigate();
   const { user, triggerSync } = useAuth();
   const currentUserId = CURRENT_WORKSPACE.startsWith('user:') ? CURRENT_WORKSPACE.slice(5) : null;

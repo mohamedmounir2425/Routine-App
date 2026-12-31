@@ -37,7 +37,7 @@ export function boundaryError(importer, target) {
 }
 
 const legacyStylesheets = new Set([
-  'src/index.css', 'src/App.css', 'src/features/today/today.css',
+  'src/index.css', 'src/features/today/today.css',
   'src/features/home/home.css', 'src/features/home/recipes/recipes.css',
   'src/features/home/inventory/inventory.css',
 ]);

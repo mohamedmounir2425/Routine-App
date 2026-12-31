@@ -66,6 +66,7 @@ export interface TodayItem {
   selectionPosition?: number;
   suggestionReason?: string;
   actionType: TodayActionType;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   actionPayload?: Record<string, any>;
   sortKey: number; // Deterministic sorting rank
 }

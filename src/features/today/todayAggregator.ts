@@ -383,7 +383,7 @@ export async function aggregateTodayFeed(
       ]);
       const dexieQuranPages = dexieQuranLogsToday.reduce((sum, l) => sum + Number(l.pagesCount || 0), 0);
       const pagesRead = Math.max(legacyQuran.pagesRead || 0, dexieQuranPages);
-      const targetPages = worshipSettingsRow[0]?.dailyTilawahTargetPages || legacyQuran.targetPages || 10;
+      const targetPages = worshipSettingsRow[0]?.quranDailyGoalPages || legacyQuran.targetPages || 10;
       const quran = {
         ...legacyQuran,
         pagesRead,
@@ -1390,7 +1390,7 @@ export async function aggregateTodayFeed(
       const quranStatus = getQuranDailyStatus(targetDateStr);
       const dexieQuranPages = dexieQuranRows.reduce((sum, l) => sum + Number(l.pagesCount || 0), 0);
       const mergedQuranPages = Math.max(quranStatus.pagesRead || 0, dexieQuranPages);
-      const mergedQuranTarget = worshipSettingsRows[0]?.dailyTilawahTargetPages || quranStatus.targetPages || 2;
+      const mergedQuranTarget = worshipSettingsRows[0]?.quranDailyGoalPages || quranStatus.targetPages || 2;
       const { city, coords } = getSavedLocation();
       const nowDate = new Date();
       const nextPrayer = getNextPrayerInfo(coords, city.method);

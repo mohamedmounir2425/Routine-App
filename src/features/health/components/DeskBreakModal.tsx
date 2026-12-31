@@ -21,7 +21,7 @@ export const DeskBreakModal: React.FC<Props> = ({ isOpen, onClose, onComplete })
       return;
     }
 
-    let interval: any = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
     if (isActive && secondsLeft > 0) {
       interval = setInterval(() => {
         setSecondsLeft(prev => {

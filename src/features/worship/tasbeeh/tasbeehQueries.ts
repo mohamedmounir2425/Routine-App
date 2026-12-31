@@ -16,7 +16,9 @@ export function getTodayTasbeehCount(): number {
 export function saveTodayTasbeehCount(count: number): void {
   try {
     workspaceStorage.setItem('routine_tasbeeh_today', count.toString());
-  } catch {}
+  } catch {
+    // ignore storage write error
+  }
 }
 
 export function resetTodayTasbeehCount(): void {

@@ -206,7 +206,9 @@ export function getSavedLocation(): { city: CityOption; coords: { latitude: numb
         };
       }
     }
-  } catch {}
+  } catch {
+    // fallback to default location
+  }
 
   // Default Cairo
   const cairo = PRESET_CITIES[0];
@@ -224,5 +226,7 @@ export function saveLocation(cityId: string, customCoords?: { latitude: number; 
     } else {
       workspaceStorage.setItem(STORAGE_KEY_CITY, cityId);
     }
-  } catch {}
+  } catch {
+    // ignore storage write error
+  }
 }

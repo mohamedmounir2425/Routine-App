@@ -330,7 +330,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
       ...localBadges,
       sharing: pendingIncoming.length,
     };
-  }, [isViewingShared, sharedData, localBadges, pendingIncoming.length]);
+  }, [isViewingShared, sharedData, localBadges, pendingIncoming.length, prefs.smartDefaults.expiringSoonDays]);
 
   // Global Ctrl+K shortcut inside Home space
   useEffect(() => {
