@@ -1,5 +1,7 @@
 import {
+  applyImageMention,
   applySlashCommand,
+  detectImageMentionQuery,
   detectSlashQuery,
   handleRichTextBackspace,
   handleRichTextEnter,
@@ -133,15 +135,29 @@ export function runWorkRichTextTests() {
       blocks[6].type === 'code'
   );
 
-  const inlineSegs = parseInlineSegments('Read **bold** and *italic* with `code` [[task:t9|API]] @ali https://example.com');
+  const inlineSegs = parseInlineSegments('Read **bold** and *italic* with `code` [[task:t9|API]] @[مراجعة التصميم #1.webp] @ali https://example.com');
   check(
-    'workRichText: parseInlineSegments handles formatting, task ref, mention, link',
+    'workRichText: parseInlineSegments handles formatting, task ref, image ref, mention, link',
     inlineSegs.some((s) => s.type === 'bold' && s.text === 'bold') &&
       inlineSegs.some((s) => s.type === 'italic' && s.text === 'italic') &&
       inlineSegs.some((s) => s.type === 'code' && s.text === 'code') &&
       inlineSegs.some((s) => s.type === 'task' && s.taskId === 't9' && s.title === 'API') &&
+      inlineSegs.some((s) => s.type === 'image_ref' && s.name === 'مراجعة التصميم #1.webp') &&
       inlineSegs.some((s) => s.type === 'mention' && s.text === '@ali') &&
       inlineSegs.some((s) => s.type === 'link' && s.url === 'https://example.com')
+  );
+
+  // 15. Image mention query detection and application
+  const mq = detectImageMentionQuery('راجع الصورة @مراجعة', 19);
+  const mqInvalid = detectImageMentionQuery('user@example.com', 16);
+  const mqApplied = applyImageMention('راجع @مراجعة', 5, 12, 'مراجعة التصميم #1.webp');
+  check(
+    'workRichText: detectImageMentionQuery and applyImageMention support Arabic filenames with spaces and #',
+    mq?.startIndex === 12 &&
+      mq.query === 'مراجعة' &&
+      mqInvalid === null &&
+      mqApplied.value === 'راجع @[مراجعة التصميم #1.webp] ' &&
+      mqApplied.selectionStart === mqApplied.value.length
   );
 
   return results;

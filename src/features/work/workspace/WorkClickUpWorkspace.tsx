@@ -25,6 +25,7 @@ import type {
   DayPlan,
   LifeProject,
   LifeTask,
+  TaskAttachment,
   TaskPriority,
   TaskStatus,
   TaskSubtask,
@@ -34,6 +35,11 @@ import type {
   Workstream,
   WorkstreamEngagementType,
 } from '../../../types';
+import {
+  computeFileContentHash,
+  isImageMimeType,
+  uploadTaskAttachment,
+} from '../../../db/taskAttachmentStorage';
 import { useAuth } from '../../../context/AuthContext';
 import { deleteTask, deleteTasksBatch, getTasksBySpace, saveTask, saveTasksBatch } from '../../../db/taskQueries';
 import {
@@ -516,7 +522,6 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const [customFieldModalOpen, setCustomFieldModalOpen] = useState(false);
   const [editingCustomField, setEditingCustomField] = useState<ScopedCustomFieldDef | null>(null);
   const [transferRequest, setTransferRequest] = useState<WorkTransferRequest | null>(null);
-  const nextCascadeRef = useRef(0);
   const windowSnapHandlersRef = useRef(new Map<string, (dir: WorkSnapDirection) => void>());
   const registerWindowSnapHandler = useCallback(
     (id: string, handler: ((dir: WorkSnapDirection) => void) | null) => {
@@ -562,7 +567,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
       setOpenTaskWindows((prev) => {
         const existing = prev.find((w) => w.taskId === taskId);
         if (!existing) {
-          const cascadeIndex = nextCascadeRef.current++;
+          const usedSlots = new Set(prev.filter((w) => !w.minimized).map((w) => w.cascadeIndex % 6));
+          let cascadeIndex = 0;
+          for (let i = 0; i < 6; i += 1) {
+            if (!usedSlots.has(i)) {
+              cascadeIndex = i;
+              break;
+            }
+          }
           const capped = prev.length >= 8 ? prev.slice(prev.length - 7) : prev;
           return normalizeWindowStack(
             [...capped, { taskId, minimized: false, zIndex: 99, cascadeIndex }],
@@ -2713,6 +2725,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     const overrideDueDate = isString ? undefined : titleOrPayload.dueDate;
     const overrideAssignee = !isString ? titleOrPayload.assignedUserId : undefined;
     const overrideTags = isBoardPayload ? titleOrPayload.tags : undefined;
+    const pendingFiles = isBoardPayload ? titleOrPayload.pendingFiles : undefined;
+    const openInDetails = isBoardPayload ? Boolean(titleOrPayload.openInDetails) : false;
 
     const shiftIsoDays = (delta: number): string => {
       const d = new Date();
@@ -2842,7 +2856,13 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
 
     try {
       await persistWorkTask(newTask, { isCreate: true });
-      if (!isSharedView && status === 'WAITING') {
+      if (openInDetails) {
+        setSelectedTaskId(newTask.id);
+      }
+      if (pendingFiles && pendingFiles.length > 0) {
+        void uploadStagedFilesForNewTask(newTask, pendingFiles);
+      }
+      if (!isSharedView && status === 'WAITING' && !openInDetails) {
         setWaitingPromptTaskId(newTask.id);
       }
     } catch (err) {
@@ -2852,6 +2872,58 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         dir: workspaceDir,
         title: workspaceDir === 'rtl' ? 'تعذر إضافة المهمة' : 'Failed to add task',
       });
+    }
+  };
+
+  const uploadStagedFilesForNewTask = async (task: LifeTask, files: File[]) => {
+    const ownerId = activeSharedBundle?.grant.invitedByUserId ?? authUser?.id ?? '';
+    if (!ownerId) {
+      appFeedback.notify({
+        type: 'warning',
+        dir: workspaceDir,
+        title:
+          workspaceDir === 'rtl'
+            ? 'سجّل الدخول لرفع الصور المرفقة'
+            : 'Sign in to upload attached images',
+      });
+      return;
+    }
+    const seenHashes = new Set<string>();
+    const existingNames: string[] = [];
+    const uploaded: TaskAttachment[] = [];
+    for (const file of files) {
+      const contentHash = await computeFileContentHash(file).catch(() => undefined);
+      if (contentHash) {
+        if (seenHashes.has(contentHash)) continue;
+        seenHashes.add(contentHash);
+      }
+      const res = await uploadTaskAttachment(ownerId, task.id, file, {
+        taskTitle: task.title,
+        existingNames,
+        contentHash,
+      });
+      if (res.attachment) {
+        existingNames.push(res.attachment.name);
+        uploaded.push(res.attachment);
+      } else if (res.error) {
+        appFeedback.notify({
+          type: 'error',
+          dir: workspaceDir,
+          title: workspaceDir === 'rtl' ? 'تعذر رفع الصورة' : 'Image upload failed',
+          description: res.error,
+        });
+      }
+    }
+    if (uploaded.length > 0) {
+      const withCover = uploaded.map((att, idx) =>
+        idx === 0 && isImageMimeType(att.mimeType) ? { ...att, isCover: true } : att
+      );
+      await handlePatchTask(task.id, { attachments: withCover });
+      appFeedback.success(
+        workspaceDir === 'rtl'
+          ? `تم رفع ${withCover.length} صورة للمهمة`
+          : `Uploaded ${withCover.length} image(s) to task`
+      );
     }
   };
 
@@ -2884,8 +2956,14 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     };
     const ok = await persistWorkTask(newTask, { isCreate: true });
     if (ok) {
+      if (payload.openInDetails) {
+        setSelectedTaskId(newTask.id);
+      }
+      if (payload.pendingFiles && payload.pendingFiles.length > 0) {
+        void uploadStagedFilesForNewTask(newTask, payload.pendingFiles);
+      }
       appFeedback.success(workspaceDir === 'rtl' ? 'تم حفظ المهمة' : 'Task captured');
-      if (!isSharedView && newTask.status === 'WAITING') {
+      if (!isSharedView && newTask.status === 'WAITING' && !payload.openInDetails) {
         setWaitingPromptTaskId(newTask.id);
       }
     }

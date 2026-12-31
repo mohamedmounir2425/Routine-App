@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Check, Hash } from 'lucide-react';
+import { Check, Hash, Image as ImageIcon } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import {
   parseInlineSegments,
@@ -15,6 +15,7 @@ export interface WorkRichTextViewProps {
   className?: string;
   onToggleChecklistLine?: (lineIndex: number) => void;
   onSelectTask?: (taskId: string) => void;
+  onOpenImageByName?: (name: string) => void;
   readOnly?: boolean;
 }
 
@@ -27,7 +28,8 @@ function depthMarginClass(depth: 0 | 1 | 2): string {
 function renderInlineSegments(
   segments: InlineSegment[],
   keyPrefix: string,
-  onSelectTask?: (taskId: string) => void
+  onSelectTask?: (taskId: string) => void,
+  onOpenImageByName?: (name: string) => void
 ): React.ReactNode {
   return segments.map((seg, idx) => {
     const key = `${keyPrefix}-${idx}`;
@@ -74,6 +76,27 @@ function renderInlineSegments(
           >
             {seg.label}
           </a>
+        );
+      case 'image_ref':
+        return (
+          <button
+            key={key}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenImageByName?.(seg.name);
+            }}
+            className={cn(
+              'inline-flex items-center gap-1 px-1.5 py-0 rounded bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/25 font-medium mx-0.5 align-baseline',
+              onOpenImageByName ? 'hover:bg-amber-500/20 cursor-pointer' : 'cursor-default'
+            )}
+            title={seg.name}
+          >
+            <ImageIcon className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+            <span dir="auto" className="truncate max-w-[200px]">
+              {seg.name}
+            </span>
+          </button>
         );
       case 'mention':
         return (
@@ -134,6 +157,7 @@ export const WorkRichTextView: React.FC<WorkRichTextViewProps> = ({
   className,
   onToggleChecklistLine,
   onSelectTask,
+  onOpenImageByName,
   readOnly = false,
 }) => {
   const isRtl = dir === 'rtl';
@@ -167,7 +191,7 @@ export const WorkRichTextView: React.FC<WorkRichTextViewProps> = ({
                     : 'text-[14px] font-semibold text-[var(--cu-text-primary)]';
             return (
               <div key={key} dir="auto" className={cls}>
-                {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask)}
+                {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask, onOpenImageByName)}
               </div>
             );
           }
@@ -183,7 +207,7 @@ export const WorkRichTextView: React.FC<WorkRichTextViewProps> = ({
                   {renderBulletMarker(block.depth)}
                 </span>
                 <span className="min-w-0 flex-1 text-[var(--cu-text-primary)]">
-                  {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask)}
+                  {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask, onOpenImageByName)}
                 </span>
               </div>
             );
@@ -199,7 +223,7 @@ export const WorkRichTextView: React.FC<WorkRichTextViewProps> = ({
                   {block.index}.
                 </span>
                 <span className="min-w-0 flex-1 text-[var(--cu-text-primary)]">
-                  {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask)}
+                  {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask, onOpenImageByName)}
                 </span>
               </div>
             );
@@ -247,7 +271,7 @@ export const WorkRichTextView: React.FC<WorkRichTextViewProps> = ({
                       : 'text-[var(--cu-text-primary)]'
                   )}
                 >
-                  {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask)}
+                  {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask, onOpenImageByName)}
                 </span>
               </div>
             );
@@ -260,7 +284,7 @@ export const WorkRichTextView: React.FC<WorkRichTextViewProps> = ({
                 dir="auto"
                 className="border-s-2 border-[var(--cu-accent-border)] ps-3 py-0.5 text-[var(--cu-text-secondary)] italic"
               >
-                {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask)}
+                {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask, onOpenImageByName)}
               </blockquote>
             );
 
@@ -281,7 +305,7 @@ export const WorkRichTextView: React.FC<WorkRichTextViewProps> = ({
           case 'paragraph':
             return (
               <p key={key} dir="auto" className="text-[var(--cu-text-primary)] whitespace-pre-wrap">
-                {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask)}
+                {renderInlineSegments(parseInlineSegments(block.text), key, onSelectTask, onOpenImageByName)}
               </p>
             );
         }

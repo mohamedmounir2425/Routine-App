@@ -4,6 +4,7 @@ import {
   CheckSquare,
   Code,
   Heading,
+  Image as ImageIcon,
   Italic,
   List,
   ListOrdered,
@@ -16,7 +17,9 @@ import { cn } from '../../../lib/utils';
 import { useWorkPopoverDismiss } from './useWorkPopoverDismiss';
 import {
   RICH_SLASH_COMMANDS,
+  applyImageMention,
   applySlashCommand,
+  detectImageMentionQuery,
   detectSlashQuery,
   handleRichTextBackspace,
   handleRichTextEnter,
@@ -27,6 +30,13 @@ import {
   type RichSlashCommandId,
   type TextEditResult,
 } from './workRichText';
+
+export interface WorkImageMentionOption {
+  id: string;
+  name: string;
+  thumbnailUrl?: string | null;
+  sizeLabel?: string;
+}
 
 export interface WorkSmartTextareaProps {
   value: string;
@@ -48,6 +58,7 @@ export interface WorkSmartTextareaProps {
   variant?: 'borderless' | 'bordered' | 'composer';
   showToolbar?: boolean;
   enableSlashMenu?: boolean;
+  imageMentions?: WorkImageMentionOption[];
   enterSubmitsOnPlainText?: boolean;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
   className?: string;
@@ -103,6 +114,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   variant = 'bordered',
   showToolbar,
   enableSlashMenu = true,
+  imageMentions,
   enterSubmitsOnPlainText = false,
   textareaRef: externalRef,
   className,
@@ -112,9 +124,12 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const slashMenuRef = useRef<HTMLDivElement | null>(null);
+  const mentionMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [slashState, setSlashState] = useState<{ startIndex: number; query: string } | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [mentionState, setMentionState] = useState<{ startIndex: number; query: string } | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const [openUpward, setOpenUpward] = useState(false);
 
   const isRtl = dir === 'rtl';
@@ -197,11 +212,35 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
     );
   }, [slashState]);
 
-  const slashOpen = enableSlashMenu && !readOnly && !disabled && slashState !== null && filteredCommands.length > 0;
+  const filteredMentions = useMemo(() => {
+    if (!mentionState || !imageMentions || imageMentions.length === 0) return [];
+    const q = mentionState.query.trim().toLowerCase();
+    if (!q) return imageMentions;
+    return imageMentions.filter((opt) => opt.name.toLowerCase().includes(q));
+  }, [mentionState, imageMentions]);
+
+  const mentionOpen =
+    !readOnly &&
+    !disabled &&
+    Boolean(imageMentions && imageMentions.length > 0) &&
+    mentionState !== null &&
+    filteredMentions.length > 0;
+
+  const slashOpen =
+    enableSlashMenu &&
+    !readOnly &&
+    !disabled &&
+    !mentionOpen &&
+    slashState !== null &&
+    filteredCommands.length > 0;
 
   useEffect(() => {
     setSlashIndex(0);
   }, [slashState?.query]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionState?.query]);
 
   // Keep active slash command option scrolled into view during arrow navigation
   useEffect(() => {
@@ -210,20 +249,31 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
     activeEl?.scrollIntoView({ block: 'nearest' });
   }, [slashOpen, slashIndex]);
 
-  // Decide whether the slash menu should open upward or downward based on viewport space
+  useEffect(() => {
+    if (!mentionOpen || !mentionMenuRef.current) return;
+    const activeEl = mentionMenuRef.current.querySelector<HTMLElement>('[aria-selected="true"]');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [mentionOpen, mentionIndex]);
+
+  // Decide whether the floating menu should open upward or downward based on viewport space
   useLayoutEffect(() => {
-    if (!slashOpen || !containerRef.current) return;
+    if ((!slashOpen && !mentionOpen) || !containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
     const spaceAbove = rect.top;
     setOpenUpward(spaceBelow < 240 && spaceAbove > spaceBelow);
-  }, [slashOpen]);
+  }, [slashOpen, mentionOpen]);
 
   const closeSlashMenu = useCallback(() => {
     setSlashState(null);
   }, []);
 
+  const closeMentionMenu = useCallback(() => {
+    setMentionState(null);
+  }, []);
+
   useWorkPopoverDismiss(slashOpen, closeSlashMenu, [slashMenuRef, containerRef]);
+  useWorkPopoverDismiss(mentionOpen, closeMentionMenu, [mentionMenuRef, containerRef]);
 
   const applyEdit = useCallback(
     (result: TextEditResult) => {
@@ -244,13 +294,39 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
 
   const updateSlashDetection = useCallback(
     (nextValue: string, caret: number) => {
-      if (!enableSlashMenu || readOnly || disabled) {
+      if (readOnly || disabled) {
+        setSlashState(null);
+        setMentionState(null);
+        return;
+      }
+      if (imageMentions && imageMentions.length > 0) {
+        const nextMention = detectImageMentionQuery(nextValue, caret);
+        if (nextMention) {
+          setMentionState(nextMention);
+          setSlashState(null);
+          return;
+        }
+      }
+      setMentionState(null);
+      if (!enableSlashMenu) {
         setSlashState(null);
         return;
       }
       setSlashState(detectSlashQuery(nextValue, caret));
     },
-    [enableSlashMenu, readOnly, disabled]
+    [enableSlashMenu, imageMentions, readOnly, disabled]
+  );
+
+  const handleSelectImageMention = useCallback(
+    (option: WorkImageMentionOption) => {
+      const el = internalRef.current;
+      const startIndex = mentionState ? mentionState.startIndex : (el?.selectionStart ?? value.length);
+      const cursorIndex = Math.max(startIndex, el?.selectionEnd ?? startIndex);
+      const result = applyImageMention(value, startIndex, cursorIndex, option.name);
+      setMentionState(null);
+      applyEdit(result);
+    },
+    [mentionState, value, applyEdit]
   );
 
   const handleSelectSlashCommand = useCallback(
@@ -331,6 +407,32 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
     const start = el.selectionStart ?? value.length;
     const end = el.selectionEnd ?? start;
     const isComposing = e.nativeEvent.isComposing;
+
+    // 0. Active @image mention menu keyboard navigation
+    if (mentionOpen && !isComposing) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionIndex((prev) => (prev + 1) % filteredMentions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionIndex((prev) => (prev - 1 + filteredMentions.length) % filteredMentions.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const chosen = filteredMentions[mentionIndex] ?? filteredMentions[0];
+        if (chosen) handleSelectImageMention(chosen);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setMentionState(null);
+        return;
+      }
+    }
 
     // 1. Active slash command menu keyboard navigation
     if (slashOpen && !isComposing) {
@@ -451,6 +553,7 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
       return;
     }
     setSlashState(null);
+    setMentionState(null);
     onBlur?.();
   };
 
@@ -635,8 +738,73 @@ export const WorkSmartTextarea: React.FC<WorkSmartTextareaProps> = ({
           )}
 
           <span className="ms-auto ps-2 text-[10px] text-[var(--cu-text-muted)] hidden sm:inline shrink-0 select-none">
-            {isRtl ? '- قائمة • / أوامر' : '- bullet · / commands'}
+            {imageMentions && imageMentions.length > 0
+              ? isRtl
+                ? '- قائمة • / أوامر • @ صور'
+                : '- bullet · / commands · @ images'
+              : isRtl
+              ? '- قائمة • / أوامر'
+              : '- bullet · / commands'}
           </span>
+        </div>
+      )}
+
+      {mentionOpen && (
+        <div
+          ref={mentionMenuRef}
+          data-work-popover="true"
+          role="listbox"
+          aria-label={isRtl ? 'اختيار صورة من المرفقات' : 'Attach image reference'}
+          className={cn(
+            'absolute start-0 z-[var(--z-popover)] w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg p-1 max-h-60 overflow-y-auto',
+            openUpward ? 'bottom-[calc(100%+4px)]' : 'top-[calc(100%+4px)]'
+          )}
+        >
+          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--cu-text-muted)]">
+            {isRtl ? 'صور المهمة (@)' : 'Task images (@)'}
+          </div>
+          {filteredMentions.map((opt, idx) => {
+            const active = idx === mentionIndex;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onMouseDown={keepFocus}
+                onMouseEnter={() => setMentionIndex(idx)}
+                onClick={() => handleSelectImageMention(opt)}
+                className={cn(
+                  'w-full min-h-11 md:min-h-9 px-2 py-1 rounded-md flex items-center justify-between gap-2 text-[12px] cursor-pointer transition-colors text-start',
+                  active
+                    ? 'bg-black/[0.06] dark:bg-white/[0.09] text-[var(--cu-text-primary)]'
+                    : 'text-[var(--cu-text-secondary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  {opt.thumbnailUrl ? (
+                    <img
+                      src={opt.thumbnailUrl}
+                      alt=""
+                      className="w-6 h-6 rounded object-cover border border-[var(--cu-border)] shrink-0"
+                    />
+                  ) : (
+                    <span className="w-6 h-6 rounded bg-[var(--cu-bg-surface)] border border-[var(--cu-border)] flex items-center justify-center text-[var(--cu-text-muted)] shrink-0">
+                      <ImageIcon className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    </span>
+                  )}
+                  <span dir="auto" className="truncate font-medium">
+                    {opt.name}
+                  </span>
+                </span>
+                {opt.sizeLabel && (
+                  <span className="text-[10px] text-[var(--cu-text-muted)] tabular-nums shrink-0">
+                    {opt.sizeLabel}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
 

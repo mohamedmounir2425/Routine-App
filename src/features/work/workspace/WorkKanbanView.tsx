@@ -35,6 +35,8 @@ import {
   Flag,
   GripVertical,
   Hourglass,
+  Image as ImageIcon,
+  Maximize2,
   MoreHorizontal,
   PanelLeftClose,
   PanelRightClose,
@@ -45,8 +47,12 @@ import {
   Sun,
   Tag,
   UserRound,
+  X,
 } from 'lucide-react';
 import { getAttachmentSignedUrl, isImageMimeType } from '../../../db/taskAttachmentStorage';
+import { appFeedback } from '../../../shared/ui/appFeedback';
+import { downloadTaskAttachment } from './workAttachmentDownload';
+import { WorkImageLightbox, type LightboxImageItem } from './WorkImageLightbox';
 import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
 import { WorkAssigneePopover, type WorkAssigneeOption } from './WorkAssigneePopover';
 import { WorkCompactSelect } from './WorkCompactSelect';
@@ -125,6 +131,8 @@ export interface BoardQuickAddPayload {
   dueDate?: string;
   assignedUserId?: string;
   tags?: string[];
+  pendingFiles?: File[];
+  openInDetails?: boolean;
 }
 
 interface WorkKanbanViewProps {
@@ -197,6 +205,7 @@ interface CardContentProps {
   onCancelRename?: () => void;
   isOverlay?: boolean;
   isMobile?: boolean;
+  onPreviewCover?: (task: LifeTask, initialUrl: string) => void;
   dragHandleListeners?: ReturnType<typeof useSortable>['listeners'];
   dragHandleAttributes?: ReturnType<typeof useSortable>['attributes'];
 }
@@ -226,6 +235,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
   onCancelRename,
   isOverlay = false,
   isMobile = false,
+  onPreviewCover,
   dragHandleListeners,
   dragHandleAttributes,
 }) => {
@@ -243,10 +253,14 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
     setSubtasksExpanded(defaultExpandSubtasks);
   }, [defaultExpandSubtasks]);
 
+  const imageAttachments = useMemo(
+    () => (task.attachments ?? []).filter((a) => isImageMimeType(a.mimeType)),
+    [task.attachments]
+  );
+
   const coverAttachment = useMemo(() => {
-    const list = task.attachments ?? [];
-    return list.find((a) => a.isCover && isImageMimeType(a.mimeType)) ?? null;
-  }, [task.attachments]);
+    return imageAttachments.find((a) => a.isCover) ?? null;
+  }, [imageAttachments]);
 
   useEffect(() => {
     if (!cardFields.showCover || !coverAttachment) {
@@ -310,14 +324,44 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
           : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:border-[var(--cu-border-strong)] shadow-[var(--cu-shadow-card)] hover:shadow-[var(--cu-shadow-card-hover)]'
       }`}
     >
-      {/* Cover Image Banner */}
+      {/* Cover Image Banner (click to preview & swipe task images) */}
       {cardFields.showCover && coverUrl && (
-        <div className="w-full h-28 bg-[var(--cu-bg-app)] overflow-hidden">
+        <div
+          role={isOverlay ? undefined : 'button'}
+          tabIndex={isOverlay ? undefined : 0}
+          aria-label={isRtl ? 'معاينة صورة الغلاف' : 'Preview cover image'}
+          onPointerDown={(e) => {
+            if (!isOverlay) e.stopPropagation();
+          }}
+          onClick={(e) => {
+            if (isOverlay || !onPreviewCover) return;
+            e.stopPropagation();
+            onPreviewCover(task, coverUrl);
+          }}
+          onKeyDown={(e) => {
+            if (isOverlay || !onPreviewCover) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onPreviewCover(task, coverUrl);
+            }
+          }}
+          className={`group/cover relative w-full h-28 bg-[var(--cu-bg-app)] overflow-hidden ${
+            isOverlay ? '' : 'cursor-pointer'
+          }`}
+        >
           <img
             src={coverUrl}
             alt={coverAttachment?.name || task.title}
-            className="w-full h-full object-cover"
+            draggable={false}
+            className="w-full h-full object-cover transition-transform duration-200 group-hover/cover:scale-[1.03]"
           />
+          {imageAttachments.length > 1 && (
+            <span className="absolute bottom-1.5 end-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums backdrop-blur-[2px]">
+              <ImageIcon className="w-3 h-3" strokeWidth={1.75} />
+              <span>{imageAttachments.length}</span>
+            </span>
+          )}
         </div>
       )}
 
@@ -929,6 +973,7 @@ interface KanbanColumnProps {
   onToggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onToggleFocus: (taskId: string) => Promise<void>;
   onOpenTaskMenu?: (task: LifeTask, position: { x: number; y: number }) => void;
+  onPreviewCover?: (task: LifeTask, initialUrl: string) => void;
   dailyPlanTaskIds?: Set<string>;
   onToggleDailyPlan?: (taskId: string) => void;
   renamingTaskId?: string | null;
@@ -963,6 +1008,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
   onToggleSubtask,
   onToggleFocus,
   onOpenTaskMenu,
+  onPreviewCover,
   dailyPlanTaskIds,
   onToggleDailyPlan,
   renamingTaskId = null,
@@ -984,9 +1030,56 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
   const [draftDueDate, setDraftDueDate] = useState('');
   const [draftAssignee, setDraftAssignee] = useState<string | undefined>(undefined);
   const [draftTags, setDraftTags] = useState<string[]>([]);
+  const [stagedImages, setStagedImages] = useState<
+    Array<{ id: string; file: File; previewUrl: string }>
+  >([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const detailsRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const quickAddRef = useRef<HTMLDivElement | null>(null);
+  const stagedImagesRef = useRef(stagedImages);
+  stagedImagesRef.current = stagedImages;
+
+  const clearStagedImages = useCallback(() => {
+    setStagedImages((prev) => {
+      for (const item of prev) URL.revokeObjectURL(item.previewUrl);
+      return [];
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const item of stagedImagesRef.current) URL.revokeObjectURL(item.previewUrl);
+    };
+  }, []);
+
+  const stageImageFiles = useCallback((files: File[]) => {
+    const imgs = files.filter((f) => isImageMimeType(f.type));
+    if (imgs.length === 0) return;
+    setStagedImages((prev) => {
+      const seen = new Set(prev.map((p) => `${p.file.name}:${p.file.size}:${p.file.lastModified}`));
+      const next = [...prev];
+      for (const file of imgs) {
+        const key = `${file.name}:${file.size}:${file.lastModified}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        next.push({
+          id: `stg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          file,
+          previewUrl: URL.createObjectURL(file),
+        });
+      }
+      return next;
+    });
+  }, []);
+
+  const removeStagedImage = useCallback((id: string) => {
+    setStagedImages((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+  }, []);
 
   const resetQuickAdd = useCallback(() => {
     setDraft('');
@@ -997,8 +1090,9 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
     setDraftDueDate('');
     setDraftAssignee(undefined);
     setDraftTags([]);
+    clearStagedImages();
     setIsAdding(false);
-  }, []);
+  }, [clearStagedImages]);
 
   useEffect(() => {
     if (!isAdding) return;
@@ -1013,22 +1107,29 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
       ) {
         return;
       }
-      if (!draft.trim() && !draftDescription.trim()) {
+      if (!draft.trim() && !draftDescription.trim() && stagedImages.length === 0) {
         resetQuickAdd();
       }
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [isAdding, draft, draftDescription, resetQuickAdd]);
+  }, [isAdding, draft, draftDescription, stagedImages.length, resetQuickAdd]);
 
   const derivedQuickFields = useMemo(
     () => deriveQuickTaskFields(draft, draftDescription),
     [draft, draftDescription]
   );
 
-  const submitAdd = async () => {
-    const fields = deriveQuickTaskFields(draft, draftDescription);
+  const canSubmitQuickAdd = Boolean(derivedQuickFields || stagedImages.length > 0);
+
+  const submitAdd = async (openInDetails = false) => {
+    const fields =
+      deriveQuickTaskFields(draft, draftDescription) ??
+      (stagedImages.length > 0
+        ? { title: isRtl ? 'صورة مرفقة' : 'Attached image', description: undefined }
+        : null);
     if (!fields) return;
+    const pendingFiles = stagedImages.map((s) => s.file);
     const payload: BoardQuickAddPayload = {
       title: fields.title,
       description: fields.description,
@@ -1038,16 +1139,25 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
       dueDate: draftDueDate || undefined,
       assignedUserId: draftAssignee,
       tags: draftTags.length > 0 ? draftTags : undefined,
+      ...(pendingFiles.length > 0 ? { pendingFiles } : {}),
+      ...(openInDetails ? { openInDetails: true } : {}),
     };
     setDraft('');
     setDraftDescription('');
     setDraftStartDate('');
     setDraftDueDate('');
     setDraftTags([]);
+    clearStagedImages();
+    if (openInDetails) {
+      setShowDetails(false);
+      setIsAdding(false);
+    }
     await onQuickAdd(payload);
-    requestAnimationFrame(() =>
-      showDetails ? detailsRef.current?.focus() : inputRef.current?.focus()
-    );
+    if (!openInDetails) {
+      requestAnimationFrame(() =>
+        showDetails ? detailsRef.current?.focus() : inputRef.current?.focus()
+      );
+    }
   };
 
   const openQuickAdd = () => {
@@ -1224,6 +1334,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 onToggleSubtask={onToggleSubtask}
                 onToggleFocus={onToggleFocus}
                 onOpenTaskMenu={onOpenTaskMenu}
+                onPreviewCover={onPreviewCover}
                 isInDailyPlan={dailyPlanTaskIds?.has(task.id)}
                 onToggleDailyPlan={onToggleDailyPlan}
                 isRenaming={renamingTaskId === task.id}
@@ -1253,6 +1364,15 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onPaste={(e) => {
+                  const pastedImages = Array.from(e.clipboardData?.items ?? [])
+                    .filter((item) => item.kind === 'file' && isImageMimeType(item.type))
+                    .map((item) => item.getAsFile())
+                    .filter((f): f is File => Boolean(f));
+                  if (pastedImages.length > 0) {
+                    e.preventDefault();
+                    stageImageFiles(pastedImages);
+                    return;
+                  }
                   const split = splitMultiLinePaste(e.clipboardData.getData('text'));
                   if (!split) return;
                   e.preventDefault();
@@ -1306,12 +1426,53 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
               >
                 <FileText className="w-3.5 h-3.5" />
               </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = '';
+                  if (files.length > 0) stageImageFiles(files);
+                }}
+              />
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => fileInputRef.current?.click()}
+                title={isRtl ? 'إرفاق صورة (أو Ctrl+V)' : 'Attach image (or Ctrl+V)'}
+                aria-label={isRtl ? 'إرفاق صورة' : 'Attach image'}
+                className={`w-7 h-7 rounded-[var(--cu-radius-sm)] border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  stagedImages.length > 0
+                    ? 'border-[var(--cu-accent)]/45 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)]'
+                    : 'border-transparent text-[var(--cu-text-muted)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canSubmitQuickAdd}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void submitAdd(true)}
+                title={
+                  isRtl
+                    ? 'حفظ وفتح في نافذة التفاصيل'
+                    : 'Save & open in details'
+                }
+                aria-label={isRtl ? 'فتح في التفاصيل' : 'Open in details'}
+                className="w-7 h-7 rounded-[var(--cu-radius-sm)] border border-transparent text-[var(--cu-text-muted)] hover:text-[var(--cu-accent)] hover:bg-[var(--cu-accent-soft)] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
               <button
                 type="button"
                 data-preserve-white
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void submitAdd()}
-                disabled={!derivedQuickFields}
+                onClick={() => void submitAdd(false)}
+                disabled={!canSubmitQuickAdd}
                 className="h-7 px-2.5 rounded-[var(--cu-radius-sm)] bg-[var(--cu-accent)] hover:bg-[var(--cu-accent-hover)] disabled:opacity-45 text-white text-on-accent text-[11.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
               >
                 <span>{isRtl ? 'حفظ' : 'Save'}</span>
@@ -1326,24 +1487,63 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 rows={3}
                 value={draftDescription}
                 onChange={(e) => setDraftDescription(e.target.value)}
+                onPaste={(e) => {
+                  const pastedImages = Array.from(e.clipboardData?.items ?? [])
+                    .filter((item) => item.kind === 'file' && isImageMimeType(item.type))
+                    .map((item) => item.getAsFile())
+                    .filter((f): f is File => Boolean(f));
+                  if (pastedImages.length > 0) {
+                    e.preventDefault();
+                    stageImageFiles(pastedImages);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (handleBulletTextareaKeyDown(e, draftDescription, setDraftDescription)) return;
                   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                     e.preventDefault();
-                    void submitAdd();
+                    void submitAdd(false);
                   } else if (e.key === 'Escape') {
                     e.preventDefault();
-                    if (!draftDescription.trim() && !draft.trim()) resetQuickAdd();
-                    else setShowDetails(false);
+                    if (!draftDescription.trim() && !draft.trim() && stagedImages.length === 0) {
+                      resetQuickAdd();
+                    } else {
+                      setShowDetails(false);
+                    }
                   }
                 }}
                 placeholder={
                   isRtl
-                    ? 'اكتب التفاصيل مباشرة هنا... (العنوان اختياري · Ctrl+Enter للحفظ)'
-                    : 'Write details directly... (title optional · Ctrl+Enter to save)'
+                    ? 'اكتب التفاصيل مباشرة هنا... (العنوان اختياري · Ctrl+V للصور · Ctrl+Enter للحفظ)'
+                    : 'Write details directly... (title optional · Ctrl+V for images · Ctrl+Enter to save)'
                 }
                 className="w-full p-2 rounded-[var(--cu-radius-sm)] border border-[var(--cu-border)] bg-[var(--cu-bg-input)] text-xs leading-relaxed text-[var(--cu-text-primary)] placeholder:text-[var(--cu-text-muted)] focus:outline-none focus:border-[var(--cu-accent)] resize-y min-h-[64px]"
               />
+            )}
+
+            {stagedImages.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                {stagedImages.map((img) => (
+                  <div
+                    key={img.id}
+                    className="relative w-14 h-12 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-app)] overflow-hidden shrink-0"
+                  >
+                    <img
+                      src={img.previewUrl}
+                      alt={img.file.name}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => removeStagedImage(img.id)}
+                      aria-label={isRtl ? 'إزالة الصورة' : 'Remove image'}
+                      className="absolute top-0.5 end-0.5 w-4 h-4 rounded-full bg-black/70 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
 
             <div className="space-y-1">
@@ -1506,6 +1706,22 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
   const isRtl = dir === 'rtl';
   const isMobile = useIsMobile();
   const [collapsedCols, setCollapsedCols] = useState<Set<string>>(() => loadCollapsedCols());
+  const [lightboxState, setLightboxState] = useState<{ items: LightboxImageItem[]; index: number } | null>(null);
+
+  const handlePreviewCover = useCallback((task: LifeTask, initialUrl: string) => {
+    const imageAtts = (task.attachments ?? []).filter((a) => isImageMimeType(a.mimeType));
+    if (imageAtts.length === 0) return;
+    const coverIdx = Math.max(0, imageAtts.findIndex((a) => a.isCover));
+    const items: LightboxImageItem[] = imageAtts.map((a, idx) => ({
+      id: a.id,
+      name: a.name,
+      storagePath: a.storagePath,
+      mimeType: a.mimeType,
+      sizeBytes: a.sizeBytes,
+      initialUrl: idx === coverIdx ? initialUrl : undefined,
+    }));
+    setLightboxState({ items, index: coverIdx });
+  }, []);
   const [dragState, setDragState] = useState<{
     activeTaskId: string | null;
     overColumnKey: string | null;
@@ -1827,6 +2043,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
               onToggleSubtask={onToggleSubtask}
               onToggleFocus={onToggleFocus}
               onOpenTaskMenu={onOpenTaskMenu}
+              onPreviewCover={handlePreviewCover}
               dailyPlanTaskIds={dailyPlanTaskIds}
               onToggleDailyPlan={onToggleDailyPlan}
               renamingTaskId={renamingTaskId}
@@ -2027,6 +2244,25 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
           </div>
         ) : null}
       </DragOverlay>
+
+      {lightboxState && (
+        <WorkImageLightbox
+          items={lightboxState.items}
+          index={lightboxState.index}
+          dir={dir}
+          onIndexChange={(nextIndex) =>
+            setLightboxState((prev) => (prev ? { ...prev, index: nextIndex } : null))
+          }
+          onClose={() => setLightboxState(null)}
+          onDownload={(item, activeUrl) => {
+            void downloadTaskAttachment(item, activeUrl).then((ok) => {
+              if (!ok) {
+                appFeedback.error(isRtl ? 'تعذر تحميل الصورة' : 'Failed to download image');
+              }
+            });
+          }}
+        />
+      )}
     </DndContext>
   );
 };

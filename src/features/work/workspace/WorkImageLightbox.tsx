@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Loader2, RefreshCw, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Download, Loader2, RefreshCw, X } from 'lucide-react';
 import {
   formatFileSize,
   getAttachmentSignedUrl,
 } from '../../../db/taskAttachmentStorage';
 import { useBackClose } from '../../../hooks/useBackClose';
+import { appFeedback } from '../../../shared/ui/appFeedback';
 
 export interface LightboxImageItem {
   id: string;
@@ -220,6 +221,37 @@ export const WorkImageLightbox: React.FC<WorkImageLightboxProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              void (async () => {
+                try {
+                  await navigator.clipboard.writeText(current.name);
+                  appFeedback.success(isRtl ? 'تم نسخ اسم الصورة' : 'Image name copied');
+                } catch {
+                  try {
+                    const ta = document.createElement('textarea');
+                    ta.value = current.name;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    ta.remove();
+                    appFeedback.success(isRtl ? 'تم نسخ اسم الصورة' : 'Image name copied');
+                  } catch {
+                    appFeedback.error(isRtl ? 'تعذر النسخ' : 'Copy failed');
+                  }
+                }
+              })();
+            }}
+            className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors"
+            aria-label={isRtl ? 'نسخ اسم الصورة' : 'Copy image name'}
+            title={isRtl ? 'نسخ اسم الصورة' : 'Copy image name'}
+          >
+            <Copy className="w-4 h-4" strokeWidth={1.75} />
+            <span className="hidden sm:inline">{isRtl ? 'نسخ الاسم' : 'Copy name'}</span>
+          </button>
           {onDownload && (
             <button
               type="button"

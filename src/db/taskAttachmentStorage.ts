@@ -211,9 +211,47 @@ export function resolveSmartAttachmentName(
   return `${base} #${idx}.${cleanExt}`;
 }
 
+export function computeBytesFallbackHash(bytes: Uint8Array): string {
+  // Pure JS dual 32-bit FNV-1a (safe on non-HTTPS LAN origins where crypto.subtle is unavailable)
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    h1 ^= b;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= b ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const p1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const p2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `fnv:${p1}${p2}:${bytes.length}`;
+}
+
+export async function computeFileContentHash(file: Blob): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  if (
+    typeof crypto !== 'undefined' &&
+    crypto.subtle &&
+    typeof crypto.subtle.digest === 'function'
+  ) {
+    try {
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const hex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      return `sha256:${hex}`;
+    } catch {
+      return computeBytesFallbackHash(bytes);
+    }
+  }
+  return computeBytesFallbackHash(bytes);
+}
+
 export interface UploadTaskAttachmentOptions {
   taskTitle?: string;
   existingNames?: string[];
+  contentHash?: string;
 }
 
 export async function uploadTaskAttachment(
@@ -233,6 +271,9 @@ export async function uploadTaskAttachment(
   if (!isImg && file.size > MAX_NON_IMAGE_BYTES) {
     return { error: 'File exceeds the 5 MB limit.' };
   }
+
+  const contentHash =
+    options?.contentHash ?? (await computeFileContentHash(file).catch(() => undefined));
 
   const { blob, mimeType, ext } = await compressImageIfNeeded(file);
   if (blob.size > MAX_NON_IMAGE_BYTES) {
@@ -266,6 +307,7 @@ export async function uploadTaskAttachment(
     storagePath,
     mimeType,
     sizeBytes: blob.size,
+    ...(contentHash ? { contentHash } : {}),
     createdAt: new Date().toISOString(),
   };
 

@@ -39,20 +39,33 @@ export function clampWindowRect(
   return { x, y, width, height };
 }
 
+export function computeCenteredWindowRect(
+  viewportW: number,
+  viewportH: number
+): WorkWindowRect {
+  const width = Math.min(1040, Math.round(viewportW * 0.82));
+  const height = Math.min(760, Math.round(viewportH * 0.82));
+  const safeW = Math.max(Math.min(WORK_WINDOW_MIN_W, viewportW), width);
+  const safeH = Math.max(Math.min(WORK_WINDOW_MIN_H, viewportH), height);
+  const x = Math.round((viewportW - safeW) / 2);
+  const y = Math.round((viewportH - safeH) / 2);
+  return clampWindowRect({ x, y, width: safeW, height: safeH }, viewportW, viewportH);
+}
+
 export function computeInitialWindowRect(
   viewportW: number,
   viewportH: number,
   cascadeIndex = 0
 ): WorkWindowRect {
-  const width = Math.min(1040, Math.round(viewportW * 0.82));
-  const height = Math.min(780, Math.round(viewportH * 0.86));
-  const safeW = Math.max(Math.min(WORK_WINDOW_MIN_W, viewportW), width);
-  const safeH = Math.max(Math.min(WORK_WINDOW_MIN_H, viewportH), height);
+  const centered = computeCenteredWindowRect(viewportW, viewportH);
+  if (cascadeIndex <= 0) return centered;
   const step = Math.max(0, cascadeIndex) % 6;
-  const offset = step * 28;
-  const x = Math.round((viewportW - safeW) / 2) + offset;
-  const y = Math.round((viewportH - safeH) / 2) + offset;
-  return clampWindowRect({ x, y, width: safeW, height: safeH }, viewportW, viewportH);
+  const offset = step * 24;
+  return clampWindowRect(
+    { ...centered, x: centered.x + offset, y: centered.y + offset },
+    viewportW,
+    viewportH
+  );
 }
 
 export function computeSnapRect(

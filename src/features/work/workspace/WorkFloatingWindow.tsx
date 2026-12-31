@@ -6,6 +6,7 @@ import {
   WORK_WINDOW_MIN_H,
   WORK_WINDOW_MIN_W,
   clampWindowRect,
+  computeCenteredWindowRect,
   computeInitialWindowRect,
   computeSnapRect,
   nextSnapModeFromArrow,
@@ -105,12 +106,12 @@ export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
   }, []);
 
   const handleReset = useCallback(() => {
-    const next = computeInitialWindowRect(window.innerWidth, window.innerHeight, cascadeIndex);
+    const next = computeCenteredWindowRect(window.innerWidth, window.innerHeight);
     savedFloatingRectRef.current = next;
     setSnapMode('floating');
     setRect(next);
     setIsModified(false);
-  }, [cascadeIndex]);
+  }, []);
 
   const handleToggleMaximize = useCallback(() => {
     if (snapModeRef.current === 'maximized') {

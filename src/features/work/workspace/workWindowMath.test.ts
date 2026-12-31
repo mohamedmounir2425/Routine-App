@@ -1,5 +1,6 @@
 import {
   clampWindowRect,
+  computeCenteredWindowRect,
   computeInitialWindowRect,
   computeSnapRect,
   nextSnapModeFromArrow,
@@ -11,12 +12,17 @@ export function runWorkWindowMathTests(): Array<{ name: string; passed: boolean 
 
   const r0 = computeInitialWindowRect(1440, 900, 0);
   const r1 = computeInitialWindowRect(1440, 900, 1);
+  const centered = computeCenteredWindowRect(1440, 900);
   check(
-    'workWindowMath: initial window centers and cascades cleanly inside viewport',
+    'workWindowMath: initial window centers cleanly and cascades inside viewport',
     r0.width === 1040 &&
-      r0.height === 774 &&
-      r1.x === r0.x + 28 &&
-      r1.y === r0.y + 28 &&
+      r0.height === 738 &&
+      r0.x === centered.x &&
+      r0.y === centered.y &&
+      r0.x === (1440 - r0.width) / 2 &&
+      r0.y === (900 - r0.height) / 2 &&
+      r1.x === r0.x + 24 &&
+      r1.y === r0.y + 24 &&
       r1.x + r1.width <= 1440 &&
       r1.y + r1.height <= 900
   );

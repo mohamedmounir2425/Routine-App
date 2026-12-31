@@ -61,6 +61,7 @@ import { useBackClose } from '../../../hooks/useBackClose';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useVisualViewport } from '../../../hooks/useVisualViewport';
 import {
+  computeFileContentHash,
   formatFileSize,
   getAttachmentSignedUrl,
   isImageMimeType,
@@ -136,7 +137,7 @@ import {
   type TaskDetailFieldId,
 } from './workViewPrefs';
 import { WorkRichTextView } from './WorkRichTextView';
-import { WorkSmartTextarea } from './WorkSmartTextarea';
+import { WorkSmartTextarea, type WorkImageMentionOption } from './WorkSmartTextarea';
 import { toggleChecklistAtLine } from './workRichText';
 import { WorkEntityIcon } from '../design/workIconRegistry';
 import type { WorkPresenceMember } from '../sharing/workPresenceService';
@@ -310,6 +311,29 @@ const InlineAttachmentPreview: React.FC<{
   );
 };
 
+function copyAttachmentName(name: string, dir: 'ltr' | 'rtl'): void {
+  void (async () => {
+    try {
+      await navigator.clipboard.writeText(name);
+      appFeedback.success(dir === 'rtl' ? 'تم نسخ اسم الصورة' : 'Image name copied');
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = name;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        appFeedback.success(dir === 'rtl' ? 'تم نسخ اسم الصورة' : 'Image name copied');
+      } catch {
+        appFeedback.error(dir === 'rtl' ? 'تعذر النسخ' : 'Copy failed');
+      }
+    }
+  })();
+}
+
 const AttachmentItem: React.FC<{
   attachment: TaskAttachment;
   mode: 'list' | 'grid';
@@ -364,6 +388,15 @@ const AttachmentItem: React.FC<{
           <div className="absolute top-1.5 end-1.5 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
             <button
               type="button"
+              onClick={() => copyAttachmentName(attachment.name, dir)}
+              className="min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer"
+              title={dir === 'rtl' ? 'نسخ الاسم' : 'Copy name'}
+              aria-label={dir === 'rtl' ? 'نسخ اسم الصورة' : 'Copy image name'}
+            >
+              <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 void downloadTaskAttachment(attachment, url).then((ok) => {
                   if (!ok) appFeedback.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
@@ -397,19 +430,30 @@ const AttachmentItem: React.FC<{
           </div>
         )}
         {readOnly && (
-          <button
-            type="button"
-            onClick={() => {
-              void downloadTaskAttachment(attachment, url).then((ok) => {
-                if (!ok) appFeedback.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
-              });
-            }}
-            className="absolute top-1.5 end-1.5 min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
-            title={dir === 'rtl' ? 'تحميل' : 'Download'}
-            aria-label={dir === 'rtl' ? 'تحميل المرفق' : 'Download attachment'}
-          >
-            <Download className="w-3.5 h-3.5 md:w-3 md:h-3" strokeWidth={1.75} />
-          </button>
+          <div className="absolute top-1.5 end-1.5 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+            <button
+              type="button"
+              onClick={() => copyAttachmentName(attachment.name, dir)}
+              className="min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer"
+              title={dir === 'rtl' ? 'نسخ الاسم' : 'Copy name'}
+              aria-label={dir === 'rtl' ? 'نسخ اسم الصورة' : 'Copy image name'}
+            >
+              <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void downloadTaskAttachment(attachment, url).then((ok) => {
+                  if (!ok) appFeedback.error(dir === 'rtl' ? 'تعذر تحميل المرفق' : 'Failed to download attachment');
+                });
+              }}
+              className="min-w-9 min-h-9 md:min-w-6 md:min-h-6 md:w-6 md:h-6 rounded-md bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer"
+              title={dir === 'rtl' ? 'تحميل' : 'Download'}
+              aria-label={dir === 'rtl' ? 'تحميل المرفق' : 'Download attachment'}
+            >
+              <Download className="w-3.5 h-3.5 md:w-3 md:h-3" strokeWidth={1.75} />
+            </button>
+          </div>
         )}
 
         <div className="px-2 py-1 flex items-center justify-between gap-1 text-[11px]">
@@ -491,6 +535,10 @@ const AttachmentItem: React.FC<{
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent data-work-popover="true" align="end" className="w-40 rounded-lg">
+            <DropdownMenuItem onClick={() => copyAttachmentName(attachment.name, dir)}>
+              <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>{dir === 'rtl' ? 'نسخ الاسم' : 'Copy name'}</span>
+            </DropdownMenuItem>
             {isImg && url && (
               <DropdownMenuItem onClick={() => onPreview(url)}>
                 <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -771,11 +819,56 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   // Attachments state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inFlightUploadHashesRef = useRef<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [copyingAi, setCopyingAi] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [lightboxState, setLightboxState] = useState<{ items: LightboxImageItem[]; index: number } | null>(null);
+  const [imageMentionUrls, setImageMentionUrls] = useState<Record<string, string>>({});
+
+  // Pre-resolve signed URLs for task image attachments so @ mentions show thumbnails
+  const taskImageAttsKey = useMemo(
+    () =>
+      (task?.attachments ?? [])
+        .filter((a) => isImageMimeType(a.mimeType))
+        .map((a) => a.storagePath)
+        .join('|'),
+    [task?.attachments]
+  );
+
+  useEffect(() => {
+    const paths = taskImageAttsKey ? taskImageAttsKey.split('|').filter(Boolean) : [];
+    if (paths.length === 0) {
+      setImageMentionUrls({});
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(
+      paths.map(async (p) => [p, await getAttachmentSignedUrl(p)] as const)
+    ).then((pairs) => {
+      if (cancelled) return;
+      const next: Record<string, string> = {};
+      for (const [p, u] of pairs) {
+        if (u) next[p] = u;
+      }
+      setImageMentionUrls(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [taskImageAttsKey]);
+
+  const imageMentionOptions = useMemo<WorkImageMentionOption[]>(() => {
+    return (task?.attachments ?? [])
+      .filter((a) => isImageMimeType(a.mimeType))
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        thumbnailUrl: imageMentionUrls[a.storagePath] ?? null,
+        sizeLabel: formatFileSize(a.sizeBytes),
+      }));
+  }, [task?.attachments, imageMentionUrls]);
 
   // Reset drawer transient state only when switching to a different task
   useEffect(() => {
@@ -796,6 +889,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     setSubtaskDraft('');
     setSubtaskPriority('medium');
     setSubtaskDue(undefined);
+    inFlightUploadHashesRef.current.clear();
     setActivityEntries(getTaskActivity(activeTaskId));
 
     return () => {
@@ -955,13 +1049,44 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       if (list.length === 0) return;
 
       setUploading(true);
+      const batchHashes = new Set<string>();
+      const addedHashes: string[] = [];
       try {
+        const existing = task.attachments ?? [];
+        const existingByHash = new Map<string, TaskAttachment>();
+        for (const att of existing) {
+          if (att.contentHash) existingByHash.set(att.contentHash, att);
+        }
         const added: TaskAttachment[] = [];
-        const usedNames = (task.attachments ?? []).map((a) => a.name);
+        const usedNames = existing.map((a) => a.name);
         for (const file of list) {
+          const contentHash = await computeFileContentHash(file).catch(() => undefined);
+          if (contentHash) {
+            const dup = existingByHash.get(contentHash);
+            if (dup || inFlightUploadHashesRef.current.has(contentHash) || batchHashes.has(contentHash)) {
+              const dupName = dup?.name;
+              appFeedback.notify({
+                type: 'warning',
+                dir,
+                title:
+                  dir === 'rtl'
+                    ? dupName
+                      ? `الصورة مرفقة بالفعل (${dupName})`
+                      : 'هذه الصورة مرفقة بالفعل أو قيد الرفع'
+                    : dupName
+                    ? `Image already attached (${dupName})`
+                    : 'This image is already attached or uploading',
+              });
+              continue;
+            }
+            batchHashes.add(contentHash);
+            inFlightUploadHashesRef.current.add(contentHash);
+            addedHashes.push(contentHash);
+          }
           const res = await uploadTaskAttachment(ownerUserId, task.id, file, {
             taskTitle: task.title,
             existingNames: usedNames,
+            contentHash,
           });
           if (res.error) {
             appFeedback.notify({
@@ -976,7 +1101,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           }
         }
         if (added.length > 0) {
-          const existing = task.attachments ?? [];
           const hasCover = existing.some((a) => a.isCover);
           const withAutoCover = added.map((att, idx) =>
             !hasCover && idx === 0 && isImageMimeType(att.mimeType)
@@ -1004,16 +1128,20 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           appFeedback.success(`Uploaded ${added.length} file${added.length > 1 ? 's' : ''}`);
         }
       } finally {
+        for (const h of addedHashes) {
+          inFlightUploadHashesRef.current.delete(h);
+        }
         setUploading(false);
       }
     },
     [task, readOnly, ownerUserId, onPatchTask, dir]
   );
 
-  // Global Ctrl+V screenshot paste listener while TaskDetailDrawer is open
+  // Global Ctrl+V screenshot paste listener (only on the active floating window when multiple are open)
   useEffect(() => {
     if (!task || readOnly) return;
     const handleWindowPaste = (e: ClipboardEvent) => {
+      if (floatingWindow && !floatingWindow.isActive) return;
       const items = Array.from(e.clipboardData?.items ?? []);
       const imageFiles = items
         .filter((item) => item.kind === 'file' && isImageMimeType(item.type))
@@ -1030,7 +1158,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     };
     window.addEventListener('paste', handleWindowPaste);
     return () => window.removeEventListener('paste', handleWindowPaste);
-  }, [task, readOnly, uploadFiles]);
+  }, [task, readOnly, uploadFiles, floatingWindow]);
 
   if (!task || typeof document === 'undefined') return null;
 
@@ -1256,10 +1384,33 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       storagePath: a.storagePath,
       mimeType: a.mimeType,
       sizeBytes: a.sizeBytes,
-      initialUrl: a.id === clickedAtt.id ? initialUrl : undefined,
+      initialUrl:
+        a.id === clickedAtt.id
+          ? initialUrl ?? imageMentionUrls[a.storagePath]
+          : imageMentionUrls[a.storagePath],
     }));
     const idx = Math.max(0, imageAtts.findIndex((a) => a.id === clickedAtt.id));
     setLightboxState({ items, index: idx });
+  };
+
+  const handleOpenImageByName = (rawName: string) => {
+    const target = rawName.trim().toLowerCase();
+    const imageAtts = attachments.filter((a) => isImageMimeType(a.mimeType));
+    const matched =
+      imageAtts.find((a) => a.name.trim().toLowerCase() === target) ??
+      imageAtts.find((a) => a.name.trim().toLowerCase().includes(target));
+    if (matched) {
+      openImageGallery(matched);
+    } else {
+      appFeedback.notify({
+        type: 'warning',
+        dir,
+        title:
+          dir === 'rtl'
+            ? `الصورة غير موجودة في المرفقات (${rawName})`
+            : `Image not found in attachments (${rawName})`,
+      });
+    }
   };
 
   const handleCommitNewSubtask = async () => {
@@ -1486,6 +1637,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         dir={dir}
                         compact
                         onSelectTask={onSelectTask}
+                        onOpenImageByName={handleOpenImageByName}
                       />
                     )}
                     {entry.attachments?.map((att) => (
@@ -1698,6 +1850,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               onChange={setNoteDraft}
               showToolbar={false}
               enableSlashMenu
+              imageMentions={imageMentionOptions}
               enterSubmitsOnPlainText
               onSubmit={() => handleSendComment()}
               onKeyDown={(e) => {
@@ -2904,6 +3057,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 variant="borderless"
                 dir={dir}
                 autoFocus
+                imageMentions={imageMentionOptions}
                 textareaRef={descTextareaRef}
                 className="-mx-2"
                 value={descDraft}
@@ -2955,6 +3109,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       readOnly={readOnly}
                       onToggleChecklistLine={handleToggleDescriptionChecklist}
                       onSelectTask={onSelectTask}
+                      onOpenImageByName={handleOpenImageByName}
                     />
                   </div>
                   {!descExpanded && descOverflowing && (

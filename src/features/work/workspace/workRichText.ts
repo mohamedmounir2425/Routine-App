@@ -30,6 +30,7 @@ export type InlineSegment =
   | { type: 'strike'; text: string }
   | { type: 'code'; text: string }
   | { type: 'link'; url: string; label: string }
+  | { type: 'image_ref'; name: string }
   | { type: 'mention'; text: string }
   | { type: 'task'; taskId: string; title: string };
 
@@ -768,7 +769,7 @@ export function parseRichTextBlocks(text: string): RichBlock[] {
 }
 
 const INLINE_TOKEN_RE =
-  /\[\[task:([^|\]]+)\|([^\]]+)\]\]|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*(?!\s)[^*\n]+?(?<!\s)\*)|(https?:\/\/[^\s<>()]+)|(@[\w\u0600-\u06FF]+)/g;
+  /\[\[task:([^|\]]+)\|([^\]]+)\]\]|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*(?!\s)[^*\n]+?(?<!\s)\*)|(https?:\/\/[^\s<>()]+)|(@\[([^\]\n]+)\])|(@[\w\u0600-\u06FF]+)/g;
 
 /**
  * Splits a single line of text into safe inline formatting segments for React JSX rendering.
@@ -798,8 +799,10 @@ export function parseInlineSegments(text: string): InlineSegment[] {
     } else if (match[7]) {
       const url = match[7];
       segments.push({ type: 'link', url, label: url });
-    } else if (match[8]) {
-      segments.push({ type: 'mention', text: match[8] });
+    } else if (match[8] && match[9]) {
+      segments.push({ type: 'image_ref', name: match[9].trim() });
+    } else if (match[10]) {
+      segments.push({ type: 'mention', text: match[10] });
     }
 
     lastIndex = match.index + match[0].length;
@@ -810,4 +813,42 @@ export function parseInlineSegments(text: string): InlineSegment[] {
   }
 
   return segments;
+}
+
+/**
+ * Detects an active `@` image mention query immediately before the caret.
+ * Valid only when `@` is at line start or preceded by whitespace, and the query
+ * contains no newlines or brackets and is <= 40 chars.
+ */
+export function detectImageMentionQuery(
+  text: string,
+  cursorPos: number
+): { startIndex: number; query: string } | null {
+  const safeCaret = Math.max(0, Math.min(text.length, cursorPos));
+  const lineStart = getLineStart(text, safeCaret);
+  const beforeCaret = text.slice(lineStart, safeCaret);
+  const atIdx = beforeCaret.lastIndexOf('@');
+  if (atIdx === -1) return null;
+  if (atIdx > 0 && !/\s/.test(beforeCaret[atIdx - 1])) return null;
+  const query = beforeCaret.slice(atIdx + 1);
+  if (query.length > 40 || /[\n[\]]/.test(query) || query.startsWith(' ')) return null;
+  return { startIndex: lineStart + atIdx, query };
+}
+
+/**
+ * Replaces the active `@query` span with `@[fileName] ` and places the caret after the trailing space.
+ */
+export function applyImageMention(
+  text: string,
+  startIndex: number,
+  cursorPos: number,
+  fileName: string
+): TextEditResult {
+  const cleanName = fileName.replace(/[[\]\n]/g, '').trim();
+  const replacement = `@[${cleanName}] `;
+  const safeStart = Math.max(0, Math.min(text.length, startIndex));
+  const safeEnd = Math.max(safeStart, Math.min(text.length, cursorPos));
+  const nextValue = text.slice(0, safeStart) + replacement + text.slice(safeEnd);
+  const nextCaret = safeStart + replacement.length;
+  return { value: nextValue, selectionStart: nextCaret, selectionEnd: nextCaret };
 }

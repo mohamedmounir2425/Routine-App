@@ -37,6 +37,7 @@ export interface TaskAttachment {
   storagePath: string;
   mimeType: string;
   sizeBytes: number;
+  contentHash?: string;
   isCover?: boolean;
   createdAt: string;
 }

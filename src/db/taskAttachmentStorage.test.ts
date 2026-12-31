@@ -1,4 +1,7 @@
-import { resolveSmartAttachmentName } from './taskAttachmentStorage';
+import {
+  computeBytesFallbackHash,
+  resolveSmartAttachmentName,
+} from './taskAttachmentStorage';
 
 type TestResult = { name: string; passed: boolean; error?: string };
 
@@ -40,6 +43,18 @@ export function runTaskAttachmentStorageTests(): TestResult[] {
       resolveSmartAttachmentName('invoice-q4.pdf', 'pdf', 'Billing task', ['Billing task #1.pdf']),
       'invoice-q4.pdf',
       'preserves meaningful user-provided filenames untouched'
+    ),
+    expectEqual(
+      computeBytesFallbackHash(new Uint8Array([1, 2, 3, 4])) ===
+        computeBytesFallbackHash(new Uint8Array([1, 2, 3, 4])),
+      true,
+      'computeBytesFallbackHash produces deterministic hash for identical bytes'
+    ),
+    expectEqual(
+      computeBytesFallbackHash(new Uint8Array([1, 2, 3, 4])) !==
+        computeBytesFallbackHash(new Uint8Array([1, 2, 3, 5])),
+      true,
+      'computeBytesFallbackHash distinguishes different bytes'
     ),
   ];
 }
