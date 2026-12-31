@@ -13,6 +13,7 @@ import type { DayPlan, LifeProject, LifeTask, Workstream } from '../../../types'
 import {
   buildDailyPlanSnapshot,
   classifyDailyItemContext,
+  computeSlotPreservingTaskOrder,
   computeWorkdayCapacityMinutes,
   formatCompactDuration,
   type WorkDailySharedBundleInput,
@@ -357,7 +358,32 @@ export async function runWorkDailyPlanEngineTests(): Promise<Array<{ name: strin
       sharedSnapshot.activeItems[1].sharedMeta?.readOnly === true &&
       sharedSnapshot.activeItems[1].sharedMeta?.originScope.type === 'shared_workspace' &&
       classifyDailyItemContext(sharedSnapshot.activeItems[1]) === 'work' &&
+      classifyDailyItemContext(sharedSnapshot.activeItems[0], { 'grant-edit': 'personal' }) === 'personal' &&
+      classifyDailyItemContext(sharedSnapshot.activeItems[1], { 'grant-edit': 'personal' }) === 'work' &&
+      classifyDailyItemContext(snapshot.activeItems[0], { 'ws-personal': 'work' }) === 'personal' &&
+      classifyDailyItemContext(snapshot.activeItems[1], { 'ws-main': 'personal' }) === 'work' &&
       sharedSnapshot.rolloverTasks.map((i) => i.task.id).join(',') === 'sh-roll'
+  );
+
+  // 7. computeSlotPreservingTaskOrder preserves hidden slots across context filters and essential partitions
+  const workReordered = computeSlotPreservingTaskOrder(
+    ['w1', 'p1', 'w2', 'p2', 'w3'],
+    ['w1', 'w2', 'w3'],
+    'w3',
+    'w1'
+  );
+  const essentialReordered = computeSlotPreservingTaskOrder(
+    ['e1', 'r1', 'e2', 'r2'],
+    ['e1', 'e2'],
+    'e1',
+    'e2'
+  );
+  check(
+    'workDailyPlan: computeSlotPreservingTaskOrder keeps hidden items in exact slots and blocks invalid/cross-group drops',
+    workReordered?.join(',') === 'w3,p1,w1,p2,w2' &&
+      essentialReordered?.join(',') === 'e2,r1,e1,r2' &&
+      computeSlotPreservingTaskOrder(['e1', 'r1'], ['e1'], 'e1', 'e1') === null &&
+      computeSlotPreservingTaskOrder(['e1', 'r1'], ['e1'], 'e1', 'r1') === null
   );
 
   await db.dayPlans.clear();

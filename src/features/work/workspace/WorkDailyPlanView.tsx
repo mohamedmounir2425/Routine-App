@@ -11,7 +11,6 @@ import {
 } from '@dnd-kit/core';
 import {
   SortableContext,
-  arrayMove,
   sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
@@ -61,6 +60,7 @@ import {
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import {
   classifyDailyItemContext,
+  computeSlotPreservingTaskOrder,
   formatCompactDuration,
   type WorkDailyContextFilter,
   type WorkDailyPlanItem,
@@ -93,6 +93,7 @@ export interface WorkDailyPlanViewProps {
   folders: WorkFolder[];
   workstreams: Workstream[];
   sharedBundles?: WorkDailySharedBundleInput[];
+  sharedSpaceContextMap?: Record<string, 'work' | 'personal'>;
   statusStore: WorkStatusConfigStore;
   focusedTaskId: string | null;
   elapsedSeconds: number;
@@ -625,6 +626,7 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
   folders,
   workstreams,
   sharedBundles = [],
+  sharedSpaceContextMap = {},
   statusStore,
   focusedTaskId,
   elapsedSeconds,
@@ -718,38 +720,60 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
     let work = 0;
     let personal = 0;
     for (const item of currentTabBaseItems) {
-      if (classifyDailyItemContext(item) === 'personal') personal += 1;
+      if (classifyDailyItemContext(item, sharedSpaceContextMap) === 'personal') personal += 1;
       else work += 1;
     }
     return { all: currentTabBaseItems.length, work, personal };
-  }, [currentTabBaseItems]);
+  }, [currentTabBaseItems, sharedSpaceContextMap]);
 
   const visibleActiveItems = useMemo(
     () =>
       contextFilter === 'all'
         ? searchedActiveItems
-        : searchedActiveItems.filter((i) => classifyDailyItemContext(i) === contextFilter),
-    [searchedActiveItems, contextFilter]
+        : searchedActiveItems.filter(
+            (i) => classifyDailyItemContext(i, sharedSpaceContextMap) === contextFilter
+          ),
+    [searchedActiveItems, contextFilter, sharedSpaceContextMap]
   );
 
   const visibleCompletedItems = useMemo(
     () =>
       contextFilter === 'all'
         ? searchedCompletedItems
-        : searchedCompletedItems.filter((i) => classifyDailyItemContext(i) === contextFilter),
-    [searchedCompletedItems, contextFilter]
+        : searchedCompletedItems.filter(
+            (i) => classifyDailyItemContext(i, sharedSpaceContextMap) === contextFilter
+          ),
+    [searchedCompletedItems, contextFilter, sharedSpaceContextMap]
   );
 
-  const activeIds = useMemo(
-    () => visibleActiveItems.map((i) => i.task.id),
+  const allActiveTaskIds = useMemo(
+    () => snapshot.activeItems.map((i) => i.task.id),
+    [snapshot.activeItems]
+  );
+
+  const essentialActiveItems = useMemo(
+    () => visibleActiveItems.filter((i) => i.isEssential),
     [visibleActiveItems]
   );
 
-  const dndEnabled =
-    grouping === 'manual' &&
-    contextFilter === 'all' &&
-    !normalizedQuery &&
-    visibleActiveItems.length > 1;
+  const regularActiveItems = useMemo(
+    () => visibleActiveItems.filter((i) => !i.isEssential),
+    [visibleActiveItems]
+  );
+
+  const essentialActiveIds = useMemo(
+    () => essentialActiveItems.map((i) => i.task.id),
+    [essentialActiveItems]
+  );
+
+  const regularActiveIds = useMemo(
+    () => regularActiveItems.map((i) => i.task.id),
+    [regularActiveItems]
+  );
+
+  const baseManualDndAllowed = grouping === 'manual' && !normalizedQuery;
+  const essentialDndEnabled = baseManualDndAllowed && essentialActiveItems.length > 1;
+  const regularDndEnabled = baseManualDndAllowed && regularActiveItems.length > 1;
 
   const groupedByWorkstream = useMemo(() => {
     const map = new Map<
@@ -776,16 +800,25 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
         });
       }
     }
-    return [...map.values()];
+    return [...map.values()].map((group) => ({
+      ...group,
+      items: [
+        ...group.items.filter((i) => i.isEssential),
+        ...group.items.filter((i) => !i.isEssential),
+      ],
+    }));
   }, [visibleActiveItems, isRtl]);
 
-  const handleDragEnd = (event: DragEndEvent) => {
+  const handleGroupDragEnd = (event: DragEndEvent, subsetIds: string[]) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
-    const oldIndex = activeIds.indexOf(String(active.id));
-    const newIndex = activeIds.indexOf(String(over.id));
-    if (oldIndex < 0 || newIndex < 0) return;
-    const nextOrder = arrayMove(activeIds, oldIndex, newIndex);
+    const nextOrder = computeSlotPreservingTaskOrder(
+      allActiveTaskIds,
+      subsetIds,
+      String(active.id),
+      String(over.id)
+    );
+    if (!nextOrder) return;
     void onReorderDailyPlan(nextOrder);
   };
 
@@ -1354,6 +1387,13 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
     ? <PanelRightClose className="w-3.5 h-3.5" />
     : <PanelRightOpen className="w-3.5 h-3.5" />;
 
+  const handleSelectMainTab = (id: DailyMainTab) => {
+    setActiveTab(id);
+    if (id === 'completed') {
+      setContextFilter('all');
+    }
+  };
+
   const renderTabButton = (
     id: DailyMainTab,
     label: string,
@@ -1367,7 +1407,7 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
         type="button"
         role="tab"
         aria-selected={active}
-        onClick={() => setActiveTab(id)}
+        onClick={() => handleSelectMainTab(id)}
         className={cn(
           'min-h-8 md:min-h-7 px-2.5 rounded-md text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shrink-0',
           mobileOnly ? (sideRailOpen ? 'inline-flex lg:hidden' : 'inline-flex') : 'inline-flex',
@@ -1658,42 +1698,123 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
                       ? 'لا توجد مهام مطابقة للفلتر أو البحث الحالي.'
                       : 'No tasks match the current filter or search.'}
                   </div>
-                ) : grouping === 'manual' ? (
-                  <DndContext
-                    sensors={sensors}
-                    collisionDetection={closestCenter}
-                    onDragEnd={handleDragEnd}
-                  >
-                    <SortableContext items={activeIds} strategy={verticalListSortingStrategy}>
+                ) : grouping === 'manual' ? (() => {
+                  const renderDailyRow = (
+                    item: WorkDailyPlanItem,
+                    orderNumber: number,
+                    canDrag: boolean
+                  ) => (
+                    <DailyTaskRow
+                      key={item.task.id}
+                      item={item}
+                      dir={dir}
+                      orderNumber={orderNumber}
+                      dndEnabled={canDrag}
+                      todayStr={snapshot.todayStr}
+                      projects={projects}
+                      folders={folders}
+                      workstreams={workstreams}
+                      statusStore={statusStore}
+                      focusedTaskId={focusedTaskId}
+                      elapsedSeconds={elapsedSeconds}
+                      onSelectTask={onSelectTask}
+                      onPatchTask={onPatchTask}
+                      onChangeTaskStatus={onChangeTaskStatus}
+                      onToggleFocus={onToggleFocus}
+                      onOpenTaskMenu={onOpenTaskMenu}
+                      onToggleEssential={onToggleEssential}
+                      onRemoveTaskFromDailyPlan={onRemoveTaskFromDailyPlan}
+                      onNavigateToOrigin={onNavigateToOrigin}
+                    />
+                  );
+
+                  if (essentialActiveItems.length === 0) {
+                    return (
+                      <DndContext
+                        sensors={sensors}
+                        collisionDetection={closestCenter}
+                        onDragEnd={(e) => handleGroupDragEnd(e, regularActiveIds)}
+                      >
+                        <SortableContext
+                          items={regularActiveIds}
+                          strategy={verticalListSortingStrategy}
+                        >
+                          <div className="space-y-1.5">
+                            {regularActiveItems.map((item, idx) =>
+                              renderDailyRow(item, idx + 1, regularDndEnabled)
+                            )}
+                          </div>
+                        </SortableContext>
+                      </DndContext>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-3">
                       <div className="space-y-1.5">
-                        {visibleActiveItems.map((item, idx) => (
-                          <DailyTaskRow
-                            key={item.task.id}
-                            item={item}
-                            dir={dir}
-                            orderNumber={idx + 1}
-                            dndEnabled={dndEnabled}
-                            todayStr={snapshot.todayStr}
-                            projects={projects}
-                            folders={folders}
-                            workstreams={workstreams}
-                            statusStore={statusStore}
-                            focusedTaskId={focusedTaskId}
-                            elapsedSeconds={elapsedSeconds}
-                            onSelectTask={onSelectTask}
-                            onPatchTask={onPatchTask}
-                            onChangeTaskStatus={onChangeTaskStatus}
-                            onToggleFocus={onToggleFocus}
-                            onOpenTaskMenu={onOpenTaskMenu}
-                            onToggleEssential={onToggleEssential}
-                            onRemoveTaskFromDailyPlan={onRemoveTaskFromDailyPlan}
-                            onNavigateToOrigin={onNavigateToOrigin}
-                          />
-                        ))}
+                        <div className="flex items-center gap-1.5 px-1">
+                          <Star className="w-3 h-3 fill-amber-400 text-amber-500 shrink-0" />
+                          <span className="text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                            {isRtl ? 'المميزة الآن' : 'Focus Now'}
+                          </span>
+                          <span className="text-[10px] font-mono tabular-nums text-[var(--cu-text-muted)]">
+                            ({essentialActiveItems.length})
+                          </span>
+                        </div>
+                        <DndContext
+                          sensors={sensors}
+                          collisionDetection={closestCenter}
+                          onDragEnd={(e) => handleGroupDragEnd(e, essentialActiveIds)}
+                        >
+                          <SortableContext
+                            items={essentialActiveIds}
+                            strategy={verticalListSortingStrategy}
+                          >
+                            <div className="space-y-1.5">
+                              {essentialActiveItems.map((item, idx) =>
+                                renderDailyRow(item, idx + 1, essentialDndEnabled)
+                              )}
+                            </div>
+                          </SortableContext>
+                        </DndContext>
                       </div>
-                    </SortableContext>
-                  </DndContext>
-                ) : (
+
+                      {regularActiveItems.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2 px-1 pt-0.5">
+                            <span className="text-[11px] font-bold text-[var(--cu-text-muted)] shrink-0">
+                              {isRtl ? 'باقي مهام اليوم' : 'Rest of today'}
+                            </span>
+                            <span className="text-[10px] font-mono tabular-nums text-[var(--cu-text-muted)] shrink-0">
+                              ({regularActiveItems.length})
+                            </span>
+                            <span className="flex-1 h-px bg-[var(--cu-border)]/80" />
+                          </div>
+                          <DndContext
+                            sensors={sensors}
+                            collisionDetection={closestCenter}
+                            onDragEnd={(e) => handleGroupDragEnd(e, regularActiveIds)}
+                          >
+                            <SortableContext
+                              items={regularActiveIds}
+                              strategy={verticalListSortingStrategy}
+                            >
+                              <div className="space-y-1.5">
+                                {regularActiveItems.map((item, idx) =>
+                                  renderDailyRow(
+                                    item,
+                                    essentialActiveItems.length + idx + 1,
+                                    regularDndEnabled
+                                  )
+                                )}
+                              </div>
+                            </SortableContext>
+                          </DndContext>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : (
                   <div className="space-y-3">
                     {groupedByWorkstream.map((group) => (
                       <div key={group.id} className="space-y-1.5">

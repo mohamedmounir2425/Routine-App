@@ -16,6 +16,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeftRight,
+  Briefcase,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -33,6 +34,7 @@ import {
   Settings,
   Star,
   Sun,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -74,6 +76,7 @@ import {
   loadCollapsedIds,
   saveCollapsedIds,
   type FavoritePinPlacement,
+  type SharedSpaceContextMap,
   type WorkLocalTemplate,
 } from './workSidebarPrefs';
 
@@ -187,6 +190,8 @@ interface WorkHierarchySidebarProps {
   onApplyTemplate?: (template: WorkLocalTemplate) => void;
   onFilterByTag?: (tag: string, workstreamId?: string) => void;
   sharedBundles?: SharedWorkBundle[];
+  sharedSpaceContextMap?: SharedSpaceContextMap;
+  onToggleSharedSpaceContext?: (grantId: string) => void;
   incomingPendingGrants?: ShareGrant[];
   participantNames?: Record<string, string>;
   scope: WorkScope;
@@ -292,6 +297,8 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
   onApplyTemplate,
   onFilterByTag,
   sharedBundles = [],
+  sharedSpaceContextMap = {},
+  onToggleSharedSpaceContext,
   incomingPendingGrants = [],
   participantNames = {},
   scope,
@@ -1723,9 +1730,11 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                   );
                 };
 
+                const isPersonalCtx = sharedSpaceContextMap[grantId] === 'personal';
+
                 return (
                   <div key={grantId} className="space-y-0.5">
-                    <div className="flex items-center gap-0.5">
+                    <div className="group/sb flex items-center gap-0.5">
                       {hasChildren && (
                         <button
                           type="button"
@@ -1790,6 +1799,48 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
                           </span>
                         </span>
                       </button>
+                      {onToggleSharedSpaceContext && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleSharedSpaceContext(grantId);
+                          }}
+                          title={
+                            isPersonalCtx
+                              ? isRtl
+                                ? 'مصنّفة كـ «شخصي» في قائمة اليوم — اضغط للتبديل إلى «عمل» (لديك فقط)'
+                                : "Classified as Personal in Today's List — click to switch to Work (local only)"
+                              : isRtl
+                              ? 'تصنيف كـ «شخصي» في قائمة اليوم (لديك فقط)'
+                              : "Classify as Personal in Today's List (local only)"
+                          }
+                          aria-label={
+                            isPersonalCtx
+                              ? isRtl
+                                ? 'تبديل تصنيف المساحة المشتركة إلى عمل'
+                                : 'Switch shared space classification to Work'
+                              : isRtl
+                              ? 'تصنيف المساحة المشتركة كـ شخصي'
+                              : 'Classify shared space as Personal'
+                          }
+                          className={cn(
+                            'rounded border flex items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-all',
+                            isPersonalCtx
+                              ? 'h-6 px-1.5 border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-[9px] font-bold opacity-100'
+                              : 'w-6 h-6 border-transparent text-[var(--cu-text-muted)] hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-500/10 md:opacity-0 md:group-hover/sb:opacity-100 focus-visible:opacity-100'
+                          )}
+                        >
+                          {isPersonalCtx ? (
+                            <>
+                              <User className="w-2.5 h-2.5 shrink-0" />
+                              <span>{isRtl ? 'شخصي' : 'Personal'}</span>
+                            </>
+                          ) : (
+                            <Briefcase className="w-3 h-3 shrink-0" />
+                          )}
+                        </button>
+                      )}
                     </div>
 
                     {rootExpanded && hasChildren && (

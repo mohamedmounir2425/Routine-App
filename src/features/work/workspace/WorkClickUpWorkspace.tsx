@@ -71,16 +71,20 @@ import {
   loadFavoritePinPlacement,
   loadHiddenWorkstreamIds,
   loadProjectOrderIds,
+  loadSharedSpaceContextMap,
   loadShowAllSpaces,
   loadShowArchived,
   loadSidebarOpen,
   saveFavoritePinPlacement,
   saveHiddenWorkstreamIds,
   saveProjectOrderIds,
+  saveSharedSpaceContextMap,
   saveShowAllSpaces,
   saveShowArchived,
   saveSidebarOpen,
   type FavoritePinPlacement,
+  type SharedSpaceContext,
+  type SharedSpaceContextMap,
   type WorkLocalTemplate,
 } from './workSidebarPrefs';
 import {
@@ -438,6 +442,9 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
   const [showArchived, setShowArchived] = useState<boolean>(() => loadShowArchived());
   const [favoritePinPlacement, setFavoritePinPlacement] = useState<FavoritePinPlacement>(() =>
     loadFavoritePinPlacement()
+  );
+  const [sharedSpaceContextMap, setSharedSpaceContextMap] = useState<SharedSpaceContextMap>(() =>
+    loadSharedSpaceContextMap()
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showExecutionQueue, setShowExecutionQueue] = useState<boolean>(() =>
@@ -1084,6 +1091,29 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
     saveFavoritePinPlacement(placement);
     appFeedback.success(placement === 'top' ? 'تم تثبيت المفضلة في الأعلى' : 'تم تثبيت المفضلة في الشريط الجانبي');
   }, []);
+
+  const handleToggleSharedSpaceContext = useCallback(
+    (grantId: string) => {
+      const nextCtx: SharedSpaceContext =
+        sharedSpaceContextMap[grantId] === 'personal' ? 'work' : 'personal';
+      const nextMap: SharedSpaceContextMap = {
+        ...sharedSpaceContextMap,
+        [grantId]: nextCtx,
+      };
+      setSharedSpaceContextMap(nextMap);
+      saveSharedSpaceContextMap(nextMap);
+      appFeedback.success(
+        nextCtx === 'personal'
+          ? workspaceDir === 'rtl'
+            ? 'تم تصنيف المساحة المشتركة كـ «شخصي» في قائمة اليوم (لديك فقط)'
+            : "Shared space classified as Personal in Today's List (local only)"
+          : workspaceDir === 'rtl'
+          ? 'تم تصنيف المساحة المشتركة كـ «عمل» في قائمة اليوم (لديك فقط)'
+          : "Shared space classified as Work in Today's List (local only)"
+      );
+    },
+    [sharedSpaceContextMap, workspaceDir]
+  );
 
   const handleApplyLocalTemplate = useCallback(
     async (template: WorkLocalTemplate) => {
@@ -4573,6 +4603,8 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
         onApplyTemplate={(tpl) => void handleApplyLocalTemplate(tpl)}
         onFilterByTag={handleFilterByTag}
         sharedBundles={sharingState.sharedBundles}
+        sharedSpaceContextMap={sharedSpaceContextMap}
+        onToggleSharedSpaceContext={handleToggleSharedSpaceContext}
         incomingPendingGrants={sharingState.incomingPendingGrants}
         participantNames={sharingState.participantNames}
         scope={scope}
@@ -4817,6 +4849,7 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
               folders={folders}
               workstreams={workstreams}
               sharedBundles={dailySharedBundleInputs}
+              sharedSpaceContextMap={sharedSpaceContextMap}
               statusStore={statusStore}
               focusedTaskId={activeFocus.focusedTaskId}
               elapsedSeconds={elapsedSeconds}
@@ -5795,6 +5828,19 @@ export const WorkClickUpWorkspace: React.FC<WorkClickUpWorkspaceProps> = ({
           }
           isInDailyPlan={dailyPlanSnapshot.plannedTaskIds.has(activeTaskForMenu.id)}
           onToggleDailyPlan={() => void handleToggleTaskDailyPlan(activeTaskForMenu.id)}
+          sharedSpaceContext={
+            menuBundle && scope.type === 'daily_plan'
+              ? sharedSpaceContextMap[menuBundle.grant.id] === 'personal'
+                ? 'personal'
+                : 'work'
+              : undefined
+          }
+          sharedSpaceLabel={menuBundle && scope.type === 'daily_plan' ? menuBundle.title : undefined}
+          onToggleSharedSpaceContext={
+            menuBundle && scope.type === 'daily_plan'
+              ? () => handleToggleSharedSpaceContext(menuBundle.grant.id)
+              : undefined
+          }
           onStartRename={() => setRenamingTaskId(activeTaskForMenu.id)}
           onSetReminder={(dueDate, scheduledTime) => {
             void handlePatchTask(activeTaskForMenu.id, {

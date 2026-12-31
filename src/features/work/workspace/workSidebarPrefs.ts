@@ -2,6 +2,8 @@ import { workspaceStorage } from '../../../db/workspaceScope';
 import type { WorkstreamEngagementType } from '../../../types';
 
 export type FavoritePinPlacement = 'sidebar' | 'top';
+export type SharedSpaceContext = 'work' | 'personal';
+export type SharedSpaceContextMap = Record<string, SharedSpaceContext>;
 
 export interface WorkLocalTemplate {
   id: string;
@@ -112,6 +114,7 @@ export const WORK_SIDEBAR_PREF_KEYS = {
   viewMode: 'work_clickup_view_mode',
   dir: 'work_clickup_dir_v1',
   projectOrder: 'work_clickup_project_order_v1',
+  sharedSpaceContext: 'work_clickup_shared_space_context_v1',
 } as const;
 
 function readWithLegacyFallback(key: string): string | null {
@@ -220,4 +223,39 @@ export function loadProjectOrderIds(): string[] {
 
 export function saveProjectOrderIds(ids: string[]): void {
   writeScoped(WORK_SIDEBAR_PREF_KEYS.projectOrder, JSON.stringify(ids));
+}
+
+function sanitizeSharedSpaceContextMap(raw: unknown): SharedSpaceContextMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: SharedSpaceContextMap = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key.length > 0 && (value === 'work' || value === 'personal')) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+export function loadSharedSpaceContextMap(): SharedSpaceContextMap {
+  const raw = readWithLegacyFallback(WORK_SIDEBAR_PREF_KEYS.sharedSpaceContext);
+  if (!raw) return {};
+  try {
+    return sanitizeSharedSpaceContextMap(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+export function saveSharedSpaceContextMap(map: SharedSpaceContextMap): void {
+  writeScoped(
+    WORK_SIDEBAR_PREF_KEYS.sharedSpaceContext,
+    JSON.stringify(sanitizeSharedSpaceContextMap(map))
+  );
+}
+
+export function getSharedSpaceContext(
+  map: SharedSpaceContextMap | undefined,
+  grantId: string
+): SharedSpaceContext {
+  return map?.[grantId] === 'personal' ? 'personal' : 'work';
 }

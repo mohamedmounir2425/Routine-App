@@ -67,8 +67,15 @@ export interface WorkDailyPlanSnapshot {
   dueTodayOrOverdueTasks: WorkDailyPlanItem[];
 }
 
-export function classifyDailyItemContext(item: WorkDailyPlanItem): 'work' | 'personal' {
-  if (item.sharedMeta) return 'work';
+export function classifyDailyItemContext(
+  item: WorkDailyPlanItem,
+  sharedSpaceContextMap?: Record<string, 'work' | 'personal'>
+): 'work' | 'personal' {
+  if (item.sharedMeta) {
+    return sharedSpaceContextMap?.[item.sharedMeta.grantId] === 'personal'
+      ? 'personal'
+      : 'work';
+  }
   return item.workstream?.engagementType === 'personal' ? 'personal' : 'work';
 }
 
@@ -388,4 +395,33 @@ export function formatCompactDuration(minutes: number, dir: 'ltr' | 'rtl'): stri
   if (h > 0 && m > 0) return `${h}h ${m}m`;
   if (h > 0) return `${h}h`;
   return `${m}m`;
+}
+
+export function computeSlotPreservingTaskOrder(
+  allTaskIds: string[],
+  visibleSubsetIds: string[],
+  activeId: string,
+  overId: string
+): string[] | null {
+  if (!activeId || !overId || activeId === overId) return null;
+  const oldIndex = visibleSubsetIds.indexOf(activeId);
+  const newIndex = visibleSubsetIds.indexOf(overId);
+  if (oldIndex < 0 || newIndex < 0) return null;
+
+  const reorderedSubset = [...visibleSubsetIds];
+  const [moved] = reorderedSubset.splice(oldIndex, 1);
+  reorderedSubset.splice(newIndex, 0, moved);
+
+  const subsetSet = new Set(visibleSubsetIds);
+  const result = [...allTaskIds];
+  let subsetCursor = 0;
+  for (let i = 0; i < result.length; i += 1) {
+    if (subsetSet.has(result[i])) {
+      if (subsetCursor < reorderedSubset.length) {
+        result[i] = reorderedSubset[subsetCursor];
+        subsetCursor += 1;
+      }
+    }
+  }
+  return result;
 }

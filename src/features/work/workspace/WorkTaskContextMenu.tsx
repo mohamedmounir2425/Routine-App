@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   ArrowLeftRight,
   Bell,
+  Briefcase,
   Calendar,
   Check,
   ChevronLeft,
@@ -24,6 +25,7 @@ import {
   Star,
   Sun,
   Trash2,
+  User,
   Users,
 } from 'lucide-react';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
@@ -49,6 +51,9 @@ export interface WorkTaskContextMenuProps {
   onToggleFavorite: () => void;
   isInDailyPlan?: boolean;
   onToggleDailyPlan?: () => void;
+  sharedSpaceContext?: 'work' | 'personal';
+  sharedSpaceLabel?: string;
+  onToggleSharedSpaceContext?: () => void;
   onStartRename: () => void;
   onSetReminder: (dueDate: string, scheduledTime?: string) => void;
   onMoveToProject: (projectId: string | undefined, workstreamId?: string) => void;
@@ -427,6 +432,9 @@ export const WorkTaskContextMenu: React.FC<WorkTaskContextMenuProps> = ({
   onToggleFavorite,
   isInDailyPlan = false,
   onToggleDailyPlan,
+  sharedSpaceContext,
+  sharedSpaceLabel,
+  onToggleSharedSpaceContext,
   onStartRename,
   onSetReminder,
   onMoveToProject,
@@ -752,6 +760,37 @@ export const WorkTaskContextMenu: React.FC<WorkTaskContextMenuProps> = ({
           onMouseEnter={closeSubmenu}
           onClick={() => {
             onToggleDailyPlan();
+            onClose();
+          }}
+        />
+      )}
+
+      {onToggleSharedSpaceContext && (
+        <RowButton
+          icon={
+            sharedSpaceContext === 'personal' ? (
+              <Briefcase className="w-3.5 h-3.5 text-sky-500" />
+            ) : (
+              <User className="w-3.5 h-3.5 text-emerald-500" />
+            )
+          }
+          label={
+            sharedSpaceContext === 'personal'
+              ? isRtl ? 'تصنيف المساحة كـ «عمل»' : 'Classify space as Work'
+              : isRtl ? 'تصنيف المساحة كـ «شخصي»' : 'Classify space as Personal'
+          }
+          sublabel={
+            isRtl
+              ? sharedSpaceLabel
+                ? `${sharedSpaceLabel} · في قائمة اليوم لديك فقط`
+                : 'في قائمة اليوم لديك فقط'
+              : sharedSpaceLabel
+              ? `${sharedSpaceLabel} · Only in your Today's List`
+              : "Only in your Today's List"
+          }
+          onMouseEnter={closeSubmenu}
+          onClick={() => {
+            onToggleSharedSpaceContext();
             onClose();
           }}
         />
