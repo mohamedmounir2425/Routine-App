@@ -113,7 +113,7 @@ export function WorshipUIProvider({ children }: { children: ReactNode }) {
     <WorshipDataContext.Provider value={ctxValue}>
       <StyleProvider layer>
         <ConfigProvider direction="rtl" locale={arEG} theme={worshipTheme}>
-          <App className="worship-theme font-['Tajawal']">{children}</App>
+          <App className="worship-theme font-tajawal">{children}</App>
         </ConfigProvider>
       </StyleProvider>
     </WorshipDataContext.Provider>

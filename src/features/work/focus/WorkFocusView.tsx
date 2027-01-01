@@ -210,7 +210,7 @@ export const WorkFocusView: React.FC = () => {
                   🧘‍♂️
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-base font-black text-text-primary font-['Tajawal']">استراحة مكتبية لفقرات الظهر</h3>
+                  <h3 className="text-base font-black text-text-primary font-tajawal">استراحة مكتبية لفقرات الظهر</h3>
                   <p className="text-xs text-text-muted">تجنب أضرار الجلوس المطول بتمدد 3 دقائق</p>
                 </div>
               </div>

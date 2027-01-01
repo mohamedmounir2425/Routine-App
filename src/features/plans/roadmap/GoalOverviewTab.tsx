@@ -233,7 +233,7 @@ export const GoalOverviewTab: React.FC<GoalOverviewTabProps> = ({
   };
 
   return (
-    <div dir="rtl" className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start font-['Tajawal']">
+    <div dir="rtl" className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start font-tajawal">
       {/* ================= MAIN COLUMN (lg:col-span-8) ================= */}
       <div className="lg:col-span-8 space-y-4 min-w-0">
         {/* 1. Why & Context Card */}

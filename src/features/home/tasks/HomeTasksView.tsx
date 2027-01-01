@@ -1254,7 +1254,7 @@ export function HomeTasksView({ shopping = false }: { shopping?: boolean }) {
                             <MoreVertical size={15} />
                           </button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" className="font-['Tajawal']">
+                        <DropdownMenuContent align="start" className="font-tajawal">
                           {!isViewingShared && (
                             <DropdownMenuItem onClick={() => openDetailedEditor(task)}>
                               <Pencil size={14} />

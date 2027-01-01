@@ -196,7 +196,7 @@ export const CalendarDatePickerControl: React.FC<CalendarDatePickerControlProps>
           sideOffset={6}
           collisionPadding={12}
           onPointerDownOutside={(e) => e.stopPropagation()}
-          className="z-[235] w-[262px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2.5 font-['Tajawal'] focus:outline-none"
+          className="z-[235] w-[262px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2.5 font-tajawal focus:outline-none"
         >
           {/* Presets */}
           <div className="flex flex-wrap gap-1 pb-2 mb-2 border-b border-[var(--cu-border)]">
@@ -372,7 +372,7 @@ export const CalendarTimePickerControl: React.FC<CalendarTimePickerControlProps>
           sideOffset={6}
           collisionPadding={12}
           onPointerDownOutside={(e) => e.stopPropagation()}
-          className="z-[235] w-44 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-['Tajawal'] focus:outline-none"
+          className="z-[235] w-44 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-tajawal focus:outline-none"
         >
           <input
             type="text"
@@ -462,7 +462,7 @@ export const CalendarStatusDropdown: React.FC<CalendarStatusDropdownProps> = ({
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="z-[235] min-w-[164px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+          className="z-[235] min-w-[164px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
         >
           {CAL_STATUS_LIST.map((st) => {
             const active = st.key === value;
@@ -532,7 +532,7 @@ export const CalendarPriorityDropdown: React.FC<CalendarPriorityDropdownProps> =
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="z-[235] min-w-[144px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+          className="z-[235] min-w-[144px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
         >
           {CAL_PRIORITY_LIST.map((pr) => {
             const active = pr.key === value;
@@ -619,7 +619,7 @@ export function CalendarSelectDropdown<T extends string>({
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="z-[235] min-w-[168px] max-h-60 overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+          className="z-[235] min-w-[168px] max-h-60 overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
         >
           {options.map((opt) => {
             const active = opt.value === value;
@@ -787,7 +787,7 @@ export const SmartTimeEstimateInput: React.FC<SmartTimeEstimateInputProps> = ({
               top: dropdownRect.top,
               width: dropdownRect.width,
             }}
-            className="fixed z-[240] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+            className="fixed z-[240] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
           >
             <div className="px-2 py-1 text-[9px] font-bold text-[var(--cu-text-muted)]">
               {draft.trim() ? 'اقتراحات المدة' : 'أوقات سريعة (أو اكتب 23 / 2h / 30m)'}

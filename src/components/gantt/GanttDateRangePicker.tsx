@@ -243,7 +243,7 @@ export const GanttDateRangePicker: React.FC<GanttDateRangePickerProps> = ({
           sideOffset={6}
           collisionPadding={12}
           onClick={(e) => e.stopPropagation()}
-          className="z-[255] w-[460px] max-w-[95vw] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal'] overflow-hidden focus:outline-none"
+          className="z-[255] w-[460px] max-w-[95vw] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-tajawal overflow-hidden focus:outline-none"
         >
           {/* Top bar: Start & Due field cards aligned with Presets & Calendar columns */}
           <div className="border-b border-[var(--cu-border)] bg-[var(--cu-bg-surface)]/70 grid grid-cols-2 sm:grid-cols-[192px_1fr]">

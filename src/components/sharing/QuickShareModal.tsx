@@ -223,7 +223,7 @@ export const QuickShareModal: React.FC<QuickShareModalProps> = ({
         <form
           id="plan-quick-share-form"
           onSubmit={(e) => void handleSubmit(e)}
-          className="flex flex-col gap-4 [&>*]:shrink-0 text-right font-['Tajawal']"
+          className="flex flex-col gap-4 [&>*]:shrink-0 text-right font-tajawal"
         >
           <div className="space-y-1.5">
             <label htmlFor="plan-share-email" className="block text-xs font-bold text-text-secondary">

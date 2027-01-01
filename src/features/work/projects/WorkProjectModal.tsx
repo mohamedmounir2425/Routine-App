@@ -324,7 +324,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
 
           {/* Title */}
           <div>
-            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+            <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary mb-1.5 font-tajawal">
               <span>اسم المشروع</span>
               <span className="font-bold text-danger-base" aria-hidden="true">*</span>
               <span className="rounded-md bg-danger-soft px-1.5 py-0.5 text-[10px] font-bold text-danger-text">مطلوب</span>
@@ -344,7 +344,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {workstreams.length > 0 && (
               <div>
-                <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                <label className="block text-xs font-bold text-text-secondary mb-1.5 font-tajawal">
                   المساحة (Workstream)
                 </label>
                 <WorkCompactSelect
@@ -366,7 +366,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
             )}
             {folderOptions.length > 0 && (
               <div>
-                <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                <label className="block text-xs font-bold text-text-secondary mb-1.5 font-tajawal">
                   المجلد (Folder)
                 </label>
                 <WorkCompactSelect
@@ -382,7 +382,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               </div>
             )}
             <div>
-              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-tajawal">
                 سعر الساعة للمشروع (اختياري)
               </label>
               <Input
@@ -396,7 +396,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-tajawal">
                 تاريخ البداية (للـ Gantt)
               </label>
               <DatePicker
@@ -408,7 +408,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+              <label className="block text-xs font-bold text-text-secondary mb-1.5 font-tajawal">
                 لون المشروع
               </label>
               <div className="flex items-center gap-1 flex-wrap pt-1">
@@ -467,7 +467,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
           {/* Project Steps / Sequential Actions */}
           <div className="p-4 rounded-2xl bg-bg-subtle border border-border-default space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-text-primary font-['Tajawal']">
+              <span className="text-xs font-bold text-text-primary font-tajawal">
                 خطوات المشروع المتسلسلة (Next Actions)
               </span>
               <span className="text-[10px] text-text-muted">
@@ -555,7 +555,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
               <div className="space-y-3.5 border-t border-border-default p-4">
                 {/* Description */}
                 <div>
-                  <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                  <label className="block text-xs font-bold text-text-secondary mb-1.5 font-tajawal">
                     الوصف أو الهدف الأساسي
                   </label>
                   <WorkSmartTextarea
@@ -574,7 +574,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                 {/* Status & Target Date */}
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal']">
+                    <label className="block text-xs font-bold text-text-secondary mb-1.5 font-tajawal">
                       حالة المشروع
                     </label>
                     <WorkCompactSelect
@@ -591,7 +591,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-xs font-bold text-text-secondary mb-1.5 font-['Tajawal'] flex items-center gap-1">
+                    <label className="text-xs font-bold text-text-secondary mb-1.5 font-tajawal flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-space-text" />
                       <span>تاريخ التسليم</span>
                     </label>
@@ -617,7 +617,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="shrink-0">💻</span>
-                      <span className="text-xs font-bold text-text-primary font-['Tajawal'] truncate">
+                      <span className="text-xs font-bold text-text-primary font-tajawal truncate">
                         إعدادات وبيئة عمل المشروع (Dev Setup)
                       </span>
                       {(repositoryUrl || devUrl || apiUrl || branch || runCommand || requiresVpn || setupNotes) && (
@@ -693,7 +693,7 @@ export const WorkProjectModal: React.FC<WorkProjectModalProps> = ({
                         </div>
 
                         <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-bg-subtle border border-border-subtle">
-                          <span className="text-xs text-text-secondary font-medium font-['Tajawal']">
+                          <span className="text-xs text-text-secondary font-medium font-tajawal">
                             يتطلب اتصال VPN للعمل؟ 🔒
                           </span>
                           <button

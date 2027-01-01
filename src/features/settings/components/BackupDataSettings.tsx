@@ -96,7 +96,7 @@ export const BackupDataSettings: React.FC<BackupDataSettingsProps> = ({
           <ShieldCheck className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-sm sm:text-base font-bold text-text-primary font-['Tajawal']">
+          <h3 className="text-sm sm:text-base font-bold text-text-primary font-tajawal">
             النسخ الاحتياطي والبيانات المحلية
           </h3>
           <p className="text-xs text-text-muted mt-0.5">

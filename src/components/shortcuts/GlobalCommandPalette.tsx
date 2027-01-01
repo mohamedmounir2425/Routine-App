@@ -398,7 +398,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
       title={ar ? 'لوحة الأوامر السريعة' : 'Global Command Palette'}
       desktopClassName="max-w-xl"
     >
-      <div className="space-y-3 font-['Tajawal']">
+      <div className="space-y-3 font-tajawal">
         <div className="flex items-center gap-2 rounded-2xl border border-border-default bg-bg-subtle px-3.5 min-h-12 focus-within:border-space-primary">
           <Search className="size-4 text-text-muted shrink-0" />
           <input

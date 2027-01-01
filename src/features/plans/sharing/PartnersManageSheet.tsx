@@ -95,7 +95,7 @@ export const PartnersManageSheet: React.FC = () => {
         }
         desktopClassName="max-w-lg"
       >
-        <div className="space-y-5 font-['Tajawal']">
+        <div className="space-y-5 font-tajawal">
           {!user ? (
             <div className="rounded-2xl border border-border-default bg-bg-subtle p-5 text-center space-y-3">
               <p className="text-xs text-text-secondary leading-relaxed">

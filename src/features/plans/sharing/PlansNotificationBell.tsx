@@ -96,7 +96,7 @@ export const PlansNotificationBell: React.FC<{ className?: string }> = ({ classN
   };
 
   const panelContent = (
-    <div dir="rtl" className="flex flex-col gap-3 font-['Tajawal'] text-text-primary">
+    <div dir="rtl" className="flex flex-col gap-3 font-tajawal text-text-primary">
       {/* Header controls */}
       <div className="flex items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
         <div className="flex items-center gap-1.5 text-xs font-extrabold">

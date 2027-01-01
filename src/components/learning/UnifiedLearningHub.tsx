@@ -659,7 +659,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
   };
 
   return (
-    <div className="space-y-4 font-['Tajawal']" dir="rtl">
+    <div className="space-y-4 font-tajawal" dir="rtl">
       {headerSlot}
 
       {/* Soft Anti-Burnout WIP Banner (only when > 2 active courses) */}
@@ -1267,7 +1267,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
           </div>
         }
       >
-        <form id="unified-learning-form" onSubmit={handleSaveForm} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
+        <form id="unified-learning-form" onSubmit={handleSaveForm} className="flex flex-col gap-4 [&>*]:shrink-0 font-tajawal">
           {/* Proactive Focus Shield WIP Gate for Learning Tracks */}
           {!editingItem && formStatus === 'active' && activeItemsCount >= 2 && (
             <div className="rounded-2xl border border-warning-border bg-warning-soft/75 p-3 space-y-2 text-xs">
@@ -1524,7 +1524,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
           value={noteText}
           onChange={(e) => setNoteText(e.target.value)}
           placeholder="اكتب فكرة أو آية أو ملاحظة عملية تثبتها..."
-          className="w-full p-3.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary focus:outline-none focus:border-space-primary resize-none font-['Tajawal']"
+          className="w-full p-3.5 rounded-xl bg-bg-subtle border border-border-default text-sm text-text-primary focus:outline-none focus:border-space-primary resize-none font-tajawal"
         />
       </ResponsiveOverlay>
 
@@ -1563,7 +1563,7 @@ export const UnifiedLearningHub: React.FC<UnifiedLearningHubProps> = ({
           </div>
         }
       >
-        <div className="space-y-4 font-['Tajawal']">
+        <div className="space-y-4 font-tajawal">
           {!lockedSpaceId && (
             <div className="space-y-2">
               <span className="text-xs font-bold text-text-secondary block">المساحة</span>

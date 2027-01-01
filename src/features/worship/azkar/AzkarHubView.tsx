@@ -184,7 +184,7 @@ export const AzkarHubView: React.FC = () => {
           <div className="flex items-center gap-2 mb-1">
             <BookOpen size={20} strokeWidth={1.75} style={{ color: 'var(--w-emerald)' }} />
             <h1
-              className="text-lg sm:text-xl font-black font-['Tajawal'] tracking-tight m-0"
+              className="text-lg sm:text-xl font-black font-tajawal tracking-tight m-0"
               style={{ color: 'var(--w-text)' }}
             >
               مجمع الأذكار وحصن المسلم
@@ -500,7 +500,7 @@ export const AzkarHubView: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث في نصوص الأذكار أو الفضل أو المصدر..."
-              className="w-full pr-11 pl-4 py-2.5 rounded-2xl text-sm focus:outline-none transition-all font-['Tajawal']"
+              className="w-full pr-11 pl-4 py-2.5 rounded-2xl text-sm focus:outline-none transition-all font-tajawal"
               style={{
                 background: 'var(--w-surface)',
                 border: '1px solid var(--w-border)',

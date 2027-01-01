@@ -225,7 +225,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
                 <DropdownMenu.Content
                   align="end"
                   sideOffset={6}
-                  className="z-[230] min-w-[116px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                  className="z-[230] min-w-[116px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
                 >
                   {(['day', 'week', 'month', 'quarter'] as GanttZoomScale[]).map((scale) => (
                     <DropdownMenu.Item
@@ -359,7 +359,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
             <DropdownMenu.Content
               align="start"
               sideOffset={6}
-              className="z-[230] min-w-[120px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+              className="z-[230] min-w-[120px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
             >
               {(['day', 'week', 'month', 'quarter'] as GanttZoomScale[]).map((scale) => (
                 <DropdownMenu.Item
@@ -405,7 +405,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
             <DropdownMenu.Content
               align="start"
               sideOffset={6}
-              className="z-[230] min-w-[148px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+              className="z-[230] min-w-[148px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
             >
               <DropdownMenu.Item
                 onSelect={onExportPng}
@@ -461,7 +461,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
               <DropdownMenu.Content
                 align="start"
                 sideOffset={6}
-                className="z-[230] min-w-[144px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                className="z-[230] min-w-[144px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
               >
                 {groupOptions.map((opt) => (
                   <DropdownMenu.Item
@@ -498,7 +498,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
             <DropdownMenu.Content
               align="start"
               sideOffset={6}
-              className="z-[230] min-w-[152px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+              className="z-[230] min-w-[152px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
             >
               {(['manual', 'startDate', 'dueDate', 'priority', 'title'] as GanttSortBy[]).map(
                 (sortOpt) => (
@@ -559,7 +559,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
                 align="start"
                 sideOffset={6}
                 collisionPadding={12}
-                className="z-[235] w-[260px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 space-y-3 font-['Tajawal'] focus:outline-none"
+                className="z-[235] w-[260px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 space-y-3 font-tajawal focus:outline-none"
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold">تصفية المهام</span>
@@ -689,7 +689,7 @@ export const GanttToolbar: React.FC<GanttToolbarProps> = ({
                 dir={effectiveDirection}
                 align="start"
                 sideOffset={6}
-                className="z-[235] w-[164px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal'] focus:outline-none"
+                className="z-[235] w-[164px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal focus:outline-none"
               >
                 {(['all', 'me', 'unassigned'] as const).map((mode) => (
                   <button

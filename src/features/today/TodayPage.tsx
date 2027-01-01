@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { lazy, Suspense, startTransition, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { toast } from 'sonner';
@@ -244,7 +244,9 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       setIsLoading(false);
       void loadTodayInsights(getLocalDateString(), { includeGoals: false })
         .then((details) => {
-          if (request === requestId.current) setInsights(details);
+          if (request === requestId.current) {
+            startTransition(() => setInsights(details));
+          }
         })
         .catch((err) => console.error('Failed to load Today insights:', err));
     } catch (err) {
@@ -850,7 +852,9 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     const request = requestId.current;
     void loadTodayInsights(todayStr, { includeGoals: false })
       .then((details) => {
-        if (request === requestId.current) setInsights(details);
+        if (request === requestId.current) {
+          startTransition(() => setInsights(details));
+        }
       })
       .catch((err) => console.error('Failed to load Day Planning insights:', err));
   }, [isDayPlanningOpen, insights, todayStr]);

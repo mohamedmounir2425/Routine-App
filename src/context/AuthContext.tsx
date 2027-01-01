@@ -2,13 +2,6 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
-  syncAllWithCloud,
-  pushPendingChangesToCloud,
-  getPendingSyncCount,
-  getFastPendingSyncCount,
-  retryFailedMutations,
-} from '../db/syncEngine';
-import {
   ACTIVE_WORKSPACE_KEY,
   CURRENT_WORKSPACE,
   enterDevDemoWorkspace,
@@ -26,12 +19,17 @@ import { prepareLegacyWorkspace, readLegacyBackup } from '../db/workspaceMigrati
 import { initializeDatabase } from '../db/database';
 import { suspendCurrentWorkspaceFocus, reconcileWorkspaceFocus } from '../db/workspaceFocus';
 import { liveQuery } from 'dexie';
-import { SYNC_ENTITIES } from '../db/syncEntities';
 import { db } from '../db/database';
 import { canOpenCachedWorkspace } from '../db/workspaceOffline';
-import { captureUnversionedRows } from '../db/versionedSync';
 import { claimPendingShareGrantsOnce, resetClaimedShareGrants } from '../db/shareGrantsClaim';
 import { WorkspaceBootSkeleton } from '../components/layout/WorkspaceBootSkeleton';
+
+let syncEnginePromise: Promise<typeof import('../db/syncEngine')> | null = null;
+const loadSyncEngine = () => (syncEnginePromise ??= import('../db/syncEngine'));
+let versionedSyncPromise: Promise<typeof import('../db/versionedSync')> | null = null;
+const loadVersionedSync = () => (versionedSyncPromise ??= import('../db/versionedSync'));
+let syncEntitiesPromise: Promise<typeof import('../db/syncEntities')> | null = null;
+const loadSyncEntities = () => (syncEntitiesPromise ??= import('../db/syncEntities'));
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 export type TriggerSyncResult = { status: 'synced' | 'skipped' | 'error'; error?: string };
@@ -128,6 +126,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let syncSucceeded = false;
     try {
       workspaceGuard.assertAccount(userId);
+      const [{ captureUnversionedRows }, syncEngine] = await Promise.all([
+        loadVersionedSync(),
+        loadSyncEngine(),
+      ]);
       if (capturedBaselinesUserRef.current !== userId) {
         await captureUnversionedRows(db, userId);
         capturedBaselinesUserRef.current = userId;
@@ -138,8 +140,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       const result =
         mode === 'push'
-          ? await pushPendingChangesToCloud(userId, { onlyTables: dirtySnapshot })
-          : await syncAllWithCloud(userId);
+          ? await syncEngine.pushPendingChangesToCloud(userId, { onlyTables: dirtySnapshot })
+          : await syncEngine.syncAllWithCloud(userId);
       workspaceGuard.assertAccount(userId);
       if (userRef.current?.id !== userId) return { status: 'skipped' };
       syncSucceeded = result.success;
@@ -176,7 +178,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isSyncingRef.current = false;
       if (userRef.current?.id === userId && readyScopeRef.current === CURRENT_WORKSPACE) {
         if (mode === 'push') {
-          void getFastPendingSyncCount(userId)
+          void loadSyncEngine()
+            .then(({ getFastPendingSyncCount }) => getFastPendingSyncCount(userId))
             .then((count) => {
               if (userRef.current?.id === userId) {
                 setPendingCount(
@@ -188,7 +191,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             })
             .catch(() => setSyncStatus('error'));
         } else {
-          void getPendingSyncCount(userId)
+          void loadSyncEngine()
+            .then(({ getPendingSyncCount }) => getPendingSyncCount(userId))
             .then((count) => {
               if (userRef.current?.id === userId) setPendingCount(count);
             })
@@ -225,6 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       workspaceGuard.assertAccount(id);
       resetClaimedShareGrants();
+      const { retryFailedMutations } = await loadSyncEngine();
       await retryFailedMutations(id);
       return await runSync(id, 'full');
     } catch (error) {
@@ -399,7 +404,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const offlineUid = CURRENT_WORKSPACE.slice(5);
             window.setTimeout(() => {
               if (!disposed && readyScopeRef.current === CURRENT_WORKSPACE && capturedBaselinesUserRef.current !== offlineUid) {
-                void captureUnversionedRows(db, offlineUid)
+                void loadVersionedSync()
+                  .then(({ captureUnversionedRows }) => captureUnversionedRows(db, offlineUid))
                   .then(() => { capturedBaselinesUserRef.current = offlineUid; })
                   .catch(() => {});
               }
@@ -435,7 +441,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSyncStatus((prev) => (prev === 'idle' ? prev : 'idle'));
       const id = userRef.current?.id;
       if (id) {
-        void getFastPendingSyncCount(id)
+        void loadSyncEngine()
+          .then(({ getFastPendingSyncCount }) => getFastPendingSyncCount(id))
           .then((count) => {
             if (userRef.current?.id === id) {
               setPendingCount(Math.max(count, dirtyLocalTablesRef.current.size));
@@ -500,29 +507,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // O(1) Dexie table hooks replace the previous 48-table liveQuery + JSON.stringify scan
     const cleanups: Array<() => void> = [];
-    const watchedTableNames = new Set<string>([
-      ...SYNC_ENTITIES.map((e) => e.local),
-      'pendingSync',
-    ]);
+    void loadSyncEntities()
+      .then(({ SYNC_ENTITIES }) => {
+        if (disposed) return;
+        const watchedTableNames = new Set<string>([
+          ...SYNC_ENTITIES.map((e) => e.local),
+          'pendingSync',
+        ]);
 
-    for (const tableName of watchedTableNames) {
-      try {
-        const table = db.table(tableName);
-        const onCreate = () => schedulePush(tableName);
-        const onUpdate = () => schedulePush(tableName);
-        const onDelete = () => schedulePush(tableName);
-        table.hook('creating', onCreate);
-        table.hook('updating', onUpdate);
-        table.hook('deleting', onDelete);
-        cleanups.push(() => {
-          table.hook('creating').unsubscribe(onCreate);
-          table.hook('updating').unsubscribe(onUpdate);
-          table.hook('deleting').unsubscribe(onDelete);
-        });
-      } catch {
-        // Skip optional tables unavailable in current schema
-      }
-    }
+        for (const tableName of watchedTableNames) {
+          try {
+            const table = db.table(tableName);
+            const onCreate = () => schedulePush(tableName);
+            const onUpdate = () => schedulePush(tableName);
+            const onDelete = () => schedulePush(tableName);
+            table.hook('creating', onCreate);
+            table.hook('updating', onUpdate);
+            table.hook('deleting', onDelete);
+            cleanups.push(() => {
+              table.hook('creating').unsubscribe(onCreate);
+              table.hook('updating').unsubscribe(onUpdate);
+              table.hook('deleting').unsubscribe(onDelete);
+            });
+          } catch {
+            // Skip optional tables unavailable in current schema
+          }
+        }
+      })
+      .catch(() => {});
 
     const FULL_SYNC_INTERVAL_MS = 10 * 60 * 1000;
     const periodicFullSync = window.setInterval(() => {

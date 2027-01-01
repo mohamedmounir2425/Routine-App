@@ -43,8 +43,12 @@ import { HomeOverview } from './HomeOverview';
 const HomeTasksView = lazy(() => import('./tasks/HomeTasksView').then((m) => ({ default: m.HomeTasksView })));
 const HomeProjectsView = lazy(() => import('./projects/HomeProjectsView').then((m) => ({ default: m.HomeProjectsView })));
 import { HomeUIProvider, useHomePalette } from './HomeUIProvider';
-import { HomeCommandPalette } from './HomeCommandPalette';
-import { HomeCustomizeSheet } from './components/HomeCustomizeSheet';
+const HomeCommandPalette = lazy(() =>
+  import('./HomeCommandPalette').then((m) => ({ default: m.HomeCommandPalette }))
+);
+const HomeCustomizeSheet = lazy(() =>
+  import('./components/HomeCustomizeSheet').then((m) => ({ default: m.HomeCustomizeSheet }))
+);
 import { useHomePreferences } from './homePreferences';
 import { SharedContextBar } from './sharing/SharedContextBar';
 import { SharedHomeProvider, useSharedHome, type SharedSectionKey } from './sharing/SharedHomeContext';
@@ -54,8 +58,12 @@ import {
   loadNotifications,
   subscribeNotifications,
 } from './sharing/notificationCenterStore';
-import { QuickShareModal } from './sharing/QuickShareModal';
-import { SyncConflictResolverModal } from '../../components/sync/SyncConflictResolverModal';
+const QuickShareModal = lazy(() =>
+  import('./sharing/QuickShareModal').then((m) => ({ default: m.QuickShareModal }))
+);
+const SyncConflictResolverModal = lazy(() =>
+  import('../../components/sync/SyncConflictResolverModal').then((m) => ({ default: m.SyncConflictResolverModal }))
+);
 import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
 import { useBackClose } from '../../hooks/useBackClose';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -273,6 +281,7 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
     onlineUsers,
     sectionPermission,
     getFirstAccessibleRouteForHome,
+    quickShareState,
     openQuickShare,
     refreshSharedHome,
   } = useSharedHome();
@@ -1316,18 +1325,34 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
         </div>
       </Drawer>
 
-      <HomeCommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
-      <HomeCustomizeSheet open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
-      <QuickShareModal />
-      <SyncConflictResolverModal
-        open={conflictModalOpen}
-        onOpenChange={setConflictModalOpen}
-        dir="rtl"
-        userNames={participantProfiles}
-        onResolved={() => {
-          if (isViewingShared) void refreshSharedHome();
-        }}
-      />
+      {cmdOpen && (
+        <Suspense fallback={null}>
+          <HomeCommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
+        </Suspense>
+      )}
+      {customizeOpen && (
+        <Suspense fallback={null}>
+          <HomeCustomizeSheet open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
+        </Suspense>
+      )}
+      {quickShareState.open && (
+        <Suspense fallback={null}>
+          <QuickShareModal />
+        </Suspense>
+      )}
+      {conflictModalOpen && (
+        <Suspense fallback={null}>
+          <SyncConflictResolverModal
+            open={conflictModalOpen}
+            onOpenChange={setConflictModalOpen}
+            dir="rtl"
+            userNames={participantProfiles}
+            onResolved={() => {
+              if (isViewingShared) void refreshSharedHome();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

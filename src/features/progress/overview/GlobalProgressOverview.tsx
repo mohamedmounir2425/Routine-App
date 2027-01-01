@@ -39,7 +39,7 @@ export const GlobalProgressOverview: React.FC = () => {
 
   if (loading || !snapshot) {
     return (
-      <div className="space-y-6 animate-in fade-in duration-300 w-full text-right font-['Tajawal'] pb-20">
+      <div className="space-y-6 animate-in fade-in duration-300 w-full text-right font-tajawal pb-20">
         <div className="flex flex-col gap-1 pb-3 border-b border-border-subtle">
           <h1 className="text-2xl font-black text-text-primary">التقدم</h1>
           <p className="text-xs text-text-muted">صورة شاملة عن تقدمك في مختلف جوانب حياتك</p>
@@ -56,7 +56,7 @@ export const GlobalProgressOverview: React.FC = () => {
   const { overallScore, spaces, today, plans } = snapshot;
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300 w-full text-right font-['Tajawal'] pb-20">
+    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300 w-full text-right font-tajawal pb-20">
       {/* Global Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div>

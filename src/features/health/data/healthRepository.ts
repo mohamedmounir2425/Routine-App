@@ -3,7 +3,6 @@ import { syncFingerprint } from '../../../db/syncEntities';
 import { db } from '../../../db/database';
 import { calculateStreakStats, getWeeklyCompletionStatus } from '../../../db/planQueries';
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
-import { syncSingleWorkoutLog } from '../../../db/syncEngine';
 import type { Exercise, WorkoutLog } from '../../../types';
 
 import { getWorkoutOccurrences, isWorkoutAvailable, healthRows, routineForSession, putHealth, recordTrainingExecution } from './trainingRepository';
@@ -44,8 +43,11 @@ export async function saveWorkout(logData: Omit<WorkoutLog, 'id'>) {
   const log: WorkoutLog = { ...logData, id: crypto.randomUUID() };
   await recordTrainingExecution(log);
   if (isSupabaseConfigured()) {
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) return syncSingleWorkoutLog(session.user.id, log);
+    void supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (session?.user) {
+        const { syncSingleWorkoutLog } = await import('../../../db/syncEngine');
+        return syncSingleWorkoutLog(session.user.id, log);
+      }
     }).catch(error => console.error('Workout sync will be retried:', error));
   }
 }

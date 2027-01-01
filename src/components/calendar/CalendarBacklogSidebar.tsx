@@ -165,7 +165,7 @@ export const CalendarBacklogSidebar: React.FC<CalendarBacklogSidebarProps> = ({
   const panelBody = (
     <div
       dir={dir}
-      className="flex flex-col h-full w-full bg-[var(--cu-bg-sidebar)] text-[var(--cu-text-primary)] font-['Tajawal']"
+      className="flex flex-col h-full w-full bg-[var(--cu-bg-sidebar)] text-[var(--cu-text-primary)] font-tajawal"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--cu-border)] shrink-0">

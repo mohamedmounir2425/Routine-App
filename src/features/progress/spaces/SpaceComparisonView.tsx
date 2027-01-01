@@ -31,7 +31,7 @@ export const SpaceComparisonView: React.FC = () => {
 
   if (loading || !snapshot) {
     return (
-      <div className="space-y-6 animate-in fade-in duration-300 w-full text-right font-['Tajawal'] pb-20">
+      <div className="space-y-6 animate-in fade-in duration-300 w-full text-right font-tajawal pb-20">
         <div className="flex flex-col gap-1 pb-3 border-b border-border-subtle">
           <h1 className="text-2xl font-black text-text-primary">توزيع النشاط</h1>
           <p className="text-xs text-text-muted">مقارنة وتوزيع الجهد عبر المسارات الحياتية</p>
@@ -118,7 +118,7 @@ export const SpaceComparisonView: React.FC = () => {
   const totalActivities = SPACES_DATA.reduce((sum, s) => sum + s.total, 0);
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300 w-full text-right font-['Tajawal'] pb-20">
+    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300 w-full text-right font-tajawal pb-20">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div>

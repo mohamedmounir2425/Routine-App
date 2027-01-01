@@ -145,7 +145,7 @@ export const RoutineBuilderModal: React.FC<RoutineBuilderModalProps> = ({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-xl font-black text-text-primary font-['Tajawal']">
+              <h3 className="text-xl font-black text-text-primary font-tajawal">
                 {initialRoutine ? 'تعديل الروتين المخصص' : 'صانع الروتينات المخصصة 🛠️'}
               </h3>
               <p className="text-xs text-text-muted mt-0.5">

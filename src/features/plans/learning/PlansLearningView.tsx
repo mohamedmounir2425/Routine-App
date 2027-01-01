@@ -51,7 +51,7 @@ export const PlansLearningView: React.FC = () => {
   return (
     <div className="space-y-4 pb-20">
         {urlQuery && (
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-space-border bg-space-soft/60 px-3.5 py-2 text-xs font-bold text-space-text font-['Tajawal']">
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-space-border bg-space-soft/60 px-3.5 py-2 text-xs font-bold text-space-text font-tajawal">
             <span className="inline-flex items-center gap-1.5 min-w-0">
               <Search className="size-3.5 shrink-0" />
               <span className="truncate">نتائج البحث: «{urlQuery}»</span>

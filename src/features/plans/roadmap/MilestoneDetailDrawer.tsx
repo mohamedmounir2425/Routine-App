@@ -312,7 +312,7 @@ export const MilestoneDetailDrawer: React.FC<MilestoneDetailDrawerProps> = ({
         <form
           id="milestone-detail-drawer-form"
           onSubmit={(e) => void handleSave(e)}
-          className="flex flex-col gap-5 [&>*]:shrink-0 font-['Tajawal']"
+          className="flex flex-col gap-5 [&>*]:shrink-0 font-tajawal"
         >
           {/* Title */}
           <div>

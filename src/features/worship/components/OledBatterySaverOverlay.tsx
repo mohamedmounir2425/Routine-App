@@ -136,7 +136,7 @@ export const OledBatterySaverOverlay: React.FC<OledBatterySaverOverlayProps> = (
         }
       }}
       aria-label="وضع توفير البطارية — المس أي مكان في الشاشة للتسبيح"
-      className="fixed inset-0 z-[3200] h-[100dvh] w-screen flex flex-col justify-between select-none cursor-pointer overflow-hidden font-['Tajawal']"
+      className="fixed inset-0 z-[3200] h-[100dvh] w-screen flex flex-col justify-between select-none cursor-pointer overflow-hidden font-tajawal"
       style={{
         backgroundColor: '#000000',
         color: '#e6d8b5',

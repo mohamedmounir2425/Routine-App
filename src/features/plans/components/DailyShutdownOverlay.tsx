@@ -365,7 +365,7 @@ export const DailyShutdownOverlay: React.FC<DailyShutdownOverlayProps> = ({
         </div>
       }
     >
-      <div className="space-y-4 text-right font-['Tajawal']">
+      <div className="space-y-4 text-right font-tajawal">
         {/* Slim Step Indicator */}
         <div className="grid grid-cols-3 gap-1.5" aria-hidden="true">
           {[1, 2, 3].map((idx) => (

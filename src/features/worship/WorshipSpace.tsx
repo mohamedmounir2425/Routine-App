@@ -32,7 +32,9 @@ import {
   loadAllLearningPacingPlans,
   loadHalaqahPlan,
 } from './data/worshipCompanionStore';
-import { PrayerTimesDrawer } from './components/PrayerTimesDrawer';
+const PrayerTimesDrawer = lazy(() =>
+  import('./components/PrayerTimesDrawer').then((m) => ({ default: m.PrayerTimesDrawer }))
+);
 import {
   addBulkMemorizedSurahs,
   addQuranHifzSegment,
@@ -932,7 +934,11 @@ function WorshipSpaceShell() {
         })}
       </nav>
 
-      <PrayerTimesDrawer open={prayerDrawerOpen} onClose={() => setPrayerDrawerOpen(false)} />
+      {prayerDrawerOpen && (
+        <Suspense fallback={null}>
+          <PrayerTimesDrawer open={prayerDrawerOpen} onClose={() => setPrayerDrawerOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

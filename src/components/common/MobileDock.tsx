@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { lazy, Suspense, useEffect, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Archive,
@@ -13,7 +13,10 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { BottomNavBar, type BottomNavTab } from '../ui/BottomNavBar';
-import { ResponsiveOverlay } from '../ui/ResponsiveOverlay';
+
+const ResponsiveOverlay = lazy(() =>
+  import('../ui/ResponsiveOverlay').then(m => ({ default: m.ResponsiveOverlay }))
+);
 
 const TABS = [
   { path: '/today', labelKey: 'navToday' as const, icon: Home },
@@ -171,39 +174,43 @@ export const MobileDock: React.FC = () => {
         addButtonLabel={ar ? 'إضافة سريعة' : 'Quick add'}
       />
 
-      <ResponsiveOverlay
-        open={quickAddOpen}
-        onOpenChange={setQuickAddOpen}
-        title={ar ? 'إضافة سريعة' : 'Quick Add'}
-        description={ar ? 'اختر ما تريد إضافته أو الانتقال إليه سريعًا' : 'Choose what to add or jump to quickly'}
-        dir={ar ? 'rtl' : 'ltr'}
-        desktopClassName="max-w-md"
-      >
-        <div className="grid grid-cols-2 gap-3 pb-2">
-          {quickActions.map(action => {
-            const Icon = action.icon;
-            return (
-              <button
-                key={action.to}
-                type="button"
-                onClick={() => {
-                  setQuickAddOpen(false);
-                  navigate(action.to);
-                }}
-                className="flex min-h-[104px] cursor-pointer flex-col items-start gap-2.5 rounded-2xl border border-border bg-card p-3.5 text-start transition-all duration-150 ease-out hover:border-primary/40 hover:bg-muted/40 active:scale-[0.98]"
-              >
-                <span className={`grid size-10 place-items-center rounded-xl ${action.badgeClass}`}>
-                  <Icon className="h-5 w-5" strokeWidth={2} />
-                </span>
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-foreground">{action.title}</div>
-                  <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{action.subtitle}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </ResponsiveOverlay>
+      {quickAddOpen && (
+        <Suspense fallback={null}>
+          <ResponsiveOverlay
+            open={quickAddOpen}
+            onOpenChange={setQuickAddOpen}
+            title={ar ? 'إضافة سريعة' : 'Quick Add'}
+            description={ar ? 'اختر ما تريد إضافته أو الانتقال إليه سريعًا' : 'Choose what to add or jump to quickly'}
+            dir={ar ? 'rtl' : 'ltr'}
+            desktopClassName="max-w-md"
+          >
+            <div className="grid grid-cols-2 gap-3 pb-2">
+              {quickActions.map(action => {
+                const Icon = action.icon;
+                return (
+                  <button
+                    key={action.to}
+                    type="button"
+                    onClick={() => {
+                      setQuickAddOpen(false);
+                      navigate(action.to);
+                    }}
+                    className="flex min-h-[104px] cursor-pointer flex-col items-start gap-2.5 rounded-2xl border border-border bg-card p-3.5 text-start transition-all duration-150 ease-out hover:border-primary/40 hover:bg-muted/40 active:scale-[0.98]"
+                  >
+                    <span className={`grid size-10 place-items-center rounded-xl ${action.badgeClass}`}>
+                      <Icon className="h-5 w-5" strokeWidth={2} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-foreground">{action.title}</div>
+                      <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{action.subtitle}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </ResponsiveOverlay>
+        </Suspense>
+      )}
     </>
   );
 };

@@ -32,7 +32,7 @@ export function Toaster({ theme, ...props }: ToasterProps) {
       closeButton={false}
       style={{ zIndex: 9999 }}
       offset={{ top: 'max(12px, env(safe-area-inset-top))' }}
-      className="toaster group font-['Tajawal']"
+      className="toaster group font-tajawal"
       icons={{
         success: (
           <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-emerald-500/14 text-emerald-600 dark:text-emerald-400">

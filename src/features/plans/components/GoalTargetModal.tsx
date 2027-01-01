@@ -380,7 +380,7 @@ export const GoalTargetModal: React.FC<GoalTargetModalProps> = ({
           </div>
         }
       >
-        <form id="goal-target-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
+        <form id="goal-target-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0 font-tajawal">
           {/* Kind Selector */}
           <div>
             <label className="block text-xs font-bold text-text-secondary mb-1.5">نوع المقياس</label>

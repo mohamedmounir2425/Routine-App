@@ -527,7 +527,7 @@ export const PlansMasterTasksView: React.FC = () => {
                 <MoreVertical className="size-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="font-['Tajawal']">
+            <DropdownMenuContent align="start" className="font-tajawal">
               <DropdownMenuItem onClick={() => openEdit(task)}>
                 <Edit3 className="size-4" />
                 <span>تعديل المهمة</span>
@@ -544,7 +544,7 @@ export const PlansMasterTasksView: React.FC = () => {
   };
 
   return (
-    <div dir="rtl" className="space-y-5 pb-20 text-right font-['Tajawal']">
+    <div dir="rtl" className="space-y-5 pb-20 text-right font-tajawal">
       {/* Top Scope Toggle: Goal Actions (default) vs All App Tasks */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div
@@ -992,7 +992,7 @@ export const PlansMasterTasksView: React.FC = () => {
           </div>
         }
       >
-        <form id="master-task-edit-form" onSubmit={handleSaveEdit} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
+        <form id="master-task-edit-form" onSubmit={handleSaveEdit} className="flex flex-col gap-4 [&>*]:shrink-0 font-tajawal">
           <div>
             <label className="block text-xs font-bold text-text-secondary mb-1.5">العنوان</label>
             <input
@@ -1131,7 +1131,7 @@ export const PlansMasterTasksView: React.FC = () => {
           </div>
         }
       >
-        <div className="space-y-4 font-['Tajawal']">
+        <div className="space-y-4 font-tajawal">
           <div className="space-y-2">
             <span className="text-xs font-bold text-text-secondary block">المساحة</span>
             <div className="flex flex-wrap gap-1.5">

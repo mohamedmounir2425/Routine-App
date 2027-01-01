@@ -36,7 +36,7 @@ export const RestPhaseOverlay: React.FC<RestPhaseOverlayProps> = ({
         <div className="bg-bg-subtle border border-border-subtle rounded-2xl p-3.5 mb-5 flex items-center justify-between gap-3 text-right">
           <div className="min-w-0 flex-1">
             <div className="text-[11px] text-space-text font-bold">التمرين القادم:</div>
-            <div className="text-sm sm:text-base font-bold text-text-primary font-['Tajawal'] truncate">
+            <div className="text-sm sm:text-base font-bold text-text-primary font-tajawal truncate">
               {nextExercise.arabicName}
             </div>
             <div className="text-xs text-text-muted">

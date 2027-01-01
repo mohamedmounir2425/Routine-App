@@ -118,7 +118,7 @@ export const TaskSchedulePopover: React.FC<TaskSchedulePopoverProps> = ({
         align="end"
         dir="rtl"
         onClick={(e) => e.stopPropagation()}
-        className="w-72 p-3 space-y-3 font-['Tajawal']"
+        className="w-72 p-3 space-y-3 font-tajawal"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-black text-text-primary">جدولة المهمة</span>

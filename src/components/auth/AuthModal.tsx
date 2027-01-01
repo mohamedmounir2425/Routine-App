@@ -159,7 +159,7 @@ export const AuthModal: React.FC = () => {
       description="لمزامنة مساحات حياتك وخططك وبياناتك بأمان بين جميع أجهزتك"
       desktopClassName="max-w-md"
     >
-      <div className="space-y-4 font-['Tajawal'] text-text-primary">
+      <div className="space-y-4 font-tajawal text-text-primary">
         <div className="flex justify-center">
           <div className="grid size-12 place-items-center rounded-2xl border border-space-border bg-space-soft text-space-text">
             <Cloud className="size-6" />

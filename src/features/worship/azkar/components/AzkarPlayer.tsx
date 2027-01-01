@@ -10,7 +10,8 @@ import {
   tasbeehAudio,
   type TasbeehSoundProfile,
 } from '../../tasbeeh/tasbeehAudio';
-import confetti from 'canvas-confetti';
+import type { Options as ConfettiOptions } from 'canvas-confetti';
+const fireConfetti = (opts?: ConfettiOptions) => { void import('canvas-confetti').then((m) => m.default(opts)).catch(() => {}); };
 import { 
   X, 
   ChevronRight, 
@@ -616,7 +617,7 @@ export const AzkarPlayer: React.FC<Props> = ({
           const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
           setIsFinished(true);
           try {
-            confetti({
+            fireConfetti({
               particleCount: 80,
               spread: 70,
               origin: { y: 0.6 },
@@ -656,7 +657,7 @@ export const AzkarPlayer: React.FC<Props> = ({
             const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
             setIsFinished(true);
             try {
-              confetti({
+              fireConfetti({
                 particleCount: 80,
                 spread: 70,
                 origin: { y: 0.6 },
@@ -688,7 +689,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         setIsFinished(true);
 
         try {
-          confetti({
+          fireConfetti({
             particleCount: 80,
             spread: 70,
             origin: { y: 0.6 },
@@ -725,7 +726,7 @@ export const AzkarPlayer: React.FC<Props> = ({
           setBatterySaverMode(false);
           setIsFinished(true);
           try {
-            confetti({
+            fireConfetti({
               particleCount: 80,
               spread: 70,
               origin: { y: 0.6 },
@@ -785,7 +786,7 @@ export const AzkarPlayer: React.FC<Props> = ({
           const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
           setIsFinished(true);
           try {
-            confetti({
+            fireConfetti({
               particleCount: 80,
               spread: 70,
               origin: { y: 0.6 },
@@ -827,7 +828,7 @@ export const AzkarPlayer: React.FC<Props> = ({
             const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
             setIsFinished(true);
             try {
-              confetti({
+              fireConfetti({
                 particleCount: 80,
                 spread: 70,
                 origin: { y: 0.6 },
@@ -858,7 +859,7 @@ export const AzkarPlayer: React.FC<Props> = ({
         const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
         setIsFinished(true);
         try {
-          confetti({
+          fireConfetti({
             particleCount: 80,
             spread: 70,
             origin: { y: 0.6 },
@@ -897,7 +898,7 @@ export const AzkarPlayer: React.FC<Props> = ({
           const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
           setIsFinished(true);
           try {
-            confetti({
+            fireConfetti({
               particleCount: 80,
               spread: 70,
               origin: { y: 0.6 },
@@ -927,7 +928,7 @@ export const AzkarPlayer: React.FC<Props> = ({
     const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
     setIsFinished(true);
     try {
-      confetti({
+      fireConfetti({
         particleCount: 80,
         spread: 70,
         origin: { y: 0.6 },
@@ -968,7 +969,7 @@ export const AzkarPlayer: React.FC<Props> = ({
     <div 
       ref={playerContainerRef}
       dir="rtl"
-      className="fixed inset-0 top-0 left-0 right-0 bottom-0 w-full h-[100dvh] max-h-[100dvh] z-[100] flex flex-col backdrop-blur-2xl text-slate-100 font-['Tajawal'] select-none overflow-hidden animate-in fade-in duration-300"
+      className="fixed inset-0 top-0 left-0 right-0 bottom-0 w-full h-[100dvh] max-h-[100dvh] z-[100] flex flex-col backdrop-blur-2xl text-slate-100 font-tajawal select-none overflow-hidden animate-in fade-in duration-300"
       style={{
         backgroundColor: theme.sessionBgHex,
         backgroundImage: theme.sessionBgGradient,
@@ -1413,7 +1414,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                 {currentDhikr.paragraphs.map((para, i) => (
                   <p
                     key={i}
-                    className="dhikr-text text-center leading-[2.25] mb-4 last:mb-0 transition-all duration-200 font-['Tajawal']"
+                    className="dhikr-text text-center leading-[2.25] mb-4 last:mb-0 transition-all duration-200 font-tajawal"
                     style={{
                       color: theme.arabicTextColor,
                       fontSize: fontSizeMultiplier === 1.2 ? '1.6rem' : fontSizeMultiplier === 0.9 ? '1.2rem' : '1.42rem',
@@ -1765,7 +1766,7 @@ export const AzkarPlayer: React.FC<Props> = ({
                   {item.paragraphs.map((para, pIdx) => (
                     <p
                       key={pIdx}
-                      className="dhikr-text text-right leading-[2.2] transition-all duration-200 font-['Tajawal']"
+                      className="dhikr-text text-right leading-[2.2] transition-all duration-200 font-tajawal"
                       style={{
                         color: theme.arabicTextColor,
                         fontSize: fontSizeMultiplier === 1.2 ? '1.45rem' : fontSizeMultiplier === 0.9 ? '1.1rem' : '1.25rem',
@@ -1898,7 +1899,7 @@ export const AzkarPlayer: React.FC<Props> = ({
             onClick={() => setShowSettingsModal(false)}
           >
             <div
-              className="w-full sm:max-w-md max-h-[86vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden text-right font-['Tajawal']"
+              className="w-full sm:max-w-md max-h-[86vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden text-right font-tajawal"
               style={{ backgroundColor: modalBg, border: `1px solid ${borderCol}`, color: inkMain }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -2074,7 +2075,7 @@ export const AzkarPlayer: React.FC<Props> = ({
       {pendingResumeDraft && !isFinished && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-in fade-in duration-200">
           <div
-            className="w-full max-w-sm rounded-3xl p-6 text-center space-y-4 shadow-2xl font-['Tajawal']"
+            className="w-full max-w-sm rounded-3xl p-6 text-center space-y-4 shadow-2xl font-tajawal"
             style={{
               backgroundColor: theme.isLight ? '#fbf8f1' : '#121b15',
               border: `1px solid ${theme.isLight ? 'rgba(94,84,62,0.2)' : 'rgba(212,173,84,0.35)'}`,
@@ -2139,7 +2140,7 @@ export const AzkarPlayer: React.FC<Props> = ({
       {/* Completion Modal */}
       {isFinished && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-2xl animate-in fade-in duration-300">
-          <div className="relative w-full max-w-md liquid-glass-card rounded-3xl p-6 sm:p-7 shadow-2xl border-white/15 text-center font-['Tajawal'] space-y-4">
+          <div className="relative w-full max-w-md liquid-glass-card rounded-3xl p-6 sm:p-7 shadow-2xl border-white/15 text-center font-tajawal space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 mx-auto flex items-center justify-center text-2xl shadow-inner">
               🤍
             </div>
@@ -2246,7 +2247,7 @@ export const AzkarPlayer: React.FC<Props> = ({
           {tapSparks.map((sp) => (
             <span
               key={sp.id}
-              className="worship-dhikr-spark fixed font-['Tajawal'] font-black whitespace-nowrap select-none"
+              className="worship-dhikr-spark fixed font-tajawal font-black whitespace-nowrap select-none"
               style={{
                 left: `${sp.x}px`,
                 top: `${sp.y - 14}px`,
@@ -2305,7 +2306,7 @@ export const AzkarPlayer: React.FC<Props> = ({
               const durationSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
               setIsFinished(true);
               try {
-                confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+                fireConfetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
               } catch { /* ignore non-critical failure */ }
               onComplete(durationSec);
             }

@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { LIFE_SPACES_CONFIG } from "../../config/spacesConfig";
 import { getSpaceLogoUrl, isPwaSpaceId } from "../../config/pwaSpaces";
 import { type TranslationDictionary, useTranslation } from "../../i18n";
-import { motion } from "framer-motion";
 import {
   Compass,
   BookOpen,
@@ -159,7 +158,7 @@ export const SpaceContextBar: React.FC = () => {
                 {activeSpace.icon}
               </span>
             )}
-            <span className="hidden md:inline font-['Tajawal']">
+            <span className="hidden md:inline font-tajawal">
               {t(activeSpace.titleKey as keyof TranslationDictionary)}
             </span>
           </div>
@@ -193,10 +192,8 @@ export const SpaceContextBar: React.FC = () => {
                 }`}
               >
                 {isActive && (
-                  <motion.span
-                    layoutId={`space-context-active-${activeSpace.id}`}
-                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-space-soft -z-10"
+                  <span
+                    className="absolute inset-0 rounded-xl bg-space-soft -z-10 transition-opacity duration-200"
                   />
                 )}
                 <IconComponent

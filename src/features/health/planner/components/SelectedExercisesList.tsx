@@ -23,7 +23,7 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
 
   return (
     <div className="space-y-3">
-      <h4 className="text-sm font-bold text-text-primary font-['Tajawal'] flex flex-wrap items-center justify-between gap-2">
+      <h4 className="text-sm font-bold text-text-primary font-tajawal flex flex-wrap items-center justify-between gap-2">
         <span>التمارين المحددة وترتيبها ({selectedExerciseIds.length})</span>
         <span className="text-xs text-text-muted font-normal">استخدم الأسهم للترتيب، وعدل زمن التمرين والراحة</span>
       </h4>
@@ -48,7 +48,7 @@ export const SelectedExercisesList: React.FC<SelectedExercisesListProps> = ({
                     {index + 1}
                   </span>
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-text-primary font-['Tajawal'] truncate">
+                    <div className="text-xs sm:text-sm font-bold text-text-primary font-tajawal truncate">
                       {ex.arabicName}
                     </div>
                     <div className="text-[10px] text-text-muted truncate">{ex.name}</div>

@@ -517,7 +517,7 @@ export const PlansWorkspaceShell: React.FC<PlansWorkspaceShellProps> = ({
   return (
     <div
       dir="rtl"
-      className="flex min-h-screen w-full bg-[var(--pl-bg-app)] text-[var(--pl-text-primary)] font-['Tajawal']"
+      className="flex min-h-screen w-full bg-[var(--pl-bg-app)] text-[var(--pl-text-primary)] font-tajawal"
     >
       {/* Desktop Sidebar */}
       <aside
@@ -617,7 +617,7 @@ export const PlansWorkspaceShell: React.FC<PlansWorkspaceShellProps> = ({
                   <Palette className="size-4" strokeWidth={1.85} />
                 </button>
               </PopoverTrigger>
-              <PopoverContent align="end" className="w-56 p-2 font-['Tajawal']">
+              <PopoverContent align="end" className="w-56 p-2 font-tajawal">
                 <div className="px-2 pb-1.5 text-[11px] font-bold text-text-muted">سمة الخطط والأهداف</div>
                 <div className="space-y-0.5">
                   {PLANS_THEMES.map((tOpt) => {
@@ -669,7 +669,7 @@ export const PlansWorkspaceShell: React.FC<PlansWorkspaceShellProps> = ({
                   <Settings2 className="size-4" strokeWidth={1.85} />
                 </button>
               </PopoverTrigger>
-              <PopoverContent align="end" className="w-64 p-3 font-['Tajawal'] space-y-2.5">
+              <PopoverContent align="end" className="w-64 p-3 font-tajawal space-y-2.5">
                 <div className="text-[11px] font-bold text-text-muted">تخصيص المساحة</div>
                 <ToggleRow
                   label="وضع الحد الأدنى (طاقة منخفضة)"

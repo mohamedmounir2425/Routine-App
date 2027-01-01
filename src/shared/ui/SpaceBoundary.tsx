@@ -30,7 +30,7 @@ export class SpaceBoundary extends Component<SpaceBoundaryProps, SpaceBoundarySt
           <section
             role="alert"
             dir="rtl"
-            className="mx-auto my-8 max-w-lg space-y-4 rounded-3xl border border-danger-border bg-bg-surface p-6 text-center shadow-[var(--shadow-card)] font-['Tajawal']"
+            className="mx-auto my-8 max-w-lg space-y-4 rounded-3xl border border-danger-border bg-bg-surface p-6 text-center shadow-[var(--shadow-card)] font-tajawal"
           >
             <h2 className="text-lg font-black text-text-primary">تعذر عرض هذه المساحة</h2>
             <p className="text-sm text-text-secondary leading-relaxed">

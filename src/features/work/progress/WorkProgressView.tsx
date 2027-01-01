@@ -74,7 +74,7 @@ export const WorkProgressView: React.FC = () => {
           {/* 1. Tasks Done */}
           <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 sm:p-5 border border-space-border space-y-2 min-w-0">
             <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
-              <span className="font-bold font-['Tajawal'] truncate">المهام المنجزة</span>
+              <span className="font-bold font-tajawal truncate">المهام المنجزة</span>
               <CheckCircle2 className="w-4 h-4 text-space-text shrink-0" />
             </div>
             <div className="text-2xl sm:text-3xl font-black text-text-primary font-mono">
@@ -91,7 +91,7 @@ export const WorkProgressView: React.FC = () => {
           {/* 2. Focus Time */}
           <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 sm:p-5 border border-warning-border space-y-2 min-w-0">
             <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
-              <span className="font-bold font-['Tajawal'] truncate">وقت التركيز العميق</span>
+              <span className="font-bold font-tajawal truncate">وقت التركيز العميق</span>
               <Clock className="w-4 h-4 text-warning-text shrink-0" />
             </div>
             <div className="text-2xl sm:text-3xl font-black text-warning-text font-mono">
@@ -105,7 +105,7 @@ export const WorkProgressView: React.FC = () => {
           {/* 3. High Priority Focus */}
           <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 sm:p-5 border border-danger-border space-y-2 min-w-0">
             <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
-              <span className="font-bold font-['Tajawal'] truncate">المهام الحرجة</span>
+              <span className="font-bold font-tajawal truncate">المهام الحرجة</span>
               <Flame className="w-4 h-4 text-danger-text shrink-0" />
             </div>
             <div className="text-2xl sm:text-3xl font-black text-danger-text font-mono">
@@ -119,7 +119,7 @@ export const WorkProgressView: React.FC = () => {
           {/* 4. Active Projects */}
           <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-2xl p-4 sm:p-5 border border-info-border space-y-2 min-w-0">
             <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
-              <span className="font-bold font-['Tajawal'] truncate">المشاريع النشطة</span>
+              <span className="font-bold font-tajawal truncate">المشاريع النشطة</span>
               <Folder className="w-4 h-4 text-info-text shrink-0" />
             </div>
             <div className="text-2xl sm:text-3xl font-black text-info-text font-mono">
@@ -136,7 +136,7 @@ export const WorkProgressView: React.FC = () => {
           {/* Recent Focus Sessions */}
           <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-text-primary font-['Tajawal'] flex items-center gap-2 min-w-0">
+              <h3 className="text-sm font-bold text-text-primary font-tajawal flex items-center gap-2 min-w-0">
                 <Sparkles className="w-4 h-4 text-warning-text shrink-0" />
                 <span className="truncate">سجل جلسات التركيز الأخيرة</span>
               </h3>
@@ -179,7 +179,7 @@ export const WorkProgressView: React.FC = () => {
           {/* Project Progress Summary */}
           <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 sm:p-6 border border-border-default space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-text-primary font-['Tajawal'] flex items-center gap-2 min-w-0">
+              <h3 className="text-sm font-bold text-text-primary font-tajawal flex items-center gap-2 min-w-0">
                 <Target className="w-4 h-4 text-space-text shrink-0" />
                 <span className="truncate">مشاريع العمل ومحطات الإنجاز</span>
               </h3>

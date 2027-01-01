@@ -263,7 +263,7 @@ export const CalendarFullCreateModal: React.FC<CalendarFullCreateModalProps> = (
         <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-[2px]" />
         <Dialog.Content
           dir="rtl"
-          className="fixed left-1/2 top-1/2 z-[205] w-[min(560px,calc(100vw-24px))] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal'] focus:outline-none"
+          className="fixed left-1/2 top-1/2 z-[205] w-[min(560px,calc(100vw-24px))] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-tajawal focus:outline-none"
         >
           <form onSubmit={handleSubmit}>
             {/* Header */}

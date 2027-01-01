@@ -33,7 +33,7 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-1">
             <LayoutGrid className="w-6 h-6 text-space-text shrink-0" />
-            <h1 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-black text-text-primary font-tajawal tracking-tight">
               مساحات الحياة | Life Spaces
             </h1>
           </div>
@@ -87,7 +87,7 @@ export const SpacesPage: React.FC<SpacesPageProps> = ({
                       </div>
                     )}
                     <div className="min-w-0">
-                      <h2 className="text-lg font-black text-text-primary font-['Tajawal'] flex items-center gap-2 truncate">
+                      <h2 className="text-lg font-black text-text-primary font-tajawal flex items-center gap-2 truncate">
                         {t(space.titleKey)}
                       </h2>
                       <p className="text-xs text-text-muted mt-0.5 leading-relaxed">

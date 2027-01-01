@@ -43,7 +43,7 @@ export const RhythmPreferencesFields: React.FC<RhythmPreferencesFieldsProps> = (
   };
 
   return (
-    <div className="space-y-4 font-['Tajawal']">
+    <div className="space-y-4 font-tajawal">
       <div className="grid grid-cols-2 gap-3">
         <label className="space-y-1.5 text-xs font-bold text-text-secondary block">
           <span>بداية الدوام</span>

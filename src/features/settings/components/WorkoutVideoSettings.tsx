@@ -19,7 +19,7 @@ export const WorkoutVideoSettings: React.FC<WorkoutVideoSettingsProps> = ({
             <Video className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm sm:text-base font-bold text-text-primary font-['Tajawal'] flex flex-wrap items-center gap-2">
+            <h3 className="text-sm sm:text-base font-bold text-text-primary font-tajawal flex flex-wrap items-center gap-2">
               <span>مشغل التمارين وعرض الفيديو</span>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-danger-soft text-danger-text border border-danger-border">
                 YouTube & Video

@@ -73,7 +73,7 @@ export function MarsaModalPortal({
       data-space="marsa"
       data-marsa-mood={mood}
       dir="rtl"
-      className="fixed inset-0 flex items-start justify-center p-4 sm:p-6 overflow-y-auto font-['Tajawal']"
+      className="fixed inset-0 flex items-start justify-center p-4 sm:p-6 overflow-y-auto font-tajawal"
       style={{
         zIndex: MARSA_OVERLAY_Z_INDEX,
         ...backdropStyle,

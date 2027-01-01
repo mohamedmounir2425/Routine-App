@@ -537,7 +537,7 @@ export const GanttCustomizeDrawer: React.FC<GanttCustomizeDrawerProps> = ({
       <Drawer open={open} onOpenChange={onOpenChange}>
         <DrawerContent
           dir="rtl"
-          className="max-h-[88vh] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] border-[var(--cu-border-strong)] font-['Tajawal']"
+          className="max-h-[88vh] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] border-[var(--cu-border-strong)] font-tajawal"
         >
           <DrawerHeader className="text-start border-b border-[var(--cu-border)] pb-3">
             <DrawerTitle className="text-sm font-extrabold">
@@ -574,7 +574,7 @@ export const GanttCustomizeDrawer: React.FC<GanttCustomizeDrawerProps> = ({
             animate={{ x: 0 }}
             exit={{ x: -360 }}
             transition={{ type: 'spring', stiffness: 360, damping: 36 }}
-            className="fixed inset-y-0 left-0 z-[215] w-[340px] max-w-[92vw] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] border-e border-[var(--cu-border-strong)] shadow-[var(--cu-shadow-popover)] flex flex-col font-['Tajawal']"
+            className="fixed inset-y-0 left-0 z-[215] w-[340px] max-w-[92vw] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] border-e border-[var(--cu-border-strong)] shadow-[var(--cu-shadow-popover)] flex flex-col font-tajawal"
           >
             <div className="px-5 py-3.5 border-b border-[var(--cu-border)] flex items-center justify-between gap-2 shrink-0">
               <div>

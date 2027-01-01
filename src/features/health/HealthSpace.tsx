@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -34,12 +34,25 @@ import { triggerHaptic, useHapticsEnabled } from '../../utils/haptics';
 import { HealthUIProvider, useHealthPalette } from './HealthUIProvider';
 import { useHealthControllerContext } from './HealthContext';
 import { HealthToday } from './dashboard/HealthToday';
-import { TrainingPlansPage } from './planner/TrainingPlansPage';
-import { NutritionPage } from './nutrition/NutritionPage';
-import { ExerciseLibrary } from './exercises/ExerciseLibrary';
-import { ProgressStats } from './stats/ProgressStats';
-import { SpaceTasksView } from '../spaces/ui';
-import { DeskBreakModal } from './components/DeskBreakModal';
+
+const TrainingPlansPage = lazy(() =>
+  import('./planner/TrainingPlansPage').then((m) => ({ default: m.TrainingPlansPage }))
+);
+const NutritionPage = lazy(() =>
+  import('./nutrition/NutritionPage').then((m) => ({ default: m.NutritionPage }))
+);
+const ExerciseLibrary = lazy(() =>
+  import('./exercises/ExerciseLibrary').then((m) => ({ default: m.ExerciseLibrary }))
+);
+const ProgressStats = lazy(() =>
+  import('./stats/ProgressStats').then((m) => ({ default: m.ProgressStats }))
+);
+const SpaceTasksView = lazy(() =>
+  import('../spaces/ui').then((m) => ({ default: m.SpaceTasksView }))
+);
+const DeskBreakModal = lazy(() =>
+  import('./components/DeskBreakModal').then((m) => ({ default: m.DeskBreakModal }))
+);
 
 const COLLAPSE_KEY = 'health_sidebar_collapsed_v1';
 
@@ -594,33 +607,35 @@ function HealthSpaceShell({ theme = 'dark', onToggleTheme }: HealthSpaceProps) {
                 <div className="h-20 w-full animate-pulse rounded-2xl bg-bg-subtle" />
               </div>
             ) : (
-              <Routes>
-                <Route index element={<HealthToday />} />
-                <Route
-                  path="exercises"
-                  element={
-                    <ExerciseLibrary
-                      exercises={health.exercises}
-                      onToggleFavorite={health.handleToggleFavorite}
-                      onAddExercise={health.handleAddExercise}
-                      onPreviewExerciseInPlayer={health.handlePreviewSingleExercise}
-                    />
-                  }
-                />
-                <Route path="plans" element={<TrainingPlansPage />} />
-                <Route path="nutrition" element={<NutritionPage />} />
-                <Route
-                  path="progress"
-                  element={
-                    <ProgressStats
-                      streakStats={health.streakStats}
-                      workoutLogs={health.workoutLogs}
-                    />
-                  }
-                />
-                <Route path="tasks" element={<SpaceTasksView spaceId="health" />} />
-                <Route path="*" element={<Navigate to="/health" replace />} />
-              </Routes>
+              <Suspense fallback={<div className="min-h-[40vh]" />}>
+                <Routes>
+                  <Route index element={<HealthToday />} />
+                  <Route
+                    path="exercises"
+                    element={
+                      <ExerciseLibrary
+                        exercises={health.exercises}
+                        onToggleFavorite={health.handleToggleFavorite}
+                        onAddExercise={health.handleAddExercise}
+                        onPreviewExerciseInPlayer={health.handlePreviewSingleExercise}
+                      />
+                    }
+                  />
+                  <Route path="plans" element={<TrainingPlansPage />} />
+                  <Route path="nutrition" element={<NutritionPage />} />
+                  <Route
+                    path="progress"
+                    element={
+                      <ProgressStats
+                        streakStats={health.streakStats}
+                        workoutLogs={health.workoutLogs}
+                      />
+                    }
+                  />
+                  <Route path="tasks" element={<SpaceTasksView spaceId="health" />} />
+                  <Route path="*" element={<Navigate to="/health" replace />} />
+                </Routes>
+              </Suspense>
             )}
           </div>
         </div>
@@ -675,14 +690,18 @@ function HealthSpaceShell({ theme = 'dark', onToggleTheme }: HealthSpaceProps) {
       </ResponsiveOverlay>
 
       {/* Optional Desk Break Modal */}
-      <DeskBreakModal
-        isOpen={deskBreakOpen}
-        onClose={() => setDeskBreakOpen(false)}
-        onComplete={() => {
-          setDeskBreakOpen(false);
-          toast.success('أحسنت! تمت وقفة فك الظهر بنجاح ✓');
-        }}
-      />
+      {deskBreakOpen && (
+        <Suspense fallback={null}>
+          <DeskBreakModal
+            isOpen={deskBreakOpen}
+            onClose={() => setDeskBreakOpen(false)}
+            onComplete={() => {
+              setDeskBreakOpen(false);
+              toast.success('أحسنت! تمت وقفة فك الظهر بنجاح ✓');
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

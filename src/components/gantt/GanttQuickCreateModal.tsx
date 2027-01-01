@@ -156,7 +156,7 @@ export const GanttQuickCreateModal: React.FC<GanttQuickCreateModalProps> = ({
         <Dialog.Overlay className="fixed inset-0 z-[220] bg-black/45 backdrop-blur-[1px]" />
         <Dialog.Content
           dir="rtl"
-          className="fixed left-1/2 top-1/2 z-[225] w-[calc(100vw-24px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-4 font-['Tajawal'] focus:outline-none"
+          className="fixed left-1/2 top-1/2 z-[225] w-[calc(100vw-24px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-4 font-tajawal focus:outline-none"
         >
           <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[var(--cu-border)]">
             <div className="flex items-center gap-2 min-w-0">

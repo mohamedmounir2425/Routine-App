@@ -128,7 +128,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               />
             </div>
             <div>
-              <h1 className="home-brand-title text-base sm:text-lg font-black tracking-tight flex items-center gap-1.5 font-['Tajawal'] text-text-primary">
+              <h1 className="home-brand-title text-base sm:text-lg font-black tracking-tight flex items-center gap-1.5 font-tajawal text-text-primary">
                 {t('appName')} <span className="text-[10px] sm:text-xs home-brand-badge px-2 py-0.5 rounded-full font-bold bg-space-soft border border-space-border text-space-text">{t('appBadge')}</span>
               </h1>
               <p className="home-brand-slogan text-[10px] sm:text-[11px] font-medium hidden xs:block text-text-muted">{t('appSlogan')}</p>
@@ -284,7 +284,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     align="end"
                     sideOffset={8}
                     dir={language === 'ar' ? 'rtl' : 'ltr'}
-                    className="w-64 rounded-2xl border border-border-default bg-bg-surface-elevated text-text-primary p-3 shadow-[var(--shadow-elevated)] font-['Tajawal'] text-xs z-[130]"
+                    className="w-64 rounded-2xl border border-border-default bg-bg-surface-elevated text-text-primary p-3 shadow-[var(--shadow-elevated)] font-tajawal text-xs z-[130]"
                   >
                     <div className="px-2 py-1.5 border-b border-border-default mb-2">
                       <p className="font-bold truncate">

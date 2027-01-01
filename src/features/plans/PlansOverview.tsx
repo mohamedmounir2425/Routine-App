@@ -569,7 +569,7 @@ export const PlansOverview: React.FC = () => {
   };
 
   return (
-    <div dir="rtl" className="w-full space-y-6 pb-20 text-right font-['Tajawal']">
+    <div dir="rtl" className="w-full space-y-6 pb-20 text-right font-tajawal">
       {loading ? (
         <div className="space-y-5">
           <div className="h-44 rounded-3xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] animate-pulse" />

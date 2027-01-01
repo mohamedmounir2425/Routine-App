@@ -18,7 +18,7 @@ export const AudioVoiceSettings: React.FC<AudioVoiceSettingsProps> = ({
           <Volume2 className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-sm sm:text-base font-bold text-text-primary font-['Tajawal']">
+          <h3 className="text-sm sm:text-base font-bold text-text-primary font-tajawal">
             الصوت والمساعد الصوتي أثناء التمرين
           </h3>
           <p className="text-xs text-text-muted mt-0.5">

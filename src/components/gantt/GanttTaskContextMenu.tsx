@@ -109,7 +109,7 @@ export const GanttTaskContextMenu: React.FC<GanttTaskContextMenuProps> = ({
             left: pos ? pos.left : menu.x,
             top: pos ? pos.top : menu.y,
           }}
-          className="fixed z-[260] w-[228px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-['Tajawal'] select-none"
+          className="fixed z-[260] w-[228px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-tajawal select-none"
           onContextMenu={(e) => e.preventDefault()}
         >
           <div className="px-2 py-1 mb-1 border-b border-[var(--cu-border)] text-[11px] font-extrabold text-[var(--cu-text-secondary)] truncate">

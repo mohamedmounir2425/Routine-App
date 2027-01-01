@@ -50,7 +50,7 @@ export const SpacesOnboardingModal: React.FC<Props> = ({ isOpen, onSave }) => {
       }
       desktopClassName="max-w-lg"
     >
-      <div className="space-y-4 font-['Tajawal']">
+      <div className="space-y-4 font-tajawal">
         <div className="flex items-center justify-center gap-2">
           <span className={`h-1.5 w-10 rounded-full transition-colors ${step === 1 ? 'bg-space-primary' : 'bg-space-border'}`} />
           <span className={`h-1.5 w-10 rounded-full transition-colors ${step === 2 ? 'bg-space-primary' : 'bg-border-default'}`} />

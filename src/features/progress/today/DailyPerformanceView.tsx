@@ -33,7 +33,7 @@ export const DailyPerformanceView: React.FC = () => {
 
   if (loading || !feed) {
     return (
-      <div className="space-y-6 animate-in fade-in duration-300 w-full text-right font-['Tajawal'] pb-20">
+      <div className="space-y-6 animate-in fade-in duration-300 w-full text-right font-tajawal pb-20">
         <div className="flex flex-col gap-1 pb-3 border-b border-border-subtle">
           <h1 className="text-2xl font-black text-text-primary">أداء اليوم</h1>
           <p className="text-xs text-text-muted">تفاصيل تنفيذك للمهام المجدولة اليوم</p>
@@ -63,7 +63,7 @@ export const DailyPerformanceView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300 w-full text-right font-['Tajawal'] pb-20">
+    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300 w-full text-right font-tajawal pb-20">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div>

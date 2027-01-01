@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import {
@@ -61,13 +61,26 @@ import {
   FinanceIconTile,
   FinanceSwitchRow,
 } from './components/FinanceUI';
-import { QuickExpenseOverlay } from './components/QuickExpenseOverlay';
-import { BalanceReconcileOverlay } from './components/BalanceReconcileOverlay';
-import { PaydaySplitOverlay } from './components/PaydaySplitOverlay';
 import { FinanceOverviewView } from './views/FinanceOverviewView';
-import { FinanceCommitmentsView } from './views/FinanceCommitmentsView';
-import { FinanceWishlistView } from './views/FinanceWishlistView';
-import { FinanceInsightsView } from './views/FinanceInsightsView';
+
+const QuickExpenseOverlay = lazy(() =>
+  import('./components/QuickExpenseOverlay').then((m) => ({ default: m.QuickExpenseOverlay }))
+);
+const BalanceReconcileOverlay = lazy(() =>
+  import('./components/BalanceReconcileOverlay').then((m) => ({ default: m.BalanceReconcileOverlay }))
+);
+const PaydaySplitOverlay = lazy(() =>
+  import('./components/PaydaySplitOverlay').then((m) => ({ default: m.PaydaySplitOverlay }))
+);
+const FinanceCommitmentsView = lazy(() =>
+  import('./views/FinanceCommitmentsView').then((m) => ({ default: m.FinanceCommitmentsView }))
+);
+const FinanceWishlistView = lazy(() =>
+  import('./views/FinanceWishlistView').then((m) => ({ default: m.FinanceWishlistView }))
+);
+const FinanceInsightsView = lazy(() =>
+  import('./views/FinanceInsightsView').then((m) => ({ default: m.FinanceInsightsView }))
+);
 
 export interface FinanceSpaceProps {
   theme?: 'dark' | 'light';
@@ -434,67 +447,69 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
           جارٍ تجهيز مساحة الماليات…
         </div>
       ) : (
-        <Routes>
-          <Route
-            index
-            element={
-              <FinanceOverviewView
-                profile={profile}
-                snapshot={snapshot}
-                plannedShopping={plannedShopping}
-                onOpenQuickExpense={openQuickExpense}
-                onEditTransaction={openEditTransaction}
-                onOpenReconcile={() => setReconcileOpen(true)}
-                onOpenPaydaySplit={() => setPaydayOpen(true)}
-                onReturnCurrentCycle={() => setSelectedCycleKey(null)}
-                onResetDemo={() => void handleResetDemo()}
-                onClearDemo={() => void handleClearDemo()}
-              />
-            }
-          />
-          <Route
-            path="commitments"
-            element={
-              <FinanceCommitmentsView
-                profile={profile}
-                commitments={commitments}
-                vaults={vaults}
-                wishlist={wishlist}
-                snapshot={snapshot}
-              />
-            }
-          />
-          <Route
-            path="wishlist"
-            element={
-              <FinanceWishlistView
-                profile={profile}
-                vaults={vaults}
-                wishlist={wishlist}
-                snapshot={snapshot}
-                todayStr={todayStr}
-              />
-            }
-          />
-          <Route
-            path="insights"
-            element={
-              <FinanceInsightsView
-                profile={profile}
-                commitments={commitments}
-                transactions={transactions}
-                vaults={vaults}
-                snapshot={snapshot}
-                todayStr={todayStr}
-                onSelectCycle={(ck) =>
-                  setSelectedCycleKey(ck === currentCycleInfo.cycleKey ? null : ck)
-                }
-                onEditTransaction={openEditTransaction}
-              />
-            }
-          />
-          <Route path="*" element={<Navigate to="/finance" replace />} />
-        </Routes>
+        <Suspense fallback={<div className="min-h-[40vh]" />}>
+          <Routes>
+            <Route
+              index
+              element={
+                <FinanceOverviewView
+                  profile={profile}
+                  snapshot={snapshot}
+                  plannedShopping={plannedShopping}
+                  onOpenQuickExpense={openQuickExpense}
+                  onEditTransaction={openEditTransaction}
+                  onOpenReconcile={() => setReconcileOpen(true)}
+                  onOpenPaydaySplit={() => setPaydayOpen(true)}
+                  onReturnCurrentCycle={() => setSelectedCycleKey(null)}
+                  onResetDemo={() => void handleResetDemo()}
+                  onClearDemo={() => void handleClearDemo()}
+                />
+              }
+            />
+            <Route
+              path="commitments"
+              element={
+                <FinanceCommitmentsView
+                  profile={profile}
+                  commitments={commitments}
+                  vaults={vaults}
+                  wishlist={wishlist}
+                  snapshot={snapshot}
+                />
+              }
+            />
+            <Route
+              path="wishlist"
+              element={
+                <FinanceWishlistView
+                  profile={profile}
+                  vaults={vaults}
+                  wishlist={wishlist}
+                  snapshot={snapshot}
+                  todayStr={todayStr}
+                />
+              }
+            />
+            <Route
+              path="insights"
+              element={
+                <FinanceInsightsView
+                  profile={profile}
+                  commitments={commitments}
+                  transactions={transactions}
+                  vaults={vaults}
+                  snapshot={snapshot}
+                  todayStr={todayStr}
+                  onSelectCycle={(ck) =>
+                    setSelectedCycleKey(ck === currentCycleInfo.cycleKey ? null : ck)
+                  }
+                  onEditTransaction={openEditTransaction}
+                />
+              }
+            />
+            <Route path="*" element={<Navigate to="/finance" replace />} />
+          </Routes>
+        </Suspense>
       )}
 
       {/* Mobile Bottom Navigation Bar */}
@@ -512,33 +527,45 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
       </div>
 
       {/* Global Finance Overlays */}
-      <QuickExpenseOverlay
-        open={quickExpenseOpen}
-        onOpenChange={(next) => {
-          setQuickExpenseOpen(next);
-          if (!next) setEditingTx(null);
-        }}
-        currency={profile.currency}
-        customCategories={customCategories}
-        initialPreset={quickExpensePreset}
-        editing={editingTx}
-      />
-      <BalanceReconcileOverlay
-        open={reconcileOpen}
-        onOpenChange={setReconcileOpen}
-        snapshot={snapshot}
-        currency={profile.currency}
-        hideBalances={profile.hideBalances}
-        todayStr={todayStr}
-      />
-      <PaydaySplitOverlay
-        open={paydayOpen}
-        onOpenChange={setPaydayOpen}
-        profile={profile}
-        totalCommitments={snapshot.totalCommitments}
-        plannedSavings={snapshot.plannedVaultSavings}
-        todayStr={todayStr}
-      />
+      {(quickExpenseOpen || Boolean(editingTx)) && (
+        <Suspense fallback={null}>
+          <QuickExpenseOverlay
+            open={quickExpenseOpen}
+            onOpenChange={(next) => {
+              setQuickExpenseOpen(next);
+              if (!next) setEditingTx(null);
+            }}
+            currency={profile.currency}
+            customCategories={customCategories}
+            initialPreset={quickExpensePreset}
+            editing={editingTx}
+          />
+        </Suspense>
+      )}
+      {reconcileOpen && (
+        <Suspense fallback={null}>
+          <BalanceReconcileOverlay
+            open={reconcileOpen}
+            onOpenChange={setReconcileOpen}
+            snapshot={snapshot}
+            currency={profile.currency}
+            hideBalances={profile.hideBalances}
+            todayStr={todayStr}
+          />
+        </Suspense>
+      )}
+      {paydayOpen && (
+        <Suspense fallback={null}>
+          <PaydaySplitOverlay
+            open={paydayOpen}
+            onOpenChange={setPaydayOpen}
+            profile={profile}
+            totalCommitments={snapshot.totalCommitments}
+            plannedSavings={snapshot.plannedVaultSavings}
+            todayStr={todayStr}
+          />
+        </Suspense>
+      )}
 
       {/* Space Settings & Integrations Overlay */}
       <ResponsiveOverlay

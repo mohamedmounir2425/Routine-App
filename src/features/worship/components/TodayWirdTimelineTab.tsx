@@ -22,7 +22,8 @@ import {
   Sunset,
   Trash2,
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import type { Options as ConfettiOptions } from 'canvas-confetti';
+const fireConfetti = (opts?: ConfettiOptions) => { void import('canvas-confetti').then((m) => m.default(opts)).catch(() => {}); };
 import type {
   AzkarLog,
   LearningItem,
@@ -481,7 +482,7 @@ export const TodayWirdTimelineTab: React.FC<TodayWirdTimelineTabProps> = ({
     await onTogglePrayer(code);
     if (!wasDone && !wasComplete && sunnah12.completedRakaat + rakaat >= 12) {
       try {
-        confetti({ particleCount: 50, spread: 55, origin: { y: 0.65 } });
+        fireConfetti({ particleCount: 50, spread: 55, origin: { y: 0.65 } });
       } catch {
         // ignore
       }
@@ -494,7 +495,7 @@ export const TodayWirdTimelineTab: React.FC<TodayWirdTimelineTabProps> = ({
     await onToggleAllSunnah12(markComplete);
     if (markComplete) {
       try {
-        confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } });
+        fireConfetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } });
       } catch {
         // ignore
       }

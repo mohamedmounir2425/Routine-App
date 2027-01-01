@@ -2175,7 +2175,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
             left: Math.min(hoveredRollup.x + 12, window.innerWidth - 240),
             top: Math.max(8, hoveredRollup.y - 68),
           }}
-          className="fixed z-[270] pointer-events-none rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg px-3 py-2 font-['Tajawal'] space-y-0.5"
+          className="fixed z-[270] pointer-events-none rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg px-3 py-2 font-tajawal space-y-0.5"
         >
           <div className="text-[11px] font-extrabold text-[var(--cu-text-primary)]">
             {hoveredRollup.label} - {formatRollupPct(hoveredRollup.progressPct)}
@@ -2202,7 +2202,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
                 ? hoveredBaseline.y - 104
                 : Math.min(window.innerHeight - 110, hoveredBaseline.y + 14),
           }}
-          className="fixed z-[265] pointer-events-none rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg px-3 py-2 font-['Tajawal'] space-y-1 max-w-[240px]"
+          className="fixed z-[265] pointer-events-none rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-lg px-3 py-2 font-tajawal space-y-1 max-w-[240px]"
         >
           <div className="text-[10px] font-bold text-[var(--cu-text-muted)] truncate">
             {hoveredBaseline.baselineName}
@@ -2248,7 +2248,7 @@ export const GanttTimelinePane: React.FC<GanttTimelinePaneProps> = ({
               left: Math.max(8, Math.min(selectedEdge.x - 110, window.innerWidth - 236)),
               top: Math.max(8, Math.min(selectedEdge.y + 8, window.innerHeight - 130)),
             }}
-            className="fixed z-[265] w-[228px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 font-['Tajawal'] space-y-2"
+            className="fixed z-[265] w-[228px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 font-tajawal space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold">

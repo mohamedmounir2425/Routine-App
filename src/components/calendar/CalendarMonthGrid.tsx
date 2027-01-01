@@ -477,7 +477,7 @@ const OverflowDayButton = memo<OverflowDayButtonProps>(
             align="start"
             sideOffset={4}
             collisionPadding={12}
-            className="z-[185] w-64 max-h-72 overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2 font-['Tajawal']"
+            className="z-[185] w-64 max-h-72 overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2 font-tajawal"
           >
             <div className="text-[11px] font-extrabold text-[var(--cu-text-secondary)] pb-1.5 mb-1.5 border-b border-[var(--cu-border)]">
               مهام {dateStr} ({dayTasks.length})

@@ -44,7 +44,7 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
       {/* Top Row: Exercise Number + Set/Side Prescription + Swap Button */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="px-3 py-1 rounded-xl border border-space-border bg-space-soft text-space-text text-xs font-black font-['Tajawal'] flex items-center gap-1.5">
+          <span className="px-3 py-1 rounded-xl border border-space-border bg-space-soft text-space-text text-xs font-black font-tajawal flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-space-primary animate-pulse" />
             <span>
               التمرين {currentIndex + 1} من {totalExercises}
@@ -99,7 +99,7 @@ export const PlayerExerciseInfo: React.FC<PlayerExerciseInfoProps> = ({
       {/* Middle Row: Title, Set Status & Circular Timer / Reps Badge */}
       <div className="flex items-center justify-between gap-3 py-1">
         <div className="text-right min-w-0 flex-1">
-          <h2 className="font-black text-text-primary font-['Tajawal'] tracking-tight text-lg sm:text-2xl truncate">
+          <h2 className="font-black text-text-primary font-tajawal tracking-tight text-lg sm:text-2xl truncate">
             {currentExercise.arabicName}
           </h2>
           <p className="text-xs text-text-muted mt-0.5 truncate">{currentExercise.name}</p>

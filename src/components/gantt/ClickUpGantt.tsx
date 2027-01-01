@@ -1718,7 +1718,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
   const ganttNode = (
     <div
       dir={effectiveDirection}
-      className={`flex flex-col min-w-0 min-h-0 text-[var(--cu-text-primary)] overflow-hidden font-['Tajawal'] ${
+      className={`flex flex-col min-w-0 min-h-0 text-[var(--cu-text-primary)] overflow-hidden font-tajawal ${
         isFullScreen
           ? 'fixed inset-0 z-[180] w-screen h-screen rounded-none border-0 shadow-none bg-[var(--cu-bg-app)]'
           : `h-full w-full rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-surface)] ${className}`
@@ -1949,7 +1949,7 @@ export const ClickUpGantt: React.FC<ClickUpGanttProps> = ({
                 key="gantt-mobile-tasks-overlay"
                 dir={effectiveDirection}
                 data-gantt-export-ignore="true"
-                className="fixed inset-0 z-[225] flex justify-start font-['Tajawal']"
+                className="fixed inset-0 z-[225] flex justify-start font-tajawal"
               >
                 <motion.div
                   initial={{ opacity: 0 }}

@@ -218,7 +218,7 @@ export const PlansAmbitionsView: React.FC = () => {
   };
 
   return (
-    <div dir="rtl" className="space-y-5 pb-20 text-right font-['Tajawal']">
+    <div dir="rtl" className="space-y-5 pb-20 text-right font-tajawal">
       {/* Calm Capacity Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <p className="text-xs font-medium text-[var(--pl-text-muted)] m-0 max-w-xl">
@@ -416,7 +416,7 @@ export const PlansAmbitionsView: React.FC = () => {
                             <MoreHorizontal className="size-4" />
                           </button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="font-['Tajawal']">
+                        <DropdownMenuContent align="end" className="font-tajawal">
                           <DropdownMenuItem onSelect={() => void handlePromoteToYear(plan)}>
                             <CalendarRange />
                             <span>نقل لأهداف السنة</span>
@@ -504,7 +504,7 @@ export const PlansAmbitionsView: React.FC = () => {
         }
         desktopClassName="max-w-md"
       >
-        <div className="flex flex-wrap gap-1.5 font-['Tajawal']">
+        <div className="flex flex-wrap gap-1.5 font-tajawal">
           <button
             type="button"
             onClick={() => {

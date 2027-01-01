@@ -64,7 +64,7 @@ export const CalendarAssigneePopover: React.FC<CalendarAssigneePopoverProps> = (
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="z-[160] w-64 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2.5 font-['Tajawal']"
+          className="z-[160] w-64 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2.5 font-tajawal"
         >
           <div className="relative mb-2">
             <Search className="w-3.5 h-3.5 text-[var(--cu-text-muted)] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />

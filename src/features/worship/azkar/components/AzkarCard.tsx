@@ -30,7 +30,7 @@ export const AzkarCard: React.FC<Props> = ({ dhikr, onStartSingle }) => {
 
   return (
     <div
-      className="rounded-3xl p-5 sm:p-6 transition-all font-['Tajawal'] relative"
+      className="rounded-3xl p-5 sm:p-6 transition-all font-tajawal relative"
       style={{
         background: 'var(--w-surface)',
         border: `1px solid ${isDone ? 'var(--w-gold-border)' : 'var(--w-border)'}`,

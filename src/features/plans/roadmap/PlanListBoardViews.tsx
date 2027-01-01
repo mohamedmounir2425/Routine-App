@@ -363,7 +363,7 @@ export const PlanListViewPanel: React.FC<PlanDetailPanelProps> = ({
   };
 
   return (
-    <div dir="rtl" className="space-y-5 font-['Tajawal'] tracking-normal">
+    <div dir="rtl" className="space-y-5 font-tajawal tracking-normal">
       {/* Expandable Milestones List */}
       <section className="rounded-2xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] overflow-hidden shadow-[var(--pl-shadow-card)]">
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--pl-border)]">
@@ -684,7 +684,7 @@ export const PlanListViewPanel: React.FC<PlanDetailPanelProps> = ({
         <form
           id="plan-quick-task-form"
           onSubmit={(e) => void handleCreateTask(e)}
-          className="flex flex-col gap-4 [&>*]:shrink-0 text-right font-['Tajawal']"
+          className="flex flex-col gap-4 [&>*]:shrink-0 text-right font-tajawal"
         >
           <div className="space-y-1.5">
             <label htmlFor="plan-task-title" className="block text-xs font-bold text-text-secondary">
@@ -1071,7 +1071,7 @@ export const PlanBoardViewPanel: React.FC<PlanDetailPanelProps> = ({
       : BOARD_COLUMNS.filter((col) => col.key === mobileFilter);
 
   return (
-    <div dir="rtl" className="space-y-3 font-['Tajawal'] tracking-normal">
+    <div dir="rtl" className="space-y-3 font-tajawal tracking-normal">
       {/* Mobile Quick Column Filter */}
       <div className="flex md:hidden items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pb-0.5">
         <button
@@ -1157,7 +1157,7 @@ export const PlanBoardViewPanel: React.FC<PlanDetailPanelProps> = ({
           {activeDragEntry ? (
             <div
               dir="rtl"
-              className="rounded-xl border-2 border-[var(--pl-accent)] bg-[var(--pl-bg-surface)] p-3 shadow-[var(--pl-shadow-popover)] max-w-[280px] font-['Tajawal']"
+              className="rounded-xl border-2 border-[var(--pl-accent)] bg-[var(--pl-bg-surface)] p-3 shadow-[var(--pl-shadow-popover)] max-w-[280px] font-tajawal"
             >
               <span className="block text-[10.5px] font-bold text-[var(--pl-text-muted)]">
                 {activeDragEntry.metaPrefix} {activeDragEntry.metaValue}

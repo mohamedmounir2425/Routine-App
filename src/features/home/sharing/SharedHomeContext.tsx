@@ -491,12 +491,12 @@ export const SharedHomeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         notification.open({
           key: toastKey,
           message: (
-            <span className="font-['Tajawal'] text-xs font-extrabold">
+            <span className="font-tajawal text-xs font-extrabold">
               {entry.actorName} · {entry.title}
             </span>
           ),
           description: (
-            <span className="font-['Tajawal'] text-xs text-home-muted">{entry.detail}</span>
+            <span className="font-tajawal text-xs text-home-muted">{entry.detail}</span>
           ),
           icon: isUrgent ? (
             <AlertCircle size={16} className="text-amber-500" />

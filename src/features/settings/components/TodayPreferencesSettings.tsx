@@ -44,7 +44,7 @@ export const TodayPreferencesSettings: React.FC<TodayPreferencesSettingsProps> =
           <Calendar className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-sm sm:text-base font-bold text-text-primary font-['Tajawal'] flex flex-wrap items-center gap-2">
+          <h3 className="text-sm sm:text-base font-bold text-text-primary font-tajawal flex flex-wrap items-center gap-2">
             <span>تفضيلات مركز التنفيذ اليومي (Today)</span>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning-soft text-warning-text border border-warning-border">
               Single Execution Center

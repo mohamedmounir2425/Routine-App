@@ -22,7 +22,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
       <main
         dir="rtl"
         role="alert"
-        className="min-h-screen bg-[#070b14] text-slate-100 flex items-center justify-center p-6 font-['Tajawal']"
+        className="min-h-screen bg-[#070b14] text-slate-100 flex items-center justify-center p-6 font-tajawal"
       >
         <section className="max-w-md w-full rounded-3xl border border-slate-800 bg-slate-900/90 p-7 text-center space-y-4 shadow-2xl">
           <h1 className="text-xl font-black">حدث خطأ غير متوقع في التطبيق</h1>

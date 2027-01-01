@@ -417,7 +417,7 @@ export const CalendarCustomizeDrawer: React.FC<CalendarCustomizeDrawerProps> = (
   if (isMobile) {
     return (
       <Drawer shouldScaleBackground={false} open={open} onOpenChange={onOpenChange}>
-        <DrawerContent className="font-['Tajawal'] bg-[var(--cu-bg-elevated)] border-t border-[var(--cu-border-strong)] text-[var(--cu-text-primary)] max-w-2xl mx-auto">
+        <DrawerContent className="font-tajawal bg-[var(--cu-bg-elevated)] border-t border-[var(--cu-border-strong)] text-[var(--cu-text-primary)] max-w-2xl mx-auto">
           <div dir="rtl" className="flex flex-col max-h-[82vh]">
             <DrawerHeader className="flex flex-row items-center justify-between border-b border-[var(--cu-border)] pb-2.5 text-start">
               <div>
@@ -468,7 +468,7 @@ export const CalendarCustomizeDrawer: React.FC<CalendarCustomizeDrawerProps> = (
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '-100%', opacity: 0, pointerEvents: 'none' }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-y-0 end-0 z-[196] w-[min(390px,92vw)] flex flex-col border-s border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl font-['Tajawal']"
+            className="fixed inset-y-0 end-0 z-[196] w-[min(390px,92vw)] flex flex-col border-s border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-2xl font-tajawal"
           >
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--cu-border)] shrink-0">
               <div>

@@ -153,7 +153,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="z-[185] w-64 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2.5 font-['Tajawal']"
+          className="z-[185] w-64 rounded-lg border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-2.5 font-tajawal"
         >
           <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--cu-border)]">
             <button
@@ -282,7 +282,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
                   <DropdownMenu.Content
                     align="end"
                     sideOffset={5}
-                    className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                    className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
                   >
                     {viewSwitcherItems.map((vm) => {
                       const Icon = VIEW_MODE_ICONS[vm];
@@ -418,7 +418,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
               <DropdownMenu.Content
                 align="start"
                 sideOffset={5}
-                className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
               >
                 {ALL_VIEW_MODES.map((vm) => {
                   const Icon = VIEW_MODE_ICONS[vm];
@@ -605,7 +605,7 @@ export const CalendarToolbar: React.FC<CalendarToolbarProps> = ({
                   <DropdownMenu.Content
                     align="end"
                     sideOffset={5}
-                    className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-['Tajawal']"
+                    className="z-[170] w-40 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1 font-tajawal"
                   >
                     {CAL_ITEM_TYPE_LIST.map((it) => {
                       const Icon = it.icon;

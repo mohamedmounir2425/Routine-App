@@ -298,7 +298,7 @@ export const PlansRewardsView: React.FC = () => {
   ];
 
   return (
-    <div dir="rtl" className="w-full space-y-6 pb-20 text-right font-['Tajawal']">
+    <div dir="rtl" className="w-full space-y-6 pb-20 text-right font-tajawal">
       {/* Hero Points Balance */}
       <section className="rounded-3xl border border-[var(--pl-border)] bg-[var(--pl-bg-surface)] p-5 sm:p-7 shadow-[var(--pl-shadow-card)] space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -671,7 +671,7 @@ export const PlansRewardsView: React.FC = () => {
           </div>
         }
       >
-        <form id="rewards-add-point-form" onSubmit={handleCreateReward} className="space-y-4 font-['Tajawal']">
+        <form id="rewards-add-point-form" onSubmit={handleCreateReward} className="space-y-4 font-tajawal">
           <div>
             <label className="block text-xs font-bold text-text-secondary mb-1.5">اسم المكافأة</label>
             <input
@@ -763,7 +763,7 @@ export const PlansRewardsView: React.FC = () => {
           </div>
         }
       >
-        <form id="rewards-add-wish-form" onSubmit={(e) => void handleCreateWishlist(e)} className="space-y-4 font-['Tajawal']">
+        <form id="rewards-add-wish-form" onSubmit={(e) => void handleCreateWishlist(e)} className="space-y-4 font-tajawal">
           <div>
             <label className="block text-xs font-bold text-text-secondary mb-1.5">الحاجة اللي نفسك تجيبها</label>
             <input
@@ -848,7 +848,7 @@ export const PlansRewardsView: React.FC = () => {
           </div>
         }
       >
-        <form id="rewards-link-wish-form" onSubmit={(e) => void handleSaveLink(e)} className="space-y-4 font-['Tajawal']">
+        <form id="rewards-link-wish-form" onSubmit={(e) => void handleSaveLink(e)} className="space-y-4 font-tajawal">
           <div>
             <label className="block text-xs font-bold text-text-secondary mb-1.5">الهدف المرتبط</label>
             <FormSelectPicker

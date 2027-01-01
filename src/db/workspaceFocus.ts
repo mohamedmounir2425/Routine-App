@@ -1,9 +1,7 @@
 import { db, type RoutineDatabase } from './database';
 import { CURRENT_WORKSPACE, isUserWorkspaceScope, workspaceStorage } from './workspaceScope';
-import { transitionPauseFocus, type ActiveFocusState } from '../features/work/public';
-import { taskToCloud } from './cloudMappers';
+import type { ActiveFocusState, FocusSessionRecord } from '../features/work/public';
 import { queueMutation } from './syncQueue';
-import type { FocusSessionRecord } from '../features/work/public';
 
 const ACTIVE_KEY = 'routine_active_focus_state';
 
@@ -23,6 +21,10 @@ export async function suspendFocusForWorkspace(database: RoutineDatabase, storag
   const state = readFocus(storage);
   if (!state?.activeSession || !state.focusedTaskId) return;
   const session = state.activeSession;
+  const [{ transitionPauseFocus }, { taskToCloud }] = await Promise.all([
+    import('../features/work/public'),
+    import('./cloudMappers'),
+  ]);
   const updated = await database.transaction('rw', [database.tasks, database.pendingSync], async () => {
     const task = await database.tasks.get(state.focusedTaskId!);
     if (!task) return null;

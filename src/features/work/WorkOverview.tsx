@@ -386,7 +386,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         {embedded && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--cu-border)]">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <h2 className="text-base sm:text-lg font-black text-[var(--cu-text-primary)] font-['Tajawal']">
+              <h2 className="text-base sm:text-lg font-black text-[var(--cu-text-primary)] font-tajawal">
                 لوحة التحكم (Dashboard)
               </h2>
               <span className="px-2.5 py-1 rounded-lg bg-space-soft border border-space-border text-[11px] font-bold text-space-text flex items-center gap-1.5 font-mono">
@@ -441,7 +441,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-warning-base opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-3 w-3 bg-warning-base"></span>
                   </span>
-                  <span className="text-xs font-bold text-warning-text font-['Tajawal'] uppercase tracking-wider">
+                  <span className="text-xs font-bold text-warning-text font-tajawal uppercase tracking-wider">
                     جاري التركيز الآن (Focused Task)
                   </span>
                 </div>
@@ -460,10 +460,10 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
               {/* Title & Stats */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1 min-w-0">
-                  <h2 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] break-words">
+                  <h2 className="text-xl sm:text-2xl font-black text-text-primary font-tajawal break-words">
                     {focusedTask.title}
                   </h2>
-                  <div className="flex items-center gap-3 text-xs text-text-muted font-['Tajawal'] flex-wrap">
+                  <div className="flex items-center gap-3 text-xs text-text-muted font-tajawal flex-wrap">
                     {focusedTask.estimatedMinutes && (
                       <span className="flex items-center gap-1 font-mono">
                         <span>المقدّر:</span>
@@ -530,10 +530,10 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                 <Play className="w-6 h-6 ml-0.5 opacity-80" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-text-primary font-['Tajawal']">
+                <h3 className="text-base font-bold text-text-primary font-tajawal">
                   لا توجد مهمة قيد التركيز
                 </h3>
-                <p className="text-xs text-text-muted max-w-md mx-auto font-['Tajawal']">
+                <p className="text-xs text-text-muted max-w-md mx-auto font-tajawal">
                   {activeTasks.length > 0
                     ? `لديك ${activeTasks.length} مهمة نشطة قيد العمل حالياً. اختر مهمة لبدء جلسة التركيز عليها.`
                     : 'اختر من المهام النشطة أو أولويات اليوم أدناه للبدء في جلسة تركيز، أو اتبع توصية النظام.'}
@@ -605,17 +605,17 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Flame className="w-4 h-4 text-warning-text shrink-0" />
-                  <h3 className="text-sm font-bold text-text-primary font-['Tajawal']">
+                  <h3 className="text-sm font-bold text-text-primary font-tajawal">
                     المهام النشطة قيد العمل (Active Tasks — {activeTasks.length})
                   </h3>
                 </div>
-                <span className="text-[11px] text-text-muted font-['Tajawal']">
+                <span className="text-[11px] text-text-muted font-tajawal">
                   يُفضّل التركيز على مهمة واحدة بالتوازي
                 </span>
               </div>
 
               {activeTasks.length === 0 ? (
-                <div className="text-center py-6 text-xs text-text-muted font-['Tajawal']">
+                <div className="text-center py-6 text-xs text-text-muted font-tajawal">
                   لا توجد مهام نشطة حالياً. حدد مهمة من قائمة اليوم أدناه لبدء العمل عليها.
                 </div>
               ) : (
@@ -708,7 +708,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-space-text shrink-0" />
-                  <h3 className="text-sm font-bold text-text-primary font-['Tajawal']">
+                  <h3 className="text-sm font-bold text-text-primary font-tajawal">
                     مهام اليوم المستحقة (Today's Tasks — {todayTasks.length})
                   </h3>
                 </div>
@@ -721,7 +721,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
               </div>
 
               {todayTasks.length === 0 ? (
-                <div className="text-center py-6 text-xs text-text-muted font-['Tajawal']">
+                <div className="text-center py-6 text-xs text-text-muted font-tajawal">
                   لا توجد مهام عمل أخرى مجدولة لليوم. عمل رائع! 🎉
                 </div>
               ) : (
@@ -801,17 +801,17 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Hourglass className="w-4 h-4 text-warning-text shrink-0" />
-                  <h3 className="text-sm font-bold text-text-primary font-['Tajawal']">
+                  <h3 className="text-sm font-bold text-text-primary font-tajawal">
                     المهام المعلقة وفي الانتظار (Waiting / Blocked — {waitingTasks.length})
                   </h3>
                 </div>
-                <span className="text-[11px] text-text-muted font-['Tajawal']">
+                <span className="text-[11px] text-text-muted font-tajawal">
                   مهام بانتظار ردود خارجية
                 </span>
               </div>
 
               {waitingTasks.length === 0 ? (
-                <div className="text-center py-4 text-xs text-text-muted font-['Tajawal']">
+                <div className="text-center py-4 text-xs text-text-muted font-tajawal">
                   لا توجد مهام بانتظار رد أو مراجعة حالياً.
                 </div>
               ) : (
@@ -823,7 +823,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                     >
                       <div className="space-y-1 min-w-0 flex-1">
                         <span className="font-bold text-text-primary block truncate">{task.title}</span>
-                        <div className="flex items-center gap-3 text-[11px] text-text-muted font-['Tajawal'] flex-wrap">
+                        <div className="flex items-center gap-3 text-[11px] text-text-muted font-tajawal flex-wrap">
                           {task.waitingContext?.waitingOn && (
                             <span className="text-warning-text">
                               بانتظار: <strong>{task.waitingContext.waitingOn}</strong>
@@ -871,7 +871,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
             {/* ---------------------------------------------------------------- */}
             <div className="bg-bg-surface shadow-[var(--shadow-card)] rounded-3xl p-5 border border-space-border space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-space-text font-['Tajawal'] flex items-center gap-1.5">
+                <span className="text-xs font-bold text-space-text font-tajawal flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-space-text shrink-0" />
                   <span>الوقت الإنتاجي لليوم</span>
                 </span>
@@ -882,25 +882,25 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
 
               {/* Primary: المتاح الآن */}
               <div className="p-4 rounded-2xl bg-space-soft border border-space-border text-center space-y-1">
-                <span className="text-xs font-bold text-space-text block font-['Tajawal']">المتاح الآن</span>
+                <span className="text-xs font-bold text-space-text block font-tajawal">المتاح الآن</span>
                 <span className="text-3xl font-black text-text-primary font-mono tracking-tight block">
                   {workdayTimeStats.formattedRemaining}
                 </span>
-                <span className="text-[10px] text-text-muted block font-['Tajawal']">
+                <span className="text-[10px] text-text-muted block font-tajawal">
                   متبقي حتى نهاية يوم العمل بعد استبعاد الاستراحات
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-center">
                 <div className="p-2.5 rounded-2xl bg-bg-subtle border border-border-subtle space-y-1">
-                  <span className="text-[10px] text-text-muted block font-['Tajawal']">المتاح الصافي لليوم</span>
+                  <span className="text-[10px] text-text-muted block font-tajawal">المتاح الصافي لليوم</span>
                   <span className="text-sm font-bold text-text-primary font-mono">
                     {workdayTimeStats.formattedAvailable}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-2xl bg-bg-subtle border border-border-subtle space-y-1">
-                  <span className="text-[10px] text-text-muted block font-['Tajawal']">إجمالي الدوام</span>
+                  <span className="text-[10px] text-text-muted block font-tajawal">إجمالي الدوام</span>
                   <span className="text-sm font-bold text-text-secondary font-mono">
                     {Math.floor(workdayTimeStats.calculation.totalWorkdayMinutes / 60)}س{' '}
                     {workdayTimeStats.calculation.totalWorkdayMinutes % 60}د
@@ -916,7 +916,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                     -{workdayTimeStats.calculation.nonProductiveMinutes}د
                   </span>
                 </div>
-                <div className="text-[10px] text-text-muted pt-1 font-['Tajawal']">
+                <div className="text-[10px] text-text-muted pt-1 font-tajawal">
                   * الوقت المتاح هو تقدير إنتاجي مرن لتنظيم الطاقة وليس حصة إجبارية.
                 </div>
               </div>
@@ -927,7 +927,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <Folder className="w-4 h-4 text-info-text shrink-0" />
-                  <h3 className="text-xs font-bold text-text-primary font-['Tajawal'] truncate">
+                  <h3 className="text-xs font-bold text-text-primary font-tajawal truncate">
                     مشاريع العمل النشطة ({projects.filter((p) => p.status !== 'completed').length})
                   </h3>
                 </div>
@@ -976,7 +976,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
           <div className="relative z-[var(--z-modal)] w-full max-w-md bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-danger-border shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
             {/* Header (Sticky / Non-scrolling) */}
             <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
-              <span className="text-sm font-bold text-danger-text flex items-center gap-1.5 font-['Tajawal']">
+              <span className="text-sm font-bold text-danger-text flex items-center gap-1.5 font-tajawal">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>تسجيل مقاطعة طارئة (Interruption)</span>
               </span>
@@ -992,7 +992,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
 
             {/* Scrollable Body */}
             <form onSubmit={handleConfirmInterruption} id="interrupt-form" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs">
-              <p className="text-[11px] text-danger-text leading-relaxed font-['Tajawal'] bg-danger-soft p-2.5 rounded-xl border border-danger-border">
+              <p className="text-[11px] text-danger-text leading-relaxed font-tajawal bg-danger-soft p-2.5 rounded-xl border border-danger-border">
                 سيتم إيقاف المهمة الحالية مؤقتاً وبدء جلسة تركيز فورية على هذا الطارئ مع ربطهما معاً.
               </p>
 
@@ -1070,7 +1070,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
           <div className="relative z-[var(--z-modal)] w-full max-w-md bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-warning-border shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
             {/* Header (Sticky / Non-scrolling) */}
             <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
-              <span className="text-sm font-bold text-warning-text flex items-center gap-1.5 font-['Tajawal']">
+              <span className="text-sm font-bold text-warning-text flex items-center gap-1.5 font-tajawal">
                 <Hourglass className="w-4 h-4 shrink-0" />
                 <span>نقل المهمة إلى حالة الانتظار (Waiting)</span>
               </span>
@@ -1159,7 +1159,7 @@ export const WorkOverview: React.FC<{ embedded?: boolean }> = ({ embedded = fals
           <div className="relative z-[var(--z-modal)] w-full max-w-md bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-right max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
             {/* Header (Sticky / Non-scrolling) */}
             <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border-default bg-bg-surface shrink-0">
-              <span className="text-sm font-bold text-text-primary font-['Tajawal'] flex items-center gap-1.5">
+              <span className="text-sm font-bold text-text-primary font-tajawal flex items-center gap-1.5">
                 <Plus className="w-4 h-4 text-space-text shrink-0" />
                 <span>إضافة مهمة جديدة لليوم</span>
               </span>

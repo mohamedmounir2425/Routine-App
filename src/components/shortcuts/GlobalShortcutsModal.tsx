@@ -88,7 +88,7 @@ export const GlobalShortcutsModal: React.FC<GlobalShortcutsModalProps> = ({
       }
       desktopClassName="max-w-4xl"
     >
-      <div className="space-y-3 font-['Tajawal']">
+      <div className="space-y-3 font-tajawal">
         <div className="flex items-center gap-2 rounded-xl border border-border-default bg-bg-subtle px-3 min-h-10">
           <Search className="size-4 text-text-muted shrink-0" />
           <input

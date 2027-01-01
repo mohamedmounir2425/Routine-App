@@ -44,7 +44,7 @@ export const SpaceShell: React.FC<SpaceShellProps> = ({
               </button>
             )}
             <span className="text-2xl shrink-0">{icon}</span>
-            <h1 className="text-xl sm:text-2xl font-black text-text-primary font-['Tajawal'] tracking-tight break-words">
+            <h1 className="text-xl sm:text-2xl font-black text-text-primary font-tajawal tracking-tight break-words">
               {title}
             </h1>
           </div>

@@ -277,7 +277,7 @@ export function FormFocusSection({
                   scrollFocusedFieldIntoView(bodyRef.current, 'smooth')
                 );
               }}
-              className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 [&>*]:shrink-0 font-['Tajawal']"
+              className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 [&>*]:shrink-0 font-tajawal"
             >
               {hint && <p className="m-0 text-xs font-medium text-text-muted">{hint}</p>}
               {children}
@@ -379,7 +379,7 @@ export function FormSelectPicker({
   };
 
   const pickerBody = (
-    <div className="flex flex-wrap gap-1.5 font-['Tajawal']" data-vaul-no-drag>
+    <div className="flex flex-wrap gap-1.5 font-tajawal" data-vaul-no-drag>
       {emptyLabel !== undefined && (
         <button
           type="button"
@@ -462,7 +462,7 @@ export function FormSelectPicker({
                 className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 rounded-full bg-border-strong/70"
               />
               <div className="relative flex shrink-0 items-center justify-center border-b border-border-default/70 px-12 py-3">
-                <DialogPrimitive.Title className="text-sm font-extrabold text-text-primary font-['Tajawal']">
+                <DialogPrimitive.Title className="text-sm font-extrabold text-text-primary font-tajawal">
                   {title}
                 </DialogPrimitive.Title>
                 <button
@@ -487,7 +487,7 @@ export function FormSelectPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-3 font-['Tajawal']">
+      <PopoverContent align="start" className="w-72 p-3 font-tajawal">
         {pickerBody}
       </PopoverContent>
     </Popover>

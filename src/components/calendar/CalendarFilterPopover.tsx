@@ -79,7 +79,7 @@ export const CalendarFilterBody: React.FC<CalendarFilterBodyProps> = ({
   };
 
   return (
-    <div dir="rtl" className="font-['Tajawal']">
+    <div dir="rtl" className="font-tajawal">
       {showHeader && (
         <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[var(--cu-border)]">
           <div className="flex items-center gap-1.5">
@@ -422,7 +422,7 @@ export const CalendarFilterPopover: React.FC<CalendarFilterPopoverProps> = ({
           align={popoverAlign}
           sideOffset={6}
           collisionPadding={12}
-          className="z-[var(--z-popover)] w-[min(360px,calc(100vw-24px))] max-h-[75vh] overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 font-['Tajawal']"
+          className="z-[var(--z-popover)] w-[min(360px,calc(100vw-24px))] max-h-[75vh] overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-3 font-tajawal"
         >
           <CalendarFilterBody
             mode={mode}

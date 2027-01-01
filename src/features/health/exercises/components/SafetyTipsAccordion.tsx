@@ -16,7 +16,7 @@ export const SafetyTipsAccordion: React.FC = () => {
             <ShieldAlert className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-text-primary font-['Tajawal']">
+            <h3 className="text-sm font-bold text-text-primary font-tajawal">
               7 إرشادات طبية ذهبية لحماية الظهر والديسك 🛡️
             </h3>
             <p className="text-[11px] text-text-muted">قواعد هامة قبل وأثناء ممارسة التمارين</p>

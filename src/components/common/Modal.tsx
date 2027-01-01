@@ -107,7 +107,7 @@ export const Modal: React.FC<ModalProps> = ({
         aria-labelledby={title ? 'modal-accessible-title' : undefined}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`relative z-[var(--z-modal)] w-full ${maxWidth} bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-start text-text-primary font-['Tajawal'] max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden focus:outline-none ${className}`}
+        className={`relative z-[var(--z-modal)] w-full ${maxWidth} bg-bg-surface-elevated rounded-t-3xl rounded-b-none md:rounded-3xl border border-border-default shadow-[var(--shadow-elevated)] text-start text-text-primary font-tajawal max-h-[90dvh] md:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden focus:outline-none ${className}`}
       >
         {/* Modal Header */}
         {(title || showCloseButton) && (

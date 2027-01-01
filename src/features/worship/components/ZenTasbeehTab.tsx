@@ -25,7 +25,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import type { Options as ConfettiOptions } from 'canvas-confetti';
+const fireConfetti = (opts?: ConfettiOptions) => { void import('canvas-confetti').then((m) => m.default(opts)).catch(() => {}); };
 import {
   TASBEEH_SOUND_PROFILES,
   getTasbeehSoundProfile,
@@ -459,7 +460,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
           if (soundEnabled) tasbeehAudio.playCompletionHarmony();
           if (!batterySaverMode) {
             try {
-              confetti({ particleCount: 45, spread: 55, origin: { y: 0.65 } });
+              fireConfetti({ particleCount: 45, spread: 55, origin: { y: 0.65 } });
             } catch {
               // ignore non-critical confetti failure
             }
@@ -515,7 +516,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
         }
         if (!batterySaverMode) {
           try {
-            confetti({ particleCount: 45, spread: 55, origin: { y: 0.65 } });
+            fireConfetti({ particleCount: 45, spread: 55, origin: { y: 0.65 } });
           } catch {
             // ignore
           }
@@ -1541,7 +1542,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
             {sparks.map((sp) => (
               <span
                 key={sp.id}
-                className="worship-dhikr-spark fixed font-['Tajawal'] font-black whitespace-nowrap select-none"
+                className="worship-dhikr-spark fixed font-tajawal font-black whitespace-nowrap select-none"
                 style={{
                   left: `${sp.x}px`,
                   top: `${sp.y - 16}px`,
@@ -1569,7 +1570,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
             return (
               <div
                 dir="rtl"
-                className="fixed inset-0 z-[2500] flex items-end justify-center font-['Tajawal']"
+                className="fixed inset-0 z-[2500] flex items-end justify-center font-tajawal"
                 style={{
                   backgroundColor: `rgba(0, 0, 0, ${0.58 * openRatio})`,
                   backdropFilter: openRatio > 0.05 ? `blur(${Math.round(8 * openRatio)}px)` : 'none',
@@ -1772,7 +1773,7 @@ export const ZenTasbeehTab: React.FC<ZenTasbeehTabProps> = ({
         createPortal(
           <div
             dir="rtl"
-            className="fixed inset-0 z-[2600] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200 font-['Tajawal']"
+            className="fixed inset-0 z-[2600] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200 font-tajawal"
             onClick={() => setCompletionModalOpen(false)}
           >
             <div

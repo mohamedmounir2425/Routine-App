@@ -168,7 +168,7 @@ export const WorkProjectsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedHubProject(project)}
-                className="text-base sm:text-lg font-black text-text-primary font-['Tajawal'] hover:text-space-text transition-colors text-right cursor-pointer flex items-center gap-1.5 group min-w-0"
+                className="text-base sm:text-lg font-black text-text-primary font-tajawal hover:text-space-text transition-colors text-right cursor-pointer flex items-center gap-1.5 group min-w-0"
                 title="فتح لوحة المشروع (Project Hub)"
               >
                 <span className="truncate">{project.title}</span>
@@ -453,7 +453,7 @@ export const WorkProjectsView: React.FC = () => {
           {groupedSections.length === 0 ? (
             <div className="bg-bg-surface shadow-[var(--shadow-card)] border border-border-default rounded-3xl p-10 sm:p-12 text-center space-y-3">
               <Folder className="w-12 h-12 text-text-muted mx-auto" />
-              <p className="text-sm font-bold text-text-muted font-['Tajawal']">
+              <p className="text-sm font-bold text-text-muted font-tajawal">
                 لا توجد مشاريع عمل مسجلة في هذا التصنيف. ابدأ بإنشاء أول مشروع!
               </p>
             </div>
@@ -468,7 +468,7 @@ export const WorkProjectsView: React.FC = () => {
                     >
                       {section.icon || <Folder className="w-3.5 h-3.5" />}
                     </span>
-                    <h2 className="text-sm font-black text-text-primary font-['Tajawal'] truncate">
+                    <h2 className="text-sm font-black text-text-primary font-tajawal truncate">
                       {section.title}
                     </h2>
                     <span className="px-2 py-0.5 rounded-full bg-bg-subtle border border-border-default text-[10px] font-mono font-bold text-text-muted">

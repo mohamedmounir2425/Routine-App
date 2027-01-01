@@ -23,7 +23,7 @@ export const ChordIndicatorPill: React.FC<ChordIndicatorPillProps> = ({
       role="status"
       aria-live="polite"
       dir={ar ? 'rtl' : 'ltr'}
-      className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-[140] pointer-events-none px-3.5 py-2 rounded-2xl border border-space-border bg-bg-surface-elevated/95 backdrop-blur-md shadow-[var(--shadow-elevated)] font-['Tajawal'] flex items-center gap-2.5 max-w-[94vw] overflow-hidden"
+      className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-[140] pointer-events-none px-3.5 py-2 rounded-2xl border border-space-border bg-bg-surface-elevated/95 backdrop-blur-md shadow-[var(--shadow-elevated)] font-tajawal flex items-center gap-2.5 max-w-[94vw] overflow-hidden"
     >
       <span className="inline-flex items-center gap-1.5 text-xs font-black text-space-text shrink-0">
         <kbd dir="ltr" className="min-w-6 h-6 px-1.5 rounded-md bg-space-primary text-space-primary-fg font-mono text-[11px] inline-flex items-center justify-center">

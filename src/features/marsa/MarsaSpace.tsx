@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import {
@@ -27,9 +27,9 @@ import {
   Wallet,
   CheckCircle2,
 } from 'lucide-react';
-import { Popover } from 'antd';
 import { toast } from 'sonner';
-import { UIProvider } from '../../shared/ui/UIProvider';
+import '@fontsource/amiri/400.css';
+import '@fontsource/amiri/700.css';
 import { db } from '../../db/database';
 import { toggleTaskCompletion } from '../../db/taskQueries';
 import type { GoalPlan, LifeTask } from '../../types';
@@ -91,17 +91,36 @@ import { MarsaAtmosphere } from './components/MarsaAtmosphere';
 import { MarsaPoeticText } from './components/MarsaPoeticText';
 import { ProceduralPoster } from './components/ProceduralPoster';
 import { WaxSealLetterCard } from './components/WaxSealLetterCard';
-import { TranquilityCard } from './components/TranquilityCard';
-import { OneSecPauseOverlay } from './components/OneSecPauseOverlay';
 import { VaultView } from './components/VaultView';
 import { MemoryTicketShelf } from './components/MemoryTicketShelf';
-import { TwoCardDuelModal } from './components/TwoCardDuelModal';
-import { RestLicenseOverlay } from './components/RestLicenseOverlay';
-import { ReturnBridgeOverlay } from './components/ReturnBridgeOverlay';
-import { ProofMirrorView } from './components/ProofMirrorView';
-import { StartCapsuleView } from './components/StartCapsuleView';
-import { GoodDayLettersView } from './components/GoodDayLettersView';
-import { QuotesVaultView } from './components/QuotesVaultView';
+
+const TranquilityCard = lazy(() =>
+  import('./components/TranquilityCard').then((m) => ({ default: m.TranquilityCard }))
+);
+const OneSecPauseOverlay = lazy(() =>
+  import('./components/OneSecPauseOverlay').then((m) => ({ default: m.OneSecPauseOverlay }))
+);
+const TwoCardDuelModal = lazy(() =>
+  import('./components/TwoCardDuelModal').then((m) => ({ default: m.TwoCardDuelModal }))
+);
+const RestLicenseOverlay = lazy(() =>
+  import('./components/RestLicenseOverlay').then((m) => ({ default: m.RestLicenseOverlay }))
+);
+const ReturnBridgeOverlay = lazy(() =>
+  import('./components/ReturnBridgeOverlay').then((m) => ({ default: m.ReturnBridgeOverlay }))
+);
+const ProofMirrorView = lazy(() =>
+  import('./components/ProofMirrorView').then((m) => ({ default: m.ProofMirrorView }))
+);
+const StartCapsuleView = lazy(() =>
+  import('./components/StartCapsuleView').then((m) => ({ default: m.StartCapsuleView }))
+);
+const GoodDayLettersView = lazy(() =>
+  import('./components/GoodDayLettersView').then((m) => ({ default: m.GoodDayLettersView }))
+);
+const QuotesVaultView = lazy(() =>
+  import('./components/QuotesVaultView').then((m) => ({ default: m.QuotesVaultView }))
+);
 
 export interface MarsaSpaceProps {
   theme?: 'dark' | 'light';
@@ -174,6 +193,25 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
 
   const vaultSectionRef = useRef<HTMLElement | null>(null);
   const tearTimerRef = useRef<number | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     return () => {
@@ -524,7 +562,6 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
       : '';
 
   return (
-    <UIProvider mode={theme ?? 'dark'} language="ar" space="marsa">
     <div
       data-marsa-mood={atmosphereMood}
       className="relative min-h-[calc(100vh-4rem)] max-md:min-h-screen w-full transition-colors duration-[1200ms] ease-out"
@@ -659,24 +696,26 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
               </button>
             )}
 
-            <Popover
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-              trigger="click"
-              placement="bottomLeft"
-              arrow={false}
-              zIndex={130}
-              styles={{
-                container: {
-                  padding: 0,
-                  background: 'transparent',
-                  boxShadow: 'none',
-                },
-              }}
-              content={
+            <div ref={menuRef} className="relative shrink-0">
+              <button
+                type="button"
+                aria-label="خيارات مساحة مِرسى"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="min-w-10 min-h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--marsa-surface-soft)',
+                  border: '1px solid var(--marsa-border)',
+                  color: 'var(--marsa-ink-secondary)',
+                }}
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+              {menuOpen && (
                 <div
                   dir="rtl"
-                  className="w-56 rounded-2xl p-2 shadow-xl font-['Tajawal'] text-xs"
+                  role="menu"
+                  className="absolute left-0 top-full mt-2 z-[130] w-56 rounded-2xl p-2 shadow-xl font-tajawal text-xs"
                   style={{
                     backgroundColor: 'var(--marsa-surface-elevated)',
                     border: '1px solid var(--marsa-border-strong)',
@@ -685,6 +724,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                 >
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
                       handleOpenFreeRest();
@@ -697,6 +737,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
                       setReturnOpen(true);
@@ -709,6 +750,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => void handleResetDemo()}
                     className="w-full min-h-11 flex items-center gap-2 rounded-xl px-3 py-2 text-right cursor-pointer hover:opacity-85"
                     style={{ color: 'var(--marsa-ink)' }}
@@ -718,6 +760,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => void handleClearDemo()}
                     className="w-full min-h-11 flex items-center gap-2 rounded-xl px-3 py-2 text-right cursor-pointer hover:opacity-85"
                     style={{ color: 'var(--marsa-ink-muted)' }}
@@ -726,21 +769,8 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                     <span>البدء بمساحة فارغة</span>
                   </button>
                 </div>
-              }
-            >
-              <button
-                type="button"
-                aria-label="خيارات مساحة مِرسى"
-                className="min-w-10 min-h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--marsa-surface-soft)',
-                  border: '1px solid var(--marsa-border)',
-                  color: 'var(--marsa-ink-secondary)',
-                }}
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </button>
-            </Popover>
+              )}
+            </div>
           </div>
         </header>
 
@@ -803,6 +833,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                 <span>رجوع إلى مِرسى</span>
               </button>
 
+              <Suspense fallback={<div className="py-16 text-center text-sm" style={{ color: 'var(--marsa-ink-muted)' }}>لحظة هدوء…</div>}>
               {focusView === 'tranquility' && (
                 <TranquilityCard
                   soundEnabled={prefs.soundEnabled}
@@ -872,6 +903,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
                   onBack={() => setFocusView(null)}
                 />
               )}
+              </Suspense>
             </div>
           ) : (
             /* Editorial / Apple TV Open Canvas */
@@ -1549,75 +1581,90 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
       </div>
 
       {/* Overlays */}
-      <OneSecPauseOverlay
-        open={pauseOpen}
-        mood={atmosphereMood}
-        onClose={() => setPauseOpen(false)}
-        onChooseVault={() => {
-          setPauseOpen(false);
-          setFocusView(null);
-          window.setTimeout(
-            () => vaultSectionRef.current?.scrollIntoView({ behavior: 'smooth' }),
-            60
-          );
-        }}
-        onChooseDuel={() => {
-          setPauseOpen(false);
-          setDuelOpen(true);
-        }}
-      />
+      {pauseOpen && (
+        <Suspense fallback={null}>
+          <OneSecPauseOverlay
+            open={pauseOpen}
+            mood={atmosphereMood}
+            onClose={() => setPauseOpen(false)}
+            onChooseVault={() => {
+              setPauseOpen(false);
+              setFocusView(null);
+              window.setTimeout(
+                () => vaultSectionRef.current?.scrollIntoView({ behavior: 'smooth' }),
+                60
+              );
+            }}
+            onChooseDuel={() => {
+              setPauseOpen(false);
+              setDuelOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <TwoCardDuelModal
-        open={duelOpen}
-        mood={atmosphereMood}
-        items={readyVaultItems}
-        soundEnabled={prefs.soundEnabled}
-        onClose={() => setDuelOpen(false)}
-        onStartWinner={(winner) => {
-          setDuelOpen(false);
-          handleOpenTicketRest(winner);
-        }}
-      />
+      {duelOpen && (
+        <Suspense fallback={null}>
+          <TwoCardDuelModal
+            open={duelOpen}
+            mood={atmosphereMood}
+            items={readyVaultItems}
+            soundEnabled={prefs.soundEnabled}
+            onClose={() => setDuelOpen(false)}
+            onStartWinner={(winner) => {
+              setDuelOpen(false);
+              handleOpenTicketRest(winner);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <RestLicenseOverlay
-        open={restOpen}
-        mood={atmosphereMood}
-        activeSession={activeRestSession}
-        pendingItem={pendingRestItem}
-        linkedItem={linkedRestItem}
-        soundEnabled={prefs.soundEnabled}
-        onClose={() => {
-          setRestOpen(false);
-          setPendingRestItem(null);
-        }}
-        onStartSession={handleStartRestSession}
-        onExtendSession={handleExtendRestSession}
-        onFinishSession={handleFinishRestSession}
-        onStampAndFinish={handleStampAndFinish}
-        onReadyToReturn={handleReadyToReturn}
-      />
+      {restOpen && (
+        <Suspense fallback={null}>
+          <RestLicenseOverlay
+            open={restOpen}
+            mood={atmosphereMood}
+            activeSession={activeRestSession}
+            pendingItem={pendingRestItem}
+            linkedItem={linkedRestItem}
+            soundEnabled={prefs.soundEnabled}
+            onClose={() => {
+              setRestOpen(false);
+              setPendingRestItem(null);
+            }}
+            onStartSession={handleStartRestSession}
+            onExtendSession={handleExtendRestSession}
+            onFinishSession={handleFinishRestSession}
+            onStampAndFinish={handleStampAndFinish}
+            onReadyToReturn={handleReadyToReturn}
+          />
+        </Suspense>
+      )}
 
-      <ReturnBridgeOverlay
-        open={returnOpen}
-        mood={atmosphereMood}
-        whyIStarted={prefs.whyIStarted ?? ''}
-        customStepTitle={prefs.returnStepTitle ?? ''}
-        suggestedTask={suggestedReturnTask}
-        activePlanHint={activePlanHint}
-        todayStr={todayStr}
-        onClose={() => setReturnOpen(false)}
-        onSaveWhyIStarted={async (text) => {
-          await updateMarsaPreferences({ whyIStarted: text || null });
-          toast('اتحفظ السطر بهدوء');
-        }}
-        onSaveCustomStep={async (title) => {
-          await updateMarsaPreferences({ returnStepTitle: title || null });
-          toast('اتحفظت خطوة الرجوع');
-        }}
-        onCompleteStep={handleCompleteReturnStep}
-        onDeferRestToTomorrow={handleDeferRestToTomorrow}
-      />
+      {returnOpen && (
+        <Suspense fallback={null}>
+          <ReturnBridgeOverlay
+            open={returnOpen}
+            mood={atmosphereMood}
+            whyIStarted={prefs.whyIStarted ?? ''}
+            customStepTitle={prefs.returnStepTitle ?? ''}
+            suggestedTask={suggestedReturnTask}
+            activePlanHint={activePlanHint}
+            todayStr={todayStr}
+            onClose={() => setReturnOpen(false)}
+            onSaveWhyIStarted={async (text) => {
+              await updateMarsaPreferences({ whyIStarted: text || null });
+              toast('اتحفظ السطر بهدوء');
+            }}
+            onSaveCustomStep={async (title) => {
+              await updateMarsaPreferences({ returnStepTitle: title || null });
+              toast('اتحفظت خطوة الرجوع');
+            }}
+            onCompleteStep={handleCompleteReturnStep}
+            onDeferRestToTomorrow={handleDeferRestToTomorrow}
+          />
+        </Suspense>
+      )}
     </div>
-    </UIProvider>
   );
 }

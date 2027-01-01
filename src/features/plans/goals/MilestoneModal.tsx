@@ -149,7 +149,7 @@ export const MilestoneModal: React.FC<MilestoneModalProps> = ({
         <form
           id="milestone-form"
           onSubmit={handleSubmit}
-          className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']"
+          className="flex flex-col gap-4 [&>*]:shrink-0 font-tajawal"
         >
           {/* Title */}
           <div>

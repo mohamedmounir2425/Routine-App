@@ -355,7 +355,7 @@ export const CalendarQuickCreatePopover: React.FC<CalendarQuickCreatePopoverProp
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: -4, pointerEvents: 'none' }}
             transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed z-[210] w-[min(400px,calc(100vw-24px))] max-h-[88vh] overflow-visible rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal']"
+            className="fixed z-[210] w-[min(400px,calc(100vw-24px))] max-h-[88vh] overflow-visible rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-tajawal"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >

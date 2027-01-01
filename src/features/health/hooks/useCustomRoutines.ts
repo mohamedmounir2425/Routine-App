@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Routine } from '../../../types';
-import { saveCustomRoutine, deleteCustomRoutine } from '../../../db';
+import { saveCustomRoutine, deleteCustomRoutine } from '../../../db/planQueries';
 
 export function useCustomRoutines(onRefresh: () => Promise<void>) {
   const [isRoutineBuilderOpen, setIsRoutineBuilderOpen] = useState<boolean>(false);

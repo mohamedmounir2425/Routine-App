@@ -30,7 +30,7 @@ export const ExercisePickerList: React.FC<ExercisePickerListProps> = ({
 
   return (
     <div className="space-y-3 pt-2">
-      <h4 className="text-sm font-bold text-text-primary font-['Tajawal']">
+      <h4 className="text-sm font-bold text-text-primary font-tajawal">
         إضافة تمارين من المكتبة ({availableExercises.length} تمريناً متاحاً)
       </h4>
 
@@ -75,7 +75,7 @@ export const ExercisePickerList: React.FC<ExercisePickerListProps> = ({
               }`}
             >
               <div className="min-w-0 flex-1">
-                <div className="text-xs font-bold font-['Tajawal'] truncate">
+                <div className="text-xs font-bold font-tajawal truncate">
                   {ex.arabicName}
                 </div>
                 <div className="text-[10px] text-text-muted truncate">{ex.name}</div>

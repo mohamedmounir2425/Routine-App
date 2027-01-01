@@ -38,7 +38,7 @@ export const ProgressPreferencesSettings: React.FC<ProgressPreferencesSettingsPr
           <BarChart2 className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-sm sm:text-base font-bold text-text-primary font-['Tajawal'] flex flex-wrap items-center gap-2">
+          <h3 className="text-sm sm:text-base font-bold text-text-primary font-tajawal flex flex-wrap items-center gap-2">
             <span>أوزان واحتساب التقدم اليومي (Progress Architecture)</span>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-info-soft text-info-text border border-info-border">
               100% Normalized

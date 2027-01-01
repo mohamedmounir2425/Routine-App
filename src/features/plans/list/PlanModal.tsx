@@ -456,7 +456,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
           </div>
         }
       >
-        <form id="plan-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0 font-['Tajawal']">
+        <form id="plan-form" onSubmit={handleSubmit} className="flex flex-col gap-4 [&>*]:shrink-0 font-tajawal">
           {/* Proactive Focus Shield WIP Gate */}
           {showFocusShield && (
             <div className="rounded-2xl border border-warning-border bg-warning-soft/75 p-3.5 space-y-2.5 text-xs">

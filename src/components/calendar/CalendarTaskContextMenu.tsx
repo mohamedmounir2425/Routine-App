@@ -168,7 +168,7 @@ export const CalendarTaskContextMenu: React.FC<CalendarTaskContextMenuProps> = (
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => e.stopPropagation()}
             style={{ left: pos.left, top: pos.top }}
-            className="fixed z-[220] w-[268px] max-h-[85vh] overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-['Tajawal'] text-xs select-none"
+            className="fixed z-[220] w-[268px] max-h-[85vh] overflow-y-auto rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-tajawal text-xs select-none"
           >
       {/* Section 1: Top quick bar */}
       <div className="grid grid-cols-3 gap-1 pb-1.5 mb-1 border-b border-[var(--cu-border)]">

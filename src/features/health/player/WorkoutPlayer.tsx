@@ -140,7 +140,7 @@ export const WorkoutPlayer: React.FC<WorkoutPlayerProps> = ({
               <span className="inline-block rounded-full border border-space-border bg-space-soft px-3 py-0.5 text-xs font-bold text-space-text">
                 تفاصيل الجلسة
               </span>
-              <h1 className="mt-2 font-['Tajawal'] text-2xl font-black text-text-primary sm:text-3xl">
+              <h1 className="mt-2 font-tajawal text-2xl font-black text-text-primary sm:text-3xl">
                 {routine.name}
               </h1>
               {routine.description && (

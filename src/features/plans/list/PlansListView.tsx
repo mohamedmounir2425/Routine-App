@@ -538,7 +538,7 @@ export const PlansListView: React.FC<PlansListViewProps> = ({ initialHorizon }) 
             <MoreHorizontal className="size-4" strokeWidth={1.75} />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="font-['Tajawal']">
+        <DropdownMenuContent align="end" className="font-tajawal">
           <DropdownMenuItem onSelect={() => setTargetModalState({ plan, target: null })}>
             <Plus strokeWidth={1.75} />
             <span>إضافة مقياس</span>
@@ -954,7 +954,7 @@ export const PlansListView: React.FC<PlansListViewProps> = ({ initialHorizon }) 
   };
 
   return (
-    <div className="space-y-5 pb-20 text-right font-['Tajawal']">
+    <div className="space-y-5 pb-20 text-right font-tajawal">
       {!sharedOnly && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[var(--pl-text-muted)]">
@@ -1485,7 +1485,7 @@ export const PlansListView: React.FC<PlansListViewProps> = ({ initialHorizon }) 
           </div>
         }
       >
-        <div className="space-y-4 font-['Tajawal']">
+        <div className="space-y-4 font-tajawal">
           <div className="space-y-2">
             <span className="text-xs font-bold text-text-secondary block">المساحة المرتبطة</span>
             <div className="flex flex-wrap gap-1.5">

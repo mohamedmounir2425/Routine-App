@@ -367,7 +367,7 @@ export const ProofOfWorkSheet: React.FC<ProofOfWorkSheetProps> = ({
           )
         }
       >
-        <div className="space-y-5 text-right font-['Tajawal']">
+        <div className="space-y-5 text-right font-tajawal">
           {/* Single clean tab switcher */}
           <div className="inline-flex w-full p-1 rounded-xl bg-bg-subtle border border-border-default">
             <button

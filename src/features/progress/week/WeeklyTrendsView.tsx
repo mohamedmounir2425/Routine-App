@@ -32,7 +32,7 @@ export const WeeklyTrendsView: React.FC = () => {
 
   if (loading || !matrix) {
     return (
-      <div className="space-y-6 animate-in fade-in duration-300 w-full text-right font-['Tajawal'] pb-20">
+      <div className="space-y-6 animate-in fade-in duration-300 w-full text-right font-tajawal pb-20">
         <div className="flex flex-col gap-1 pb-3 border-b border-border-subtle">
           <h1 className="text-2xl font-black text-text-primary">الاتجاه الأسبوعي</h1>
           <p className="text-xs text-text-muted">تحليل الاستمرارية والتناسق على مدار الأسبوع</p>
@@ -49,7 +49,7 @@ export const WeeklyTrendsView: React.FC = () => {
   const { days, averageScore, bestDay, totalWorkouts, totalTasksCompleted, totalFocusMinutes } = matrix;
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300 w-full text-right font-['Tajawal'] pb-20">
+    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300 w-full text-right font-tajawal pb-20">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div>

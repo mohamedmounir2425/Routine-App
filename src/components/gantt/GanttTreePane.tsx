@@ -241,7 +241,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
               dir={timelineDirection}
               align="end"
               sideOffset={6}
-              className="z-[235] w-44 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-['Tajawal'] focus:outline-none"
+              className="z-[235] w-44 rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] p-1.5 font-tajawal focus:outline-none"
             >
               <div className="px-2 py-1 text-[10px] font-extrabold text-[var(--cu-text-muted)]">
                 الأعمدة الظاهرة
@@ -470,7 +470,7 @@ export const GanttTreePane: React.FC<GanttTreePaneProps> = ({
                             dir={timelineDirection}
                             align="start"
                             sideOffset={6}
-                            className="z-[245] w-[240px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-[var(--cu-shadow-popover)] p-2 font-['Tajawal'] space-y-1.5 focus:outline-none"
+                            className="z-[245] w-[240px] rounded-xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] shadow-[var(--cu-shadow-popover)] p-2 font-tajawal space-y-1.5 focus:outline-none"
                           >
                             <div className="text-[10px] font-extrabold text-[var(--cu-text-muted)]">
                               إضافة مهمة فرعية لـ «{row.task.title}»

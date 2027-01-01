@@ -1,18 +1,34 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check, Sliders, LayoutGrid, Calendar, BarChart2, Palette, Bell, PlaySquare, ShieldCheck, Settings } from 'lucide-react';
 import { UserSettings, TodayPreferences } from '../../types';
 import type { PwaSpaceId } from '../../config/pwaSpaces';
 import { DEFAULT_USER_SETTINGS } from '../../db/seeds/tipsAndDefaults';
 import { SpacesSettings } from './components/SpacesSettings';
-import { TodayPreferencesSettings } from './components/TodayPreferencesSettings';
-import { ProgressPreferencesSettings } from './components/ProgressPreferencesSettings';
-import { WorkoutVideoSettings } from './components/WorkoutVideoSettings';
-import { AudioVoiceSettings } from './components/AudioVoiceSettings';
-import { DailyRemindersSettings } from './components/DailyRemindersSettings';
-import { AppearanceLanguageSettings } from './components/AppearanceLanguageSettings';
-import { BackupDataSettings } from './components/BackupDataSettings';
-import { SyncConflictsSettings } from './components/SyncConflictsSettings';
+const TodayPreferencesSettings = lazy(() =>
+  import('./components/TodayPreferencesSettings').then((m) => ({ default: m.TodayPreferencesSettings }))
+);
+const ProgressPreferencesSettings = lazy(() =>
+  import('./components/ProgressPreferencesSettings').then((m) => ({ default: m.ProgressPreferencesSettings }))
+);
+const WorkoutVideoSettings = lazy(() =>
+  import('./components/WorkoutVideoSettings').then((m) => ({ default: m.WorkoutVideoSettings }))
+);
+const AudioVoiceSettings = lazy(() =>
+  import('./components/AudioVoiceSettings').then((m) => ({ default: m.AudioVoiceSettings }))
+);
+const DailyRemindersSettings = lazy(() =>
+  import('./components/DailyRemindersSettings').then((m) => ({ default: m.DailyRemindersSettings }))
+);
+const AppearanceLanguageSettings = lazy(() =>
+  import('./components/AppearanceLanguageSettings').then((m) => ({ default: m.AppearanceLanguageSettings }))
+);
+const BackupDataSettings = lazy(() =>
+  import('./components/BackupDataSettings').then((m) => ({ default: m.BackupDataSettings }))
+);
+const SyncConflictsSettings = lazy(() =>
+  import('./components/SyncConflictsSettings').then((m) => ({ default: m.SyncConflictsSettings }))
+);
 import { 
   getNotificationPermission, 
   requestNotificationPermission, 
@@ -149,11 +165,11 @@ export const SettingsView: React.FC<Props> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-black text-text-primary font-['Tajawal'] tracking-tight flex items-center gap-2.5">
+          <h2 className="text-2xl sm:text-3xl font-black text-text-primary font-tajawal tracking-tight flex items-center gap-2.5">
             <Settings className="w-6 h-6 text-space-text shrink-0" />
             <span>الإعدادات والتخصيص</span>
           </h2>
-          <p className="text-xs sm:text-sm text-text-muted mt-1 font-['Tajawal']">
+          <p className="text-xs sm:text-sm text-text-muted mt-1 font-tajawal">
             مركز التحكم الرئيسي: المساحات، تفضيلات اليوم، المظهر، الإشعارات، وتخصيص الحياة.
           </p>
         </div>
@@ -190,80 +206,82 @@ export const SettingsView: React.FC<Props> = ({
       </div>
 
       {/* Settings Grid */}
-      <div className="space-y-6">
-        {(activeSection === 'all' || activeSection === 'data') && <SyncConflictsSettings />}
-        {/* 1. Spaces Configuration */}
-        {(activeSection === 'all' || activeSection === 'spaces') && (
-          <SpacesSettings
-            settings={settings}
-            onToggle={handleToggle}
-          />
-        )}
-
-        {/* 2. Today Preferences */}
-        {(activeSection === 'all' || activeSection === 'today') && (
-          <TodayPreferencesSettings
-            settings={settings}
-            onUpdatePreferences={handleUpdateTodayPreferences}
-          />
-        )}
-
-        {/* 3. Progress Architecture & Weights */}
-        {(activeSection === 'all' || activeSection === 'progress') && (
-          <ProgressPreferencesSettings
-            settings={settings}
-          />
-        )}
-
-        {/* 4. Appearance & Language */}
-        {(activeSection === 'all' || activeSection === 'appearance') && (
-          <AppearanceLanguageSettings
-            theme={theme}
-            onSetTheme={onSetTheme}
-            isTvMode={isTvMode}
-            onToggleTvMode={onToggleTvMode}
-            canInstallPwa={canInstallPwa}
-            onInstallPwa={onInstallPwa}
-            enabledSpaces={settings.enabledSpaces}
-            onInstallSpacePwa={onInstallSpacePwa}
-            promptSpaceId={promptSpaceId}
-            activePwaSpace={activePwaSpace}
-          />
-        )}
-
-        {/* 5. Notifications & Reminders */}
-        {(activeSection === 'all' || activeSection === 'notifications') && (
-          <DailyRemindersSettings
-            settings={settings}
-            onToggle={handleToggle}
-            notificationStatus={notificationStatus}
-            onRequestNotification={handleRequestNotification}
-            onSendTestNotification={handleSendTestNotification}
-          />
-        )}
-
-        {/* 6. Exercise Player & Voice */}
-        {(activeSection === 'all' || activeSection === 'player') && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <WorkoutVideoSettings
+      <Suspense fallback={<div className="min-h-[30vh]" />}>
+        <div className="space-y-6">
+          {(activeSection === 'all' || activeSection === 'data') && <SyncConflictsSettings />}
+          {/* 1. Spaces Configuration */}
+          {(activeSection === 'all' || activeSection === 'spaces') && (
+            <SpacesSettings
               settings={settings}
               onToggle={handleToggle}
             />
-            <AudioVoiceSettings
+          )}
+
+          {/* 2. Today Preferences */}
+          {(activeSection === 'all' || activeSection === 'today') && (
+            <TodayPreferencesSettings
+              settings={settings}
+              onUpdatePreferences={handleUpdateTodayPreferences}
+            />
+          )}
+
+          {/* 3. Progress Architecture & Weights */}
+          {(activeSection === 'all' || activeSection === 'progress') && (
+            <ProgressPreferencesSettings
+              settings={settings}
+            />
+          )}
+
+          {/* 4. Appearance & Language */}
+          {(activeSection === 'all' || activeSection === 'appearance') && (
+            <AppearanceLanguageSettings
+              theme={theme}
+              onSetTheme={onSetTheme}
+              isTvMode={isTvMode}
+              onToggleTvMode={onToggleTvMode}
+              canInstallPwa={canInstallPwa}
+              onInstallPwa={onInstallPwa}
+              enabledSpaces={settings.enabledSpaces}
+              onInstallSpacePwa={onInstallSpacePwa}
+              promptSpaceId={promptSpaceId}
+              activePwaSpace={activePwaSpace}
+            />
+          )}
+
+          {/* 5. Notifications & Reminders */}
+          {(activeSection === 'all' || activeSection === 'notifications') && (
+            <DailyRemindersSettings
               settings={settings}
               onToggle={handleToggle}
+              notificationStatus={notificationStatus}
+              onRequestNotification={handleRequestNotification}
+              onSendTestNotification={handleSendTestNotification}
             />
-          </div>
-        )}
+          )}
 
-        {/* 7. Data, Backup & Reset */}
-        {(activeSection === 'all' || activeSection === 'data') && (
-          <BackupDataSettings
-            onRefreshData={onRefreshData}
-            onResetDefaults={handleResetDefaults}
-          />
-        )}
-      </div>
+          {/* 6. Exercise Player & Voice */}
+          {(activeSection === 'all' || activeSection === 'player') && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <WorkoutVideoSettings
+                settings={settings}
+                onToggle={handleToggle}
+              />
+              <AudioVoiceSettings
+                settings={settings}
+                onToggle={handleToggle}
+              />
+            </div>
+          )}
+
+          {/* 7. Data, Backup & Reset */}
+          {(activeSection === 'all' || activeSection === 'data') && (
+            <BackupDataSettings
+              onRefreshData={onRefreshData}
+              onResetDefaults={handleResetDefaults}
+            />
+          )}
+        </div>
+      </Suspense>
     </div>
   );
 };

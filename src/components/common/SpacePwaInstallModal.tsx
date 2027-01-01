@@ -89,7 +89,7 @@ export const SpacePwaInstallModal: React.FC<SpacePwaInstallModalProps> = ({
       dir={ar ? 'rtl' : 'ltr'}
       desktopClassName="max-w-md"
     >
-      <div className="space-y-4 pb-2 font-['Tajawal']">
+      <div className="space-y-4 pb-2 font-tajawal">
         {/* Space Preview Card */}
         <div
           className="flex items-center gap-3.5 rounded-2xl border border-border-default bg-bg-subtle p-4"

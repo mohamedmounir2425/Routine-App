@@ -1,5 +1,4 @@
 import type { ComponentType, CSSProperties } from 'react';
-import { motion } from 'framer-motion';
 import { ChevronUp, Plus } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -111,19 +110,13 @@ export function BottomNavBar({
   };
 
   return (
-    <motion.nav
+    <nav
       aria-label={ariaLabel}
       dir={dir}
       style={style}
-      initial={false}
-      animate={{
-        y: hidden ? 112 : 0,
-        opacity: hidden ? 0 : 1,
-      }}
-      transition={{ duration: 0.2, ease: 'easeOut' }}
       className={cn(
-        'fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(15,23,42,0.08)] backdrop-blur-md dark:shadow-[0_-6px_24px_-4px_rgba(0,0,0,0.42)] md:hidden',
-        hidden && 'pointer-events-none',
+        'fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(15,23,42,0.08)] backdrop-blur-md transition-all duration-200 ease-out dark:shadow-[0_-6px_24px_-4px_rgba(0,0,0,0.42)] md:hidden',
+        hidden ? 'translate-y-28 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100',
         className
       )}
     >
@@ -149,6 +142,6 @@ export function BottomNavBar({
 
         {endTabs.map(renderTab)}
       </div>
-    </motion.nav>
+    </nav>
   );
 }

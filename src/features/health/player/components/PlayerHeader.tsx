@@ -46,7 +46,7 @@ export const PlayerHeader: React.FC<PlayerHeaderProps> = ({
             <X className="w-5 h-5" />
           </button>
           <div className="min-w-0">
-            <span className="inline-block max-w-full truncate text-[11px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full bg-space-soft border border-space-border text-space-text font-['Tajawal']">
+            <span className="inline-block max-w-full truncate text-[11px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full bg-space-soft border border-space-border text-space-text font-tajawal">
               {routineName}
             </span>
             <div className="text-[10px] sm:text-[11px] text-text-muted mt-0.5 font-medium">

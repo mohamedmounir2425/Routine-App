@@ -566,7 +566,7 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
-              className="space-y-4 font-['Tajawal'] text-right"
+              className="space-y-4 font-tajawal text-right"
             >
               <p className="text-sm text-text-secondary leading-relaxed m-0">
                 ملخص إنجازك في آخر 7 أيام — كل خطوة هادئة تصنع فارقاً تراكمياً.
@@ -642,7 +642,7 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
-              className="space-y-3.5 font-['Tajawal'] text-right"
+              className="space-y-3.5 font-tajawal text-right"
             >
               <p className="text-xs sm:text-sm text-text-secondary m-0">
                 حدّث حالة كل هدف نشط بسطر سريع — تُحفظ التحديثات التي عدّلتها أو كتبت فيها فقط.
@@ -785,7 +785,7 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
-              className="space-y-3 font-['Tajawal'] text-right"
+              className="space-y-3 font-tajawal text-right"
             >
               <div className="flex items-center justify-between text-xs pb-2 border-b border-border-subtle">
                 <span className="font-bold text-text-secondary">توازن التركيز</span>
@@ -899,7 +899,7 @@ export const WeeklyReviewOverlay: React.FC<WeeklyReviewOverlayProps> = ({ open, 
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
-              className="space-y-4 font-['Tajawal'] text-right"
+              className="space-y-4 font-tajawal text-right"
             >
               <p className="text-xs sm:text-sm text-text-secondary leading-relaxed m-0">
                 اختر خطوة واحدة فقط لتثبيتها في يوم بكرة:

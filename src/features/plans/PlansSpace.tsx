@@ -39,9 +39,13 @@ import { addDaysToLocalDate, getLocalDateString } from '../../utils/dateUtils';
 import { cn } from '../../lib/utils';
 import { PlansWorkspaceShell } from './PlansWorkspaceShell';
 import { usePlansPrefs } from './plansPrefs';
-import { PlanModal } from './list/PlanModal';
+const PlanModal = lazy(() =>
+  import('./list/PlanModal').then((m) => ({ default: m.PlanModal }))
+);
 import { PlansSharingProvider, usePlansSharing } from './sharing/PlansSharingContext';
-import { PartnersManageSheet } from './sharing/PartnersManageSheet';
+const PartnersManageSheet = lazy(() =>
+  import('./sharing/PartnersManageSheet').then((m) => ({ default: m.PartnersManageSheet }))
+);
 import { WorkspaceBootSkeleton } from '../../components/layout/WorkspaceBootSkeleton';
 
 const PlansOverview = lazy(() => import('./PlansOverview').then((m) => ({ default: m.PlansOverview })));
@@ -117,6 +121,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
   const {
     unreadCount,
     pendingIncomingInvites,
+    partnersSheetOpen,
     setNotifOpen,
     setPartnersSheetOpen,
   } = usePlansSharing();
@@ -594,7 +599,7 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
         dir="rtl"
         desktopClassName="max-w-md"
       >
-        <div className="flex flex-col gap-4 pb-1 font-['Tajawal']">
+        <div className="flex flex-col gap-4 pb-1 font-tajawal">
           {/* 1. 2x2 Quick Add Grid */}
           <div>
             <div className="mb-2 text-[11px] font-bold text-text-muted">إضافة سريعة</div>
@@ -779,17 +784,25 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
       </ResponsiveOverlay>
 
       {/* Partners & Accountability Management Sheet */}
-      <PartnersManageSheet />
+      {partnersSheetOpen && (
+        <Suspense fallback={null}>
+          <PartnersManageSheet />
+        </Suspense>
+      )}
 
       {/* Global Quick Plan Creation Modal */}
-      <PlanModal
-        isOpen={quickPlanModalOpen}
-        onClose={() => setQuickPlanModalOpen(false)}
-        onPlanSaved={() => {
-          toast.success('تمت إضافة الهدف بنجاح');
-          if (pathname.startsWith('/plans/roadmap')) navigate('/plans/list');
-        }}
-      />
+      {quickPlanModalOpen && (
+        <Suspense fallback={null}>
+          <PlanModal
+            isOpen={quickPlanModalOpen}
+            onClose={() => setQuickPlanModalOpen(false)}
+            onPlanSaved={() => {
+              toast.success('تمت إضافة الهدف بنجاح');
+              if (pathname.startsWith('/plans/roadmap')) navigate('/plans/list');
+            }}
+          />
+        </Suspense>
+      )}
     </PlansWorkspaceShell>
   );
 };

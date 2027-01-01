@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -123,16 +123,20 @@ import { CalendarScheduleView } from './CalendarScheduleView';
 import { CalendarTimeGrid } from './CalendarTimeGrid';
 import { CalendarBacklogSidebar } from './CalendarBacklogSidebar';
 import { CalendarFilterPopover } from './CalendarFilterPopover';
-import {
-  CalendarQuickCreatePopover,
-  type QuickCreateAnchor,
-} from './CalendarQuickCreatePopover';
-import {
-  CalendarTaskContextMenu,
-  type ContextMenuState,
-} from './CalendarTaskContextMenu';
-import { CalendarFullCreateModal } from './CalendarFullCreateModal';
-import { CalendarCustomizeDrawer } from './CalendarCustomizeDrawer';
+import type { QuickCreateAnchor } from './CalendarQuickCreatePopover';
+import type { ContextMenuState } from './CalendarTaskContextMenu';
+const CalendarQuickCreatePopover = lazy(() =>
+  import('./CalendarQuickCreatePopover').then((m) => ({ default: m.CalendarQuickCreatePopover }))
+);
+const CalendarTaskContextMenu = lazy(() =>
+  import('./CalendarTaskContextMenu').then((m) => ({ default: m.CalendarTaskContextMenu }))
+);
+const CalendarFullCreateModal = lazy(() =>
+  import('./CalendarFullCreateModal').then((m) => ({ default: m.CalendarFullCreateModal }))
+);
+const CalendarCustomizeDrawer = lazy(() =>
+  import('./CalendarCustomizeDrawer').then((m) => ({ default: m.CalendarCustomizeDrawer }))
+);
 import { CalendarFilterBody } from './CalendarFilterPopover';
 import { ResponsiveOverlay } from '../ui/ResponsiveOverlay';
 
@@ -189,7 +193,7 @@ const ReadOnlySharedTaskDialog: React.FC<{
         <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-[2px]" />
         <Dialog.Content
           dir={dir}
-          className="fixed left-1/2 top-1/2 z-[205] w-[min(440px,calc(100vw-24px))] max-h-[85vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal'] focus:outline-none"
+          className="fixed left-1/2 top-1/2 z-[205] w-[min(440px,calc(100vw-24px))] max-h-[85vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-tajawal focus:outline-none"
         >
           <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cu-border)]">
             <div className="flex items-center gap-2 min-w-0">
@@ -385,7 +389,7 @@ const BuiltinTaskEditDialog: React.FC<QuickEditDialogProps> = ({
         <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-[2px]" />
         <Dialog.Content
           dir="rtl"
-          className="fixed left-1/2 top-1/2 z-[205] w-[min(480px,calc(100vw-24px))] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-['Tajawal'] focus:outline-none"
+          className="fixed left-1/2 top-1/2 z-[205] w-[min(480px,calc(100vw-24px))] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--cu-border-strong)] bg-[var(--cu-bg-elevated)] text-[var(--cu-text-primary)] shadow-[var(--cu-shadow-popover)] font-tajawal focus:outline-none"
         >
           <form onSubmit={handleSubmit}>
             <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cu-border)]">
@@ -1483,7 +1487,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
     >
       <div
         dir={dir}
-        className={`flex flex-col w-full h-[calc(100dvh-168px)] md:h-[calc(100vh-124px)] min-h-[480px] rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-primary)] overflow-hidden shadow-sm font-['Tajawal'] ${className}`}
+        className={`flex flex-col w-full h-[calc(100dvh-168px)] md:h-[calc(100vh-124px)] min-h-[480px] rounded-xl border border-[var(--cu-border)] bg-[var(--cu-bg-app)] text-[var(--cu-text-primary)] overflow-hidden shadow-sm font-tajawal ${className}`}
       >
         <CalendarToolbar
           mode={mode}
@@ -1838,7 +1842,7 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
                   borderColor: `color-mix(in srgb, ${getTaskAccentColor(activeDragTask, draftConfig.colorBy)} 68%, transparent)`,
                   borderInlineStartColor: getTaskAccentColor(activeDragTask, draftConfig.colorBy),
                 }}
-                className="px-2.5 py-1.5 rounded-lg border border-s-[3.5px] text-[var(--cu-text-primary)] shadow-2xl text-xs font-extrabold w-[210px] flex items-center gap-1.5 opacity-95 font-['Tajawal'] pointer-events-none"
+                className="px-2.5 py-1.5 rounded-lg border border-s-[3.5px] text-[var(--cu-text-primary)] shadow-2xl text-xs font-extrabold w-[210px] flex items-center gap-1.5 opacity-95 font-tajawal pointer-events-none"
               >
                 <span
                   className="w-2 h-2 rounded-full shrink-0"
@@ -1852,56 +1856,62 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
         )}
 
       {/* SINGLE SHARED Quick Create Popover */}
-      {!readOnly && (
-        <CalendarQuickCreatePopover
-          anchor={quickCreateAnchor}
-          mode={mode}
-          defaultSpaceId={defaultSpaceId}
-          defaultHomeKind={defaultHomeKind}
-          defaultProjectId={projectId}
-          defaultWorkstreamId={workstreamId}
-          projects={projects}
-          workstreams={workstreams}
-          plans={plans}
-          milestones={milestones}
-          onClose={() => setQuickCreateAnchor(null)}
-          onCreate={handleCreateTask}
-        />
+      {!readOnly && quickCreateAnchor && (
+        <Suspense fallback={null}>
+          <CalendarQuickCreatePopover
+            anchor={quickCreateAnchor}
+            mode={mode}
+            defaultSpaceId={defaultSpaceId}
+            defaultHomeKind={defaultHomeKind}
+            defaultProjectId={projectId}
+            defaultWorkstreamId={workstreamId}
+            projects={projects}
+            workstreams={workstreams}
+            plans={plans}
+            milestones={milestones}
+            onClose={() => setQuickCreateAnchor(null)}
+            onCreate={handleCreateTask}
+          />
+        </Suspense>
       )}
 
       {/* SINGLE SHARED Right-Click Context Menu */}
-      {!readOnly && (
-        <CalendarTaskContextMenu
-          state={contextMenuState}
-          focusedTaskId={activeFocus.focusedTaskId}
-          onClose={() => setContextMenuState(null)}
-          onOpenTask={handleOpenTaskInternal}
-          onPatchTask={handlePatchTask}
-          onDuplicate={handleDuplicateTask}
-          onMoveToBacklog={handleMoveToBacklog}
-          onDelete={handleDeleteTask}
-          onToggleFocus={hasExternalData ? undefined : handleToggleFocus}
-        />
+      {!readOnly && contextMenuState && (
+        <Suspense fallback={null}>
+          <CalendarTaskContextMenu
+            state={contextMenuState}
+            focusedTaskId={activeFocus.focusedTaskId}
+            onClose={() => setContextMenuState(null)}
+            onOpenTask={handleOpenTaskInternal}
+            onPatchTask={handlePatchTask}
+            onDuplicate={handleDuplicateTask}
+            onMoveToBacklog={handleMoveToBacklog}
+            onDelete={handleDeleteTask}
+            onToggleFocus={hasExternalData ? undefined : handleToggleFocus}
+          />
+        </Suspense>
       )}
 
       {/* Full Create Modal */}
-      {!readOnly && (
-        <CalendarFullCreateModal
-          open={fullCreateState.open}
-          initialItemType={fullCreateState.itemType}
-          initialDate={fullCreateState.initialDate ?? anchorDateStr}
-          mode={mode}
-          defaultSpaceId={defaultSpaceId}
-          defaultHomeKind={defaultHomeKind}
-          defaultProjectId={projectId}
-          defaultWorkstreamId={workstreamId}
-          projects={projects}
-          workstreams={workstreams}
-          plans={plans}
-          milestones={milestones}
-          onClose={() => setFullCreateState((prev) => ({ ...prev, open: false }))}
-          onCreate={handleCreateTask}
-        />
+      {!readOnly && fullCreateState.open && (
+        <Suspense fallback={null}>
+          <CalendarFullCreateModal
+            open={fullCreateState.open}
+            initialItemType={fullCreateState.itemType}
+            initialDate={fullCreateState.initialDate ?? anchorDateStr}
+            mode={mode}
+            defaultSpaceId={defaultSpaceId}
+            defaultHomeKind={defaultHomeKind}
+            defaultProjectId={projectId}
+            defaultWorkstreamId={workstreamId}
+            projects={projects}
+            workstreams={workstreams}
+            plans={plans}
+            milestones={milestones}
+            onClose={() => setFullCreateState((prev) => ({ ...prev, open: false }))}
+            onCreate={handleCreateTask}
+          />
+        </Suspense>
       )}
 
       {/* Mobile Filter Bottom Sheet (used by /work floating pill) */}
@@ -1927,13 +1937,17 @@ export const ClickUpCalendar: React.FC<ClickUpCalendarProps> = ({
       </ResponsiveOverlay>
 
       {/* Customize Drawer */}
-      <CalendarCustomizeDrawer
-        open={customizeOpen}
-        onOpenChange={setCustomizeOpen}
-        config={draftConfig}
-        onUpdateConfig={updateDraftConfig}
-        onResetDefaults={handleResetDefaults}
-      />
+      {customizeOpen && (
+        <Suspense fallback={null}>
+          <CalendarCustomizeDrawer
+            open={customizeOpen}
+            onOpenChange={setCustomizeOpen}
+            config={draftConfig}
+            onUpdateConfig={updateDraftConfig}
+            onResetDefaults={handleResetDefaults}
+          />
+        </Suspense>
+      )}
 
       {/* Built-in Edit Dialog (fallback when onOpenTask is omitted or returns false) */}
       {!readOnly && (

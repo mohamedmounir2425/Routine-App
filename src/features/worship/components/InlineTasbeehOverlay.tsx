@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Hand, Hash, Minus, Moon, RotateCcw, X } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import type { Options as ConfettiOptions } from 'canvas-confetti';
+const fireConfetti = (opts?: ConfettiOptions) => { void import('canvas-confetti').then((m) => m.default(opts)).catch(() => {}); };
 import { tasbeehAudio } from '../tasbeeh/tasbeehAudio';
 import { IslamicPatternBg, TasbeehIcon } from './WorshipIcons';
 import { OledBatterySaverOverlay } from './OledBatterySaverOverlay';
@@ -181,7 +182,7 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
         }
         if (!batterySaver) {
           try {
-            confetti({ particleCount: 40, spread: 50, origin: { y: 0.65 } });
+            fireConfetti({ particleCount: 40, spread: 50, origin: { y: 0.65 } });
           } catch {
             // ignore
           }
@@ -456,7 +457,7 @@ export const InlineTasbeehOverlay: React.FC<InlineTasbeehOverlayProps> = ({
           {sparks.map((sp) => (
             <span
               key={sp.id}
-              className="worship-dhikr-spark fixed font-['Tajawal'] font-black whitespace-nowrap select-none"
+              className="worship-dhikr-spark fixed font-tajawal font-black whitespace-nowrap select-none"
               style={{
                 left: `${sp.x}px`,
                 top: `${sp.y - 16}px`,

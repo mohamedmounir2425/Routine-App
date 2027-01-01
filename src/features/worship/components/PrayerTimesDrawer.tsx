@@ -87,7 +87,7 @@ export const PrayerTimesDrawer: React.FC<PrayerTimesDrawerProps> = ({ open, onCl
   return (
     <Drawer
       title={
-        <div className="flex items-center gap-2 font-['Tajawal'] font-black">
+        <div className="flex items-center gap-2 font-tajawal font-black">
           <Clock className="w-4 h-4 text-space-text" />
           <span>مواقيت الصلاة اليوم</span>
         </div>
