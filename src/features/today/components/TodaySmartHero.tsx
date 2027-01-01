@@ -590,7 +590,7 @@ export const TodaySmartHero: React.FC<TodaySmartHeroProps> = React.memo(({
         }
         dir={ar ? 'rtl' : 'ltr'}
       >
-        <form onSubmit={(e) => void handleInterruptSubmit(e)} className="space-y-4 font-['Tajawal']">
+        <form onSubmit={(e) => void handleInterruptSubmit(e)} className="space-y-4 font-tajawal">
           <input
             type="text"
             autoFocus

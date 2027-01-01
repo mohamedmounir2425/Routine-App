@@ -149,7 +149,7 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = React.mem
   }
 
   return (
-    <section aria-label={ar ? 'إيقاع يومك' : 'Your day rhythm'} className="space-y-3.5 min-w-0 font-['Tajawal']">
+    <section aria-label={ar ? 'إيقاع يومك' : 'Your day rhythm'} className="space-y-3.5 min-w-0 font-tajawal">
       {/* Progressive Disclosure: Search & Filter Bar (hidden by default) */}
       {(searchOpen || hasActiveFilter) && (
         <div className="rounded-2xl border border-border-default bg-bg-surface p-3 space-y-2.5 shadow-[var(--shadow-card)]">

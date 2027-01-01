@@ -11,7 +11,7 @@
 
 @font-face {
   font-family: 'Tajawal Fallback';
-  src: local('Segoe UI'), local('Arial'), local('Tahoma');
+  src: local('Roboto'), local('Segoe UI'), local('Arial'), local('Tahoma');
   size-adjust: 95%;
   ascent-override: 98%;
   descent-override: 28%;
@@ -1626,7 +1626,7 @@ html.light .worship-theme .ant-select-arrow {
   border: 1px solid var(--border-strong) !important;
   border-inline-start: 4px solid var(--border-strong) !important;
   padding: 11px 16px !important;
-  font-family: 'Tajawal', sans-serif !important;
+  font-family: 'Tajawal', 'Tajawal Fallback', sans-serif !important;
   font-size: 13px !important;
   font-weight: 700 !important;
   line-height: 1.5 !important;
@@ -1695,7 +1695,7 @@ html.light .ant-message .ant-message-notice-wrapper .ant-message-notice-content 
   color: var(--text-primary) !important;
   border: 1px solid var(--border-default) !important;
   padding: 9px 12px !important;
-  font-family: 'Tajawal', sans-serif !important;
+  font-family: 'Tajawal', 'Tajawal Fallback', sans-serif !important;
   font-size: 13px !important;
   font-weight: 600 !important;
   line-height: 1.4 !important;
@@ -1744,7 +1744,7 @@ html.light .ant-message .ant-message-notice-wrapper .ant-message-notice-content 
   background: var(--space-soft) !important;
   color: var(--space-text) !important;
   border: 1px solid var(--space-border) !important;
-  font-family: 'Tajawal', sans-serif !important;
+  font-family: 'Tajawal', 'Tajawal Fallback', sans-serif !important;
   font-weight: 700 !important;
   font-size: 12px !important;
   padding: 5px 10px !important;
@@ -1760,7 +1760,7 @@ html.light .ant-message .ant-message-notice-wrapper .ant-message-notice-content 
   background: var(--bg-subtle) !important;
   color: var(--text-primary) !important;
   border: 1px solid var(--border-default) !important;
-  font-family: 'Tajawal', sans-serif !important;
+  font-family: 'Tajawal', 'Tajawal Fallback', sans-serif !important;
   font-weight: 600 !important;
   font-size: 12px !important;
   padding: 5px 10px !important;

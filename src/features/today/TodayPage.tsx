@@ -1130,10 +1130,36 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     []
   );
 
+  if (isLoading && !data) {
+    return (
+      <div
+        dir={ar ? 'rtl' : 'ltr'}
+        className="max-w-[1160px] mx-auto px-3 sm:px-4 pb-24 space-y-5 sm:space-y-6 font-tajawal"
+        aria-busy="true"
+      >
+        <div className="h-12 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+        <div className="h-[340px] sm:h-[260px] rounded-3xl bg-bg-surface border border-border-default animate-pulse" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-7 space-y-3">
+            <div className="h-14 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+            <div className="h-28 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+            <div className="h-20 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+          </div>
+          <div className="lg:col-span-5 grid grid-cols-2 gap-3">
+            <div className="h-28 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+            <div className="h-28 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+            <div className="h-28 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+            <div className="h-28 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       dir={ar ? 'rtl' : 'ltr'}
-      className="max-w-[1160px] mx-auto px-3 sm:px-4 pb-24 space-y-5 sm:space-y-6 font-['Tajawal']"
+      className="max-w-[1160px] mx-auto px-3 sm:px-4 pb-24 space-y-5 sm:space-y-6 font-tajawal"
     >
       {/* 1. Slim 1-Line Header (+ conditional work-hours posture break pill) */}
       <TodayHeader
@@ -1208,40 +1234,32 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       {/* 3 & 4. Two-Column Calm Workspace: Rhythm Timeline + Living Space Bento */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 min-w-0">
-          {isLoading && !data ? (
-            <div className="space-y-3">
-              <div className="h-14 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
-              <div className="h-28 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
-              <div className="h-14 rounded-2xl bg-bg-surface border border-border-default animate-pulse" />
-            </div>
-          ) : (
-            <TodayRhythmTimeline
-              ar={ar}
-              currentWindowId={currentWindow.id}
-              timeline={groupedTimeline}
-              busy={busy}
-              activeFocusedTaskId={activeFocusState.focusedTaskId}
-              searchOpen={searchOpen}
-              searchQuery={searchQuery}
-              onSearchQueryChange={setSearchQuery}
-              statusFilter={statusFilter}
-              onStatusFilterChange={setStatusFilter}
-              selectedSpace={selectedSpace}
-              onClearFilters={handleClearFilters}
-              onCloseSearch={stableCloseSearch}
-              onTogglePrayer={stableTogglePrayer}
-              onCompleteAzkar={stableCompleteAzkar}
-              onStartFocus={stableStartFocus}
-              onExecuteAction={stableExecuteItem}
-              onAddQuranPage={stableAddQuranPage}
-              onEditTask={stableEditTask}
-              onDeferTask={stableDeferTask}
-              onRemoveFromDay={stableRemoveFromDay}
-              onRollOverOverdue={stableRollOverOverdue}
-              onOpenSpacePicker={stableOpenSpacePicker}
-              onOpenShutdown={stableOpenShutdown}
-            />
-          )}
+          <TodayRhythmTimeline
+            ar={ar}
+            currentWindowId={currentWindow.id}
+            timeline={groupedTimeline}
+            busy={busy}
+            activeFocusedTaskId={activeFocusState.focusedTaskId}
+            searchOpen={searchOpen}
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            selectedSpace={selectedSpace}
+            onClearFilters={handleClearFilters}
+            onCloseSearch={stableCloseSearch}
+            onTogglePrayer={stableTogglePrayer}
+            onCompleteAzkar={stableCompleteAzkar}
+            onStartFocus={stableStartFocus}
+            onExecuteAction={stableExecuteItem}
+            onAddQuranPage={stableAddQuranPage}
+            onEditTask={stableEditTask}
+            onDeferTask={stableDeferTask}
+            onRemoveFromDay={stableRemoveFromDay}
+            onRollOverOverdue={stableRollOverOverdue}
+            onOpenSpacePicker={stableOpenSpacePicker}
+            onOpenShutdown={stableOpenShutdown}
+          />
         </div>
 
         <div className="lg:col-span-5 lg:sticky lg:top-6 min-w-0">

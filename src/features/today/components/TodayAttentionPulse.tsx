@@ -25,7 +25,7 @@ export const TodayAttentionPulse: React.FC<TodayAttentionPulseProps> = ({
 
   if (attention.items.length === 0) {
     return (
-      <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-200 font-['Tajawal']">
+      <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-200 font-tajawal">
         <CheckCircle2 className="size-4 shrink-0" />
         <span>{ar ? attention.calmEmptyAr : attention.calmEmptyEn}</span>
       </div>
@@ -36,7 +36,7 @@ export const TodayAttentionPulse: React.FC<TodayAttentionPulseProps> = ({
   const hiddenCount = attention.items.length - visible.length;
 
   return (
-    <div className="rounded-2xl border border-border-default bg-bg-subtle/60 p-3 space-y-2 font-['Tajawal']">
+    <div className="rounded-2xl border border-border-default bg-bg-subtle/60 p-3 space-y-2 font-tajawal">
       {visible.map((entry) => {
         const meta = TODAY_SPACE_META[entry.space];
         return (

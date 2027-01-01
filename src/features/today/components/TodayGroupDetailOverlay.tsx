@@ -63,7 +63,7 @@ export const TodayGroupDetailOverlay: React.FC<TodayGroupDetailOverlayProps> = (
       description={ar ? space.labelAr : space.labelEn}
       dir={ar ? 'rtl' : 'ltr'}
     >
-      <div className="space-y-4 font-['Tajawal']">
+      <div className="space-y-4 font-tajawal">
         {/* Progress Header */}
         <div className="rounded-2xl border border-border-default bg-bg-subtle/60 p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs font-bold">

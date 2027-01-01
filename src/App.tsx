@@ -36,22 +36,56 @@ const GlobalShortcutsModal = lazy(() =>
   }))
 );
 
-const SpacesPage = lazy(() => import('./features/spaces').then(module => ({ default: module.SpacesPage })));
-const SpacesOnboardingModal = lazy(() => import('./features/spaces').then(module => ({ default: module.SpacesOnboardingModal })));
+const loadSpacesPage = () => import('./features/spaces');
+const loadHealthSpace = () => import('./features/health');
+const loadHomeSpace = () => import('./features/home');
+const loadWorkSpace = () => import('./features/work');
+const loadWorshipSpace = () => import('./features/worship');
+const loadPlansSpace = () => import('./features/plans');
+const loadFinanceSpace = () => import('./features/finance');
+const loadMarsaSpace = () => import('./features/marsa');
+const loadGlobalProgressSpace = () => import('./features/progress');
+const loadTodayPage = () => import('./features/today');
+const loadSettingsView = () => import('./features/settings');
+const loadGlobalCalendarPage = () => import('./components/calendar/GlobalCalendarPage');
+
+// Preload the active route chunk immediately alongside AuthContext/DB initialization
+if (typeof window !== 'undefined') {
+  const firstSeg = window.location.pathname.split('/')[1]?.toLowerCase() || 'today';
+  const preloaderMap: Record<string, () => Promise<unknown>> = {
+    today: loadTodayPage,
+    spaces: loadSpacesPage,
+    worship: loadWorshipSpace,
+    health: loadHealthSpace,
+    work: loadWorkSpace,
+    home: loadHomeSpace,
+    plans: loadPlansSpace,
+    finance: loadFinanceSpace,
+    marsa: loadMarsaSpace,
+    progress: loadGlobalProgressSpace,
+    calendar: loadGlobalCalendarPage,
+    settings: loadSettingsView,
+  };
+  const preload = preloaderMap[firstSeg] ?? loadTodayPage;
+  void preload();
+}
+
+const SpacesPage = lazy(() => loadSpacesPage().then(module => ({ default: module.SpacesPage })));
+const SpacesOnboardingModal = lazy(() => loadSpacesPage().then(module => ({ default: module.SpacesOnboardingModal })));
 const AuthModal = lazy(() => import('./components/auth/AuthModal').then(module => ({ default: module.AuthModal })));
 const SpacePwaInstallModal = lazy(() => import('./components/common/SpacePwaInstallModal').then(module => ({ default: module.SpacePwaInstallModal })));
 
-const HealthSpace = lazy(() => import('./features/health').then(module => ({ default: module.HealthSpace })));
-const HomeSpace = lazy(() => import('./features/home').then(module => ({ default: module.HomeSpace })));
-const WorkSpace = lazy(() => import('./features/work').then(module => ({ default: module.WorkSpace })));
-const WorshipSpace = lazy(() => import('./features/worship').then(module => ({ default: module.WorshipSpace })));
-const PlansSpace = lazy(() => import('./features/plans').then(module => ({ default: module.PlansSpace })));
-const FinanceSpace = lazy(() => import('./features/finance').then(module => ({ default: module.FinanceSpace })));
-const MarsaSpace = lazy(() => import('./features/marsa').then(module => ({ default: module.MarsaSpace })));
-const GlobalProgressSpace = lazy(() => import('./features/progress').then(module => ({ default: module.GlobalProgressSpace })));
-const TodayPage = lazy(() => import('./features/today').then(module => ({ default: module.TodayPage })));
-const SettingsView = lazy(() => import('./features/settings').then(module => ({ default: module.SettingsView })));
-const GlobalCalendarPage = lazy(() => import('./components/calendar/GlobalCalendarPage').then(module => ({ default: module.GlobalCalendarPage })));
+const HealthSpace = lazy(() => loadHealthSpace().then(module => ({ default: module.HealthSpace })));
+const HomeSpace = lazy(() => loadHomeSpace().then(module => ({ default: module.HomeSpace })));
+const WorkSpace = lazy(() => loadWorkSpace().then(module => ({ default: module.WorkSpace })));
+const WorshipSpace = lazy(() => loadWorshipSpace().then(module => ({ default: module.WorshipSpace })));
+const PlansSpace = lazy(() => loadPlansSpace().then(module => ({ default: module.PlansSpace })));
+const FinanceSpace = lazy(() => loadFinanceSpace().then(module => ({ default: module.FinanceSpace })));
+const MarsaSpace = lazy(() => loadMarsaSpace().then(module => ({ default: module.MarsaSpace })));
+const GlobalProgressSpace = lazy(() => loadGlobalProgressSpace().then(module => ({ default: module.GlobalProgressSpace })));
+const TodayPage = lazy(() => loadTodayPage().then(module => ({ default: module.TodayPage })));
+const SettingsView = lazy(() => loadSettingsView().then(module => ({ default: module.SettingsView })));
+const GlobalCalendarPage = lazy(() => loadGlobalCalendarPage().then(module => ({ default: module.GlobalCalendarPage })));
 
 export function App() {
   const app = useAppController();
@@ -184,7 +218,7 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
             : { paddingLeft: quickNotesDock.width }
           : undefined
       }
-      className={`min-h-screen bg-[#070b14] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-['Tajawal'] relative overflow-x-hidden ${
+      className={`min-h-screen bg-[#070b14] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-tajawal relative overflow-x-hidden ${
         quickNotesDock?.isResizing ? '' : 'transition-[padding] duration-200'
       } ${isHomeSpace ? 'home-app' : ''} ${isTvMode ? 'tv-mode text-lg' : ''}`}
     >

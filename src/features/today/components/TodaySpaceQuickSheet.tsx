@@ -108,7 +108,7 @@ export const TodaySpaceQuickSheet: React.FC<TodaySpaceQuickSheetProps> = ({
       description={ar ? 'سجّل إنجازك مباشرة بدون مغادرة اليوم' : 'Log progress right from Today'}
       dir={ar ? 'rtl' : 'ltr'}
     >
-      <div className="space-y-4 font-['Tajawal']">
+      <div className="space-y-4 font-tajawal">
         {/* WORSHIP */}
         {activeSpace === 'worship' && (() => {
           const w = snapshots?.worship;

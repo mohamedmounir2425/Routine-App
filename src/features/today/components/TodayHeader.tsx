@@ -50,7 +50,7 @@ export const TodayHeader: React.FC<TodayHeaderProps> = React.memo(({
   }).format(new Date());
 
   return (
-    <header className="border-b border-border-subtle pb-3 space-y-2.5 font-['Tajawal']">
+    <header className="border-b border-border-subtle pb-3 space-y-2.5 font-tajawal">
       {/* Row 1: Compact 1-line bar */}
       <div className="flex items-center justify-between gap-2 min-w-0">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">

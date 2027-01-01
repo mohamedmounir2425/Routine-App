@@ -124,7 +124,7 @@ export const TodayPreferencesModal: React.FC<TodayPreferencesModalProps> = ({
         </div>
       }
     >
-      <div className="space-y-5 font-['Tajawal']">
+      <div className="space-y-5 font-tajawal">
         {/* Section 1: Day Rhythm & Work Schedule */}
         <section className="space-y-3">
           <div className="flex items-center gap-1.5 text-xs font-black text-text-secondary">

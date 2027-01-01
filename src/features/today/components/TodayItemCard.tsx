@@ -308,7 +308,7 @@ export const TodayItemCard: React.FC<TodayItemCardProps> = ({
                 <MoreHorizontal className="size-4" />
               </button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-48 p-1.5 font-['Tajawal']">
+            <PopoverContent align="end" className="w-48 p-1.5 font-tajawal">
               {item.actionType === 'toggle_task' && onEditTask && (
                 <button
                   type="button"

@@ -55,7 +55,7 @@ export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = React.memo(({
 
   if (orderedIds.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-border-strong bg-bg-surface p-6 text-center space-y-3 font-['Tajawal']">
+      <div className="rounded-2xl border border-dashed border-border-strong bg-bg-surface p-6 text-center space-y-3 font-tajawal">
         <p className="text-xs font-bold text-text-muted m-0">
           {ar ? 'كل المساحات مخفية حالياً.' : 'All spaces are currently hidden.'}
         </p>
@@ -71,7 +71,7 @@ export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = React.memo(({
   }
 
   return (
-    <section aria-label={ar ? 'مساحات حياتك' : 'Your life spaces'} className="space-y-3 font-['Tajawal']">
+    <section aria-label={ar ? 'مساحات حياتك' : 'Your life spaces'} className="space-y-3 font-tajawal">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <h2 className="text-sm font-black text-text-primary m-0">
           {ar ? 'مساحاتك الحية' : 'Your spaces'}

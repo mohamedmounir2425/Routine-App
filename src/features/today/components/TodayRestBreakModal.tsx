@@ -102,7 +102,7 @@ export const TodayRestBreakModal: React.FC<TodayRestBreakModalProps> = ({
       }
       dir={ar ? 'rtl' : 'ltr'}
     >
-      <div className="space-y-5 font-['Tajawal'] text-center">
+      <div className="space-y-5 font-tajawal text-center">
         {/* Duration Preset Pills */}
         <div className="flex items-center justify-center gap-2">
           {DURATION_PRESETS.map((mins) => (
