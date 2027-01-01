@@ -26,7 +26,7 @@ import {
   readPlannedHomeShoppingSummary,
   type PlannedHomeShoppingSummary,
 } from '../../db/financeBridge';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, useSyncStatus } from '../../context/AuthContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useVisualViewport } from '../../hooks/useVisualViewport';
 import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
@@ -92,7 +92,8 @@ export function FinanceSpace({ theme = 'dark', onToggleTheme }: FinanceSpaceProp
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const todayStr = useMemo(() => getLocalDateString(), []);
-  const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
+  const { user, openAuthModal, triggerSync } = useAuth();
+  const { syncStatus } = useSyncStatus();
   const isMobile = useIsMobile();
   const { isKeyboardOpen } = useVisualViewport(isMobile);
 

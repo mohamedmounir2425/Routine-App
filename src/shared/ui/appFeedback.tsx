@@ -1,37 +1,11 @@
-import { useEffect } from 'react';
-import {
-  App as AntdApp,
-  Button,
-  message as staticMessage,
-  notification as staticNotification,
-} from 'antd';
-import type { MessageInstance } from 'antd/es/message/interface';
-import type { NotificationInstance } from 'antd/es/notification/interface';
+import type React from 'react';
+import { toast } from 'sonner';
 
-let activeMessageApi: MessageInstance | null = null;
-let activeNotificationApi: NotificationInstance | null = null;
-
-export function registerAppFeedbackApis(
-  msgApi: MessageInstance,
-  notifApi: NotificationInstance
-): void {
-  activeMessageApi = msgApi;
-  activeNotificationApi = notifApi;
-}
-
-export function clearAppFeedbackApis(): void {
-  activeMessageApi = null;
-  activeNotificationApi = null;
-}
-
-export const AppFeedbackBridge: React.FC = () => {
-  const { message, notification } = AntdApp.useApp();
-  useEffect(() => {
-    registerAppFeedbackApis(message, notification);
-    return () => clearAppFeedbackApis();
-  }, [message, notification]);
-  return null;
-};
+/**
+ * Legacy bridge kept as a no-op so space-scoped UIProvider remains compatible
+ * without pulling antd into the root application bundle.
+ */
+export const AppFeedbackBridge: React.FC = () => null;
 
 export interface AppNotifyOptions {
   type?: 'success' | 'info' | 'warning' | 'error';
@@ -43,88 +17,47 @@ export interface AppNotifyOptions {
   onAction?: () => void;
 }
 
-function getMessageApi(): MessageInstance | null {
-  if (typeof window === 'undefined') return null;
-  return activeMessageApi ?? staticMessage;
-}
-
-function getNotificationApi(): NotificationInstance | null {
-  if (typeof window === 'undefined') return null;
-  return activeNotificationApi ?? staticNotification;
+function toMs(durationSeconds: number): number {
+  return Math.round(durationSeconds * 1000);
 }
 
 export const appFeedback = {
   success(content: string, duration = 2.4): void {
-    const api = getMessageApi();
-    if (!api) return;
-    void api.success({
-      content,
-      duration,
-      className: 'app-feedback-msg app-feedback-type-success',
-    });
+    if (typeof window === 'undefined') return;
+    toast.success(content, { duration: toMs(duration) });
   },
   info(content: string, duration = 2.4): void {
-    const api = getMessageApi();
-    if (!api) return;
-    void api.info({
-      content,
-      duration,
-      className: 'app-feedback-msg app-feedback-type-info',
-    });
+    if (typeof window === 'undefined') return;
+    toast.info(content, { duration: toMs(duration) });
   },
   warning(content: string, duration = 3.8): void {
-    const api = getMessageApi();
-    if (!api) return;
-    void api.warning({
-      content,
-      duration,
-      className: 'app-feedback-msg app-feedback-type-warning',
-    });
+    if (typeof window === 'undefined') return;
+    toast.warning(content, { duration: toMs(duration) });
   },
   error(content: string, duration = 4.6): void {
-    const api = getMessageApi();
-    if (!api) return;
-    void api.error({
-      content,
-      duration,
-      className: 'app-feedback-msg app-feedback-type-error',
-    });
+    if (typeof window === 'undefined') return;
+    toast.error(content, { duration: toMs(duration) });
   },
   notify({
     type = 'info',
     title,
     description,
     duration = 4.2,
-    dir,
     actionLabel,
     onAction,
   }: AppNotifyOptions): void {
-    const api = getNotificationApi();
-    if (!api) return;
-    const key = `lifeos_notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const resolvedPlacement =
-      dir === 'ltr' ? 'topRight' : dir === 'rtl' ? 'topLeft' : undefined;
-    api[type]({
-      key,
-      message: title,
+    if (typeof window === 'undefined') return;
+    toast[type](title, {
       description,
-      duration,
-      className: `app-feedback-notif app-feedback-type-${type}`,
-      ...(resolvedPlacement ? { placement: resolvedPlacement } : {}),
-      btn:
-        actionLabel && onAction ? (
-          <Button
-            type="primary"
-            size="small"
-            className="app-feedback-action-btn"
-            onClick={() => {
-              api.destroy(key);
-              onAction();
-            }}
-          >
-            {actionLabel}
-          </Button>
-        ) : undefined,
+      duration: toMs(duration),
+      ...(actionLabel && onAction
+        ? {
+            action: {
+              label: actionLabel,
+              onClick: onAction,
+            },
+          }
+        : {}),
     });
   },
 };

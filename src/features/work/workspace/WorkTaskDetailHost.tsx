@@ -158,7 +158,6 @@ export const WorkTaskDetailHost: React.FC<WorkTaskDetailHostProps> = ({
   const { requestStopFocus, guardModalProps } = useWorkTimerGuard({
     activeFocus,
     focusedTask,
-    elapsedSeconds,
     onAfterMutate: handleTimerMutated,
   });
 

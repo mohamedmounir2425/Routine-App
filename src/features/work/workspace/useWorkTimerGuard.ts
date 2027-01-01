@@ -16,10 +16,11 @@ import {
 } from '../focus/focusEngine';
 import type { WorkTimerGuardModalProps } from './WorkTimerGuardModal';
 
+import { computeElapsedSeconds } from './WorkLiveElapsedTimer';
+
 interface UseWorkTimerGuardParams {
   activeFocus: ActiveFocusState;
   focusedTask: LifeTask | null;
-  elapsedSeconds: number;
   onAfterMutate: () => Promise<void> | void;
 }
 
@@ -40,7 +41,6 @@ function formatTabTimer(totalSeconds: number): string {
 export function useWorkTimerGuard({
   activeFocus,
   focusedTask,
-  elapsedSeconds,
   onAfterMutate,
 }: UseWorkTimerGuardParams) {
   const [settings, setSettings] = useState<FocusGuardSettings>(() =>
@@ -73,11 +73,12 @@ export function useWorkTimerGuard({
     }
   }, [activeFocus.focusedTaskId, activeFocus.activeSession?.id]);
 
-  // Live Browser Tab Title indicator while a focus timer is running
+  // Live Browser Tab Title indicator while a focus timer is running (zero React re-renders)
+  const activeSessionStartedAt = activeFocus.activeSession?.startedAt ?? null;
   useEffect(() => {
     if (typeof document === 'undefined') return;
 
-    if (!focusedTask) {
+    if (!focusedTask || !activeSessionStartedAt) {
       if (baseTitleRef.current !== null) {
         document.title = baseTitleRef.current;
         baseTitleRef.current = null;
@@ -93,8 +94,13 @@ export function useWorkTimerGuard({
       focusedTask.title.length > 36
         ? `${focusedTask.title.slice(0, 35)}…`
         : focusedTask.title;
-    document.title = `⏱ ${formatTabTimer(elapsedSeconds)} · ${shortTitle}`;
-  }, [focusedTask, elapsedSeconds]);
+    const updateTitle = () => {
+      document.title = `⏱ ${formatTabTimer(computeElapsedSeconds(activeSessionStartedAt))} · ${shortTitle}`;
+    };
+    updateTitle();
+    const id = window.setInterval(updateTitle, 1000);
+    return () => window.clearInterval(id);
+  }, [focusedTask, activeSessionStartedAt]);
 
   // Restore document.title on unmount
   useEffect(() => {

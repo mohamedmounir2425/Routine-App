@@ -23,7 +23,86 @@ function normalizeTag(raw: string): string {
   return raw.trim().replace(/^#+/, '').trim();
 }
 
-export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = ({
+export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = (props) => {
+  const {
+    value,
+    disabled = false,
+    dir = 'ltr',
+    placeholder,
+    className,
+    ariaLabel,
+    renderTrigger,
+  } = props;
+  const [open, setOpen] = useState(false);
+
+  if (open) {
+    return <WorkTagsPopoverOpen {...props} onClose={() => setOpen(false)} />;
+  }
+
+  const isRtl = dir === 'rtl';
+  const resolvedPlaceholder = placeholder ?? (isRtl ? 'الوسوم...' : 'Tags');
+
+  if (renderTrigger) {
+    return (
+      <button
+        type="button"
+        dir={dir}
+        disabled={disabled}
+        aria-label={ariaLabel ?? resolvedPlaceholder}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!disabled) setOpen(true);
+        }}
+        className={cn('inline-flex items-center cursor-pointer disabled:opacity-60 disabled:cursor-default', className)}
+      >
+        {renderTrigger({ open: false, tags: value })}
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      dir={dir}
+      disabled={disabled}
+      aria-label={ariaLabel ?? resolvedPlaceholder}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!disabled) setOpen(true);
+      }}
+      className={cn(
+        'w-full min-h-8 md:h-8 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center gap-1.5 text-start text-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default min-w-0',
+        className
+      )}
+    >
+      <Tag className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0" strokeWidth={1.75} />
+      {value.length === 0 ? (
+        <span className="text-[var(--cu-text-muted)] truncate">{resolvedPlaceholder}</span>
+      ) : (
+        <span className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+          {value.slice(0, 2).map((tag) => (
+            <span
+              key={tag}
+              dir="auto"
+              className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] text-[11px] font-semibold truncate max-w-[96px]"
+            >
+              #{tag}
+            </span>
+          ))}
+          {value.length > 2 && (
+            <span className="text-[10.5px] font-mono text-[var(--cu-text-muted)] shrink-0">
+              +{value.length - 2}
+            </span>
+          )}
+        </span>
+      )}
+    </button>
+  );
+};
+
+const WorkTagsPopoverOpen: React.FC<
+  WorkTagsPopoverProps & { onClose: () => void }
+> = ({
   value,
   availableTags = [],
   onChange,
@@ -34,16 +113,16 @@ export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = ({
   className,
   ariaLabel,
   renderTrigger,
+  onClose,
 }) => {
   const isMobile = useIsMobile();
   const isRtl = dir === 'rtl';
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  useWorkPopoverDismiss(open && !isMobile, () => setOpen(false), [triggerRef, contentRef]);
+  useWorkPopoverDismiss(!isMobile, onClose, [triggerRef, contentRef]);
 
   const allOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -97,10 +176,13 @@ export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = ({
       dir={dir}
       disabled={disabled}
       aria-label={ariaLabel ?? resolvedPlaceholder}
-      onClick={isMobile ? () => !disabled && setOpen(true) : undefined}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (isMobile) onClose();
+      }}
       className={cn('inline-flex items-center cursor-pointer disabled:opacity-60 disabled:cursor-default', className)}
     >
-      {renderTrigger({ open, tags: value })}
+      {renderTrigger({ open: true, tags: value })}
     </button>
   ) : (
     <button
@@ -109,7 +191,10 @@ export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = ({
       dir={dir}
       disabled={disabled}
       aria-label={ariaLabel ?? resolvedPlaceholder}
-      onClick={isMobile ? () => !disabled && setOpen(true) : undefined}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (isMobile) onClose();
+      }}
       className={cn(
         'w-full min-h-8 md:h-8 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] hover:bg-[var(--cu-bg-surface-hover)] flex items-center gap-1.5 text-start text-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default min-w-0',
         className
@@ -253,8 +338,10 @@ export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = ({
       <>
         {triggerNode}
         <ResponsiveOverlay
-          open={open}
-          onOpenChange={setOpen}
+          open
+          onOpenChange={(next) => {
+            if (!next) onClose();
+          }}
           dir={dir}
           kind="details"
           title={isRtl ? 'الوسوم (Tags)' : 'Tags'}
@@ -267,7 +354,15 @@ export const WorkTagsPopover: React.FC<WorkTagsPopoverProps> = ({
   }
 
   return (
-    <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery(''); }}>
+    <Popover
+      open
+      onOpenChange={(next) => {
+        if (!next) {
+          setQuery('');
+          onClose();
+        }
+      }}
+    >
       <PopoverTrigger asChild>{triggerNode}</PopoverTrigger>
       <PopoverContent
         ref={contentRef}

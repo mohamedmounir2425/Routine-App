@@ -13,7 +13,6 @@ import { Toaster } from './components/ui/sonner';
 import { useHealthIntegration } from './features/health/public';
 import { HealthProvider } from './features/health/ui';
 import { SpaceBoundary } from './shared/ui/SpaceBoundary';
-import { UIProvider } from './shared/ui/UIProvider';
 import { normalizeSpaceId, type CanonicalSpaceId } from './shared/theme/themeTokens';
 import { useTranslation } from './i18n';
 import type { NutritionRecipeAdapter } from './types/health';
@@ -64,7 +63,6 @@ export function App() {
     open: id=> { if(homeEnabled) navigate('/home/recipes?recipe='+encodeURIComponent(id)+'&returnTo=nutrition'); },
     create: ()=> { if(homeEnabled) navigate('/home/recipes?new=1&returnTo=nutrition'); },
   }),[homeEnabled,navigate]);
-  const { language } = useTranslation();
   const { loadError, isLoading, loadAppData } = app;
   if (loadError) {
     return <div role="alert" className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center gap-4 p-8 text-center">
@@ -79,9 +77,7 @@ export function App() {
   }
 
 
-  return <UIProvider mode={app.theme} language={language}>
-    <HealthProvider recipes={recipes} settings={app.settings} isTvMode={app.isTvMode}><AppContent app={app} /></HealthProvider>
-  </UIProvider>;
+  return <HealthProvider recipes={recipes} settings={app.settings} isTvMode={app.isTvMode}><AppContent app={app} /></HealthProvider>;
 }
 
 function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
@@ -192,8 +188,8 @@ function AppContent({ app }: { app: ReturnType<typeof useAppController> }) {
         quickNotesDock?.isResizing ? '' : 'transition-[padding] duration-200'
       } ${isHomeSpace ? 'home-app' : ''} ${isTvMode ? 'tv-mode text-lg' : ''}`}
     >
-      {/* Apple Liquid Glass Dynamic Ambient Fluid Mesh Background (isolated away from /marsa and /plans) */}
-      {!isMarsaSpace && !isPlansSpace && (
+      {/* Apple Liquid Glass Dynamic Ambient Fluid Mesh Background (isolated away from /marsa, /plans, and /work) */}
+      {!isMarsaSpace && !isPlansSpace && !isWorkSpace && (
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
         <div 
           className="liquid-orb-1 absolute -top-24 -right-24 w-[380px] sm:w-[520px] h-[380px] sm:h-[520px] rounded-full blur-[95px] sm:blur-[125px] transition-all duration-700 opacity-90"

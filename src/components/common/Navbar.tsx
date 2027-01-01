@@ -4,7 +4,7 @@ import { Home, LayoutGrid, BarChart3, Settings, Sun, Moon, Cloud, LogOut, Refres
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { getPwaSpaceFromPathname, getSpaceLogoUrl, type PwaSpaceId } from '../../config/pwaSpaces';
 import { useTranslation } from '../../i18n';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, useSyncStatus } from '../../context/AuthContext';
 import { LanguageToggle } from './LanguageToggle';
 import { MobileDock } from './MobileDock';
 
@@ -37,7 +37,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
   const { t, language } = useTranslation();
-  const { user, syncStatus, syncError, pendingCount, lastSyncedAt, openAuthModal, signOut, triggerSync } = useAuth();
+  const { user, openAuthModal, signOut, triggerSync } = useAuth();
+  const { syncStatus, syncError, pendingCount, lastSyncedAt } = useSyncStatus();
   const currentPath = location.pathname;
   const currentSpace = getPwaSpaceFromPathname(currentPath);
   const homeArea = currentPath.startsWith("/home");

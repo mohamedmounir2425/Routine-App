@@ -28,7 +28,7 @@ export interface TodayHeaderProps {
   onOpenPreferences: () => void;
 }
 
-export const TodayHeader: React.FC<TodayHeaderProps> = ({
+export const TodayHeader: React.FC<TodayHeaderProps> = React.memo(({
   ar,
   totalCount,
   completedCount,
@@ -216,4 +216,5 @@ export const TodayHeader: React.FC<TodayHeaderProps> = ({
       )}
     </header>
   );
-};
+});
+TodayHeader.displayName = 'TodayHeader';

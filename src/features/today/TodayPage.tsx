@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { toast } from 'sonner';
@@ -21,21 +21,42 @@ import {
   recordPostureBreakNow,
   saveTodayPreferences,
 } from './todayPreferencesService';
-import { DeskBreakModal, NutritionCard } from '../health/ui';
-import { migrateHealth } from '../health/public';
 import { TodayHeader } from './components/TodayHeader';
 import { TodaySmartHero, type TodayLiveFeedback } from './components/TodaySmartHero';
 import { TodayRhythmTimeline } from './components/TodayRhythmTimeline';
 import { TodaySpaceBento } from './components/TodaySpaceBento';
-import { TodaySpaceQuickSheet } from './components/TodaySpaceQuickSheet';
-import { TodayRestBreakModal } from './components/TodayRestBreakModal';
-import { DayPlanningDialog } from './components/DayPlanningDialog';
-import { TodaySpacePickerModal } from './components/TodaySpacePickerModal';
-import { TodayQuickAddModal } from './components/TodayQuickAddModal';
-import { TodayPreferencesModal } from './components/TodayPreferencesModal';
-import { TodayWorkoutModal } from './components/TodayWorkoutModal';
-import { SpaceManagementDialog } from '../spaces/ui';
 import { ResponsiveOverlay } from '../../components/ui/ResponsiveOverlay';
+
+const DeskBreakModal = lazy(() =>
+  import('../health/ui').then((m) => ({ default: m.DeskBreakModal }))
+);
+const NutritionCard = lazy(() =>
+  import('../health/ui').then((m) => ({ default: m.NutritionCard }))
+);
+const TodaySpaceQuickSheet = lazy(() =>
+  import('./components/TodaySpaceQuickSheet').then((m) => ({ default: m.TodaySpaceQuickSheet }))
+);
+const TodayRestBreakModal = lazy(() =>
+  import('./components/TodayRestBreakModal').then((m) => ({ default: m.TodayRestBreakModal }))
+);
+const DayPlanningDialog = lazy(() =>
+  import('./components/DayPlanningDialog').then((m) => ({ default: m.DayPlanningDialog }))
+);
+const TodaySpacePickerModal = lazy(() =>
+  import('./components/TodaySpacePickerModal').then((m) => ({ default: m.TodaySpacePickerModal }))
+);
+const TodayQuickAddModal = lazy(() =>
+  import('./components/TodayQuickAddModal').then((m) => ({ default: m.TodayQuickAddModal }))
+);
+const TodayPreferencesModal = lazy(() =>
+  import('./components/TodayPreferencesModal').then((m) => ({ default: m.TodayPreferencesModal }))
+);
+const TodayWorkoutModal = lazy(() =>
+  import('./components/TodayWorkoutModal').then((m) => ({ default: m.TodayWorkoutModal }))
+);
+const SpaceManagementDialog = lazy(() =>
+  import('../spaces/ui').then((m) => ({ default: m.SpaceManagementDialog }))
+);
 import { loadTodayInsights, type TodayInsights } from './todayInsights';
 import { decideToday } from './todayDecisionEngine';
 import {
@@ -67,7 +88,6 @@ import {
 import { toggleMilestoneCompletion } from '../../db/goalPlanQueries';
 import { incrementGoalTargetValue } from '../../db/goalTargetsQueries';
 import { getLocalDateString } from '../../utils/dateUtils';
-import { celebrateCalmly } from '../../utils/celebrate';
 import {
   startTaskFocus,
   pauseActiveFocus,
@@ -164,9 +184,31 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     };
   }, []);
 
-  // Run one-time legacy health migration outside Dexie liveQuery
+  // Run one-time legacy health migration deferred off the critical path
   useEffect(() => {
-    void migrateHealth().catch((err) => console.error('Health migration failed:', err));
+    let cancelled = false;
+    let idleId: number | null = null;
+    const run = () => {
+      if (cancelled) return;
+      void import('../health/public')
+        .then((m) => m.migrateHealth())
+        .catch((err) => console.error('Health migration failed:', err));
+    };
+    const timerId = window.setTimeout(() => {
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        idleId = (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
+          .requestIdleCallback(run, { timeout: 2000 });
+      } else {
+        run();
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+      if (idleId !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+        (window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(idleId);
+      }
+    };
   }, []);
 
   // Sync preferences from Dexie settings
@@ -195,22 +237,22 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   const loadFeed = useCallback(async () => {
     const request = ++requestId.current;
     try {
-      const [result, details] = await Promise.all([
-        aggregateTodayFeed({ preferences }),
-        loadTodayInsights(),
-      ]);
-      if (request === requestId.current) {
-        setData(result);
-        setInsights(details);
-        setError('');
-      }
+      const result = await aggregateTodayFeed({ preferences });
+      if (request !== requestId.current) return;
+      setData(result);
+      setError('');
+      setIsLoading(false);
+      void loadTodayInsights(getLocalDateString(), { includeGoals: false })
+        .then((details) => {
+          if (request === requestId.current) setInsights(details);
+        })
+        .catch((err) => console.error('Failed to load Today insights:', err));
     } catch (err) {
       console.error('Failed to load Today:', err);
       if (request === requestId.current) {
         setError(ar ? 'تعذر تحديث يومك. حاول مرة أخرى.' : 'Could not refresh your day. Please retry.');
+        setIsLoading(false);
       }
-    } finally {
-      if (request === requestId.current) setIsLoading(false);
     }
   }, [preferences, ar]);
 
@@ -224,15 +266,17 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   }, [loadFeed]);
 
   useEffect(() => {
-    const subscription = liveQuery(() =>
-      Promise.all([aggregateTodayFeed({ preferences }), loadTodayInsights()])
-    ).subscribe({
-      next: ([result, details]) => {
-        ++requestId.current;
+    const subscription = liveQuery(() => aggregateTodayFeed({ preferences })).subscribe({
+      next: (result) => {
+        const request = ++requestId.current;
         setData(result);
-        setInsights(details);
         setIsLoading(false);
         setError('');
+        void loadTodayInsights(getLocalDateString(), { includeGoals: false })
+          .then((details) => {
+            if (request === requestId.current) setInsights(details);
+          })
+          .catch((err) => console.error('Failed to load Today insights:', err));
       },
       error: (err) => {
         console.error(err);
@@ -253,12 +297,13 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
     };
     let lastDateKey = getLocalDateString();
     const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
       const nextDate = new Date();
       setNow(nextDate);
       const nextDateKey = getLocalDateString(nextDate);
       if (nextDateKey !== lastDateKey) {
         lastDateKey = nextDateKey;
-        if (document.visibilityState === 'visible') void loadFeed();
+        void loadFeed();
       }
     }, 60_000);
     document.addEventListener('visibilitychange', refresh);
@@ -795,9 +840,20 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
   useEffect(() => {
     if (isAllDone && celebratedDateRef.current !== todayStr) {
       celebratedDateRef.current = todayStr;
-      celebrateCalmly('milestone');
+      void import('../../utils/celebrate').then((m) => m.celebrateCalmly('milestone'));
     }
   }, [isAllDone, todayStr]);
+
+  // Ensure Day Planning dialog always has insights if opened before background insights resolve
+  useEffect(() => {
+    if (!isDayPlanningOpen || insights) return;
+    const request = requestId.current;
+    void loadTodayInsights(todayStr, { includeGoals: false })
+      .then((details) => {
+        if (request === requestId.current) setInsights(details);
+      })
+      .catch((err) => console.error('Failed to load Day Planning insights:', err));
+  }, [isDayPlanningOpen, insights, todayStr]);
 
   // Spaces visible in Bento (globally enabled AND toggled ON in TodayPreferences)
   const visibleBentoSpaces = useMemo<LifeSpaceId[]>(() => {
@@ -877,11 +933,202 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
       });
     });
 
-  const handleClearFilters = () => {
+  const handleClearFilters = useCallback(() => {
     setSearchQuery('');
     setSelectedSpace('all');
     setStatusFilter('all');
+  }, []);
+
+  const activeFocusState = useMemo(
+    () => getPersistedActiveFocusState(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, busy, now]
+  );
+
+  const todayHandlersRef = useRef({
+    ar,
+    todayStr,
+    perform,
+    loadFeed,
+    announceFeedback,
+    navigate,
+    handleAttentionAction,
+    handleExecuteAction,
+    handleToggleLowEnergy,
+    handleTogglePrayerItem,
+    handleToggleAzkarItem,
+    handleAddQuranPages,
+    handleEditTask,
+    handleDeferTask,
+    handleRemoveFromDay,
+    handleRollOverOverdue,
+    handleQuickDepositVault,
+    handleQuickPayCommitment,
+  });
+  todayHandlersRef.current = {
+    ar,
+    todayStr,
+    perform,
+    loadFeed,
+    announceFeedback,
+    navigate,
+    handleAttentionAction,
+    handleExecuteAction,
+    handleToggleLowEnergy,
+    handleTogglePrayerItem,
+    handleToggleAzkarItem,
+    handleAddQuranPages,
+    handleEditTask,
+    handleDeferTask,
+    handleRemoveFromDay,
+    handleRollOverOverdue,
+    handleQuickDepositVault,
+    handleQuickPayCommitment,
   };
+
+  const stableAckPostureBreak = useCallback(() => {
+    const ts = recordPostureBreakNow();
+    setLastPostureBreakAt(ts);
+    toast.success(
+      todayHandlersRef.current.ar ? 'أحسنت — صحة ظهرك أولاً' : 'Nice movement break'
+    );
+  }, []);
+  const stableOpenDeskBreak = useCallback(() => setIsDeskBreakOpen(true), []);
+  const stableToggleSearch = useCallback(() => setSearchOpen((v) => !v), []);
+  const stableCloseSearch = useCallback(() => setSearchOpen(false), []);
+  const stableOpenPlanDay = useCallback(() => setIsDayPlanningOpen(true), []);
+  const stableOpenQuickAdd = useCallback(() => {
+    setEditingTask(null);
+    setIsQuickAddOpen(true);
+  }, []);
+  const stableOpenPreferences = useCallback(() => setIsPreferencesOpen(true), []);
+  const stableToggleAttention = useCallback(() => setAttentionOpen((v) => !v), []);
+  const stableAttentionAction = useCallback(
+    (item: TodayAttentionItem, action: AttentionActionKind) =>
+      todayHandlersRef.current.handleAttentionAction(item, action),
+    []
+  );
+  const stableCycleCandidate = useCallback(() => setCandidateIndex((i) => i + 1), []);
+  const stableDismissPacing = useCallback(
+    () => setPacingDismissedDate(todayHandlersRef.current.todayStr),
+    []
+  );
+  const stableStartFocus = useCallback((id: string) => {
+    void todayHandlersRef.current.perform(async () => {
+      if (!(await startTaskFocus(id))) throw new Error('Focus could not start');
+    });
+  }, []);
+  const stablePauseFocus = useCallback(() => {
+    void todayHandlersRef.current.perform(async () => {
+      await pauseActiveFocus();
+    });
+  }, []);
+  const stableInterruptFocus = useCallback(async (title: string) => {
+    if (actionLock.current) throw new Error('Another action is in progress');
+    actionLock.current = true;
+    setBusy(true);
+    try {
+      await captureAndStartInterruption(
+        {
+          title,
+          spaceId: 'work',
+          priority: 'medium',
+          isCompleted: false,
+          dueDate: todayHandlersRef.current.todayStr,
+        },
+        title
+      );
+      await todayHandlersRef.current.loadFeed();
+    } finally {
+      actionLock.current = false;
+      setBusy(false);
+    }
+  }, []);
+  const stableExecuteItem = useCallback(
+    (item: TodayItem) => void todayHandlersRef.current.handleExecuteAction(item),
+    []
+  );
+  const stableToggleFree20 = useCallback(() => {
+    setFree20Min((v) => !v);
+    setCandidateIndex(0);
+  }, []);
+  const stableToggleLowEnergy = useCallback(
+    () => todayHandlersRef.current.handleToggleLowEnergy(),
+    []
+  );
+  const stableOpenRestBreak = useCallback(() => setIsRestBreakOpen(true), []);
+  const stableOpenSpacePicker = useCallback(() => setIsSpacePickerOpen(true), []);
+  const stableOpenShutdown = useCallback(
+    () => todayHandlersRef.current.navigate('/plans?action=shutdown'),
+    []
+  );
+  const stableTogglePrayer = useCallback(
+    (item: TodayItem) => void todayHandlersRef.current.handleTogglePrayerItem(item),
+    []
+  );
+  const stableCompleteAzkar = useCallback(
+    (cat: 'morning' | 'evening', done: boolean) =>
+      void todayHandlersRef.current.handleToggleAzkarItem(cat, done),
+    []
+  );
+  const stableAddQuranPage = useCallback(
+    (amount: number) => void todayHandlersRef.current.handleAddQuranPages(amount),
+    []
+  );
+  const stableEditTask = useCallback(
+    (item: TodayItem) => void todayHandlersRef.current.handleEditTask(item),
+    []
+  );
+  const stableDeferTask = useCallback(
+    (id: string) => void todayHandlersRef.current.handleDeferTask(id),
+    []
+  );
+  const stableRemoveFromDay = useCallback(
+    (item: TodayItem) => void todayHandlersRef.current.handleRemoveFromDay(item),
+    []
+  );
+  const stableRollOverOverdue = useCallback(
+    (target: 'today' | 'tomorrow') =>
+      void todayHandlersRef.current.handleRollOverOverdue(target),
+    []
+  );
+  const stableQuickStartAzkar = useCallback(
+    (cat?: string) =>
+      todayHandlersRef.current.navigate(
+        cat ? `/worship/azkar?session=${cat}` : '/worship/azkar'
+      ),
+    []
+  );
+  const stableQuickAddOneQuranPage = useCallback(
+    () => void todayHandlersRef.current.handleAddQuranPages(1),
+    []
+  );
+  const stableOpenNutrition = useCallback(() => setIsNutritionOpen(true), []);
+  const stableQuickToggleHomeTask = useCallback((taskId: string) => {
+    void todayHandlersRef.current.perform(async () => {
+      await executeToggleTask(taskId);
+      todayHandlersRef.current.announceFeedback({
+        message: todayHandlersRef.current.ar
+          ? 'أحسنت — تم إنجاز مهمة المنزل'
+          : 'Home task done',
+        tone: 'success',
+      });
+    });
+  }, []);
+  const stableQuickDepositVault = useCallback(
+    (id: string, title: string, currency: string) =>
+      void todayHandlersRef.current.handleQuickDepositVault(id, 100, title, currency),
+    []
+  );
+  const stableQuickPayCommitment = useCallback(
+    (id: string, cycleKey: string, title: string) =>
+      void todayHandlersRef.current.handleQuickPayCommitment(id, cycleKey, title),
+    []
+  );
+  const stableOpenSpaceQuickSheet = useCallback(
+    (space: LifeSpaceId) => setQuickSheetSpace(space),
+    []
+  );
 
   return (
     <div
@@ -896,20 +1143,13 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
         nextPrayerLabel={data?.spaceSnapshots?.worship?.nextPrayerNameAr}
         nextPrayerTime={data?.spaceSnapshots?.worship?.nextPrayerTime}
         postureBreak={postureBreak}
-        onAckPostureBreak={() => {
-          const ts = recordPostureBreakNow();
-          setLastPostureBreakAt(ts);
-          toast.success(ar ? 'أحسنت — صحة ظهرك أولاً' : 'Nice movement break');
-        }}
-        onOpenDeskBreak={() => setIsDeskBreakOpen(true)}
+        onAckPostureBreak={stableAckPostureBreak}
+        onOpenDeskBreak={stableOpenDeskBreak}
         searchOpen={searchOpen}
-        onToggleSearch={() => setSearchOpen((v) => !v)}
-        onOpenPlanDay={() => setIsDayPlanningOpen(true)}
-        onOpenQuickAdd={() => {
-          setEditingTask(null);
-          setIsQuickAddOpen(true);
-        }}
-        onOpenPreferences={() => setIsPreferencesOpen(true)}
+        onToggleSearch={stableToggleSearch}
+        onOpenPlanDay={stableOpenPlanDay}
+        onOpenQuickAdd={stableOpenQuickAdd}
+        onOpenPreferences={stableOpenPreferences}
       />
 
       {error && (
@@ -942,61 +1182,27 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
         totalCount={totalCount}
         brief={executiveBrief}
         attentionOpen={attentionOpen}
-        onToggleAttention={() => setAttentionOpen((v) => !v)}
-        onAttentionAction={handleAttentionAction}
+        onToggleAttention={stableToggleAttention}
+        onAttentionAction={stableAttentionAction}
         liveFeedback={liveFeedback}
         onDismissFeedback={dismissFeedback}
         candidates={heroCandidates}
         candidateIndex={candidateIndex}
-        onCycleCandidate={() => setCandidateIndex((i) => i + 1)}
+        onCycleCandidate={stableCycleCandidate}
         pacingGuard={pacingGuard}
-        onDismissPacing={() => setPacingDismissedDate(todayStr)}
-        focus={getPersistedActiveFocusState()}
+        onDismissPacing={stableDismissPacing}
+        focus={activeFocusState}
         tasks={insights?.tasks ?? []}
-        onStartFocus={(id) =>
-          void perform(async () => {
-            if (!(await startTaskFocus(id))) throw new Error('Focus could not start');
-          })
-        }
-        onPauseFocus={() =>
-          void perform(async () => {
-            await pauseActiveFocus();
-          })
-        }
-        onInterruptFocus={async (title) => {
-          if (actionLock.current) throw new Error('Another action is in progress');
-          actionLock.current = true;
-          setBusy(true);
-          try {
-            await captureAndStartInterruption(
-              {
-                title,
-                spaceId: 'work',
-                priority: 'medium',
-                isCompleted: false,
-                dueDate: todayStr,
-              },
-              title
-            );
-            await loadFeed();
-          } finally {
-            actionLock.current = false;
-            setBusy(false);
-          }
-        }}
-        onExecute={(item) => void handleExecuteAction(item)}
-        onToggleFree20={() => {
-          setFree20Min((v) => !v);
-          setCandidateIndex(0);
-        }}
-        onToggleLowEnergy={handleToggleLowEnergy}
-        onOpenRestBreak={() => setIsRestBreakOpen(true)}
-        onOpenQuickAdd={() => {
-          setEditingTask(null);
-          setIsQuickAddOpen(true);
-        }}
-        onOpenSpacePicker={() => setIsSpacePickerOpen(true)}
-        onOpenShutdown={() => navigate('/plans?action=shutdown')}
+        onStartFocus={stableStartFocus}
+        onPauseFocus={stablePauseFocus}
+        onInterruptFocus={stableInterruptFocus}
+        onExecute={stableExecuteItem}
+        onToggleFree20={stableToggleFree20}
+        onToggleLowEnergy={stableToggleLowEnergy}
+        onOpenRestBreak={stableOpenRestBreak}
+        onOpenQuickAdd={stableOpenQuickAdd}
+        onOpenSpacePicker={stableOpenSpacePicker}
+        onOpenShutdown={stableOpenShutdown}
       />
 
       {/* 3 & 4. Two-Column Calm Workspace: Rhythm Timeline + Living Space Bento */}
@@ -1014,7 +1220,7 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
               currentWindowId={currentWindow.id}
               timeline={groupedTimeline}
               busy={busy}
-              activeFocusedTaskId={getPersistedActiveFocusState().focusedTaskId}
+              activeFocusedTaskId={activeFocusState.focusedTaskId}
               searchOpen={searchOpen}
               searchQuery={searchQuery}
               onSearchQueryChange={setSearchQuery}
@@ -1022,22 +1228,18 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
               onStatusFilterChange={setStatusFilter}
               selectedSpace={selectedSpace}
               onClearFilters={handleClearFilters}
-              onCloseSearch={() => setSearchOpen(false)}
-              onTogglePrayer={(item) => void handleTogglePrayerItem(item)}
-              onCompleteAzkar={(cat, done) => void handleToggleAzkarItem(cat, done)}
-              onStartFocus={(taskId) =>
-                void perform(async () => {
-                  if (!(await startTaskFocus(taskId))) throw new Error('Focus could not start');
-                })
-              }
-              onExecuteAction={(item) => void handleExecuteAction(item)}
-              onAddQuranPage={(amount) => void handleAddQuranPages(amount)}
-              onEditTask={(item) => void handleEditTask(item)}
-              onDeferTask={(id) => void handleDeferTask(id)}
-              onRemoveFromDay={(item) => void handleRemoveFromDay(item)}
-              onRollOverOverdue={(target) => void handleRollOverOverdue(target)}
-              onOpenSpacePicker={() => setIsSpacePickerOpen(true)}
-              onOpenShutdown={() => navigate('/plans?action=shutdown')}
+              onCloseSearch={stableCloseSearch}
+              onTogglePrayer={stableTogglePrayer}
+              onCompleteAzkar={stableCompleteAzkar}
+              onStartFocus={stableStartFocus}
+              onExecuteAction={stableExecuteItem}
+              onAddQuranPage={stableAddQuranPage}
+              onEditTask={stableEditTask}
+              onDeferTask={stableDeferTask}
+              onRemoveFromDay={stableRemoveFromDay}
+              onRollOverOverdue={stableRollOverOverdue}
+              onOpenSpacePicker={stableOpenSpacePicker}
+              onOpenShutdown={stableOpenShutdown}
             />
           )}
         </div>
@@ -1050,174 +1252,184 @@ export function TodayPage({ onStartRoutine }: { onStartRoutine?: (routine: Routi
             selectedSpace={selectedSpace}
             busy={busy}
             onSelectSpace={setSelectedSpace}
-            onQuickStartAzkar={(cat) => navigate(cat ? `/worship/azkar?session=${cat}` : '/worship/azkar')}
-            onQuickAddQuranPage={() => void handleAddQuranPages(1)}
-            onQuickStartWorkFocus={(taskId) =>
-              void perform(async () => {
-                if (!(await startTaskFocus(taskId))) throw new Error('Focus could not start');
-              })
-            }
-            onOpenNutrition={() => setIsNutritionOpen(true)}
-            onQuickToggleHomeTask={(taskId) =>
-              void perform(async () => {
-                await executeToggleTask(taskId);
-                announceFeedback({
-                  message: ar ? 'أحسنت — تم إنجاز مهمة المنزل' : 'Home task done',
-                  tone: 'success',
-                });
-              })
-            }
-            onQuickDepositVault={(id, title, currency) =>
-              void handleQuickDepositVault(id, 100, title, currency)
-            }
-            onQuickPayCommitment={(id, cycleKey, title) =>
-              void handleQuickPayCommitment(id, cycleKey, title)
-            }
-            onOpenSpaceQuickSheet={(space) => setQuickSheetSpace(space)}
-            onOpenPreferences={() => setIsPreferencesOpen(true)}
+            onQuickStartAzkar={stableQuickStartAzkar}
+            onQuickAddQuranPage={stableQuickAddOneQuranPage}
+            onQuickStartWorkFocus={stableStartFocus}
+            onOpenNutrition={stableOpenNutrition}
+            onQuickToggleHomeTask={stableQuickToggleHomeTask}
+            onQuickDepositVault={stableQuickDepositVault}
+            onQuickPayCommitment={stableQuickPayCommitment}
+            onOpenSpaceQuickSheet={stableOpenSpaceQuickSheet}
+            onOpenPreferences={stableOpenPreferences}
           />
         </div>
       </div>
 
-      {/* Overlays & Modals */}
-      <TodaySpaceQuickSheet
-        ar={ar}
-        activeSpace={quickSheetSpace}
-        onClose={() => setQuickSheetSpace(null)}
-        items={data?.items ?? []}
-        snapshots={data?.spaceSnapshots}
-        busy={busy}
-        onTogglePrayer={(item) => void handleTogglePrayerItem(item)}
-        onCompleteAzkar={(cat, done) => void handleToggleAzkarItem(cat, done)}
-        onAddQuranPage={(amount) => void handleAddQuranPages(amount)}
-        onLogLearning={(id, units, title) => void handleLogLearningUnit(id, units, title)}
-        onToggleMilestone={(id, planTitle, msTitle) =>
-          void handleToggleMilestoneQuick(id, planTitle, msTitle)
-        }
-        onIncrementGoalTarget={(id, delta, planTitle, targetTitle) =>
-          void handleIncrementGoalTargetQuick(id, delta, planTitle, targetTitle)
-        }
-        onSnoozePlan={(id, planTitle) => void handleSnoozePlanQuick(id, planTitle)}
-        onDepositVault={(id, amount, title, currency) =>
-          void handleQuickDepositVault(id, amount, title, currency)
-        }
-        onPayCommitment={(id, cycleKey, title) =>
-          void handleQuickPayCommitment(id, cycleKey, title)
-        }
-        onExecuteItem={(item) => void handleExecuteAction(item)}
-        onStartFocus={(taskId) =>
-          void perform(async () => {
-            if (!(await startTaskFocus(taskId))) throw new Error('Focus could not start');
-          })
-        }
-        onDeferTask={(taskId) => void handleDeferTask(taskId)}
-        onOpenNutrition={() => setIsNutritionOpen(true)}
-        onOpenDeskBreak={() => setIsDeskBreakOpen(true)}
-      />
+      {/* Overlays & Modals (Lazy-loaded & mounted only when opened) */}
+      {quickSheetSpace !== null && (
+        <Suspense fallback={null}>
+          <TodaySpaceQuickSheet
+            ar={ar}
+            activeSpace={quickSheetSpace}
+            onClose={() => setQuickSheetSpace(null)}
+            items={data?.items ?? []}
+            snapshots={data?.spaceSnapshots}
+            busy={busy}
+            onTogglePrayer={stableTogglePrayer}
+            onCompleteAzkar={stableCompleteAzkar}
+            onAddQuranPage={stableAddQuranPage}
+            onLogLearning={(id, units, title) => void handleLogLearningUnit(id, units, title)}
+            onToggleMilestone={(id, planTitle, msTitle) =>
+              void handleToggleMilestoneQuick(id, planTitle, msTitle)
+            }
+            onIncrementGoalTarget={(id, delta, planTitle, targetTitle) =>
+              void handleIncrementGoalTargetQuick(id, delta, planTitle, targetTitle)
+            }
+            onSnoozePlan={(id, planTitle) => void handleSnoozePlanQuick(id, planTitle)}
+            onDepositVault={(id, amount, title, currency) =>
+              void handleQuickDepositVault(id, amount, title, currency)
+            }
+            onPayCommitment={(id, cycleKey, title) =>
+              void handleQuickPayCommitment(id, cycleKey, title)
+            }
+            onExecuteItem={stableExecuteItem}
+            onStartFocus={stableStartFocus}
+            onDeferTask={stableDeferTask}
+            onOpenNutrition={stableOpenNutrition}
+            onOpenDeskBreak={stableOpenDeskBreak}
+          />
+        </Suspense>
+      )}
 
-      <TodayRestBreakModal
-        open={isRestBreakOpen}
-        onOpenChange={setIsRestBreakOpen}
-        defaultMinutes={rhythmOpts.restBreakMinutes}
-        ar={ar}
-      />
+      {isRestBreakOpen && (
+        <Suspense fallback={null}>
+          <TodayRestBreakModal
+            open={isRestBreakOpen}
+            onOpenChange={setIsRestBreakOpen}
+            defaultMinutes={rhythmOpts.restBreakMinutes}
+            ar={ar}
+          />
+        </Suspense>
+      )}
 
-      <DeskBreakModal
-        isOpen={isDeskBreakOpen}
-        onClose={() => setIsDeskBreakOpen(false)}
-        onComplete={() => {
-          const ts = recordPostureBreakNow();
-          setLastPostureBreakAt(ts);
-          toast.success(ar ? 'ممتاز — تم تسجيل فاصل التمدد' : 'Stretch break logged');
-        }}
-      />
+      {isDeskBreakOpen && (
+        <Suspense fallback={null}>
+          <DeskBreakModal
+            isOpen={isDeskBreakOpen}
+            onClose={() => setIsDeskBreakOpen(false)}
+            onComplete={() => {
+              const ts = recordPostureBreakNow();
+              setLastPostureBreakAt(ts);
+              toast.success(ar ? 'ممتاز — تم تسجيل فاصل التمدد' : 'Stretch break logged');
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ResponsiveOverlay
-        open={isNutritionOpen}
-        onOpenChange={setIsNutritionOpen}
-        kind="details"
-        desktopVariant="modal"
-        title={ar ? 'نظامي الغذائي' : 'Nutrition'}
-        dir={ar ? 'rtl' : 'ltr'}
-      >
-        <NutritionCard />
-      </ResponsiveOverlay>
+      {isNutritionOpen && (
+        <ResponsiveOverlay
+          open={isNutritionOpen}
+          onOpenChange={setIsNutritionOpen}
+          kind="details"
+          desktopVariant="modal"
+          title={ar ? 'نظامي الغذائي' : 'Nutrition'}
+          dir={ar ? 'rtl' : 'ltr'}
+        >
+          <Suspense fallback={null}>
+            <NutritionCard />
+          </Suspense>
+        </ResponsiveOverlay>
+      )}
 
-      <TodayQuickAddModal
-        isOpen={isQuickAddOpen}
-        onClose={() => setIsQuickAddOpen(false)}
-        onTaskCreated={async (task) => {
-          const settings = await db.settings.get('current_settings');
-          if (settings?.todayPreferences) {
-            setPreferences(normalizeTodayPreferences(settings.todayPreferences));
-          }
-          setSelectedSpace('all');
-          const isEnabled = !settings?.enabledSpaces || settings.enabledSpaces.includes(task.spaceId);
-          toast.success(
-            !isEnabled
-              ? ar
-                ? 'تم حفظ المهمة — فعّل مساحتها لإظهارها هنا'
-                : 'Task saved'
-              : task.dueDate && task.dueDate > todayStr
-                ? ar
-                  ? `تم حفظ المهمة ليوم ${task.dueDate}`
-                  : `Saved for ${task.dueDate}`
-                : ar
-                  ? 'تم حفظ المهمة في مساحتها'
-                  : 'Task saved'
-          );
-          await loadFeed();
-        }}
-        initialTask={editingTask}
-        initialSpace={
-          selectedSpace === 'all' ? insights?.enabledSpaces[0] || 'work' : selectedSpace
-        }
-      />
+      {isQuickAddOpen && (
+        <Suspense fallback={null}>
+          <TodayQuickAddModal
+            isOpen={isQuickAddOpen}
+            onClose={() => setIsQuickAddOpen(false)}
+            onTaskCreated={async (task) => {
+              const settings = await db.settings.get('current_settings');
+              if (settings?.todayPreferences) {
+                setPreferences(normalizeTodayPreferences(settings.todayPreferences));
+              }
+              setSelectedSpace('all');
+              const isEnabled = !settings?.enabledSpaces || settings.enabledSpaces.includes(task.spaceId);
+              toast.success(
+                !isEnabled
+                  ? ar
+                    ? 'تم حفظ المهمة — فعّل مساحتها لإظهارها هنا'
+                    : 'Task saved'
+                  : task.dueDate && task.dueDate > todayStr
+                    ? ar
+                      ? `تم حفظ المهمة ليوم ${task.dueDate}`
+                      : `Saved for ${task.dueDate}`
+                    : ar
+                      ? 'تم حفظ المهمة في مساحتها'
+                      : 'Task saved'
+              );
+              await loadFeed();
+            }}
+            initialTask={editingTask}
+            initialSpace={
+              selectedSpace === 'all' ? insights?.enabledSpaces[0] || 'work' : selectedSpace
+            }
+          />
+        </Suspense>
+      )}
 
       {isPreferencesOpen && (
-        <TodayPreferencesModal
-          isOpen
-          onClose={() => setIsPreferencesOpen(false)}
-          currentPreferences={preferences}
-          onSavePreferences={setPreferences}
-        />
+        <Suspense fallback={null}>
+          <TodayPreferencesModal
+            isOpen
+            onClose={() => setIsPreferencesOpen(false)}
+            currentPreferences={preferences}
+            onSavePreferences={setPreferences}
+          />
+        </Suspense>
       )}
 
       {isWorkoutScheduleOpen && (
-        <TodayWorkoutModal
-          onClose={() => setIsWorkoutScheduleOpen(false)}
-          onSaved={() => void loadFeed()}
-        />
+        <Suspense fallback={null}>
+          <TodayWorkoutModal
+            onClose={() => setIsWorkoutScheduleOpen(false)}
+            onSaved={() => void loadFeed()}
+          />
+        </Suspense>
       )}
 
       {isDayPlanningOpen && insights && (
-        <DayPlanningDialog
-          plan={insights.dayPlan}
-          tasks={insights.tasks}
-          ar={ar}
-          onClose={() => setIsDayPlanningOpen(false)}
-          onSaved={() => void loadFeed()}
-        />
+        <Suspense fallback={null}>
+          <DayPlanningDialog
+            plan={insights.dayPlan}
+            tasks={insights.tasks}
+            ar={ar}
+            onClose={() => setIsDayPlanningOpen(false)}
+            onSaved={() => void loadFeed()}
+          />
+        </Suspense>
       )}
 
       {isSpacePickerOpen && (
-        <TodaySpacePickerModal
-          enabledSpaces={insights?.enabledSpaces || LIFE_SPACES_CONFIG.map((s) => s.id)}
-          ar={ar}
-          onClose={() => setIsSpacePickerOpen(false)}
-          onChanged={() => void loadFeed()}
-        />
+        <Suspense fallback={null}>
+          <TodaySpacePickerModal
+            enabledSpaces={insights?.enabledSpaces || LIFE_SPACES_CONFIG.map((s) => s.id)}
+            ar={ar}
+            onClose={() => setIsSpacePickerOpen(false)}
+            onChanged={() => void loadFeed()}
+          />
+        </Suspense>
       )}
 
       {isSpaceManagementOpen && (
-        <SpaceManagementDialog
-          enabledSpaces={insights?.enabledSpaces || LIFE_SPACES_CONFIG.map((s) => s.id)}
-          onClose={() => setIsSpaceManagementOpen(false)}
-          onSaved={(prefs) => {
-            setPreferences(normalizeTodayPreferences(prefs));
-            setSelectedSpace('all');
-          }}
-        />
+        <Suspense fallback={null}>
+          <SpaceManagementDialog
+            enabledSpaces={insights?.enabledSpaces || LIFE_SPACES_CONFIG.map((s) => s.id)}
+            onClose={() => setIsSpaceManagementOpen(false)}
+            onSaved={(prefs) => {
+              setPreferences(normalizeTodayPreferences(prefs));
+              setSelectedSpace('all');
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

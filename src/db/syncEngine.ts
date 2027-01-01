@@ -47,6 +47,7 @@ import type { AzkarLog } from '../features/worship/public';
 export interface SyncResult {
   success: boolean;
   error?: string;
+  localMutations?: number;
   pulledCounts?: {
     logs: number;
     tasks: number;
@@ -472,17 +473,38 @@ export async function syncAllWithCloud(userId: string): Promise<SyncResult> {
  * Fast incremental push: submits only dirty/pending mutations via sync_apply_mutation
  * without pulling the full 36-table snapshot. Falls back to full sync only on conflict.
  */
-export async function pushPendingChangesToCloud(userId: string): Promise<SyncResult> {
+export async function pushPendingChangesToCloud(
+  userId: string,
+  options?: { onlyTables?: Iterable<string> }
+): Promise<SyncResult> {
   if (!isSupabaseConfigured()) return { success: false, error: 'Supabase is not configured' };
   if (activeVersionedSync) return activeVersionedSync;
   const work = async (): Promise<SyncResult> => {
     try {
       await requireSyncIdentity(userId);
-      await uploadPendingQuickNoteImages(db, userId).catch((err) =>
-        console.warn('Quick note image upload pre-push skipped:', err)
-      );
+      const onlyTablesArr = options?.onlyTables ? [...options.onlyTables] : null;
+      const shouldUploadQuickNoteImages =
+        !onlyTablesArr ||
+        onlyTablesArr.includes('quickNotes') ||
+        onlyTablesArr.includes('quick_notes') ||
+        onlyTablesArr.includes('quickNoteImages') ||
+        (await db.pendingSync
+          .where('userId')
+          .equals(userId)
+          .filter((item) => item.table === 'quick_notes')
+          .count()) > 0;
+      if (shouldUploadQuickNoteImages) {
+        await uploadPendingQuickNoteImages(db, userId).catch((err) =>
+          console.warn('Quick note image upload pre-push skipped:', err)
+        );
+      }
       const transport = versionedTransport(supabase, userId);
-      const pushRes = await pushVersionedChanges(db, userId, transport);
+      const pushRes = await pushVersionedChanges(
+        db,
+        userId,
+        transport,
+        onlyTablesArr ? { onlyTables: onlyTablesArr } : undefined
+      );
       if (pushRes.needsFullSync) {
         const res = await synchronizeVersioned(db, userId, transport);
         await pruneOrphanLocalQuickNoteImages(db).catch(() => {});
@@ -553,6 +575,11 @@ export async function flushPendingSyncQueue(userId: string): Promise<{ processed
 
 export async function getPendingSyncCount(userId: string): Promise<number> {
   return countUnresolvedChanges(db, userId);
+}
+
+/** Fast single-table indexed count for frequent pendingSync UI updates. */
+export async function getFastPendingSyncCount(userId: string): Promise<number> {
+  return db.pendingSync.where('userId').equals(userId).count();
 }
 
 /**

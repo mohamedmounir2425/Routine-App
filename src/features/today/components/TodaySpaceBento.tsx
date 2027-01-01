@@ -30,7 +30,7 @@ const NUTRITION_LABEL: Record<'yes' | 'partial' | 'no', string> = {
   no: 'التغذية: غير ملتزم',
 };
 
-export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = ({
+export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = React.memo(({
   ar,
   enabledSpaces,
   snapshots,
@@ -402,4 +402,5 @@ export const TodaySpaceBento: React.FC<TodaySpaceBentoProps> = ({
       </div>
     </section>
   );
-};
+});
+TodaySpaceBento.displayName = 'TodaySpaceBento';

@@ -36,8 +36,26 @@ function createSpaceShellRewriteMiddleware() {
 }
 
 function spaceShellDevRewritePlugin(): Plugin {
+  let supabaseOrigin: string | null = null
   return {
     name: 'routine-space-shell-rewrite',
+    configResolved(config) {
+      const rawUrl = config.env?.VITE_SUPABASE_URL
+      if (typeof rawUrl === 'string' && rawUrl.startsWith('https://')) {
+        try {
+          supabaseOrigin = new URL(rawUrl).origin
+        } catch {
+          supabaseOrigin = null
+        }
+      }
+    },
+    transformIndexHtml(html) {
+      if (!supabaseOrigin || html.includes(supabaseOrigin)) return html
+      return html.replace(
+        '</head>',
+        `    <link rel="preconnect" href="${supabaseOrigin}" crossorigin />\n  </head>`
+      )
+    },
     configureServer(server) {
       server.middlewares.use(createSpaceShellRewriteMiddleware())
     },
@@ -80,7 +98,8 @@ export default defineConfig({
             id.includes('/node_modules/react/') ||
             id.includes('/node_modules/react-dom/') ||
             id.includes('/node_modules/scheduler/') ||
-            id.includes('/node_modules/react-router')
+            id.includes('/node_modules/react-router') ||
+            id.includes('/node_modules/clsx/')
           ) {
             return 'vendor-react';
           }

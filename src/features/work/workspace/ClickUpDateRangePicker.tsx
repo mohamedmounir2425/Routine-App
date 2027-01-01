@@ -93,7 +93,106 @@ function buildCalendarGrid(year: number, month: number): Array<{ date: Date; iso
   return cells;
 }
 
-export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
+export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = (props) => {
+  const {
+    startDate,
+    dueDate,
+    singleDate = false,
+    onChange,
+    disabled = false,
+    compact = false,
+    dueState = 'none',
+    placeholder = 'Empty',
+    ariaLabel = 'Dates',
+    className = '',
+    displayLabel,
+    dir = 'ltr',
+  } = props;
+  const [open, setOpen] = useState(false);
+
+  if (open) {
+    return <ClickUpDateRangePickerOpen {...props} onClose={() => setOpen(false)} />;
+  }
+
+  const hasAnyDate = Boolean(displayLabel || (!singleDate && startDate) || dueDate);
+  const labelText =
+    displayLabel !== undefined
+      ? displayLabel || placeholder
+      : singleDate
+      ? dueDate
+        ? formatShortMD(dueDate)
+        : placeholder
+      : startDate && dueDate
+      ? `${formatShortMD(startDate)} → ${formatShortMD(dueDate)}`
+      : dueDate
+      ? formatShortMD(dueDate)
+      : startDate
+      ? `${formatShortMD(startDate)} →`
+      : placeholder;
+
+  const toneClass =
+    dueState === 'overdue'
+      ? 'text-danger-text font-semibold'
+      : dueState === 'today'
+      ? 'text-warning-text font-semibold'
+      : hasAnyDate
+      ? 'text-[var(--cu-text-primary)]'
+      : 'text-[var(--cu-text-muted)]';
+
+  return (
+    <div
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      dir={dir}
+      aria-label={ariaLabel}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!disabled) setOpen(true);
+      }}
+      onKeyDown={(e) => {
+        if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(true);
+        }
+      }}
+      className={cn(
+        'group/date inline-flex items-center justify-between gap-1.5 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer select-none',
+        compact
+          ? 'min-h-11 md:min-h-0 md:h-[26px] px-1.5 text-[11px]'
+          : 'min-h-11 md:min-h-[30px] md:h-[30px] px-2 text-[13px] w-full max-w-[260px]',
+        disabled && 'pointer-events-none opacity-75',
+        toneClass,
+        className
+      )}
+    >
+      <span className="inline-flex items-center gap-1 min-w-0 font-medium tabular-nums">
+        <Calendar
+          className={cn(compact ? 'w-3 h-3' : 'w-3.5 h-3.5', 'shrink-0 opacity-80')}
+          strokeWidth={1.75}
+        />
+        {(!compact || hasAnyDate) && <span className="truncate">{labelText}</span>}
+      </span>
+      {!disabled && hasAnyDate && !compact && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChange(singleDate ? { dueDate: undefined } : { startDate: undefined, dueDate: undefined });
+          }}
+          className="opacity-100 md:opacity-0 md:group-hover/date:opacity-100 min-w-6 min-h-6 md:min-w-4 md:min-h-4 md:w-4 md:h-4 rounded flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer shrink-0 transition-opacity"
+          aria-label="Clear dates"
+        >
+          <X className="w-3 h-3" strokeWidth={1.75} />
+        </button>
+      )}
+    </div>
+  );
+};
+
+const ClickUpDateRangePickerOpen: React.FC<
+  ClickUpDateRangePickerProps & { onClose: () => void }
+> = ({
   startDate,
   dueDate,
   singleDate = false,
@@ -107,10 +206,12 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
   align = 'start',
   displayLabel,
   dir = 'ltr',
+  onClose,
 }) => {
   const isMobile = useIsMobile();
-  const [open, setOpen] = useState(false);
-  const [activeField, setActiveField] = useState<'start' | 'due'>('due');
+  const [activeField, setActiveField] = useState<'start' | 'due'>(() =>
+    singleDate ? 'due' : startDate && !dueDate ? 'due' : dueDate ? 'start' : 'due'
+  );
   const triggerRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const today = useMemo(() => {
@@ -123,22 +224,15 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
   const [viewMonth, setViewMonth] = useState(() => (parseIsoDate(dueDate || startDate) || today).getMonth());
 
   const handleOpenChange = (next: boolean) => {
-    if (disabled) return;
-    setOpen(next);
-    if (next) {
-      const anchor = parseIsoDate(dueDate || startDate) || today;
-      setViewYear(anchor.getFullYear());
-      setViewMonth(anchor.getMonth());
-      setActiveField(singleDate ? 'due' : startDate && !dueDate ? 'due' : dueDate ? 'start' : 'due');
-    }
+    if (!next) onClose();
   };
 
-  useWorkPopoverDismiss(open && !isMobile, () => handleOpenChange(false), [triggerRef, contentRef]);
+  useWorkPopoverDismiss(!isMobile, onClose, [triggerRef, contentRef]);
 
   const applyDate = (iso: string) => {
     if (singleDate) {
       onChange({ dueDate: iso });
-      setOpen(false);
+      onClose();
       return;
     }
     if (activeField === 'start') {
@@ -264,11 +358,14 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       tabIndex={disabled ? -1 : 0}
       dir={dir}
       aria-label={ariaLabel}
-      onClick={isMobile ? () => handleOpenChange(!open) : undefined}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (isMobile) handleOpenChange(false);
+      }}
       onKeyDown={(e) => {
         if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
-          handleOpenChange(!open);
+          handleOpenChange(false);
         }
       }}
       className={cn(
@@ -506,7 +603,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
       <>
         {triggerEl}
         <ResponsiveOverlay
-          open={open}
+          open
           onOpenChange={handleOpenChange}
           dir={dir}
           kind="details"
@@ -520,7 +617,7 @@ export const ClickUpDateRangePicker: React.FC<ClickUpDateRangePickerProps> = ({
   }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{triggerEl}</PopoverTrigger>
 
       <PopoverContent

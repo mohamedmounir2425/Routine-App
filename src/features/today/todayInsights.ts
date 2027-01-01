@@ -7,11 +7,15 @@ import { getEnabledSpaceConfigs } from '../../config/spacesConfig';
 
 const FARD_PRAYER_CODES = new Set(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']);
 
-export async function loadTodayInsights(date = getLocalDateString()) {
+export async function loadTodayInsights(
+  date = getLocalDateString(),
+  options?: { includeGoals?: boolean }
+) {
+  const includeGoals = options?.includeGoals !== false;
   const [tasks, plans, milestones, workouts, azkar, dayPlan, settings, prayerLogs, quranLogs] = await Promise.all([
     db.tasks.toArray(),
-    db.plans.toArray(),
-    db.planMilestones.toArray(),
+    includeGoals ? db.plans.toArray() : Promise.resolve([]),
+    includeGoals ? db.planMilestones.toArray() : Promise.resolve([]),
     db.workoutLogs.toArray(),
     db.azkarLogs.toArray(),
     db.dayPlans.get(date),
@@ -23,26 +27,28 @@ export async function loadTodayInsights(date = getLocalDateString()) {
     task.isRecurring
       ? !!task.recurringCompletionDates?.includes(day)
       : !!task.isCompleted && !!task.completedAt && getLocalDateString(new Date(task.completedAt)) === day;
-  const goals = await Promise.all(
-    plans
-      .filter((plan) => plan.status === 'active' && !plan.isArchived)
-      .map(async (plan) => {
-        const linked = tasks.filter((task) => task.planId === plan.id && !task.isArchived);
-        const stages = milestones.filter((milestone) => milestone.planId === plan.id).sort((a, b) => a.order - b.order);
-        return {
-          id: plan.id,
-          title: plan.title,
-          percent: await calculatePlanProgress(plan.id),
-          completedMilestones: stages.filter((stage) => stage.isCompleted).length,
-          totalMilestones: stages.length,
-          completedTasks: linked.filter((task) => task.isCompleted && !task.isRecurring).length,
-          totalTasks: linked.filter((task) => !task.isRecurring).length,
-          todayCompleted: linked.filter((task) => completedOn(task, date)).length,
-          nextMilestone: stages.find((stage) => !stage.isCompleted)?.title,
-          nextTask: linked.find((task) => !task.isCompleted && task.status !== 'WAITING')?.title,
-        };
-      })
-  );
+  const goals = includeGoals
+    ? await Promise.all(
+        plans
+          .filter((plan) => plan.status === 'active' && !plan.isArchived)
+          .map(async (plan) => {
+            const linked = tasks.filter((task) => task.planId === plan.id && !task.isArchived);
+            const stages = milestones.filter((milestone) => milestone.planId === plan.id).sort((a, b) => a.order - b.order);
+            return {
+              id: plan.id,
+              title: plan.title,
+              percent: await calculatePlanProgress(plan.id),
+              completedMilestones: stages.filter((stage) => stage.isCompleted).length,
+              totalMilestones: stages.length,
+              completedTasks: linked.filter((task) => task.isCompleted && !task.isRecurring).length,
+              totalTasks: linked.filter((task) => !task.isRecurring).length,
+              todayCompleted: linked.filter((task) => completedOn(task, date)).length,
+              nextMilestone: stages.find((stage) => !stage.isCompleted)?.title,
+              nextTask: linked.find((task) => !task.isCompleted && task.status !== 'WAITING')?.title,
+            };
+          })
+      )
+    : [];
   const focusHistory = getFocusHistory();
   const week = Array.from({ length: 7 }, (_, index) => {
     const day = addDaysToLocalDate(date, index - 6);

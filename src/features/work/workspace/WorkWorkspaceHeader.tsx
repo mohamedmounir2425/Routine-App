@@ -51,7 +51,8 @@ import {
 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
-import { useAuth } from '../../../context/AuthContext';
+import { useAuth, useSyncStatus } from '../../../context/AuthContext';
+import { WorkLiveElapsedTimer } from './WorkLiveElapsedTimer';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
 import { WorkCompactSelect } from './WorkCompactSelect';
@@ -63,7 +64,6 @@ import type { WorkViewConfig } from './workViewPrefs';
 import type { LifeProject, LifeTask, WorkCustomFieldDef, WorkFolder, Workstream } from '../../../types';
 import {
   formatCurrencyCompact,
-  formatElapsedTimer,
   formatMinutesCompact,
 } from '../design/clickupTokens';
 import { formatCompactDuration } from './workDailyPlanEngine';
@@ -190,7 +190,8 @@ interface WorkWorkspaceHeaderProps {
   scopeBillableAmount: number;
   scopeCurrency: string;
   focusedTask: LifeTask | null;
-  elapsedSeconds: number;
+  activeFocusStartedAt?: string | null;
+  elapsedSeconds?: number;
   onPauseFocus: () => void;
   onOpenFocusedTask: () => void;
   showExecutionQueue?: boolean;
@@ -229,7 +230,7 @@ const CARD_FIELD_TOGGLES: Array<{ key: keyof WorkBoardCardFields; labelAr: strin
   { key: 'showTime', labelAr: 'الوقت وزر التركيز', labelEn: 'Time & focus' },
 ];
 
-export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
+export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = React.memo(({
   dir = 'ltr',
   onToggleDir,
   theme,
@@ -286,7 +287,8 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   scopeBillableAmount,
   scopeCurrency,
   focusedTask,
-  elapsedSeconds,
+  activeFocusStartedAt = null,
+  elapsedSeconds = 0,
   onPauseFocus,
   onOpenFocusedTask,
   showExecutionQueue = false,
@@ -303,16 +305,18 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
   };
   const {
     user,
-    syncStatus,
-    syncError,
-    lastSyncedAt,
-    pendingCount,
-    conflictCount,
     isOfflineWorkspace,
     openAuthModal,
     triggerSync,
     signOut,
   } = useAuth();
+  const {
+    syncStatus,
+    syncError,
+    lastSyncedAt,
+    pendingCount,
+    conflictCount,
+  } = useSyncStatus();
   const [searchOpen, setSearchOpen] = useState(Boolean(filters.searchQuery));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -1295,9 +1299,11 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
               >
                 {focusedTask.title}
               </button>
-              <span className="font-mono text-[11px] font-extrabold text-rose-600 dark:text-rose-300 tabular-nums tracking-tight">
-                {formatElapsedTimer(elapsedSeconds)}
-              </span>
+              <WorkLiveElapsedTimer
+                startedAt={activeFocusStartedAt}
+                fallbackSeconds={elapsedSeconds}
+                className="font-mono text-[11px] font-extrabold text-rose-600 dark:text-rose-300 tabular-nums tracking-tight"
+              />
               <button
                 type="button"
                 onClick={onPauseFocus}
@@ -2334,4 +2340,5 @@ export const WorkWorkspaceHeader: React.FC<WorkWorkspaceHeaderProps> = ({
       )}
     </header>
   );
-};
+});
+WorkWorkspaceHeader.displayName = 'WorkWorkspaceHeader';

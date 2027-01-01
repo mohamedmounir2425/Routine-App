@@ -5,6 +5,7 @@ import {
   syncAllWithCloud,
   pushPendingChangesToCloud,
   getPendingSyncCount,
+  getFastPendingSyncCount,
   retryFailedMutations,
 } from '../db/syncEngine';
 import {
@@ -29,11 +30,20 @@ import { SYNC_ENTITIES } from '../db/syncEntities';
 import { db } from '../db/database';
 import { canOpenCachedWorkspace } from '../db/workspaceOffline';
 import { captureUnversionedRows } from '../db/versionedSync';
+import { claimPendingShareGrantsOnce, resetClaimedShareGrants } from '../db/shareGrantsClaim';
 import { WorkspaceBootSkeleton } from '../components/layout/WorkspaceBootSkeleton';
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 export type TriggerSyncResult = { status: 'synced' | 'skipped' | 'error'; error?: string };
 export type AuthModalMode = 'signin' | 'signup' | 'forgot';
+
+export interface SyncStatusContextType {
+  syncStatus: SyncStatus;
+  lastSyncedAt: Date | null;
+  syncError: string | null;
+  pendingCount: number;
+  conflictCount: number;
+}
 
 interface AuthContextType {
   user: User | null;
@@ -43,11 +53,6 @@ interface AuthContextType {
   isOfflineWorkspace: boolean;
   isDemoMode: boolean;
   isDevDemoAvailable: boolean;
-  syncStatus: SyncStatus;
-  lastSyncedAt: Date | null;
-  syncError: string | null;
-  pendingCount: number;
-  conflictCount: number;
   isAuthModalOpen: boolean;
   authModalMode: AuthModalMode;
   openAuthModal: (mode?: AuthModalMode) => void;
@@ -64,6 +69,7 @@ interface AuthContextType {
   resetDevDemoMode: () => Promise<void>;
 }
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+const SyncStatusContext = createContext<SyncStatusContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -84,8 +90,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const readyScopeRef = useRef<string | null>(null);
   const isSyncingRef = useRef(false);
   const initiallySyncedUser = useRef<string | null>(null);
-  const claimedShareGrantsUserRef = useRef<string | null>(null);
+  const capturedBaselinesUserRef = useRef<string | null>(null);
+  const initialSyncTimerRef = useRef<number | null>(null);
   const lastFullSyncAtRef = useRef<number>(0);
+  const dirtyLocalTablesRef = useRef<Set<string>>(new Set());
+  const followUpPushTimerRef = useRef<number | null>(null);
   const departedAt = useRef<Date | null>(null);
   const offlineRef = useRef(false);
   const isConfigured = isSupabaseConfigured();
@@ -103,42 +112,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isDemoMode || isSyncingRef.current || !isConfigured || readyScopeRef.current !== CURRENT_WORKSPACE) {
       return { status: 'skipped' };
     }
+    if (mode === 'full' && initialSyncTimerRef.current !== null) {
+      window.clearTimeout(initialSyncTimerRef.current);
+      initialSyncTimerRef.current = null;
+    }
+    if (followUpPushTimerRef.current !== null) {
+      window.clearTimeout(followUpPushTimerRef.current);
+      followUpPushTimerRef.current = null;
+    }
     isSyncingRef.current = true;
     setSyncError(null);
     setSyncStatus('syncing');
+    const dirtySnapshot = new Set(dirtyLocalTablesRef.current);
+    dirtyLocalTablesRef.current.clear();
+    let syncSucceeded = false;
     try {
       workspaceGuard.assertAccount(userId);
+      if (capturedBaselinesUserRef.current !== userId) {
+        await captureUnversionedRows(db, userId);
+        capturedBaselinesUserRef.current = userId;
+      }
       // Claim pending share invitations once per login / manual full refresh, not on every edit.
-      if (mode === 'full' && claimedShareGrantsUserRef.current !== userId) {
-        try {
-          await supabase.rpc('claim_pending_share_grants');
-          claimedShareGrantsUserRef.current = userId;
-        } catch {
-          // Optional RPC: safe to ignore if migration is not yet applied on remote.
-        }
+      if (mode === 'full') {
+        await claimPendingShareGrantsOnce(userId);
       }
       const result =
         mode === 'push'
-          ? await pushPendingChangesToCloud(userId)
+          ? await pushPendingChangesToCloud(userId, { onlyTables: dirtySnapshot })
           : await syncAllWithCloud(userId);
       workspaceGuard.assertAccount(userId);
       if (userRef.current?.id !== userId) return { status: 'skipped' };
-      setSyncStatus(result.success ? 'synced' : 'error');
+      syncSucceeded = result.success;
       if (result.success) {
+        setSyncStatus('synced');
         setLastSyncedAt(new Date());
       } else {
+        for (const t of dirtySnapshot) dirtyLocalTablesRef.current.add(t);
+        setSyncStatus('error');
         setSyncError(result.error ?? 'تعذرت المزامنة');
       }
       if (mode === 'full') {
         lastFullSyncAtRef.current = Date.now();
-        window.dispatchEvent(
-          new CustomEvent('lifeos:sync-pulled', { detail: { mode, success: result.success } })
-        );
+        if (!result.success || result.localMutations === undefined || result.localMutations > 0) {
+          window.dispatchEvent(
+            new CustomEvent('lifeos:sync-pulled', {
+              detail: { mode, success: result.success, localMutations: result.localMutations },
+            })
+          );
+        }
       }
       return result.success
         ? { status: 'synced' }
         : { status: 'error', error: result.error ?? 'تعذرت المزامنة' };
     } catch (error) {
+      for (const t of dirtySnapshot) dirtyLocalTablesRef.current.add(t);
       const message = error instanceof Error ? error.message : 'تعذرت المزامنة';
       if (userRef.current?.id === userId && readyScopeRef.current === CURRENT_WORKSPACE) {
         setSyncStatus('error');
@@ -148,9 +175,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       isSyncingRef.current = false;
       if (userRef.current?.id === userId && readyScopeRef.current === CURRENT_WORKSPACE) {
-        void getPendingSyncCount(userId).then(count => {
-          if (userRef.current?.id === userId) setPendingCount(count);
-        }).catch(() => setSyncStatus('error'));
+        if (mode === 'push') {
+          void getFastPendingSyncCount(userId)
+            .then((count) => {
+              if (userRef.current?.id === userId) {
+                setPendingCount(
+                  syncSucceeded && dirtyLocalTablesRef.current.size === 0
+                    ? count
+                    : Math.max(count, dirtyLocalTablesRef.current.size)
+                );
+              }
+            })
+            .catch(() => setSyncStatus('error'));
+        } else {
+          void getPendingSyncCount(userId)
+            .then((count) => {
+              if (userRef.current?.id === userId) setPendingCount(count);
+            })
+            .catch(() => setSyncStatus('error'));
+        }
+        if (
+          syncSucceeded &&
+          dirtyLocalTablesRef.current.size > 0 &&
+          (typeof navigator === 'undefined' || navigator.onLine) &&
+          followUpPushTimerRef.current === null
+        ) {
+          followUpPushTimerRef.current = window.setTimeout(() => {
+            followUpPushTimerRef.current = null;
+            if (
+              !isSyncingRef.current &&
+              userRef.current?.id === userId &&
+              readyScopeRef.current === CURRENT_WORKSPACE &&
+              dirtyLocalTablesRef.current.size > 0 &&
+              (typeof navigator === 'undefined' || navigator.onLine)
+            ) {
+              void runSync(userId, 'push');
+            }
+          }, 1500);
+        }
       }
     }
   }, [isConfigured, isDemoMode]);
@@ -162,7 +224,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (typeof navigator !== 'undefined' && !navigator.onLine) return { status: 'skipped' };
     try {
       workspaceGuard.assertAccount(id);
-      claimedShareGrantsUserRef.current = null;
+      resetClaimedShareGrants();
       await retryFailedMutations(id);
       return await runSync(id, 'full');
     } catch (error) {
@@ -172,6 +234,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { status: 'error', error: message };
     }
   }, [isDemoMode, runSync]);
+
+  const scheduleDeferredInitialSync = useCallback((userId: string) => {
+    if (initialSyncTimerRef.current !== null) {
+      window.clearTimeout(initialSyncTimerRef.current);
+    }
+    initialSyncTimerRef.current = window.setTimeout(() => {
+      initialSyncTimerRef.current = null;
+      const run = () => {
+        if (
+          !isSyncingRef.current &&
+          userRef.current?.id === userId &&
+          readyScopeRef.current === CURRENT_WORKSPACE
+        ) {
+          void runSync(userId, 'full');
+        }
+      };
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
+          .requestIdleCallback(run, { timeout: 2000 });
+      } else {
+        run();
+      }
+    }, 4500);
+  }, [runSync]);
 
   useEffect(() => {
     let disposed = false;
@@ -230,11 +316,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (readyScopeRef.current === scope && readWorkspaceScope() === scope) {
           if (id && initiallySyncedUser.current !== id) {
             initiallySyncedUser.current = id;
-            setTimeout(() => { void runSync(id, 'full'); }, 0);
+            scheduleDeferredInitialSync(id);
           }
           return;
         }
-        claimedShareGrantsUserRef.current = null;
+        resetClaimedShareGrants();
+        capturedBaselinesUserRef.current = null;
+        if (initialSyncTimerRef.current !== null) {
+          window.clearTimeout(initialSyncTimerRef.current);
+          initialSyncTimerRef.current = null;
+        }
         readyScopeRef.current = null;
         setWorkspaceReady(false);
         setIsLoading(true);
@@ -255,7 +346,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (disposed || request !== generation) return;
             if (needsReload) { window.location.reload(); return; }
             await initializeDatabase();
-            if (id) await captureUnversionedRows(db, id);
             await reconcileWorkspaceFocus();
             if (disposed || request !== generation) return;
             readyScopeRef.current = CURRENT_WORKSPACE;
@@ -263,7 +353,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setIsLoading(false);
             if (id && initiallySyncedUser.current !== id) {
               initiallySyncedUser.current = id;
-              void runSync(id, 'full');
+              scheduleDeferredInitialSync(id);
             }
           })().catch(error => {
             if (!disposed && request === generation) {
@@ -291,7 +381,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (readyScopeRef.current !== CURRENT_WORKSPACE) {
             await prepareLegacyWorkspace();
             await initializeDatabase();
-            if (isUserWorkspaceScope(CURRENT_WORKSPACE)) await captureUnversionedRows(db, CURRENT_WORKSPACE.slice(5));
             await reconcileWorkspaceFocus();
           }
           if (disposed || request !== generation || readWorkspaceScope() !== CURRENT_WORKSPACE) return;
@@ -306,6 +395,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           readyScopeRef.current = CURRENT_WORKSPACE;
           setWorkspaceReady(true); setIsLoading(false); setWorkspaceError('');
           setSyncStatus('error'); setSyncError('بيانات الحساب متاحة محليًا؛ تجديد الدخول والمزامنة متوقفان لحين عودة الاتصال.');
+          if (isUserWorkspaceScope(CURRENT_WORKSPACE)) {
+            const offlineUid = CURRENT_WORKSPACE.slice(5);
+            window.setTimeout(() => {
+              if (!disposed && readyScopeRef.current === CURRENT_WORKSPACE && capturedBaselinesUserRef.current !== offlineUid) {
+                void captureUnversionedRows(db, offlineUid)
+                  .then(() => { capturedBaselinesUserRef.current = offlineUid; })
+                  .catch(() => {});
+              }
+            }, 2500);
+          }
         }).catch(error => {
           if (!disposed && request === generation) {
             readyScopeRef.current = null;
@@ -333,11 +432,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     const handlePending = () => {
       if (readyScopeRef.current !== CURRENT_WORKSPACE) return;
-      setSyncStatus('idle');
+      setSyncStatus((prev) => (prev === 'idle' ? prev : 'idle'));
       const id = userRef.current?.id;
-      if (id) void getPendingSyncCount(id).then(count => {
-        if (userRef.current?.id === id) setPendingCount(count);
-      }).catch(() => setSyncStatus('error'));
+      if (id) {
+        void getFastPendingSyncCount(id)
+          .then((count) => {
+            if (userRef.current?.id === id) {
+              setPendingCount(Math.max(count, dirtyLocalTablesRef.current.size));
+            }
+          })
+          .catch(() => setSyncStatus('error'));
+      }
     };
     const handleOffline = () => setSyncStatus('idle');
     const handleStorage = (event: StorageEvent) => {
@@ -363,22 +468,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       disposed = true;
       ++generation;
       readyScopeRef.current = null;
+      if (initialSyncTimerRef.current !== null) {
+        window.clearTimeout(initialSyncTimerRef.current);
+        initialSyncTimerRef.current = null;
+      }
       unsubscribe();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('lifeos:sync-pending', handlePending);
       window.removeEventListener('storage', handleStorage);
     };
-  }, [isConfigured, isDemoMode, runSync]);
+  }, [isConfigured, isDemoMode, runSync, scheduleDeferredInitialSync]);
 
   useEffect(() => {
     if (!workspaceReady || !user?.id || offlineWorkspace || isDemoMode) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
 
-    const schedulePush = () => {
-      if (disposed || isSyncingRef.current) return;
-      setSyncStatus('idle');
+    const schedulePush = (sourceTable?: string) => {
+      if (disposed) return;
+      if (sourceTable && sourceTable !== 'pendingSync') {
+        dirtyLocalTablesRef.current.add(sourceTable);
+      }
+      if (isSyncingRef.current) return;
+      setSyncStatus((prev) => (prev === 'idle' ? prev : 'idle'));
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (!disposed && !isSyncingRef.current) void runSync(user.id, 'push');
@@ -395,9 +508,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     for (const tableName of watchedTableNames) {
       try {
         const table = db.table(tableName);
-        const onCreate = () => schedulePush();
-        const onUpdate = () => schedulePush();
-        const onDelete = () => schedulePush();
+        const onCreate = () => schedulePush(tableName);
+        const onUpdate = () => schedulePush(tableName);
+        const onDelete = () => schedulePush(tableName);
         table.hook('creating', onCreate);
         table.hook('updating', onUpdate);
         table.hook('deleting', onDelete);
@@ -430,6 +543,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       disposed = true;
       clearTimeout(timer);
+      if (followUpPushTimerRef.current !== null) {
+        window.clearTimeout(followUpPushTimerRef.current);
+        followUpPushTimerRef.current = null;
+      }
       window.clearInterval(periodicFullSync);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       cleanups.forEach((fn) => fn());
@@ -529,39 +646,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [isDemoMode]);
 
   const contextValue = useMemo<AuthContextType>(() => ({
-    user, session, isLoading, isConfigured, isOfflineWorkspace: offlineWorkspace, isDemoMode, isDevDemoAvailable, syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount,
+    user, session, isLoading, isConfigured, isOfflineWorkspace: offlineWorkspace, isDemoMode, isDevDemoAvailable,
     isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal, setAuthModalMode,
     signInWithEmail, signInWithGoogle, signUpWithEmail, signOut, resetPassword, triggerSync,
     enterDevDemoMode, exitDevDemoMode, resetDevDemoMode,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [
     user, session, isLoading, isConfigured, offlineWorkspace, isDemoMode, isDevDemoAvailable,
-    syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount,
     isAuthModalOpen, authModalMode, triggerSync, enterDevDemoMode, exitDevDemoMode, resetDevDemoMode,
   ]);
 
+  const syncStatusValue = useMemo<SyncStatusContextType>(() => ({
+    syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount,
+  }), [syncStatus, lastSyncedAt, syncError, pendingCount, conflictCount]);
+
   return <AuthContext.Provider value={contextValue}>
-    {workspaceReady ? <>
-      {offlineWorkspace && <p role="status" dir="rtl" className="fixed bottom-20 inset-x-4 z-[90] rounded-xl bg-amber-950 border border-amber-500/40 p-3 text-xs text-amber-100 shadow-lg">بيانات الحساب المحفوظة متاحة محليًا. المزامنة متوقفة لحين عودة الاتصال أو تسجيل الدخول.</p>}
-      {children}
-    </> : workspaceError ? <main dir="rtl" className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
-      <section role="alert" className="max-w-md text-center space-y-4">
-        <h1 className="text-xl font-bold">تعذر فتح بيانات الحساب</h1>
-        <p className="text-sm leading-relaxed">{workspaceError}</p>
-        <button type="button" onClick={() => void retryWorkspace()} className="px-5 py-3 rounded-xl bg-teal-700 font-bold">إعادة المحاولة</button>
-        {legacyRecovery && <button type="button" className="block mx-auto text-teal-300 underline py-2" onClick={() => {
-          const url = URL.createObjectURL(new Blob([legacyRecovery], { type: 'application/json' }));
-          const link = document.createElement('a');
-          link.href = url; link.download = 'lifeos-before-account-separation.json'; link.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }}>تنزيل نسخة البيانات القديمة قبل إعادة المحاولة</button>}
-      </section>
-    </main> : <WorkspaceBootSkeleton variant="auto" />}
+    <SyncStatusContext.Provider value={syncStatusValue}>
+      {workspaceReady ? <>
+        {offlineWorkspace && <p role="status" dir="rtl" className="fixed bottom-20 inset-x-4 z-[90] rounded-xl bg-amber-950 border border-amber-500/40 p-3 text-xs text-amber-100 shadow-lg">بيانات الحساب المحفوظة متاحة محليًا. المزامنة متوقفة لحين عودة الاتصال أو تسجيل الدخول.</p>}
+        {children}
+      </> : workspaceError ? <main dir="rtl" className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
+        <section role="alert" className="max-w-md text-center space-y-4">
+          <h1 className="text-xl font-bold">تعذر فتح بيانات الحساب</h1>
+          <p className="text-sm leading-relaxed">{workspaceError}</p>
+          <button type="button" onClick={() => void retryWorkspace()} className="px-5 py-3 rounded-xl bg-teal-700 font-bold">إعادة المحاولة</button>
+          {legacyRecovery && <button type="button" className="block mx-auto text-teal-300 underline py-2" onClick={() => {
+            const url = URL.createObjectURL(new Blob([legacyRecovery], { type: 'application/json' }));
+            const link = document.createElement('a');
+            link.href = url; link.download = 'lifeos-before-account-separation.json'; link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }}>تنزيل نسخة البيانات القديمة قبل إعادة المحاولة</button>}
+        </section>
+      </main> : <WorkspaceBootSkeleton variant="auto" />}
+    </SyncStatusContext.Provider>
   </AuthContext.Provider>;
 };
 
 export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used within an AuthProvider');
+  return context;
+};
+
+export const useSyncStatus = (): SyncStatusContextType => {
+  const context = useContext(SyncStatusContext);
+  if (!context) throw new Error('useSyncStatus must be used within an AuthProvider');
   return context;
 };

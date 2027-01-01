@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { computeElapsedSeconds } from './WorkLiveElapsedTimer';
 import {
   AlertTriangle,
   ArrowDown,
@@ -223,7 +224,8 @@ interface TaskDetailDrawerProps {
   folders?: WorkFolder[];
   workstreams: Workstream[];
   focusedTaskId: string | null;
-  elapsedSeconds: number;
+  activeFocusStartedAt?: string | null;
+  elapsedSeconds?: number;
   orderedTaskIds?: string[];
   ownerUserId?: string | null;
   collaboratorNames?: string[];
@@ -576,7 +578,7 @@ const AttachmentItem: React.FC<{
   );
 };
 
-export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
+export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = React.memo(({
   dir = 'ltr',
   task,
   allTasks,
@@ -584,7 +586,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   folders = [],
   workstreams,
   focusedTaskId,
-  elapsedSeconds,
+  activeFocusStartedAt = null,
+  elapsedSeconds = 0,
   orderedTaskIds,
   ownerUserId,
   collaboratorNames = [],
@@ -719,6 +722,20 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const taskId = task?.id ?? null;
   const taskDesc = task?.description;
   const taskTitle = task?.title;
+  const isTaskFocused = Boolean(taskId && focusedTaskId === taskId);
+  const [drawerElapsedSeconds, setDrawerElapsedSeconds] = useState<number>(() =>
+    isTaskFocused && activeFocusStartedAt ? computeElapsedSeconds(activeFocusStartedAt) : elapsedSeconds
+  );
+  useEffect(() => {
+    if (!isTaskFocused || !activeFocusStartedAt) {
+      setDrawerElapsedSeconds(elapsedSeconds);
+      return;
+    }
+    const tick = () => setDrawerElapsedSeconds(computeElapsedSeconds(activeFocusStartedAt));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [isTaskFocused, activeFocusStartedAt, elapsedSeconds]);
 
   const isSideLayout = floatingWindow
     ? floatingWindow.compactMode
@@ -1175,7 +1192,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const attachments = task.attachments ?? [];
   const checklists = task.checklists ?? [];
   const trackedMins = getTaskTrackedMinutes(task);
-  const liveTotalMins = isFocused ? trackedMins + Math.round(elapsedSeconds / 60) : trackedMins;
+  const effectiveElapsedSeconds = isFocused && activeFocusStartedAt ? drawerElapsedSeconds : elapsedSeconds;
+  const liveTotalMins = isFocused ? trackedMins + Math.round(effectiveElapsedSeconds / 60) : trackedMins;
   const rateInfo = getEffectiveHourlyRate(task, projectMap, workstreamMap);
   const billable = rateInfo ? computeBillableAmount(liveTotalMins, rateInfo.rate) : 0;
 
@@ -2851,7 +2869,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     task={task}
                     dir={dir}
                     isFocused={isFocused}
-                    elapsedSeconds={elapsedSeconds}
+                    elapsedSeconds={effectiveElapsedSeconds}
                     readOnly={readOnly}
                     availableTags={Array.from(
                       new Set(allTasks.flatMap((t) => t.tags ?? []).filter(Boolean))
@@ -3840,4 +3858,5 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   );
 
   return standalone || floatingWindow ? drawerContent : createPortal(drawerContent, document.body);
-};
+});
+TaskDetailDrawer.displayName = 'TaskDetailDrawer';

@@ -35,7 +35,122 @@ interface WorkCompactSelectProps {
   renderTrigger?: () => React.ReactNode;
 }
 
-export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
+export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = (props) => {
+  const {
+    value,
+    onChange,
+    options,
+    placeholder = 'Empty',
+    emptyLabel,
+    variant = 'borderless',
+    disabled = false,
+    className = '',
+    ariaLabel,
+    dir = 'ltr',
+    allowClear,
+    fitContent = false,
+    renderTrigger,
+  } = props;
+  const [open, setOpen] = useState(false);
+
+  if (open) {
+    return <WorkCompactSelectOpen {...props} onClose={() => setOpen(false)} />;
+  }
+
+  const isRtl = dir === 'rtl';
+  const selected = options.find((opt) => opt.value === value);
+  const canClear = Boolean((allowClear ?? Boolean(emptyLabel)) && !disabled && selected && value !== '');
+  const triggerClass =
+    variant === 'bordered'
+      ? 'h-8 px-2.5 rounded-md border border-[var(--cu-border-strong)] bg-[var(--cu-bg-input)] hover:bg-[var(--cu-bg-surface-hover)] text-[13px] font-medium'
+      : 'h-[30px] px-2 rounded-md border border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[13px] font-medium';
+
+  return (
+    <button
+      type="button"
+      dir={dir}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!disabled) setOpen(true);
+      }}
+      className={cn(
+        'group/select',
+        renderTrigger || fitContent ? 'w-auto max-w-full' : 'w-full',
+        'flex items-center text-start transition-colors cursor-pointer disabled:cursor-default disabled:opacity-65 min-w-0',
+        renderTrigger
+          ? undefined
+          : cn(fitContent ? 'justify-start gap-1.5' : 'justify-between gap-1.5', triggerClass),
+        className
+      )}
+    >
+      {renderTrigger ? (
+        renderTrigger()
+      ) : (
+        <>
+          <span className={cn('flex items-center gap-1.5 min-w-0', fitContent ? 'shrink' : 'flex-1')}>
+            {selected?.icon ? (
+              <span className="shrink-0 flex items-center">{selected.icon}</span>
+            ) : selected?.color ? (
+              <span
+                className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+                style={{ backgroundColor: selected.color }}
+              />
+            ) : null}
+            <span
+              dir="auto"
+              className={`truncate ${
+                selected ? 'text-[var(--cu-text-primary)]' : 'text-[var(--cu-text-muted)]'
+              }`}
+            >
+              {selected ? selected.label : placeholder}
+            </span>
+          </span>
+          {!disabled && (
+            <span className="flex items-center gap-0.5 shrink-0">
+              {canClear && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label={isRtl ? 'مسح الاختيار' : 'Clear selection'}
+                  title={isRtl ? 'مسح الاختيار' : 'Clear'}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onChange('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      onChange('');
+                    }
+                  }}
+                  className="w-4 h-4 rounded hover:bg-black/10 dark:hover:bg-white/15 flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] cursor-pointer transition-all md:w-0 md:overflow-hidden md:opacity-0 md:pointer-events-none md:group-hover/select:w-4 md:group-hover/select:opacity-100 md:group-hover/select:pointer-events-auto md:group-focus-within/select:w-4 md:group-focus-within/select:opacity-100 md:group-focus-within/select:pointer-events-auto"
+                >
+                  <X className="w-3 h-3" strokeWidth={2} />
+                </span>
+              )}
+              <ChevronDown
+                className="w-3.5 h-3.5 text-[var(--cu-text-muted)] shrink-0 opacity-70"
+                strokeWidth={1.75}
+              />
+            </span>
+          )}
+        </>
+      )}
+    </button>
+  );
+};
+
+const WorkCompactSelectOpen: React.FC<
+  WorkCompactSelectProps & { onClose: () => void }
+> = ({
   value,
   onChange,
   options,
@@ -52,9 +167,9 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
   allowClear,
   fitContent = false,
   renderTrigger,
+  onClose,
 }) => {
   const isMobile = useIsMobile();
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -95,12 +210,13 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
   }, [filtered, isRtl]);
 
   const handleOpenChange = (next: boolean) => {
-    if (disabled) return;
-    setOpen(next);
-    if (!next) setQuery('');
+    if (!next) {
+      setQuery('');
+      onClose();
+    }
   };
 
-  useWorkPopoverDismiss(open && !isMobile, () => handleOpenChange(false), [triggerRef, contentRef]);
+  useWorkPopoverDismiss(!isMobile, () => handleOpenChange(false), [triggerRef, contentRef]);
 
   const triggerClass =
     variant === 'bordered'
@@ -116,7 +232,10 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
       dir={dir}
       disabled={disabled}
       aria-label={ariaLabel}
-      onClick={isMobile ? () => handleOpenChange(!open) : undefined}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (isMobile) handleOpenChange(false);
+      }}
       className={cn(
         'group/select',
         renderTrigger || fitContent ? 'w-auto max-w-full' : 'w-full',
@@ -229,8 +348,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
             type="button"
             onClick={() => {
               onChange('');
-              setOpen(false);
-              setQuery('');
+              handleOpenChange(false);
             }}
             className={`w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center justify-between gap-2 text-[12.5px] text-start cursor-pointer transition-colors ${
               !value
@@ -268,8 +386,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
                     type="button"
                     onClick={() => {
                       onChange(opt.value);
-                      setOpen(false);
-                      setQuery('');
+                      handleOpenChange(false);
                     }}
                     className={`w-full min-h-11 md:min-h-8 md:h-8 px-2.5 rounded-md flex items-center justify-between gap-2 text-[12.5px] text-start cursor-pointer transition-colors ${
                       isSelected
@@ -318,7 +435,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
       <>
         {triggerButton}
         <ResponsiveOverlay
-          open={open}
+          open
           onOpenChange={handleOpenChange}
           dir={dir}
           kind="details"
@@ -332,7 +449,7 @@ export const WorkCompactSelect: React.FC<WorkCompactSelectProps> = ({
   }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
       <PopoverContent
         ref={contentRef}

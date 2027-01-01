@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
+import { claimPendingShareGrantsOnce, resetClaimedShareGrants } from '../../../db/shareGrantsClaim';
 import {
   projectFromCloud,
   taskFromCloud,
@@ -108,7 +109,6 @@ function isMissingShareScopeColumnsError(error: { code?: string; message?: strin
 }
 
 let inFlightSharingFetch: Promise<WorkSharingState> | null = null;
-let claimedSharingUserId: string | null = null;
 
 export type WorkRealtimeTable =
   | 'share_grants'
@@ -536,18 +536,11 @@ async function loadWorkSharingStateInternal(claimPending = false): Promise<WorkS
     } = await supabase.auth.getSession();
     const currentUserId = session?.user?.id ?? null;
     if (!currentUserId) {
-      claimedSharingUserId = null;
+      resetClaimedShareGrants();
       return empty;
     }
 
-    if (claimPending || claimedSharingUserId !== currentUserId) {
-      try {
-        await supabase.rpc('claim_pending_share_grants');
-        claimedSharingUserId = currentUserId;
-      } catch {
-        // ignore if offline or migration not applied yet
-      }
-    }
+    await claimPendingShareGrantsOnce(currentUserId, claimPending);
 
     const fetchGrantsWithFallback = async (direction: 'outgoing' | 'incoming') => {
       const run = (cols: string) => {

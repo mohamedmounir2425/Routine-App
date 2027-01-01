@@ -314,44 +314,124 @@ export async function uploadTaskAttachment(
   return { attachment };
 }
 
-export async function getAttachmentSignedUrl(storagePath: string): Promise<string | null> {
-  if (!storagePath || !isSupabaseConfigured()) return null;
+const pendingSignedUrlBatch = new Map<
+  string,
+  Array<(url: string | null) => void>
+>();
+let signedUrlBatchTimer: ReturnType<typeof setTimeout> | null = null;
 
+function flushSignedUrlBatch(): void {
+  signedUrlBatchTimer = null;
+  if (pendingSignedUrlBatch.size === 0) return;
+
+  const entries = [...pendingSignedUrlBatch.entries()];
+  pendingSignedUrlBatch.clear();
+  const paths = entries.map(([path]) => path);
+
+  const resolveAll = (resolved: Map<string, string | null>) => {
+    const persisted = readSignedUrlStorage();
+    const expiresAt = Date.now() + SIGNED_URL_CACHE_MS;
+    let dirty = false;
+    for (const [path, waiters] of entries) {
+      const url = resolved.get(path) ?? null;
+      if (url) {
+        const entry: CachedSignedUrl = { url, expiresAt };
+        signedUrlCache.set(path, entry);
+        persisted[path] = entry;
+        dirty = true;
+      }
+      for (const resolve of waiters) resolve(url);
+    }
+    if (dirty) writeSignedUrlStorage(persisted);
+  };
+
+  const signSingleFallback = async (targetPaths: string[]) => {
+    const resolved = new Map<string, string | null>();
+    await Promise.all(
+      targetPaths.map(async (storagePath) => {
+        try {
+          const { data, error } = await supabase.storage
+            .from(TASK_ATTACHMENTS_BUCKET)
+            .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS);
+          if (error || !data?.signedUrl) {
+            if (error) {
+              console.warn('Could not sign task attachment URL:', error.message);
+            }
+            resolved.set(storagePath, null);
+            return;
+          }
+          resolved.set(storagePath, data.signedUrl);
+        } catch {
+          resolved.set(storagePath, null);
+        }
+      })
+    );
+    return resolved;
+  };
+
+  void (async () => {
+    try {
+      const bucket = supabase.storage.from(TASK_ATTACHMENTS_BUCKET);
+      if (paths.length > 1 && typeof bucket.createSignedUrls === 'function') {
+        const { data, error } = await bucket.createSignedUrls(paths, SIGNED_URL_TTL_SECONDS);
+        if (!error && Array.isArray(data)) {
+          const resolved = new Map<string, string | null>();
+          for (let i = 0; i < data.length; i += 1) {
+            const item = data[i];
+            const key = item?.path || paths[i];
+            if (key) {
+              resolved.set(key, item?.signedUrl ?? null);
+            }
+          }
+          const missing = paths.filter((p) => !resolved.has(p));
+          if (missing.length > 0) {
+            const fallbackResolved = await signSingleFallback(missing);
+            for (const [k, v] of fallbackResolved) resolved.set(k, v);
+          }
+          resolveAll(resolved);
+          return;
+        }
+      }
+      resolveAll(await signSingleFallback(paths));
+    } catch {
+      resolveAll(await signSingleFallback(paths));
+    }
+  })();
+}
+
+export function getCachedAttachmentSignedUrl(storagePath: string): string | null {
+  if (!storagePath) return null;
   const now = Date.now();
   const cached = signedUrlCache.get(storagePath);
   if (cached && cached.expiresAt > now) {
     return cached.url;
   }
-
   const persisted = readSignedUrlStorage();
   const sessionEntry = persisted[storagePath];
   if (sessionEntry && typeof sessionEntry.url === 'string' && sessionEntry.expiresAt > now) {
     signedUrlCache.set(storagePath, sessionEntry);
     return sessionEntry.url;
   }
+  return null;
+}
 
-  try {
-    const { data, error } = await supabase.storage
-      .from(TASK_ATTACHMENTS_BUCKET)
-      .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS);
-    if (error || !data?.signedUrl) {
-      if (error) {
-        console.warn('Could not sign task attachment URL:', error.message);
-      }
-      return null;
+export async function getAttachmentSignedUrl(storagePath: string): Promise<string | null> {
+  if (!storagePath || !isSupabaseConfigured()) return null;
+
+  const cachedUrl = getCachedAttachmentSignedUrl(storagePath);
+  if (cachedUrl) return cachedUrl;
+
+  return new Promise<string | null>((resolve) => {
+    const waiters = pendingSignedUrlBatch.get(storagePath);
+    if (waiters) {
+      waiters.push(resolve);
+    } else {
+      pendingSignedUrlBatch.set(storagePath, [resolve]);
     }
-
-    const entry: CachedSignedUrl = {
-      url: data.signedUrl,
-      expiresAt: Date.now() + SIGNED_URL_CACHE_MS,
-    };
-    signedUrlCache.set(storagePath, entry);
-    persisted[storagePath] = entry;
-    writeSignedUrlStorage(persisted);
-    return data.signedUrl;
-  } catch {
-    return null;
-  }
+    if (signedUrlBatchTimer === null) {
+      signedUrlBatchTimer = setTimeout(flushSignedUrlBatch, 16);
+    }
+  });
 }
 
 export interface OrphanAttachmentReconcileOptions {

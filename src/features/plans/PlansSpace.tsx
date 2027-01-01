@@ -31,7 +31,7 @@ import {
   isLowEnergyModeToday,
   setLowEnergyModeToday,
 } from '../../db/planMetaStore';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, useSyncStatus } from '../../context/AuthContext';
 import { BottomNavBar, type BottomNavTab } from '../../components/ui/BottomNavBar';
 import { ResponsiveOverlay } from '../../components/ui/ResponsiveOverlay';
 import { useBackClose } from '../../hooks/useBackClose';
@@ -111,7 +111,8 @@ const PlansSpaceInner: React.FC<PlansSpaceProps> = ({ theme = 'dark', onToggleTh
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
+  const { user, openAuthModal, triggerSync } = useAuth();
+  const { syncStatus } = useSyncStatus();
   const [prefs, updatePrefs] = usePlansPrefs();
   const {
     unreadCount,

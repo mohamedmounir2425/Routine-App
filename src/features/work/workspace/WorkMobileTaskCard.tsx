@@ -10,9 +10,10 @@ import {
   Tag,
   UserRound,
 } from 'lucide-react';
+import { WorkLiveElapsedTimer } from './WorkLiveElapsedTimer';
 import { cn } from '../../../lib/utils';
 import type { LifeTask, TaskPriority, WorkCustomFieldDef } from '../../../types';
-import { CLICKUP_PRIORITY_MAP, formatElapsedTimer } from '../design/clickupTokens';
+import { CLICKUP_PRIORITY_MAP } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import { ClickUpDateRangePicker } from './ClickUpDateRangePicker';
 import { WorkAssigneePopover, type WorkAssigneeOption } from './WorkAssigneePopover';
@@ -45,6 +46,7 @@ interface WorkMobileTaskCardProps {
   onOpenTaskMenu?: (task: LifeTask, position: { x: number; y: number }) => void;
   onToggleExpandSubtasks?: () => void;
   isFocused?: boolean;
+  activeFocusStartedAt?: string | null;
   elapsedSeconds?: number;
   onToggleFocus?: (taskId: string) => Promise<void>;
   isInDailyPlan?: boolean;
@@ -57,7 +59,7 @@ interface WorkMobileTaskCardProps {
  * Unified ClickUp Board-style compact mobile task card shared between List and Table views.
  * Every metadata chip shares exact h-[26px] height, hairline border, and crisp radius.
  */
-export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
+export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = React.memo(({
   task,
   dir,
   readOnly = false,
@@ -74,6 +76,7 @@ export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
   onOpenTaskMenu,
   onToggleExpandSubtasks,
   isFocused = false,
+  activeFocusStartedAt = null,
   elapsedSeconds = 0,
   onToggleFocus,
   isInDailyPlan = false,
@@ -354,7 +357,11 @@ export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
                 </span>
-                <span className="tabular-nums">{formatElapsedTimer(elapsedSeconds)}</span>
+                <WorkLiveElapsedTimer
+                  startedAt={activeFocusStartedAt}
+                  fallbackSeconds={elapsedSeconds}
+                  className="tabular-nums"
+                />
                 <span className="w-4 h-4 rounded-full bg-rose-500 text-white inline-flex items-center justify-center shrink-0">
                   <Pause className="w-2.5 h-2.5 fill-current" />
                 </span>
@@ -378,4 +385,5 @@ export const WorkMobileTaskCard: React.FC<WorkMobileTaskCardProps> = ({
       )}
     </div>
   );
-};
+});
+WorkMobileTaskCard.displayName = 'WorkMobileTaskCard';

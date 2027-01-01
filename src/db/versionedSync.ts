@@ -25,12 +25,37 @@ const stores = (database: RoutineDatabase) => [...SYNC_ENTITIES.map(entity => da
 const payloadFingerprint = (row: SyncRow | null) => row ? syncFingerprint(row) : null;
 export async function captureUnversionedRows(database: RoutineDatabase, uid: string) {
   await database.transaction('rw', stores(database), async () => {
-    for (const entity of SYNC_ENTITIES) for (const row of await database.table(entity.local).toArray() as SyncRow[]) {
-      if (entity.include && !entity.include(row)) continue;
-      const payload = entity.toCloud(uid, row);
-      const key = entityKey(entity.cloud, String(payload.id));
-      if (!await database.syncBaselines.get(key)) await database.syncBaselines.put({ key, table: entity.cloud,
-        entityId: String(payload.id), localKey: entity.localKey(row), revision: 0, deleted: false, fingerprint: syncFingerprint(payload), basePayload: payload });
+    const existingKeys = new Set(
+      (await database.syncBaselines.toCollection().primaryKeys()).map(String)
+    );
+    const entityRowPairs = await Promise.all(
+      SYNC_ENTITIES.map(async (entity) => [
+        entity,
+        (await database.table(entity.local).toArray()) as SyncRow[],
+      ] as const)
+    );
+    const toInsert: SyncBaseline[] = [];
+    for (const [entity, rows] of entityRowPairs) {
+      for (const row of rows) {
+        if (entity.include && !entity.include(row)) continue;
+        const payload = entity.toCloud(uid, row);
+        const key = entityKey(entity.cloud, String(payload.id));
+        if (existingKeys.has(key)) continue;
+        existingKeys.add(key);
+        toInsert.push({
+          key,
+          table: entity.cloud,
+          entityId: String(payload.id),
+          localKey: entity.localKey(row),
+          revision: 0,
+          deleted: false,
+          fingerprint: syncFingerprint(payload),
+          basePayload: payload,
+        });
+      }
+    }
+    if (toInsert.length > 0) {
+      await database.syncBaselines.bulkPut(toInsert);
     }
   });
 }
@@ -92,6 +117,7 @@ export const VERSIONED_SYNC_ORDER = [
 /** Full three-way reconciliation. Never pull over a changed local record. */
 export async function synchronizeVersioned(database: RoutineDatabase, uid: string, transport: VersionedTransport) {
   let changedDuringSync = false;
+  let localMutations = 0;
   const failures: string[] = [];
   const local = await database.transaction('r', stores(database), async () => ({
     rows: Object.fromEntries(await Promise.all(SYNC_ENTITIES.map(async entity => [entity.cloud, await database.table(entity.local).toArray()] as const))),
@@ -104,7 +130,14 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
   for (const entity of SYNC_ENTITIES) if (!entity.optional && !Array.isArray(snapshot.tables[entity.cloud])) throw new Error('استجابة ناقصة من ' + entity.cloud);
   // Parents before milestones/tasks. Deletion cascades are acknowledged safely by the server.
   const order = VERSIONED_SYNC_ORDER;
+  const isBrowserRuntime = typeof window !== 'undefined';
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  let lastYieldAt = nowMs();
   for (const name of order) {
+    if (isBrowserRuntime && nowMs() - lastYieldAt >= 12) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      lastYieldAt = nowMs();
+    }
     const entity = SYNC_ENTITIES.find(item => item.cloud === name)!;
     if (entity.optional && !Array.isArray(snapshot.tables[name])) {
       if ((local.rows[name] as SyncRow[]).length || [...local.baselines.values()].some(item => item.table === name) || [...local.pending.values()].some(item => item.table === name)) failures.push(name === 'health_records' ? 'خطط الصحة والتغذية محفوظة على الجهاز؛ يلزم تطبيق ترحيل health_records لإكمال مزامنتها.' : name === 'goal_targets' || name === 'goal_checkins' ? 'مقاييس وتحديثات الأهداف محفوظة على الجهاز؛ يلزم تطبيق ترحيل جداول الخطط v2 في Supabase لإكمال مزامنتها.' : name === 'quick_notes' ? 'ملاحظات المفكرة السريعة محفوظة على الجهاز؛ يلزم تطبيق ترحيل quick_notes في Supabase لإكمال مزامنتها.' : name.startsWith('finance_') ? 'بيانات الماليات محفوظة على الجهاز؛ يلزم تطبيق ترحيل جداول الماليات في Supabase لإكمال مزامنتها.' : 'بعض بيانات المنزل محفوظة محليًا؛ يلزم تحديث مخطط Supabase لإكمال مزامنتها.');
@@ -154,8 +187,13 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
           const currentFp = await latestFingerprint();
           if (overwrite && currentFp !== localFp) { changedDuringSync = true; return; }
           if (overwrite && localKey !== undefined) {
-            if (reply.deleted || !reply.row) await database.table(entity.local).delete(localKey);
-            else await database.table(entity.local).put(entity.fromCloud(reply.row, localRow));
+            if (reply.deleted || !reply.row) {
+              await database.table(entity.local).delete(localKey);
+              localMutations += 1;
+            } else {
+              await database.table(entity.local).put(entity.fromCloud(reply.row, localRow));
+              localMutations += 1;
+            }
           }
           const alignedPayload = overwrite && reply.row
             ? entity.toCloud(uid, entity.fromCloud(reply.row, localRow))
@@ -350,36 +388,83 @@ export async function synchronizeVersioned(database: RoutineDatabase, uid: strin
   const conflicts = await database.syncConflicts.count();
   const queued = await countUnresolvedChanges(database, uid);
   return { success: !conflicts && !queued && !failures.length && !changedDuringSync,
+    localMutations,
     error: conflicts ? 'يوجد ' + conflicts + ' تعارض. راجع النسختين من الإعدادات.' : failures[0] ?? (queued || changedDuringSync ? 'توجد تعديلات جديدة لم تكتمل مزامنتها؛ أعد المحاولة.' : undefined) };
 }
 
 export async function pushVersionedChanges(
   database: RoutineDatabase,
   uid: string,
-  transport: VersionedTransport
+  transport: VersionedTransport,
+  options?: { onlyTables?: Iterable<string> }
 ): Promise<{ success: boolean; pushedCount: number; needsFullSync: boolean; error?: string }> {
   let pushedCount = 0;
   let needsFullSync = false;
   let changedDuringSync = false;
   const failures: string[] = [];
 
-  const local = await database.transaction('r', stores(database), async () => ({
-    rows: Object.fromEntries(
-      await Promise.all(
-        SYNC_ENTITIES.map(async (entity) => [entity.cloud, await database.table(entity.local).toArray()] as const)
-      )
-    ),
-    baselines: new Map((await database.syncBaselines.toArray()).map((item) => [item.key, item])),
-    pending: new Map(
-      (await database.pendingSync.where('userId').equals(uid).toArray()).map((item) => [
-        entityKey(item.table, item.entityId),
-        item,
-      ])
-    ),
-  }));
+  const isScoped = options?.onlyTables !== undefined;
+  let selectedEntities: readonly SyncEntity[] = SYNC_ENTITIES;
+  let preloadedPending: import('./database').PendingSyncItem[] | null = null;
 
-  for (const name of VERSIONED_SYNC_ORDER) {
-    const entity = SYNC_ENTITIES.find((item) => item.cloud === name)!;
+  if (isScoped) {
+    const requestedSet = new Set<string>(options.onlyTables);
+    preloadedPending = await database.pendingSync.where('userId').equals(uid).toArray();
+    const pendingTables = new Set(preloadedPending.map((item) => item.table as string));
+    selectedEntities = SYNC_ENTITIES.filter(
+      (entity) =>
+        requestedSet.has(entity.local) ||
+        requestedSet.has(entity.cloud) ||
+        pendingTables.has(entity.cloud)
+    );
+    if (selectedEntities.length === 0) {
+      return { success: true, pushedCount: 0, needsFullSync: false };
+    }
+  }
+
+  const selectedCloudNames = new Set(selectedEntities.map((e) => e.cloud));
+  const readStores = isScoped
+    ? [
+        ...selectedEntities.map((e) => database.table(e.local)),
+        database.syncBaselines,
+        database.pendingSync,
+      ]
+    : stores(database);
+
+  const local = await database.transaction('r', readStores, async () => {
+    const rows = Object.fromEntries(
+      await Promise.all(
+        selectedEntities.map(
+          async (entity) => [entity.cloud, await database.table(entity.local).toArray()] as const
+        )
+      )
+    );
+    const baselineRows = isScoped
+      ? await database.syncBaselines.where('table').anyOf([...selectedCloudNames]).toArray()
+      : await database.syncBaselines.toArray();
+    const pendingRows =
+      preloadedPending ?? (await database.pendingSync.where('userId').equals(uid).toArray());
+    return {
+      rows,
+      baselines: new Map(baselineRows.map((item) => [item.key, item])),
+      pending: new Map(
+        pendingRows.map((item) => [entityKey(item.table, item.entityId), item])
+      ),
+    };
+  });
+
+  const syncOrder = isScoped
+    ? VERSIONED_SYNC_ORDER.filter((name) => selectedCloudNames.has(name))
+    : VERSIONED_SYNC_ORDER;
+
+  for (const name of syncOrder) {
+    const entity = selectedEntities.find((item) => item.cloud === name)!;
+    const entityWriteStores = [
+      database.table(entity.local),
+      database.syncBaselines,
+      database.syncConflicts,
+      database.pendingSync,
+    ];
     const localRows = new Map<string, SyncRow>(
       (local.rows[name] as SyncRow[])
         .filter((row) => !entity.include || entity.include(row))
@@ -445,7 +530,7 @@ export async function pushVersionedChanges(
       };
 
       let queuedId: number | undefined;
-      await database.transaction('rw', stores(database), async () => {
+      await database.transaction('rw', entityWriteStores, async () => {
         if ((await latestFingerprint()) !== localFp) {
           changedDuringSync = true;
           return;
@@ -479,7 +564,7 @@ export async function pushVersionedChanges(
           const ackPayload = reply.deleted
             ? null
             : (reply.row ? entity.toCloud(uid, entity.fromCloud(reply.row, localRow)) : localPayload);
-          await database.transaction('rw', stores(database), async () => {
+          await database.transaction('rw', entityWriteStores, async () => {
             const currentFp = await latestFingerprint();
             await database.syncBaselines.put({
               key,

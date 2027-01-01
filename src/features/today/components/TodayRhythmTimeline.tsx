@@ -62,7 +62,7 @@ const WINDOW_ICON: Record<DayRhythmWindowId, React.ComponentType<{ className?: s
   evening: Moon,
 };
 
-export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
+export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = React.memo(({
   ar,
   currentWindowId,
   timeline,
@@ -548,4 +548,5 @@ export const TodayRhythmTimeline: React.FC<TodayRhythmTimelineProps> = ({
       />
     </section>
   );
-};
+});
+TodayRhythmTimeline.displayName = 'TodayRhythmTimeline';

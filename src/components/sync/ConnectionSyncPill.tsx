@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CloudOff, RefreshCw, WifiOff } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, useSyncStatus } from '../../context/AuthContext';
 
 /**
  * Compact global status pill that stays completely hidden during healthy online synced state.
@@ -8,7 +8,8 @@ import { useAuth } from '../../context/AuthContext';
  * whenever offline, syncing with pending changes, errored, or holding unresolved conflicts.
  */
 export const ConnectionSyncPill: React.FC = () => {
-  const { user, isConfigured, isDemoMode, syncStatus, syncError, pendingCount, conflictCount, triggerSync } = useAuth();
+  const { user, isConfigured, isDemoMode, triggerSync } = useAuth();
+  const { syncStatus, syncError, pendingCount, conflictCount } = useSyncStatus();
   const [online, setOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
   );

@@ -35,7 +35,7 @@ import {
   loadPlanProofLogs,
 } from '../../db/planMetaStore';
 import { addDaysToLocalDate, getLocalDateString } from '../../utils/dateUtils';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, useSyncStatus } from '../../context/AuthContext';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { ResponsiveOverlay } from '../../components/ui/ResponsiveOverlay';
 import { cn } from '../../lib/utils';
@@ -132,7 +132,8 @@ export const PlansWorkspaceShell: React.FC<PlansWorkspaceShellProps> = ({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, syncStatus, openAuthModal, triggerSync } = useAuth();
+  const { user, openAuthModal, triggerSync } = useAuth();
+  const { syncStatus } = useSyncStatus();
   const { pendingIncomingInvites, acceptedPartnerPlans } = usePlansSharing();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

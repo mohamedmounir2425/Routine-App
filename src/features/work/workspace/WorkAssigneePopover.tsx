@@ -114,6 +114,147 @@ type WorkAssigneePopoverProps =
     });
 
 export const WorkAssigneePopover: React.FC<WorkAssigneePopoverProps> = (props) => {
+  const [open, setOpen] = useState(false);
+
+  if (open) {
+    return <WorkAssigneePopoverOpen {...props} onClose={() => setOpen(false)} />;
+  }
+
+  const {
+    options,
+    dir = 'ltr',
+    disabled = false,
+    className,
+    ariaLabel,
+    triggerVariant = 'filter',
+    renderTrigger,
+  } = props;
+  const isRtl = dir === 'rtl';
+
+  const selectedSingle =
+    props.mode === 'single' ? options.find((o) => o.id === props.value) : undefined;
+
+  const selectedMultiList =
+    props.mode === 'multi' && props.selectedIds.length > 0
+      ? (() => {
+          const byId = new Map(options.map((o) => [o.id, o]));
+          return props.selectedIds
+            .filter((id) => id !== '__unassigned__')
+            .map((id) => byId.get(id))
+            .filter((o): o is WorkAssigneeOption => Boolean(o));
+        })()
+      : [];
+
+  const triggerLabel =
+    props.mode === 'single'
+      ? selectedSingle?.label || (isRtl ? 'غير معيّن' : 'Unassigned')
+      : selectedMultiList.length === 0
+      ? triggerVariant === 'avatars'
+        ? isRtl ? 'غير معيّن' : 'Unassigned'
+        : isRtl ? 'المسؤول' : 'Assignee'
+      : triggerVariant === 'avatars'
+      ? selectedMultiList.map((p) => p.label).join(', ')
+      : `${isRtl ? 'المسؤول' : 'Assignee'} (${props.selectedIds.length})`;
+
+  const handleOpen = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (!disabled) setOpen(true);
+  };
+
+  if (renderTrigger) {
+    return (
+      <button
+        type="button"
+        dir={dir}
+        disabled={disabled}
+        aria-label={ariaLabel ?? triggerLabel}
+        onClick={handleOpen}
+        className={cn('cursor-pointer disabled:opacity-60 disabled:cursor-default', className)}
+      >
+        {renderTrigger({ open: false, label: triggerLabel, initials: selectedSingle?.initials })}
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      dir={dir}
+      disabled={disabled}
+      aria-label={ariaLabel ?? triggerLabel}
+      onClick={handleOpen}
+      className={cn(
+        'min-h-11 md:min-h-7 md:h-7 px-1.5 rounded-md flex items-center gap-1.5 text-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default min-w-0',
+        props.mode === 'multi' && triggerVariant === 'filter' && props.selectedIds.length > 0
+          ? 'border border-[var(--cu-accent)]/40 bg-[var(--cu-accent-soft)] text-[var(--cu-accent)] font-semibold'
+          : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[var(--cu-text-secondary)]',
+        className
+      )}
+    >
+      {props.mode === 'single' ? (
+        selectedSingle ? (
+          <>
+            <AssigneeAvatarDot
+              id={selectedSingle.id}
+              label={selectedSingle.label}
+              initials={selectedSingle.initials}
+              avatarUrl={selectedSingle.avatarUrl}
+              isExternal={selectedSingle.isExternal}
+            />
+            <span dir="auto" className="truncate max-w-[90px] text-[11px] text-[var(--cu-text-primary)]">
+              {selectedSingle.label}
+            </span>
+          </>
+        ) : (
+          <span className="w-5 h-5 rounded-full border border-dashed border-[var(--cu-border-strong)] flex items-center justify-center text-[var(--cu-text-muted)] shrink-0">
+            <UserRound className="w-3 h-3" />
+          </span>
+        )
+      ) : triggerVariant === 'avatars' ? (
+        selectedMultiList.length === 0 ? (
+          <span className="w-5 h-5 rounded-full border border-dashed border-[var(--cu-border-strong)] flex items-center justify-center text-[var(--cu-text-muted)] shrink-0">
+            <UserRound className="w-3 h-3" />
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="flex items-center -space-x-1.5 rtl:space-x-reverse shrink-0">
+              {selectedMultiList.slice(0, 3).map((person) => (
+                <AssigneeAvatarDot
+                  key={person.id}
+                  id={person.id}
+                  label={person.label}
+                  initials={person.initials}
+                  avatarUrl={person.avatarUrl}
+                  isExternal={person.isExternal}
+                  ringClass="ring-1 ring-[var(--cu-bg-surface)]"
+                />
+              ))}
+              {selectedMultiList.length > 3 && (
+                <span className="w-5 h-5 rounded-full bg-black/70 text-white text-[9px] font-bold flex items-center justify-center ring-1 ring-[var(--cu-bg-surface)] shrink-0">
+                  +{selectedMultiList.length - 3}
+                </span>
+              )}
+            </span>
+            {selectedMultiList.length <= 2 && (
+              <span dir="auto" className="truncate max-w-[92px] text-[11px] text-[var(--cu-text-primary)] hidden sm:inline">
+                {selectedMultiList.map((p) => p.label.split(' ')[0]).join(', ')}
+              </span>
+            )}
+          </span>
+        )
+      ) : (
+        <>
+          <Users className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+          <span className="truncate text-[11px] font-semibold">{triggerLabel}</span>
+        </>
+      )}
+    </button>
+  );
+};
+
+const WorkAssigneePopoverOpen: React.FC<
+  WorkAssigneePopoverProps & { onClose: () => void }
+> = (props) => {
   const {
     options,
     unassignedCount,
@@ -126,15 +267,15 @@ export const WorkAssigneePopover: React.FC<WorkAssigneePopoverProps> = (props) =
     onCreateExternal,
     onRemoveExternal,
     renderTrigger,
+    onClose,
   } = props;
   const isMobile = useIsMobile();
   const isRtl = dir === 'rtl';
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
 
-  useWorkPopoverDismiss(open && !isMobile, () => setOpen(false), [triggerRef, contentRef]);
+  useWorkPopoverDismiss(!isMobile, onClose, [triggerRef, contentRef]);
 
   const trimmedQuery = query.trim();
   const filteredOptions = useMemo(() => {
@@ -192,7 +333,7 @@ export const WorkAssigneePopover: React.FC<WorkAssigneePopoverProps> = (props) =
   const handleSelectSingle = (id: string | undefined) => {
     if (props.mode !== 'single') return;
     props.onChange(id);
-    setOpen(false);
+    onClose();
   };
 
   const handleAddExternal = () => {
@@ -202,7 +343,7 @@ export const WorkAssigneePopover: React.FC<WorkAssigneePopoverProps> = (props) =
     if (created) {
       if (props.mode === 'single') {
         props.onChange(created.id);
-        setOpen(false);
+        onClose();
       } else {
         const base = props.selectedIds.filter((item) => item !== '__unassigned__');
         if (!base.includes(created.id)) {
@@ -411,7 +552,10 @@ export const WorkAssigneePopover: React.FC<WorkAssigneePopoverProps> = (props) =
       dir={dir}
       disabled={disabled}
       aria-label={ariaLabel ?? triggerLabel}
-      onClick={isMobile ? () => !disabled && setOpen(true) : undefined}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (isMobile) onClose();
+      }}
       className={cn(
         'min-h-11 md:min-h-7 md:h-7 px-1.5 rounded-md flex items-center gap-1.5 text-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default min-w-0',
         props.mode === 'multi' && triggerVariant === 'filter' && props.selectedIds.length > 0
@@ -487,10 +631,13 @@ export const WorkAssigneePopover: React.FC<WorkAssigneePopoverProps> = (props) =
       dir={dir}
       disabled={disabled}
       aria-label={ariaLabel ?? triggerLabel}
-      onClick={isMobile ? () => !disabled && setOpen(true) : undefined}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (isMobile) onClose();
+      }}
       className={cn('cursor-pointer disabled:opacity-60 disabled:cursor-default', className)}
     >
-      {renderTrigger({ open, label: triggerLabel, initials: selectedSingle?.initials })}
+      {renderTrigger({ open: true, label: triggerLabel, initials: selectedSingle?.initials })}
     </button>
   ) : (
     defaultTrigger
@@ -501,8 +648,10 @@ export const WorkAssigneePopover: React.FC<WorkAssigneePopoverProps> = (props) =
       <>
         {triggerElement}
         <ResponsiveOverlay
-          open={open}
-          onOpenChange={setOpen}
+          open
+          onOpenChange={(next) => {
+            if (!next) onClose();
+          }}
           dir={dir}
           kind="details"
           title={
@@ -519,7 +668,12 @@ export const WorkAssigneePopover: React.FC<WorkAssigneePopoverProps> = (props) =
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
       <PopoverTrigger asChild>{triggerElement}</PopoverTrigger>
       <PopoverContent
         ref={contentRef}

@@ -18,6 +18,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useIsMobile } from '../../../hooks/useIsMobile';
+import { WorkLiveElapsedTimer } from './WorkLiveElapsedTimer';
 import { cn } from '../../../lib/utils';
 import type {
   LifeProject,
@@ -28,7 +29,6 @@ import type {
 } from '../../../types';
 import {
   formatCurrencyCompact,
-  formatElapsedTimer,
   formatMinutesCompact,
 } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
@@ -73,7 +73,8 @@ interface WorkListViewProps {
   taskStatusOverrides?: Record<string, string>;
   onChangeTaskStatus?: (taskId: string, status: WorkCustomStatus) => Promise<void>;
   focusedTaskId: string | null;
-  elapsedSeconds: number;
+  activeFocusStartedAt?: string | null;
+  elapsedSeconds?: number;
   onSelectTask: (taskId: string) => void;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
   onQuickAdd: (payload: QuickAddSubmitPayload) => Promise<void>;
@@ -102,7 +103,7 @@ type FlatRow =
   | { kind: 'subtask'; key: string; group: WorkTaskGroup; task: LifeTask; subtask: TaskSubtask; separate?: boolean }
   | { kind: 'quick_add'; key: string; group: WorkTaskGroup };
 
-export const WorkListView: React.FC<WorkListViewProps> = ({
+export const WorkListView: React.FC<WorkListViewProps> = React.memo(({
   dir = 'ltr',
   groups,
   allTasks,
@@ -117,7 +118,8 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
   taskStatusOverrides,
   onChangeTaskStatus,
   focusedTaskId,
-  elapsedSeconds,
+  activeFocusStartedAt = null,
+  elapsedSeconds = 0,
   onSelectTask,
   onPatchTask,
   onQuickAdd,
@@ -395,6 +397,7 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
             onOpenTaskMenu={onOpenTaskMenu}
             onToggleExpandSubtasks={() => toggleTaskExpand(task.id)}
             isFocused={isFocused}
+            activeFocusStartedAt={isFocused ? activeFocusStartedAt : null}
             elapsedSeconds={elapsedSeconds}
             onToggleFocus={onToggleFocus}
             isInDailyPlan={dailyPlanTaskIds?.has(task.id)}
@@ -603,7 +606,11 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
                   <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-rose-500" />
                 </span>
-                <span className="tabular-nums">{formatElapsedTimer(elapsedSeconds)}</span>
+                <WorkLiveElapsedTimer
+                  startedAt={activeFocusStartedAt}
+                  fallbackSeconds={elapsedSeconds}
+                  className="tabular-nums"
+                />
                 <span className="w-3.5 h-3.5 rounded-full bg-rose-500 text-white inline-flex items-center justify-center shrink-0">
                   <Pause className="w-2 h-2 fill-current" />
                 </span>
@@ -894,4 +901,5 @@ export const WorkListView: React.FC<WorkListViewProps> = ({
       )}
     </div>
   );
-};
+});
+WorkListView.displayName = 'WorkListView';

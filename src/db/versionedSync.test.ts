@@ -1,6 +1,6 @@
 import { RoutineDatabase } from './database';
 import { SYNC_ENTITIES, entityKey, type SyncRow } from './syncEntities';
-import { captureUnversionedRows, resolveSyncConflict, resolveSyncConflictMerged, synchronizeVersioned, VERSIONED_SYNC_ORDER, type VersionedTransport, type MutationRequest, type MutationReply } from './versionedSync';
+import { captureUnversionedRows, pushVersionedChanges, resolveSyncConflict, resolveSyncConflictMerged, synchronizeVersioned, VERSIONED_SYNC_ORDER, type VersionedTransport, type MutationRequest, type MutationReply } from './versionedSync';
 import { createDefaultCalendarViewConfig } from '../shared/calendar/calendarMath';
 import { createDefaultGanttViewConfig } from '../shared/gantt/ganttMath';
 import type { LifeTask } from '../types';
@@ -1068,6 +1068,161 @@ export async function runVersionedSyncTests() {
     );
 
     f.a.close(); f.b.close(); fLegacy.a.close(); fLegacy.b.close();
+  }
+
+  // Test: captureUnversionedRows bulk-inserts missing baselines while preserving existing revisions
+  {
+    const f = await fixture();
+    const nowIso = '2026-12-31T15:00:00.000Z';
+    const t1: LifeTask = { ...task, id: 'bulk_task_1', title: 'Task 1', updatedAt: nowIso };
+    const t2: LifeTask = { ...task, id: 'bulk_task_2', title: 'Task 2', updatedAt: nowIso };
+    await f.a.tasks.bulkPut([t1, t2]);
+    await f.a.quickNotes.put({
+      id: 'bulk_qnote_1',
+      title: 'Note 1',
+      content: 'Body',
+      checklist: [],
+      imageIds: [],
+      color: 'default',
+      isPinned: false,
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    // Pre-sync t1 so it has revision >= 1
+    await f.syncA();
+    const t1BaselineBefore = await f.a.syncBaselines.get(entityKey('life_tasks', t1.id));
+    // Add a third task directly without syncing
+    const t3: LifeTask = { ...task, id: 'bulk_task_3', title: 'Task 3', updatedAt: nowIso };
+    await f.a.tasks.put(t3);
+    await f.a.syncBaselines.delete(entityKey('life_tasks', t2.id));
+    await captureUnversionedRows(f.a, 'owner');
+    const t1BaselineAfter = await f.a.syncBaselines.get(entityKey('life_tasks', t1.id));
+    const t2BaselineAfter = await f.a.syncBaselines.get(entityKey('life_tasks', t2.id));
+    const t3BaselineAfter = await f.a.syncBaselines.get(entityKey('life_tasks', t3.id));
+    const noteBaselineAfter = await f.a.syncBaselines.get(entityKey('quick_notes', 'bulk_qnote_1'));
+    check(
+      'captureUnversionedRows bulk-inserts missing baselines across tables without overwriting existing revisions',
+      Boolean(
+        t1BaselineBefore &&
+          t1BaselineAfter &&
+          t1BaselineBefore.revision > 0 &&
+          t1BaselineAfter.revision === t1BaselineBefore.revision &&
+          t2BaselineAfter?.revision === 0 &&
+          t3BaselineAfter?.revision === 0 &&
+          noteBaselineAfter &&
+          noteBaselineAfter.revision > 0
+      )
+    );
+    f.a.close(); f.b.close();
+  }
+
+  // Test: scoped pushVersionedChanges pushes requested tables + pendingSync tables + direct-Dexie tables, skipping untouched ones
+  {
+    const f = await fixture();
+    const nowIso = '2026-12-31T16:00:00.000Z';
+    const taskDirty: LifeTask = { ...task, id: 'scoped_task_dirty', title: 'Scoped Dirty Task', updatedAt: nowIso };
+    const noteUntouched = {
+      id: 'scoped_note_untouched',
+      title: 'Untouched Note',
+      content: 'Should not be pushed',
+      checklist: [],
+      imageIds: [],
+      color: 'default' as const,
+      isPinned: false,
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const txDirect = {
+      id: 'scoped_tx_direct',
+      kind: 'expense' as const,
+      amount: 120,
+      title: 'Direct Dexie Expense',
+      categoryId: 'groceries',
+      notes: 'Direct Dexie write',
+      date: '2026-12-31',
+      cycleKey: '2026-12',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const notePending = {
+      id: 'scoped_note_pending',
+      title: 'Pending Note',
+      content: 'Via pendingSync',
+      checklist: [],
+      imageIds: [],
+      color: 'default' as const,
+      isPinned: false,
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await f.a.tasks.put(taskDirty);
+    await f.a.quickNotes.bulkPut([noteUntouched, notePending]);
+    // Queue only notePending in pendingSync (noteUntouched has no pendingSync row)
+    await f.a.pendingSync.put({
+      userId: 'owner',
+      table: 'quick_notes',
+      entityId: notePending.id,
+      action: 'upsert',
+      data: { id: notePending.id, user_id: 'owner' },
+      timestamp: nowIso,
+      retryCount: 0,
+      status: 'pending',
+    });
+    // Actually wait: we want noteUntouched NOT pushed when scoping to ['tasks'] without quick_notes.
+    // Let's first test scoping to ['tasks'] while financeTransactions has an untouched dirty row.
+    await f.a.financeTransactions.put(txDirect);
+    await f.a.pendingSync.clear();
+
+    const pushedTaskOnly = await pushVersionedChanges(f.a, 'owner', f.cloud.transport, {
+      onlyTables: ['tasks'],
+    });
+    check(
+      'Scoped pushVersionedChanges pushes requested table and skips untouched tables',
+      pushedTaskOnly.success &&
+        pushedTaskOnly.pushedCount === 1 &&
+        f.cloud.records.has(entityKey('life_tasks', taskDirty.id)) &&
+        !f.cloud.records.has(entityKey('quick_notes', noteUntouched.id)) &&
+        !f.cloud.records.has(entityKey('finance_transactions', txDirect.id))
+    );
+
+    // Now push a direct-Dexie table (financeTransactions) with zero pendingSync rows
+    const pushedDirect = await pushVersionedChanges(f.a, 'owner', f.cloud.transport, {
+      onlyTables: ['financeTransactions'],
+    });
+    check(
+      'Scoped pushVersionedChanges pushes direct-Dexie table writes without requiring pendingSync rows',
+      pushedDirect.success &&
+        pushedDirect.pushedCount === 1 &&
+        f.cloud.records.has(entityKey('finance_transactions', txDirect.id)) &&
+        !f.cloud.records.has(entityKey('quick_notes', noteUntouched.id))
+    );
+
+    // Empty onlyTables with a pendingSync row in quick_notes still pushes the pending table
+    await f.a.pendingSync.put({
+      userId: 'owner',
+      table: 'quick_notes',
+      entityId: notePending.id,
+      action: 'upsert',
+      data: { id: notePending.id, user_id: 'owner' },
+      timestamp: nowIso,
+      retryCount: 0,
+      status: 'pending',
+    });
+    const pushedWithPendingUnion = await pushVersionedChanges(f.a, 'owner', f.cloud.transport, {
+      onlyTables: [],
+    });
+    check(
+      'Scoped pushVersionedChanges always unions pendingSync tables so queued mutations are never skipped',
+      pushedWithPendingUnion.success &&
+        pushedWithPendingUnion.pushedCount >= 1 &&
+        f.cloud.records.has(entityKey('quick_notes', notePending.id))
+    );
+
+    f.a.close(); f.b.close();
   }
   return results;
 }

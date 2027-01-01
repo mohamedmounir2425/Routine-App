@@ -52,7 +52,7 @@ const RESIZE_HANDLES: Array<{ edge: ResizeEdge; className: string }> = [
   { edge: 'sw', className: 'bottom-0 left-0 w-3 h-3 cursor-nesw-resize' },
 ];
 
-export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
+export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = React.memo(({
   windowId,
   zIndex,
   isActive,
@@ -162,14 +162,26 @@ export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
     return () => observer.disconnect();
   }, [minimized]);
 
-  // Global pointer move/up handlers for smooth drag & resize
+  const dragRafRef = useRef<number | null>(null);
+  const pendingDragRectRef = useRef<WorkWindowRect | null>(null);
+  const pendingResizeRectRef = useRef<WorkWindowRect | null>(null);
+  const resizeUnsnappedRef = useRef(false);
+
+  const cancelPendingRaf = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      window.cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+  }, []);
+
+  // Global pointer move/up handlers for smooth zero-re-render drag & resize
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       const drag = dragStateRef.current;
       if (drag && e.pointerId === drag.pointerId) {
         const dx = e.clientX - drag.startX;
         const dy = e.clientY - drag.startY;
-        if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+        if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && !pendingDragRectRef.current) return;
 
         const vw = window.innerWidth;
         const vh = window.innerHeight;
@@ -185,7 +197,12 @@ export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
           drag.startX = e.clientX;
           drag.startY = e.clientY;
           drag.wasSnapped = false;
+          rectRef.current = baseRect;
+          pendingDragRectRef.current = baseRect;
           setSnapMode('floating');
+          setRect(baseRect);
+          setIsModified(true);
+          return;
         }
         const nextRect = clampWindowRect(
           {
@@ -196,8 +213,19 @@ export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
           vw,
           vh
         );
-        setRect(nextRect);
-        setIsModified(true);
+        pendingDragRectRef.current = nextRect;
+        if (dragRafRef.current === null) {
+          dragRafRef.current = window.requestAnimationFrame(() => {
+            dragRafRef.current = null;
+            const el = containerRef.current;
+            const target = pendingDragRectRef.current;
+            if (!el || !target) return;
+            const tx = target.x - rectRef.current.x;
+            const ty = target.y - rectRef.current.y;
+            el.style.willChange = 'transform';
+            el.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+          });
+        }
         return;
       }
 
@@ -229,22 +257,57 @@ export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
           height = clampedH;
         }
 
-        if (snapModeRef.current !== 'floating') {
+        if (snapModeRef.current !== 'floating' && !resizeUnsnappedRef.current) {
+          resizeUnsnappedRef.current = true;
           setSnapMode('floating');
         }
         const next = clampWindowRect({ x, y, width, height }, vw, vh);
-        savedFloatingRectRef.current = next;
-        setRect(next);
-        setIsModified(true);
+        pendingResizeRectRef.current = next;
+        if (dragRafRef.current === null) {
+          dragRafRef.current = window.requestAnimationFrame(() => {
+            dragRafRef.current = null;
+            const el = containerRef.current;
+            const target = pendingResizeRectRef.current;
+            if (!el || !target) return;
+            el.style.left = `${target.x}px`;
+            el.style.top = `${target.y}px`;
+            el.style.width = `${target.width}px`;
+            el.style.height = `${target.height}px`;
+          });
+        }
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
       if (dragStateRef.current?.pointerId === e.pointerId) {
         dragStateRef.current = null;
+        cancelPendingRaf();
+        const el = containerRef.current;
+        if (el) {
+          el.style.transform = '';
+          el.style.willChange = '';
+        }
+        const committed = pendingDragRectRef.current;
+        pendingDragRectRef.current = null;
+        if (committed) {
+          rectRef.current = committed;
+          savedFloatingRectRef.current = committed;
+          setRect(committed);
+          setIsModified(true);
+        }
       }
       if (resizeStateRef.current?.pointerId === e.pointerId) {
         resizeStateRef.current = null;
+        resizeUnsnappedRef.current = false;
+        cancelPendingRaf();
+        const committed = pendingResizeRectRef.current;
+        pendingResizeRectRef.current = null;
+        if (committed) {
+          rectRef.current = committed;
+          savedFloatingRectRef.current = committed;
+          setRect(committed);
+          setIsModified(true);
+        }
       }
     };
 
@@ -252,11 +315,12 @@ export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     return () => {
+      cancelPendingRaf();
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, []);
+  }, [cancelPendingRaf]);
 
   const handleHeaderPointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -298,8 +362,8 @@ export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
   return createPortal(
     <motion.div
       ref={containerRef}
-      initial={{ opacity: 0, scale: 0.985 }}
-      animate={{ opacity: 1, scale: 1 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
       transition={{ duration: 0.14, ease: 'easeOut' }}
       onPointerDownCapture={onFocus}
       data-work-floating-window="true"
@@ -344,4 +408,5 @@ export const WorkFloatingWindow: React.FC<WorkFloatingWindowProps> = ({
     </motion.div>,
     document.body
   );
-};
+});
+WorkFloatingWindow.displayName = 'WorkFloatingWindow';

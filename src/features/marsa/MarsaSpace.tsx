@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Popover } from 'antd';
 import { toast } from 'sonner';
+import { UIProvider } from '../../shared/ui/UIProvider';
 import { db } from '../../db/database';
 import { toggleTaskCompletion } from '../../db/taskQueries';
 import type { GoalPlan, LifeTask } from '../../types';
@@ -523,6 +524,7 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
       : '';
 
   return (
+    <UIProvider mode={theme ?? 'dark'} language="ar" space="marsa">
     <div
       data-marsa-mood={atmosphereMood}
       className="relative min-h-[calc(100vh-4rem)] max-md:min-h-screen w-full transition-colors duration-[1200ms] ease-out"
@@ -1616,5 +1618,6 @@ export function MarsaSpace({ theme = 'dark', onToggleTheme }: MarsaSpaceProps) {
         onDeferRestToTomorrow={handleDeferRestToTomorrow}
       />
     </div>
+    </UIProvider>
   );
 }

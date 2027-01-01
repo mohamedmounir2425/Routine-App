@@ -49,7 +49,11 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { getAttachmentSignedUrl, isImageMimeType } from '../../../db/taskAttachmentStorage';
+import {
+  getAttachmentSignedUrl,
+  getCachedAttachmentSignedUrl,
+  isImageMimeType,
+} from '../../../db/taskAttachmentStorage';
 import { appFeedback } from '../../../shared/ui/appFeedback';
 import { downloadTaskAttachment } from './workAttachmentDownload';
 import { WorkImageLightbox, type LightboxImageItem } from './WorkImageLightbox';
@@ -62,11 +66,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { cn } from '../../../lib/utils';
 import type { LifeProject, LifeTask, TaskPriority, Workstream } from '../../../types';
+import { WorkLiveElapsedTimer } from './WorkLiveElapsedTimer';
 import {
   CLICKUP_PRIORITIES,
   CLICKUP_PRIORITY_MAP,
   formatCurrencyCompact,
-  formatElapsedTimer,
   formatMinutesCompact,
   getTaskDueState,
 } from '../design/clickupTokens';
@@ -150,7 +154,8 @@ interface WorkKanbanViewProps {
   defaultExpandSubtasks?: boolean;
   focusedTaskId: string | null;
   recentlyUpdatedTaskId?: string | null;
-  elapsedSeconds: number;
+  activeFocusStartedAt?: string | null;
+  elapsedSeconds?: number;
   onSelectTask: (taskId: string) => void;
   onMoveTask: (taskId: string, targetColumnKey: string, targetIndex: number) => Promise<void>;
   onQuickAdd: (payload: BoardQuickAddPayload) => Promise<void>;
@@ -192,7 +197,8 @@ interface CardContentProps {
   defaultExpandSubtasks: boolean;
   isFocused: boolean;
   isRecentlyUpdated?: boolean;
-  elapsedSeconds: number;
+  activeFocusStartedAt?: string | null;
+  elapsedSeconds?: number;
   onSelectTask: (taskId: string) => void;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
   onDuplicateTask: (taskId: string) => Promise<void>;
@@ -207,12 +213,13 @@ interface CardContentProps {
   onCancelRename?: () => void;
   isOverlay?: boolean;
   isMobile?: boolean;
+  isPriorityCover?: boolean;
   onPreviewCover?: (task: LifeTask, initialUrl: string) => void;
   dragHandleListeners?: ReturnType<typeof useSortable>['listeners'];
   dragHandleAttributes?: ReturnType<typeof useSortable>['attributes'];
 }
 
-const KanbanCardBody: React.FC<CardContentProps> = ({
+const KanbanCardBody: React.FC<CardContentProps> = React.memo(({
   dir,
   task,
   project,
@@ -224,7 +231,8 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
   defaultExpandSubtasks,
   isFocused,
   isRecentlyUpdated = false,
-  elapsedSeconds,
+  activeFocusStartedAt = null,
+  elapsedSeconds = 0,
   onSelectTask,
   onPatchTask,
   onToggleSubtask,
@@ -237,14 +245,28 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
   onCancelRename,
   isOverlay = false,
   isMobile = false,
+  isPriorityCover = false,
   onPreviewCover,
   dragHandleListeners,
   dragHandleAttributes,
 }) => {
   const isRtl = dir === 'rtl';
+  const imageAttachments = useMemo(
+    () => (task.attachments ?? []).filter((a) => isImageMimeType(a.mimeType)),
+    [task.attachments]
+  );
+
+  const coverAttachment = useMemo(() => {
+    return imageAttachments.find((a) => a.isCover) ?? null;
+  }, [imageAttachments]);
+
   const [subtasksExpanded, setSubtasksExpanded] = useState(defaultExpandSubtasks);
   const [priorityOpen, setPriorityOpen] = useState(false);
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [coverUrl, setCoverUrl] = useState<string | null>(() =>
+    cardFields.showCover && coverAttachment
+      ? getCachedAttachmentSignedUrl(coverAttachment.storagePath)
+      : null
+  );
   const [renameDraft, setRenameDraft] = useState(task.title);
 
   useEffect(() => {
@@ -255,18 +277,14 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
     setSubtasksExpanded(defaultExpandSubtasks);
   }, [defaultExpandSubtasks]);
 
-  const imageAttachments = useMemo(
-    () => (task.attachments ?? []).filter((a) => isImageMimeType(a.mimeType)),
-    [task.attachments]
-  );
-
-  const coverAttachment = useMemo(() => {
-    return imageAttachments.find((a) => a.isCover) ?? null;
-  }, [imageAttachments]);
-
   useEffect(() => {
     if (!cardFields.showCover || !coverAttachment) {
       setCoverUrl(null);
+      return;
+    }
+    const syncUrl = getCachedAttachmentSignedUrl(coverAttachment.storagePath);
+    if (syncUrl) {
+      setCoverUrl(syncUrl);
       return;
     }
     let cancelled = false;
@@ -316,7 +334,7 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
         e.stopPropagation();
         onOpenTaskMenu(task, { x: e.clientX, y: e.clientY });
       }}
-      className={`group/card relative rounded-[var(--cu-radius-md)] border transition-all duration-300 overflow-hidden ${
+      className={`group/card relative rounded-[var(--cu-radius-md)] border transition-[border-color,box-shadow,background-color] duration-150 overflow-hidden ${
         isOverlay
           ? 'border-[var(--cu-accent)] bg-[var(--cu-bg-elevated)] shadow-lg rotate-[1.2deg] cursor-grabbing'
           : isRecentlyUpdated
@@ -326,22 +344,22 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
           : 'border-[var(--cu-border)] bg-[var(--cu-bg-surface)] hover:border-[var(--cu-border-strong)] shadow-[var(--cu-shadow-card)] hover:shadow-[var(--cu-shadow-card-hover)]'
       }`}
     >
-      {/* Cover Image Banner (click to preview & swipe task images) */}
-      {cardFields.showCover && coverUrl && (
+      {/* Cover Image Banner (reserved height prevents CLS before signed URL resolves) */}
+      {cardFields.showCover && coverAttachment && (
         <div
-          role={isOverlay ? undefined : 'button'}
-          tabIndex={isOverlay ? undefined : 0}
+          role={isOverlay || !coverUrl ? undefined : 'button'}
+          tabIndex={isOverlay || !coverUrl ? undefined : 0}
           aria-label={isRtl ? 'معاينة صورة الغلاف' : 'Preview cover image'}
           onPointerDown={(e) => {
             if (!isOverlay) e.stopPropagation();
           }}
           onClick={(e) => {
-            if (isOverlay || !onPreviewCover) return;
+            if (isOverlay || !onPreviewCover || !coverUrl) return;
             e.stopPropagation();
             onPreviewCover(task, coverUrl);
           }}
           onKeyDown={(e) => {
-            if (isOverlay || !onPreviewCover) return;
+            if (isOverlay || !onPreviewCover || !coverUrl) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               e.stopPropagation();
@@ -349,15 +367,22 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
             }
           }}
           className={`group/cover relative w-full h-28 bg-[var(--cu-bg-app)] overflow-hidden ${
-            isOverlay ? '' : 'cursor-pointer'
+            isOverlay || !coverUrl ? '' : 'cursor-pointer'
           }`}
         >
-          <img
-            src={coverUrl}
-            alt={coverAttachment?.name || task.title}
-            draggable={false}
-            className="w-full h-full object-cover transition-transform duration-200 group-hover/cover:scale-[1.03]"
-          />
+          {coverUrl ? (
+            <img
+              src={coverUrl}
+              alt={coverAttachment.name || task.title}
+              draggable={false}
+              loading={isPriorityCover ? 'eager' : 'lazy'}
+              fetchPriority={isPriorityCover ? 'high' : 'auto'}
+              decoding="async"
+              className="w-full h-full object-cover transition-transform duration-200 group-hover/cover:scale-[1.03]"
+            />
+          ) : (
+            <div className="w-full h-full animate-pulse bg-[var(--cu-bg-surface-hover)]/60" aria-hidden="true" />
+          )}
           {imageAttachments.length > 1 && (
             <span className="absolute bottom-1.5 end-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums backdrop-blur-[2px]">
               <ImageIcon className="w-3 h-3" strokeWidth={1.75} />
@@ -687,8 +712,24 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
 
             if (isOverlay) return triggerContent;
 
+            if (!priorityOpen) {
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPriorityOpen(true);
+                  }}
+                  className="cursor-pointer shrink-0 inline-flex"
+                  title={`${isRtl ? 'الأولوية' : 'Priority'}: ${isRtl ? priorityMeta.labelAr : priorityMeta.labelEn}`}
+                >
+                  {triggerContent}
+                </button>
+              );
+            }
+
             return (
-              <Popover open={priorityOpen} onOpenChange={setPriorityOpen}>
+              <Popover open onOpenChange={setPriorityOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
@@ -810,7 +851,11 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
                   </span>
-                  <span className="tabular-nums">{formatElapsedTimer(elapsedSeconds)}</span>
+                  <WorkLiveElapsedTimer
+                    startedAt={activeFocusStartedAt}
+                    fallbackSeconds={elapsedSeconds}
+                    className="tabular-nums"
+                  />
                   <span className="w-4 h-4 rounded-full bg-rose-500 text-white inline-flex items-center justify-center shrink-0">
                     <Pause className="w-2.5 h-2.5 fill-current" />
                   </span>
@@ -915,15 +960,34 @@ const KanbanCardBody: React.FC<CardContentProps> = ({
       </div>
     </div>
   );
-};
+});
+KanbanCardBody.displayName = 'KanbanCardBody';
 
 type SortableCardProps = CardContentProps;
 
-const SortableKanbanCard: React.FC<SortableCardProps> = (props) => {
-  const isMobile = useIsMobile();
+const SortableKanbanCard: React.FC<SortableCardProps> = React.memo((props) => {
+  const isMobile = Boolean(props.isMobile);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: props.task.id,
   });
+
+  // Stabilize dnd-kit drag listeners via ref so KanbanCardBody stays memoized across drag/render ticks
+  const listenersRef = useRef(listeners);
+  listenersRef.current = listeners;
+  const stableDragListeners = useMemo(
+    () =>
+      ({
+        onPointerDown: (e: React.PointerEvent<HTMLElement>) =>
+          (listenersRef.current?.onPointerDown as ((ev: React.PointerEvent<HTMLElement>) => void) | undefined)?.(e),
+        onKeyDown: (e: React.KeyboardEvent<HTMLElement>) =>
+          (listenersRef.current?.onKeyDown as ((ev: React.KeyboardEvent<HTMLElement>) => void) | undefined)?.(e),
+        onTouchStart: (e: React.TouchEvent<HTMLElement>) =>
+          (listenersRef.current?.onTouchStart as ((ev: React.TouchEvent<HTMLElement>) => void) | undefined)?.(e),
+        onMouseDown: (e: React.MouseEvent<HTMLElement>) =>
+          (listenersRef.current?.onMouseDown as ((ev: React.MouseEvent<HTMLElement>) => void) | undefined)?.(e),
+      }) as ReturnType<typeof useSortable>['listeners'],
+    []
+  );
 
   const style: React.CSSProperties = {
     transform: CSS.Translate.toString(transform),
@@ -942,12 +1006,13 @@ const SortableKanbanCard: React.FC<SortableCardProps> = (props) => {
       <KanbanCardBody
         {...props}
         isMobile={isMobile}
-        dragHandleAttributes={attributes}
-        dragHandleListeners={listeners}
+        dragHandleAttributes={isMobile ? attributes : undefined}
+        dragHandleListeners={isMobile ? stableDragListeners : undefined}
       />
     </div>
   );
-};
+});
+SortableKanbanCard.displayName = 'SortableKanbanCard';
 
 interface KanbanColumnProps {
   dir: 'ltr' | 'rtl';
@@ -963,10 +1028,11 @@ interface KanbanColumnProps {
   defaultExpandSubtasks: boolean;
   isCollapsed: boolean;
   isActiveDropTarget: boolean;
-  onToggleCollapse: () => void;
+  onToggleCollapseCol: (colKey: string) => void;
   focusedTaskId: string | null;
   recentlyUpdatedTaskId?: string | null;
-  elapsedSeconds: number;
+  activeFocusStartedAt?: string | null;
+  elapsedSeconds?: number;
   onSelectTask: (taskId: string) => void;
   onQuickAdd: (payload: BoardQuickAddPayload) => Promise<void>;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
@@ -982,9 +1048,11 @@ interface KanbanColumnProps {
   onCommitRename?: (taskId: string, nextTitle: string) => Promise<void>;
   onCancelRename?: () => void;
   readOnly: boolean;
+  isMobile: boolean;
+  isFirstColumn?: boolean;
 }
 
-const KanbanColumn: React.FC<KanbanColumnProps> = ({
+const KanbanColumn: React.FC<KanbanColumnProps> = React.memo(({
   dir,
   group,
   groupBy,
@@ -998,10 +1066,11 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
   defaultExpandSubtasks,
   isCollapsed,
   isActiveDropTarget,
-  onToggleCollapse,
+  onToggleCollapseCol,
   focusedTaskId,
   recentlyUpdatedTaskId = null,
-  elapsedSeconds,
+  activeFocusStartedAt = null,
+  elapsedSeconds = 0,
   onSelectTask,
   onQuickAdd,
   onPatchTask,
@@ -1017,6 +1086,8 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
   onCommitRename,
   onCancelRename,
   readOnly,
+  isMobile,
+  isFirstColumn = false,
 }) => {
   const isRtl = dir === 'rtl';
   const { setNodeRef, isOver } = useDroppable({
@@ -1177,7 +1248,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
       <button
         ref={setNodeRef}
         type="button"
-        onClick={onToggleCollapse}
+        onClick={() => onToggleCollapseCol(group.key)}
         style={colBgStyle}
         data-cu-board-col="true"
         className={`w-10 shrink-0 h-fit rounded-[var(--cu-radius-lg)] border flex flex-col items-center justify-start gap-2.5 py-3 px-1.5 cursor-pointer transition-all hover:brightness-95 dark:hover:brightness-110 ${
@@ -1288,7 +1359,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
           )}
           <button
             type="button"
-            onClick={onToggleCollapse}
+            onClick={() => onToggleCollapseCol(group.key)}
             className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--cu-text-muted)] hover:text-[var(--cu-text-primary)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
             title="طي العمود"
             aria-label="طي العمود"
@@ -1308,16 +1379,26 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
           items={group.tasks.map((t) => t.id)}
           strategy={verticalListSortingStrategy}
         >
-          {group.tasks.map((task) => {
-            const project = task.projectId ? projectMap.get(task.projectId) : undefined;
-            const wsId = resolveTaskWorkstreamId(task, projectMap);
-            const workstream = wsId ? workstreamMap.get(wsId) : undefined;
-            const blockedCount = getBlockedByCount(task, taskMap);
-            return (
-              <SortableKanbanCard
-                key={task.id}
-                dir={dir}
-                task={task}
+          {(() => {
+            let priorityCoversAssigned = 0;
+            return group.tasks.map((task) => {
+              const project = task.projectId ? projectMap.get(task.projectId) : undefined;
+              const wsId = resolveTaskWorkstreamId(task, projectMap);
+              const workstream = wsId ? workstreamMap.get(wsId) : undefined;
+              const blockedCount = getBlockedByCount(task, taskMap);
+              const hasCoverImage =
+                isFirstColumn &&
+                cardFields.showCover &&
+                (task.attachments ?? []).some((a) => a.isCover && isImageMimeType(a.mimeType));
+              const isPriorityCover = hasCoverImage && priorityCoversAssigned < 2;
+              if (isPriorityCover) priorityCoversAssigned += 1;
+              return (
+                <SortableKanbanCard
+                  key={task.id}
+                  dir={dir}
+                  task={task}
+                  isMobile={isMobile}
+                  isPriorityCover={isPriorityCover}
                 projects={projects}
                 project={project}
                 workstream={workstream}
@@ -1328,6 +1409,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 defaultExpandSubtasks={defaultExpandSubtasks}
                 isFocused={focusedTaskId === task.id}
                 isRecentlyUpdated={recentlyUpdatedTaskId === task.id}
+                activeFocusStartedAt={focusedTaskId === task.id ? activeFocusStartedAt : null}
                 elapsedSeconds={elapsedSeconds}
                 onSelectTask={onSelectTask}
                 onPatchTask={onPatchTask}
@@ -1343,8 +1425,9 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                 onCommitRename={onCommitRename}
                 onCancelRename={onCancelRename}
               />
-            );
-          })}
+              );
+            });
+          })()}
         </SortableContext>
 
         {group.tasks.length === 0 && !isAdding && (
@@ -1536,6 +1619,8 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                     <img
                       src={img.previewUrl}
                       alt={img.file.name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     <button
@@ -1675,9 +1760,10 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
       </div>
     </div>
   );
-};
+});
+KanbanColumn.displayName = 'KanbanColumn';
 
-export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
+export const WorkKanbanView: React.FC<WorkKanbanViewProps> = React.memo(({
   dir = 'ltr',
   groups,
   allTasks,
@@ -1690,7 +1776,8 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
   defaultExpandSubtasks = false,
   focusedTaskId,
   recentlyUpdatedTaskId = null,
-  elapsedSeconds,
+  activeFocusStartedAt = null,
+  elapsedSeconds = 0,
   onSelectTask,
   onMoveTask,
   onQuickAdd,
@@ -1835,7 +1922,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
     });
   };
 
-  const toggleCollapseCol = (key: string) => {
+  const toggleCollapseCol = useCallback((key: string) => {
     setCollapsedCols((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -1843,7 +1930,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
       saveCollapsedCols(next);
       return next;
     });
-  };
+  }, []);
 
   const findColumnKeyOfId = (id: string): string | undefined => {
     if (id.startsWith('col:')) return id.slice(4);
@@ -2019,10 +2106,12 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
           )}
         >
         <div className="flex items-start gap-2.5 h-full min-w-max pb-2">
-          {displayGroups.map((group) => (
+          {displayGroups.map((group, colIdx) => (
             <KanbanColumn
               key={group.key}
               dir={dir}
+              isMobile={isMobile}
+              isFirstColumn={colIdx === 0}
               group={group}
               groupBy={groupBy}
               projects={projects}
@@ -2037,9 +2126,10 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
               isActiveDropTarget={
                 dragState.activeTaskId !== null && dragState.overColumnKey === group.key
               }
-              onToggleCollapse={() => toggleCollapseCol(group.key)}
+              onToggleCollapseCol={toggleCollapseCol}
               focusedTaskId={focusedTaskId}
               recentlyUpdatedTaskId={recentlyUpdatedTaskId}
+              activeFocusStartedAt={activeFocusStartedAt}
               elapsedSeconds={elapsedSeconds}
               onSelectTask={onSelectTask}
               onQuickAdd={onQuickAdd}
@@ -2238,6 +2328,7 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
               cardFields={cardFields}
               defaultExpandSubtasks={false}
               isFocused={focusedTaskId === activeTask.id}
+              activeFocusStartedAt={focusedTaskId === activeTask.id ? activeFocusStartedAt : null}
               elapsedSeconds={elapsedSeconds}
               onSelectTask={() => {}}
               onPatchTask={async () => {}}
@@ -2271,4 +2362,5 @@ export const WorkKanbanView: React.FC<WorkKanbanViewProps> = ({
       )}
     </DndContext>
   );
-};
+});
+WorkKanbanView.displayName = 'WorkKanbanView';

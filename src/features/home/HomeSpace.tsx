@@ -31,7 +31,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, useSyncStatus } from '../../context/AuthContext';
 import { db } from '../../db/database';
 import { canAccessProtectedSpace, CURRENT_WORKSPACE } from '../../db/workspaceScope';
 import { SpaceAuthGate } from '../../components/auth/SpaceAuthGate';
@@ -259,7 +259,8 @@ function HomeSpaceShell({ theme = 'dark', onToggleTheme }: HomeSpaceProps) {
   const { palette, togglePalette } = useHomePalette();
   const prefs = useHomePreferences();
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const { user, syncStatus, conflictCount, openAuthModal, triggerSync } = useAuth();
+  const { user, openAuthModal, triggerSync } = useAuth();
+  const { syncStatus, conflictCount } = useSyncStatus();
   const {
     activeSharedOwnerId,
     setActiveSharedOwnerId,

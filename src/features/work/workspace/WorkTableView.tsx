@@ -308,7 +308,7 @@ const SortableTaskRowShell: React.FC<SortableTaskRowShellProps> = ({
   );
 };
 
-export const WorkTableView: React.FC<WorkTableViewProps> = ({
+export const WorkTableView: React.FC<WorkTableViewProps> = React.memo(({
   dir = 'ltr',
   groups,
   allTasks,
@@ -2220,4 +2220,5 @@ export const WorkTableView: React.FC<WorkTableViewProps> = ({
       )}
     </div>
   );
-};
+});
+WorkTableView.displayName = 'WorkTableView';

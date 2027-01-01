@@ -113,7 +113,7 @@ function getWindowGreeting(
   }
 }
 
-export const TodaySmartHero: React.FC<TodaySmartHeroProps> = ({
+export const TodaySmartHero: React.FC<TodaySmartHeroProps> = React.memo(({
   ar,
   windowMeta,
   isWeekend,
@@ -611,4 +611,5 @@ export const TodaySmartHero: React.FC<TodaySmartHeroProps> = ({
       </ResponsiveOverlay>
     </section>
   );
-};
+});
+TodaySmartHero.displayName = 'TodaySmartHero';

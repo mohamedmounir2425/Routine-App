@@ -275,7 +275,7 @@ type PendingDelete =
   | { kind: 'project'; id: string; name: string }
   | null;
 
-export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
+export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = React.memo(({
   dir = 'ltr',
   workAtmosphere = 'none',
   isOpen,
@@ -2411,4 +2411,5 @@ export const WorkHierarchySidebar: React.FC<WorkHierarchySidebarProps> = ({
       />
     </WorkMenuTriggerContext.Provider>
   );
-};
+});
+WorkHierarchySidebar.displayName = 'WorkHierarchySidebar';

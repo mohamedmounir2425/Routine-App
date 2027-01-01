@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { ResponsiveOverlay } from '../../../components/ui/ResponsiveOverlay';
 import { workspaceStorage } from '../../../db/workspaceScope';
+import { WorkLiveElapsedTimer } from './WorkLiveElapsedTimer';
 import { cn } from '../../../lib/utils';
 import type {
   LifeProject,
@@ -53,10 +54,7 @@ import type {
   WorkFolder,
   Workstream,
 } from '../../../types';
-import {
-  CLICKUP_PRIORITY_MAP,
-  formatElapsedTimer,
-} from '../design/clickupTokens';
+import { CLICKUP_PRIORITY_MAP } from '../design/clickupTokens';
 import { normalizeTaskStatus } from '../focus/focusEngine';
 import {
   classifyDailyItemContext,
@@ -96,7 +94,8 @@ export interface WorkDailyPlanViewProps {
   sharedSpaceContextMap?: Record<string, 'work' | 'personal'>;
   statusStore: WorkStatusConfigStore;
   focusedTaskId: string | null;
-  elapsedSeconds: number;
+  activeFocusStartedAt?: string | null;
+  elapsedSeconds?: number;
   searchQuery?: string;
   onSelectTask: (taskId: string) => void;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
@@ -269,7 +268,8 @@ interface DailyTaskRowProps {
   workstreams: Workstream[];
   statusStore: WorkStatusConfigStore;
   focusedTaskId: string | null;
-  elapsedSeconds: number;
+  activeFocusStartedAt?: string | null;
+  elapsedSeconds?: number;
   onSelectTask: (taskId: string) => void;
   onPatchTask: (taskId: string, patch: Partial<LifeTask>, promptWaiting?: boolean) => Promise<void>;
   onChangeTaskStatus: (taskId: string, status: WorkCustomStatus) => Promise<void>;
@@ -280,7 +280,7 @@ interface DailyTaskRowProps {
   onNavigateToOrigin: (scope: WorkScope) => void;
 }
 
-const DailyTaskRow: React.FC<DailyTaskRowProps> = ({
+const DailyTaskRow: React.FC<DailyTaskRowProps> = React.memo(({
   item,
   dir,
   orderNumber,
@@ -291,7 +291,8 @@ const DailyTaskRow: React.FC<DailyTaskRowProps> = ({
   workstreams,
   statusStore,
   focusedTaskId,
-  elapsedSeconds,
+  activeFocusStartedAt = null,
+  elapsedSeconds = 0,
   onSelectTask,
   onPatchTask,
   onChangeTaskStatus,
@@ -466,7 +467,11 @@ const DailyTaskRow: React.FC<DailyTaskRowProps> = ({
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
                       <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-rose-500" />
                     </span>
-                    <span className="tabular-nums">{formatElapsedTimer(elapsedSeconds)}</span>
+                    <WorkLiveElapsedTimer
+                      startedAt={activeFocusStartedAt}
+                      fallbackSeconds={elapsedSeconds}
+                      className="tabular-nums"
+                    />
                     <span className="w-4 h-4 rounded-full bg-rose-500 text-white inline-flex items-center justify-center shrink-0">
                       <Pause className="w-2.5 h-2.5 fill-current" />
                     </span>
@@ -615,7 +620,8 @@ const DailyTaskRow: React.FC<DailyTaskRowProps> = ({
       </div>
     </div>
   );
-};
+});
+DailyTaskRow.displayName = 'DailyTaskRow';
 
 export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
   dir,
@@ -629,7 +635,8 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
   sharedSpaceContextMap = {},
   statusStore,
   focusedTaskId,
-  elapsedSeconds,
+  activeFocusStartedAt = null,
+  elapsedSeconds = 0,
   searchQuery = '',
   onSelectTask,
   onPatchTask,
@@ -1716,6 +1723,7 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
                       workstreams={workstreams}
                       statusStore={statusStore}
                       focusedTaskId={focusedTaskId}
+                      activeFocusStartedAt={focusedTaskId === item.task.id ? activeFocusStartedAt : null}
                       elapsedSeconds={elapsedSeconds}
                       onSelectTask={onSelectTask}
                       onPatchTask={onPatchTask}
@@ -1843,6 +1851,7 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
                               workstreams={workstreams}
                               statusStore={statusStore}
                               focusedTaskId={focusedTaskId}
+                              activeFocusStartedAt={focusedTaskId === item.task.id ? activeFocusStartedAt : null}
                               elapsedSeconds={elapsedSeconds}
                               onSelectTask={onSelectTask}
                               onPatchTask={onPatchTask}
@@ -1945,6 +1954,7 @@ export const WorkDailyPlanView: React.FC<WorkDailyPlanViewProps> = ({
                       workstreams={workstreams}
                       statusStore={statusStore}
                       focusedTaskId={focusedTaskId}
+                      activeFocusStartedAt={focusedTaskId === item.task.id ? activeFocusStartedAt : null}
                       elapsedSeconds={elapsedSeconds}
                       onSelectTask={onSelectTask}
                       onPatchTask={onPatchTask}
